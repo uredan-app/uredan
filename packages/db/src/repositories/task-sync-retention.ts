@@ -50,6 +50,8 @@ export interface TaskSyncRetentionRunSummary {
   processed: number;
   failed: number;
   prunedTaskChanges: number;
+  /** Superseded `owner_entity_changes` rows (ADR 0055); none before entities record changes. */
+  prunedEntityChanges: number;
   prunedSyncReceipts: number;
   /** An owner still had prunable rows after its per-run limit. */
   backlogLimited: boolean;
@@ -61,6 +63,7 @@ export interface TaskSyncRetentionRunSummary {
 export interface OwnerTaskSyncRetentionResult {
   horizonRevision: bigint;
   prunedTaskChanges: number;
+  prunedEntityChanges: number;
   prunedSyncReceipts: number;
   backlogLimited: boolean;
 }
@@ -91,9 +94,10 @@ export function createTaskSyncRetentionRepository(database: Database = getDb()) 
    * Advances one owner's horizon from its checkpoint and prunes one bounded
    * batch of superseded changes and expired receipts. It holds the owner lock,
    * so it serializes with writers and with receipt lookups. Only change rows
-   * that a later change of the same task supersedes are deleted: the latest
-   * change of every task, live or deleted, is kept, so a pull from any cursor
-   * still sees each task's final state, and a rollback build stays correct.
+   * that a later change of the same task, or of the same entity (ADR 0055),
+   * supersedes are deleted: the latest change of every task and entity, live
+   * or deleted, is kept, so a pull from any cursor still sees each record's
+   * final state, and a rollback build stays correct.
    */
   async function pruneOwner(
     ownerId: string,
@@ -119,6 +123,7 @@ export function createTaskSyncRetentionRepository(database: Database = getDb()) 
           return {
             horizonRevision: 0n,
             prunedTaskChanges: 0,
+            prunedEntityChanges: 0,
             prunedSyncReceipts: 0,
             backlogLimited: false
           };
@@ -177,6 +182,39 @@ export function createTaskSyncRetentionRepository(database: Database = getDb()) 
                   where target.owner_id = ${ownerId}
                     and target.revision = doomed.revision
                     and target.task_id = doomed.task_id
+                  returning target.revision
+                `)
+              ).length
+            : 0;
+
+        // Entity tombstones follow the same horizon as task tombstones: the
+        // latest change of each entity is kept (ADR 0055).
+        const prunedEntityChanges =
+          horizonRevision > 0n
+            ? resultRows(
+                await transaction.execute(sql`
+                  with doomed as (
+                    select change.revision, change.entity_kind, change.entity_id
+                    from owner_entity_changes change
+                    where change.owner_id = ${ownerId}
+                      and change.revision < ${horizonRevision.toString()}::bigint
+                      and exists (
+                        select 1
+                        from owner_entity_changes later
+                        where later.owner_id = change.owner_id
+                          and later.entity_kind = change.entity_kind
+                          and later.entity_id = change.entity_id
+                          and later.revision > change.revision
+                      )
+                    order by change.revision, change.entity_kind, change.entity_id
+                    limit ${rowLimit}
+                  )
+                  delete from owner_entity_changes target
+                  using doomed
+                  where target.owner_id = ${ownerId}
+                    and target.revision = doomed.revision
+                    and target.entity_kind = doomed.entity_kind
+                    and target.entity_id = doomed.entity_id
                   returning target.revision
                 `)
               ).length
@@ -264,7 +302,10 @@ export function createTaskSyncRetentionRepository(database: Database = getDb()) 
         );
         const prunedReceipts = Number(receiptSummary?.pruned ?? 0);
 
-        const backlogLimited = prunedChanges >= rowLimit || prunedReceipts >= rowLimit;
+        const backlogLimited =
+          prunedChanges >= rowLimit ||
+          prunedEntityChanges >= rowLimit ||
+          prunedReceipts >= rowLimit;
         await transaction
           .update(taskSyncRetention)
           .set({
@@ -280,6 +321,7 @@ export function createTaskSyncRetentionRepository(database: Database = getDb()) 
         return {
           horizonRevision,
           prunedTaskChanges: prunedChanges,
+          prunedEntityChanges,
           prunedSyncReceipts: prunedReceipts,
           backlogLimited
         };
@@ -332,6 +374,7 @@ export function createTaskSyncRetentionRepository(database: Database = getDb()) 
         processed: 0,
         failed: 0,
         prunedTaskChanges: 0,
+        prunedEntityChanges: 0,
         prunedSyncReceipts: 0,
         backlogLimited: false,
         pendingOwners: 0,
@@ -362,6 +405,7 @@ export function createTaskSyncRetentionRepository(database: Database = getDb()) 
             const result = await pruneOwner(ownerId, now, rowLimit);
             summary.processed += 1;
             summary.prunedTaskChanges += result.prunedTaskChanges;
+            summary.prunedEntityChanges += result.prunedEntityChanges;
             summary.prunedSyncReceipts += result.prunedSyncReceipts;
             summary.backlogLimited ||= result.backlogLimited;
           } catch {

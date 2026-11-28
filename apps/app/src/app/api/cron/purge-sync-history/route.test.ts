@@ -20,6 +20,7 @@ const summary = {
   processed: 3,
   failed: 0,
   prunedTaskChanges: 420,
+  prunedEntityChanges: 0,
   prunedSyncReceipts: 17,
   backlogLimited: false,
   pendingOwners: 0,

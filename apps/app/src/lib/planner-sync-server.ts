@@ -16,8 +16,11 @@ import {
   createTaskStatusRepository,
   createTaskWorkSessionRepository,
   getDb,
+  listOwnerChanges,
   lockTaskSyncOwner,
+  ownerChangeExists,
   profiles,
+  readOwnerRevisionAnchorChange,
   readOwnerTaskSyncPosition,
   reconcileOwnerTaskChanges,
   syncClientReceiptHorizons,
@@ -27,17 +30,22 @@ import {
   tasks,
   TaskConflictError,
   type Database,
+  type OwnerChange,
+  type OwnerChangePosition,
+  type OwnerRevisionAnchorChange,
   type Task,
   type TaskRepositoryDatabase,
   type TaskView
 } from "@uredan/db";
-import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 
 import {
   PLANNER_SYNC_CHANGE_LIMIT,
   PLANNER_SYNC_CLIENT_REVISION,
+  PLANNER_SYNC_ENTITY_CLIENT_REVISION,
   PLANNER_SYNC_SCHEMA_VERSION,
   plannerSyncResponseSchema,
+  SYNC_CONTINUATION_ENTITY_TASK_ID,
   SYNC_MUTATION_KINDS,
   syncMutationReceiptIdentitySchema,
   syncMutationResultSchema,
@@ -78,6 +86,7 @@ type PatchMutation = Extract<SyncMutation, { kind: "patch" }>;
 type CreateMutation = Extract<SyncMutation, { kind: "create" }>;
 type StoredReceipt = typeof syncMutationReceipts.$inferSelect;
 type StoredTaskChange = typeof taskChanges.$inferSelect;
+type StoredOwnerTaskChange = Extract<OwnerChange, { source: "task" }>;
 type AppliedMutationResult = {
   mutationId: string;
   status: "applied";
@@ -280,18 +289,46 @@ function knownMutationKind(value: unknown): SyncMutation["kind"] | null {
 }
 
 /**
- * Identity of the first change recorded at a revision. Change rows are
- * immutable, so the same revision in the same history always has this anchor.
+ * Identity of the first change recorded at a revision, in pull order: task
+ * rows by task ID come before entity rows by kind and ID (ADR 0055). Change
+ * rows are immutable, so the same revision in the same history always has
+ * this anchor. A task row keeps the original format, so every stored anchor
+ * stays valid; an entity row also contributes its kind, under a separate
+ * `entity` segment that no task ID can produce.
  */
-export function plannerSyncCursorAnchor(change: {
-  revision: bigint;
-  taskId: string;
-  changeKind: string;
-  changedAt: Date;
-}): string {
+export function plannerSyncCursorAnchor(change: OwnerRevisionAnchorChange): string {
+  const identity =
+    "taskId" in change
+      ? `${change.revision}:${change.taskId}`
+      : `${change.revision}:entity:${change.entityKind}:${change.entityId}`;
   return sha256(
-    `uredan-sync-cursor:v1:${change.revision}:${change.taskId}:${change.changeKind}:${change.changedAt.toISOString()}`
+    `uredan-sync-cursor:v1:${identity}:${change.changeKind}:${change.changedAt.toISOString()}`
   ).slice(0, 32);
+}
+
+/**
+ * Entity kinds this release serves to clients that ask for them. Release A of
+ * ADR 0055 reads the union change log but serves no entity rows, so every
+ * pull reads task rows only.
+ */
+const SERVED_ENTITY_KINDS: readonly string[] = [];
+
+function continuationPosition(continuation: SyncContinuation): OwnerChangePosition {
+  const revision = BigInt(continuation.revision);
+  return continuation.afterEntity
+    ? { revision, afterEntity: continuation.afterEntity }
+    : { revision, afterTaskId: continuation.afterTaskId };
+}
+
+/** The continuation that resumes a revision group after `change`. */
+function continuationAfter(change: OwnerChange): SyncContinuation {
+  return change.source === "task"
+    ? { revision: change.revision.toString(), afterTaskId: change.taskId }
+    : {
+        revision: change.revision.toString(),
+        afterTaskId: SYNC_CONTINUATION_ENTITY_TASK_ID,
+        afterEntity: { kind: change.entityKind, id: change.entityId }
+      };
 }
 
 function legacySortKey(positionKey: string): number {
@@ -1196,7 +1233,10 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           return resultFromReceipt(
             receipt,
             mutationId,
-            await loadActiveTask(transaction, ownerId, receipt.taskId)
+            // An entity receipt (ADR 0055) addresses no task.
+            receipt.entityKind === null
+              ? await loadActiveTask(transaction, ownerId, receipt.taskId)
+              : null
           );
         }
         // During a rollback, a newer client's mutation may become valid again
@@ -1345,18 +1385,7 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
               { recurrencePreviewToday }
             );
           const anchorAt = async (revision: bigint): Promise<string | null> => {
-            if (revision === 0n) return null;
-            const [change] = await transaction
-              .select({
-                revision: taskChanges.revision,
-                taskId: taskChanges.taskId,
-                changeKind: taskChanges.changeKind,
-                changedAt: taskChanges.changedAt
-              })
-              .from(taskChanges)
-              .where(and(eq(taskChanges.ownerId, ownerId), eq(taskChanges.revision, revision)))
-              .orderBy(asc(taskChanges.taskId))
-              .limit(1);
+            const change = await readOwnerRevisionAnchorChange(transaction, ownerId, revision);
             return change ? plannerSyncCursorAnchor(change) : null;
           };
 
@@ -1372,6 +1401,8 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
               snapshotRevision = continuationRevision! - PLANNER_SYNC_SNAPSHOT_CONTINUATION_OFFSET;
               afterTaskId = continuation.afterTaskId;
               if (
+                // A task snapshot pages tasks only; entity snapshots have their own paging.
+                continuation.afterEntity !== undefined ||
                 snapshotRevision === 0n ||
                 snapshotRevision > ownerHeadRevision ||
                 snapshotRevision < horizonRevision
@@ -1450,67 +1481,34 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           await admitCostlyPull?.();
 
           let groupRevision: bigint | null = null;
-          let afterTaskId: string | null = null;
-          if (continuation) {
-            groupRevision = BigInt(continuation.revision);
-            afterTaskId = continuation.afterTaskId;
+          const groupPosition = continuation ? continuationPosition(continuation) : null;
+          if (groupPosition) {
+            groupRevision = groupPosition.revision;
             if (groupRevision <= afterRevision || groupRevision > ownerHeadRevision) {
               throw new PlannerSyncCursorError();
             }
-            const [anchor] = await transaction
-              .select({ taskId: taskChanges.taskId })
-              .from(taskChanges)
-              .where(
-                and(
-                  eq(taskChanges.ownerId, ownerId),
-                  eq(taskChanges.revision, groupRevision),
-                  eq(taskChanges.taskId, afterTaskId)
-                )
-              )
-              .limit(1);
-            if (!anchor) throw new PlannerSyncCursorError();
+            // The continuation names the last change it served, task or entity.
+            if (!(await ownerChangeExists(transaction, ownerId, groupPosition))) {
+              throw new PlannerSyncCursorError();
+            }
           }
 
-          // A change that a later change of the same task supersedes is never
-          // served: the pull serves each task's current row, so it adds only an
-          // empty slot to the page. Skipping it in SQL keeps every page full.
-          const latestForTask = sql`not exists (
-            select 1
-            from ${taskChanges} later
-            where later.owner_id = ${ownerId}
-              and later.task_id = ${taskChanges.taskId}
-              and later.revision > ${taskChanges.revision}
-          )`;
-          const rows = continuation
-            ? await transaction
-                .select()
-                .from(taskChanges)
-                .where(
-                  and(
-                    eq(taskChanges.ownerId, ownerId),
-                    eq(taskChanges.revision, groupRevision!),
-                    gt(taskChanges.taskId, afterTaskId!),
-                    latestForTask
-                  )
-                )
-                .orderBy(asc(taskChanges.taskId))
-                .limit(PLANNER_SYNC_CHANGE_LIMIT + 1)
-            : await transaction
-                .select()
-                .from(taskChanges)
-                .where(
-                  and(
-                    eq(taskChanges.ownerId, ownerId),
-                    gt(taskChanges.revision, afterRevision),
-                    latestForTask
-                  )
-                )
-                .orderBy(asc(taskChanges.revision), asc(taskChanges.taskId))
-                .limit(PLANNER_SYNC_CHANGE_LIMIT + 1);
+          // A change that a later change of the same task or entity supersedes
+          // is never served: the pull serves each record's current row, so it
+          // adds only an empty slot to the page. Skipping it in SQL keeps every
+          // page full. The page reads both change logs in one statement.
+          const rows = await listOwnerChanges(transaction, {
+            ownerId,
+            afterRevision,
+            position: groupPosition,
+            entityKinds: SERVED_ENTITY_KINDS,
+            limit: PLANNER_SYNC_CHANGE_LIMIT + 1
+          });
 
           if (rows.length === 0) {
             // Every remaining change of a continued group was superseded since
-            // the previous page; the group is complete.
+            // the previous page, or was an entity change this client does not
+            // receive; the group is complete.
             const cursorRevision = groupRevision ?? ownerHeadRevision;
             return {
               changes: [],
@@ -1526,15 +1524,25 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           const pageRevision = page.at(-1)!.revision;
           const overflow = rows.at(PLANNER_SYNC_CHANGE_LIMIT);
           const groupHasMore = overflow?.revision === pageRevision;
-          const nextContinuation = groupHasMore
-            ? {
-                revision: pageRevision.toString(),
-                afterTaskId: page.at(-1)!.taskId
-              }
-            : null;
-          const pageCursor = groupHasMore ? afterRevision : pageRevision;
-          const latestByTask = new Map<string, StoredTaskChange>();
-          for (const change of page) latestByTask.set(change.taskId, change);
+          const nextContinuation = groupHasMore ? continuationAfter(page.at(-1)!) : null;
+          // A forward page without overflow served every change this client
+          // receives up to the head it read, so its cursor is that head even
+          // when the newest revisions hold only entity changes it does not
+          // receive. Rows committed after the head read can make the page
+          // revision higher; that is the cursor then.
+          const pageCursor = groupHasMore
+            ? afterRevision
+            : groupPosition === null && overflow === undefined && pageRevision < ownerHeadRevision
+              ? ownerHeadRevision
+              : pageRevision;
+          const latestByTask = new Map<string, StoredOwnerTaskChange>();
+          for (const change of page) {
+            if (change.source !== "task") {
+              // Release A serves no entity kinds, so the page cannot hold one.
+              throw new Error("This release does not serve entity changes.");
+            }
+            latestByTask.set(change.taskId, change);
+          }
 
           const upsertTaskIds = [...latestByTask.values()]
             .filter(({ changeKind }) => changeKind === "upsert")
@@ -1601,6 +1609,27 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
   };
 }
 
+/**
+ * The record a raw mutation addresses: `entityKind:entityId` for an
+ * entity-addressed mutation (ADR 0055), `task:<id>` for a task mutation.
+ * Later mutations of a record whose mutation was left unsettled wait for it.
+ */
+function mutationEntityKey(rawMutation: Record<string, unknown>): string | null {
+  if (typeof rawMutation.entityKind === "string" && typeof rawMutation.entityId === "string") {
+    return `${rawMutation.entityKind}:${rawMutation.entityId}`;
+  }
+  return typeof rawMutation.taskId === "string" ? `task:${rawMutation.taskId}` : null;
+}
+
+/** Entities a task mutation references besides its own task (ADR 0055). */
+function referencedEntityKeys(mutation: SyncMutation): string[] {
+  if (mutation.kind === "assign-list") {
+    return mutation.listId === null ? [] : [`list:${mutation.listId}`];
+  }
+  if (mutation.kind === "set-labels") return mutation.labels.map(({ id }) => `label:${id}`);
+  return [];
+}
+
 export async function syncPlanner(
   context: PlannerSyncContext,
   request: PlannerSyncRequestEnvelope,
@@ -1612,12 +1641,23 @@ export async function syncPlanner(
   // receipt, and so does each later mutation of the same task, keeping that
   // task's queue in order until a server that understands them answers.
   const clientIsNewer = (context.clientRevision ?? 1) > PLANNER_SYNC_CLIENT_REVISION;
-  const deferredTaskIds = new Set<string>();
+  // Keyed by `entityKind:entityId`, with `task:<id>` for tasks (ADR 0055).
+  const deferredEntityKeys = new Set<string>();
   for (const [mutationIndex, rawMutation] of request.mutations.entries()) {
-    const taskId = typeof rawMutation.taskId === "string" ? rawMutation.taskId : null;
-    if (taskId !== null && deferredTaskIds.has(taskId)) continue;
+    const entityKey = mutationEntityKey(rawMutation);
+    if (entityKey !== null && deferredEntityKeys.has(entityKey)) continue;
     // Each mutation is validated on its own so one poison item cannot block the batch.
     const parsed = syncMutationSchema.safeParse(rawMutation);
+    // A mutation that references an entity whose own mutation was left
+    // unsettled waits too, as does every later mutation of its record, so an
+    // assignment never reaches the server before the List or label it names.
+    if (
+      parsed.success &&
+      referencedEntityKeys(parsed.data).some((key) => deferredEntityKeys.has(key))
+    ) {
+      if (entityKey !== null) deferredEntityKeys.add(entityKey);
+      continue;
+    }
     try {
       const result = parsed.success
         ? await persistence.applyMutation({
@@ -1634,7 +1674,7 @@ export async function syncPlanner(
             deferWithoutReceipt: clientIsNewer
           });
       if (result === null) {
-        if (taskId !== null) deferredTaskIds.add(taskId);
+        if (entityKey !== null) deferredEntityKeys.add(entityKey);
         continue;
       }
       results.push(result);
@@ -1674,6 +1714,13 @@ export async function syncPlanner(
   }
 
   try {
+    if (
+      pull.continuation?.afterEntity !== undefined &&
+      (context.clientRevision ?? 1) < PLANNER_SYNC_ENTITY_CLIENT_REVISION
+    ) {
+      // Earlier browsers parse the continuation strictly and would refuse the page.
+      throw new Error("An entity continuation was addressed to a client that cannot parse it.");
+    }
     return {
       response: plannerSyncResponseSchema.parse({
         schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,

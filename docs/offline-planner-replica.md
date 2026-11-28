@@ -262,3 +262,40 @@ brief are in [docs/pwa.md](./pwa.md#local-first-durability-and-update-extension-
     would for an upgrade.
   - This stops two tabs from forcing each other into repeated full re-pulls. Tabs from before
     the probe ignore its message kinds.
+
+## Server change log across entity kinds (ADR 0055 Release A)
+
+Migration `0061` adds `owner_entity_changes` and the nullable
+`sync_mutation_receipts.entity_kind`. Release A reads both change logs as one
+owner history but serves and writes no entity change. The replica needs no
+change, and existing clients see no new response field or value.
+
+- **One revision sequence.** `allocateOwnerTaskRevision` (also exported as
+  `allocateOwnerRevision`) and `readOwnerTaskSyncPosition` take the greater of
+  the two logs' maximums in one statement, under the existing owner lock. The
+  contract test fails if any source reads the head from `task_changes` alone,
+  writes `owner_entity_changes` outside `recordOwnerEntityChanges` and the
+  retention job, or calls that recorder before Release B.
+- **Cursor anchor.** A revision with a task row keeps its anchor byte for byte,
+  so stored cursors stay valid. A revision with only entity rows is anchored to
+  its first entity row by kind in byte order and then ID, and the hash also
+  covers the kind.
+- **Pull order and paging.** `listOwnerChanges` reads one page in one
+  statement: revision, then the group's task rows by task ID, then its entity
+  rows by kind and ID, skipping superseded rows. Without entity kinds it is the
+  earlier `task_changes` statement. A forward page without overflow returns
+  the head it read as its cursor. A revision-2 browser therefore crosses
+  entity-only revisions in the same round trip and never sees an entity change.
+- **`afterEntity`.** A continuation inside a group's entity rows carries
+  `afterEntity: { kind, id }` and the nil UUID as `afterTaskId`. Servers accept
+  it from every client, so a rollback from Release B to A continues the group
+  and does not refuse the request. A server sends it only to revision 3 and
+  later, and `syncPlanner` refuses to address it to an older client. A
+  position that names no entity change at its revision resets the cursor.
+- **Rollback deferral.** When a newer client's mutation is left unsettled,
+  later mutations of the same record wait, keyed by `entityKind:entityId` or
+  `task:<id>`. So does any task mutation that references the record: an
+  `assign-list` to its List, or `set-labels` with its label.
+- **Retention.** The retention job prunes superseded entity rows below the same
+  horizon as task rows and keeps each entity's latest change, tombstones
+  included. The run summary reports `prunedEntityChanges`.

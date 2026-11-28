@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { alphaAccountAccess, type ApplicationAccessRecord } from "@uredan/application";
 import { instantForLocalDateMinutes, TASK_TITLE_MAX_LENGTH } from "@uredan/application";
 import { positionKeyFromLegacySortKey, type Task } from "@uredan/db";
@@ -692,6 +694,38 @@ describe("planner sync receipt hashing", () => {
     ).not.toBe(anchor);
     expect(plannerSyncCursorAnchor({ ...change, taskId: ownerId })).not.toBe(anchor);
   });
+
+  it("keeps every stored task anchor and gives an entity-only revision its own (ADR 0055)", () => {
+    const changedAt = new Date("2026-07-28T10:00:00.000Z");
+    const taskAnchor = plannerSyncCursorAnchor({
+      revision: 12n,
+      taskId,
+      changeKind: "upsert",
+      changedAt
+    });
+    // The task format predates entity changes; browsers store these anchors.
+    expect(taskAnchor).toBe(
+      createHash("sha256")
+        .update(`uredan-sync-cursor:v1:12:${taskId}:upsert:${changedAt.toISOString()}`)
+        .digest("hex")
+        .slice(0, 32)
+    );
+
+    const entity = {
+      revision: 12n,
+      entityKind: "list",
+      entityId: taskId,
+      changeKind: "upsert",
+      changedAt
+    };
+    const entityAnchor = plannerSyncCursorAnchor(entity);
+    expect(entityAnchor).toMatch(/^[a-f0-9]{32}$/);
+    // The same ID as a task, or as another kind, is another change.
+    expect(entityAnchor).not.toBe(taskAnchor);
+    expect(plannerSyncCursorAnchor({ ...entity, entityKind: "label" })).not.toBe(entityAnchor);
+    expect(plannerSyncCursorAnchor({ ...entity, changeKind: "delete" })).not.toBe(entityAnchor);
+    expect(plannerSyncCursorAnchor({ ...entity })).toBe(entityAnchor);
+  });
 });
 
 describe("planner sync with a client newer than the server", () => {
@@ -769,6 +803,165 @@ describe("planner sync with a client newer than the server", () => {
     expect(response.results).toEqual([
       { mutationId: otherTask.mutationId, status: "applied", revision: "9" }
     ]);
+  });
+
+  it("holds back a newer client's assignments to a List or label whose create waits", async () => {
+    const { applyMutation, settleInvalidMutation, persistence } = persistenceFor({
+      deferInvalid: true
+    });
+    const listId = "99999999-9999-4999-8999-999999999991";
+    const labelId = "99999999-9999-4999-8999-999999999992";
+    const otherListId = "99999999-9999-4999-8999-999999999993";
+    const entityBase = {
+      schemaVersion: 1,
+      clientId: "33333333-3333-4333-8333-333333333333",
+      baseRevision: null
+    };
+    // A revision-3 entity create this release cannot read, and a later edit of it.
+    const listCreate = {
+      ...entityBase,
+      mutationId: "a0000000-0000-4000-8000-000000000001",
+      clientSequence: "1",
+      entityKind: "list",
+      entityId: listId,
+      kind: "list-create",
+      values: { name: "Errands" }
+    };
+    const listRename = {
+      ...entityBase,
+      mutationId: "a0000000-0000-4000-8000-000000000002",
+      clientSequence: "2",
+      entityKind: "list",
+      entityId: listId,
+      baseRevision: "4",
+      kind: "list-update",
+      values: { name: "Weekend errands" },
+      expected: { name: "Errands" }
+    };
+    const labelCreate = {
+      ...entityBase,
+      mutationId: "a0000000-0000-4000-8000-000000000003",
+      clientSequence: "3",
+      entityKind: "label",
+      entityId: labelId,
+      kind: "label-create",
+      values: { name: "Calls" }
+    };
+    const taskBase = {
+      schemaVersion: 1,
+      clientId: "33333333-3333-4333-8333-333333333333",
+      taskId,
+      baseRevision: "4"
+    };
+    const assignWaitingList = {
+      ...taskBase,
+      mutationId: "a0000000-0000-4000-8000-000000000004",
+      clientSequence: "4",
+      kind: "assign-list",
+      listId,
+      previousListId: null,
+      expectedListVersion: 1
+    };
+    // Later changes of that task wait too, to keep its order.
+    const sameTaskLater = {
+      ...mutation("a0000000-0000-4000-8000-000000000005", "After assignment", "5")
+    };
+    const labelOtherTask = {
+      ...taskBase,
+      taskId: otherTaskId,
+      mutationId: "a0000000-0000-4000-8000-000000000006",
+      clientSequence: "6",
+      kind: "set-labels",
+      labels: [{ id: labelId, name: "Calls" }],
+      previousLabelIds: []
+    };
+    const independent = {
+      ...taskBase,
+      taskId: "77777777-7777-4777-8777-777777777777",
+      mutationId: "a0000000-0000-4000-8000-000000000007",
+      clientSequence: "7",
+      kind: "assign-list",
+      listId: otherListId,
+      previousListId: null,
+      expectedListVersion: 2
+    };
+
+    const { response } = await syncPlanner(
+      {
+        ownerId,
+        entitlement: { state: "active", canWrite: true, writeEndsAt: null },
+        now,
+        localToday: "2026-07-28",
+        clientRevision: 3
+      },
+      {
+        schemaVersion: 1,
+        scopeToken,
+        cursor: "8",
+        continuation: null,
+        mutations: [
+          listCreate,
+          listRename,
+          labelCreate,
+          assignWaitingList,
+          sameTaskLater,
+          labelOtherTask,
+          independent
+        ]
+      },
+      persistence
+    );
+
+    // Only the first mutation of each waiting entity is offered; its later edit waits unseen.
+    expect(settleInvalidMutation.mock.calls.map(([input]) => input.rawMutation.mutationId)).toEqual(
+      [listCreate.mutationId, labelCreate.mutationId]
+    );
+    expect(applyMutation.mock.calls.map(([input]) => input.mutation.mutationId)).toEqual([
+      independent.mutationId
+    ]);
+    expect(response.results).toEqual([
+      { mutationId: independent.mutationId, status: "applied", revision: "9" }
+    ]);
+  });
+
+  it("refuses to send an entity continuation to a client that parses continuations strictly", async () => {
+    const { persistence } = persistenceFor({ deferInvalid: false });
+    vi.mocked(persistence.pullChanges).mockResolvedValue({
+      changes: [],
+      cursor: "8",
+      continuation: {
+        revision: "9",
+        afterTaskId: "00000000-0000-0000-0000-000000000000",
+        afterEntity: { kind: "list", id: taskId }
+      },
+      hasMore: true
+    });
+    const request = {
+      schemaVersion: 1 as const,
+      scopeToken,
+      cursor: "8",
+      continuation: null,
+      mutations: []
+    };
+    const context = {
+      ownerId,
+      entitlement: { state: "active" as const, canWrite: true, writeEndsAt: null },
+      now,
+      localToday: "2026-07-28"
+    };
+
+    await expect(
+      syncPlanner({ ...context, clientRevision: 2 }, request, persistence)
+    ).rejects.toMatchObject({
+      name: "PlannerSyncExecutionError",
+      phase: "response"
+    });
+    const { response } = await syncPlanner({ ...context, clientRevision: 3 }, request, persistence);
+    expect(response.continuation).toEqual({
+      revision: "9",
+      afterTaskId: "00000000-0000-0000-0000-000000000000",
+      afterEntity: { kind: "list", id: taskId }
+    });
   });
 
   it("still settles an invalid mutation permanently for a client at or below the server", async () => {

@@ -128,6 +128,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         syncMutationReceipts: string | null;
         taskChecklistItems: string | null;
         taskChanges: string | null;
+        ownerEntityChanges: string | null;
         taskDue: string | null;
         taskImportBatches: string | null;
         taskLabels: string | null;
@@ -175,6 +176,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            to_regclass('public.tasks')::text as "tasks",
            to_regclass('public.sync_mutation_receipts')::text as "syncMutationReceipts",
            to_regclass('public.task_changes')::text as "taskChanges",
+           to_regclass('public.owner_entity_changes')::text as "ownerEntityChanges",
            to_regclass('public.task_lists')::text as "taskLists",
            to_regclass('public.task_organization')::text as "taskOrganization",
            to_regclass('public.task_due')::text as "taskDue",
@@ -226,6 +228,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
         !tables.tasks ||
         !tables.syncMutationReceipts ||
         !tables.taskChanges ||
+        !tables.ownerEntityChanges ||
         !tables.taskLists ||
         !tables.taskOrganization ||
         !tables.taskDue ||
@@ -315,6 +318,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            sync_client_receipt_horizons,
            task_sync_retention,
            task_changes,
+           owner_entity_changes,
            task_import_batches,
            task_saved_views,
            task_label_assignments,

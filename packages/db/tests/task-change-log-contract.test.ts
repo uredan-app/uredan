@@ -16,6 +16,13 @@ import { describe, expect, it } from "vitest";
  * Legacy reconciliation is not a change-log writer here. The 2026-11-08
  * amendment retired it from per-request paths, so a writer that relied on it
  * to record its own write would now leave replicas behind.
+ *
+ * ADR 0055 adds `owner_entity_changes` under the same owner revision
+ * sequence. The entity rules below guard Release A: every head and allocation
+ * reads both logs, only the sync helpers write the entity log, and no writer
+ * records an entity change yet, so a rollback to a build that allocates from
+ * `task_changes` alone cannot reuse a revision. Release B replaces the last
+ * rule with "every catalog, preference, and Trash writer records a change".
  */
 const repositoryRoot = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -164,6 +171,43 @@ function scannedFiles(): { file: string; source: string }[] {
   );
 }
 
+/** Writes to the entity log: Drizzle on `ownerEntityChanges`, or raw SQL on `owner_entity_changes`. */
+const ENTITY_LOG_WRITE = [
+  /\.(?:update|insert|delete)\(\s*(?:schema\.)?ownerEntityChanges\s*\)/,
+  /\b(?:update|insert\s+into|delete\s+from)\s+\$\{\s*(?:schema\.)?ownerEntityChanges\s*\}/i,
+  /\b(?:update|insert\s+into|delete\s+from)\s+(?:"?public"?\.)?"?owner_entity_changes"?(?=[\s(`;]|$)/i
+];
+/** The only sources that may write the entity log, each with its reason. */
+const ENTITY_LOG_WRITERS: Record<string, { count: number; reason: string }> = {
+  "packages/db/src/task-sync.ts": {
+    count: 1,
+    reason: "recordOwnerEntityChanges is the one recorder, validating each entity kind."
+  },
+  "packages/db/src/repositories/task-sync-retention.ts": {
+    count: 1,
+    reason: "the retention job deletes superseded entity changes below the horizon."
+  }
+};
+/**
+ * A head or next revision computed from `task_changes` alone would reuse an
+ * entity revision. `max()` over the task log, or its newest row without a task
+ * filter, is the head read that `ownerHeadRevisionSql` in task-sync.ts owns.
+ */
+const TASK_LOG_HEAD_READ = [
+  /\bmax\(\s*(?:\$\{\s*)?(?:taskChanges\.revision|"?task_changes"?\."?revision"?)/i,
+  /\bmax\(\s*"?revision"?\s*\)\s*(?:::\w+\s*)?from\s+"?task_changes"?/i
+];
+const NEWEST_TASK_LOG_ROW = /\.orderBy\(\s*desc\(\s*taskChanges\.revision\s*\)\s*\)/;
+
+function codeLines(source: string): { line: string; index: number }[] {
+  return source.split("\n").flatMap((line, index) => {
+    const code = line.trimStart();
+    return code.startsWith("//") || code.startsWith("*") || code.startsWith("/*")
+      ? []
+      : [{ line, index }];
+  });
+}
+
 describe("task change-log contract", () => {
   it("records a task change wherever any workspace source writes tasks or Trash", () => {
     const scanned = scannedFiles();
@@ -207,6 +251,84 @@ describe("task change-log contract", () => {
     // snapshot (cursor null), never per mutation or poll. task-sync.ts
     // declares it generically, so its declaration is not a call here.
     expect(callers).toEqual(["apps/app/src/lib/planner-sync-server.ts"]);
+  });
+
+  it("writes the entity log only through its recorder and the retention job", () => {
+    const writes = scannedFiles().flatMap(({ file, source }) =>
+      codeLines(source)
+        .filter(({ line }) => ENTITY_LOG_WRITE.some((pattern) => pattern.test(line)))
+        .map(({ index }) => ({ file, line: index + 1 }))
+    );
+    const counts = Object.fromEntries(
+      Object.keys(ENTITY_LOG_WRITERS).map((file) => [
+        file,
+        writes.filter((write) => write.file === file).length
+      ])
+    );
+    expect(writes.filter(({ file }) => !ENTITY_LOG_WRITERS[file])).toEqual([]);
+    expect(counts).toEqual(
+      Object.fromEntries(
+        Object.entries(ENTITY_LOG_WRITERS).map(([file, { count }]) => [file, count])
+      )
+    );
+  });
+
+  it("records no entity change before Release B (ADR 0055 rollout)", () => {
+    const callers = scannedFiles()
+      .filter(({ source }) =>
+        codeLines(source).some(({ line }) => /\brecordOwnerEntityChanges\(/.test(line))
+      )
+      .map(({ file }) => file);
+
+    // task-sync.ts declares the recorder (a generic declaration is not a
+    // call here); no source calls it yet, task-sync.ts included.
+    expect(callers).toEqual([]);
+  });
+
+  it("reads the owner head from both change logs everywhere", () => {
+    const offenders = scannedFiles().flatMap(({ file, source }) => {
+      if (file === "packages/db/src/task-sync.ts") return [];
+      const lines = source.split("\n");
+      return codeLines(source).flatMap(({ line, index }) => {
+        if (TASK_LOG_HEAD_READ.some((pattern) => pattern.test(line))) {
+          return [{ file, line: index + 1 }];
+        }
+        if (!NEWEST_TASK_LOG_ROW.test(line)) return [];
+        // The newest change of one task is a per-task read, not the head.
+        const scope = enclosingFunction(lines, index);
+        const body = scope ? lines.slice(scope.start, scope.end + 1).join("\n") : "";
+        return /\btaskChanges\.taskId\b/.test(body) ? [] : [{ file, line: index + 1 }];
+      });
+    });
+    expect(offenders).toEqual([]);
+  });
+
+  it("finds head reads and entity-log writes in every form", () => {
+    const heads = [
+      "const head = sql`select max(${taskChanges.revision}) from ${taskChanges}`;",
+      "await client.query('select max(revision)::text from task_changes where owner_id = $1');",
+      "await database.select().from(taskChanges).orderBy(desc(taskChanges.revision)).limit(1);"
+    ];
+    expect(heads.map((line) => TASK_LOG_HEAD_READ.some((pattern) => pattern.test(line)))).toEqual([
+      true,
+      true,
+      false
+    ]);
+    expect(NEWEST_TASK_LOG_ROW.test(heads[2]!)).toBe(true);
+    const writes = [
+      "await database.insert(ownerEntityChanges).values([]);",
+      "await database.delete(schema.ownerEntityChanges);",
+      "await database.execute(sql`delete from ${ownerEntityChanges} where true`);",
+      "await database.execute(sql`insert into public.owner_entity_changes (owner_id) values (1)`);",
+      "const rows = await database.select().from(ownerEntityChanges);"
+    ];
+    expect(writes.map((line) => ENTITY_LOG_WRITE.some((pattern) => pattern.test(line)))).toEqual([
+      true,
+      true,
+      true,
+      true,
+      false
+    ]);
   });
 
   it("finds Trash, qualified, aliased and raw SQL writes", () => {
