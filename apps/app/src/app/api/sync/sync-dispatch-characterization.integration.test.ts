@@ -42,7 +42,9 @@ const names: Record<string, string> = {
   "c0000000-0000-4000-8000-000000000003": "<task-3>",
   "c0000000-0000-4000-8000-000000000004": "<task-4>",
   "c0000000-0000-4000-8000-000000000009": "<task-unknown>",
-  "d0000000-0000-4000-8000-000000000001": "<label-1>"
+  "d0000000-0000-4000-8000-000000000001": "<label-1>",
+  "d0000000-0000-4000-8000-000000000009": "<label-unknown>",
+  "f0000000-0000-4000-8000-000000000009": "<list-missing>"
 };
 const [task1, task2, task3, task4, unknownTask, label1] = [
   "c0000000-0000-4000-8000-000000000001",
@@ -51,6 +53,10 @@ const [task1, task2, task3, task4, unknownTask, label1] = [
   "c0000000-0000-4000-8000-000000000004",
   "c0000000-0000-4000-8000-000000000009",
   "d0000000-0000-4000-8000-000000000001"
+];
+const [unknownLabel, missingList] = [
+  "d0000000-0000-4000-8000-000000000009",
+  "f0000000-0000-4000-8000-000000000009"
 ];
 
 let harness: PostgresTestHarness;
@@ -368,6 +374,156 @@ describePostgres("sync mutation dispatch characterization", () => {
         first: first.body,
         second: second.body,
         snapshot: snapshot.body,
+        receipts,
+        changeLog
+      })
+    ).toMatchSnapshot();
+  });
+
+  it("maps canonical application errors to outcomes exactly as before", async () => {
+    const list = await createTaskListRepository(harness.database).create(ownerId, {
+      name: "First List"
+    });
+    names[list.id] = "<list-1>";
+
+    const first = await sync(null, null, [
+      mutation("create", task1, createFields(task1, "Planned task")),
+      mutation(
+        "create",
+        task2,
+        createFields(task2, "Backlog task", {
+          plannedDate: null,
+          backlogWeekStart: "2026-11-23",
+          positionKey: positionKeyFromLegacySortKey(2048)
+        })
+      ),
+      // The canonical create accepts a Timeline that runs past midnight.
+      mutation(
+        "create",
+        task3,
+        createFields(task3, "Late task", {
+          plannedStartMinutes: 1410,
+          plannedMinutes: 60,
+          positionKey: positionKeyFromLegacySortKey(3072)
+        })
+      ),
+      // assign-list: a stale List version, then into the List and back.
+      mutation("assign-list", task1, {
+        listId: list.id,
+        previousListId: null,
+        expectedListVersion: list.version + 1
+      }),
+      mutation("assign-list", task1, {
+        listId: list.id,
+        previousListId: null,
+        expectedListVersion: list.version
+      }),
+      mutation("assign-list", task1, { listId: null, previousListId: list.id }),
+      // patch: set a due date, then clear it.
+      mutation("patch", task1, {
+        values: { dueDate: "2026-12-05", dueTime: "10:00" },
+        expected: { dueDate: null, dueTime: null }
+      }),
+      mutation("patch", task1, {
+        values: { dueDate: null, dueTime: null },
+        expected: { dueDate: "2026-12-05", dueTime: "10:00" }
+      }),
+      // patch: a Timeline start on a weekly backlog task.
+      mutation("patch", task2, {
+        values: { plannedStartMinutes: 600 },
+        expected: { plannedStartMinutes: null }
+      }),
+      // place: clear the placement of a planned task.
+      mutation("place", task1, {
+        plannedDate: null,
+        backlogWeekStart: null,
+        positionKey: positionKeyFromLegacySortKey(4096),
+        previousPlannedDate: "2026-11-28",
+        previousBacklogWeekStart: null,
+        previousPositionKey: positionKeyFromLegacySortKey(1024),
+        beforeId: null,
+        afterId: null
+      }),
+      mutation("set-completion", task2, { completed: true })
+    ]);
+
+    const completedBacklog = first.body.changes.find(
+      (change) => (change.task as { id?: string } | undefined)?.id === task2
+    );
+    expect(completedBacklog).toBeDefined();
+    const completedAt = (completedBacklog!.task as { completedAt: string }).completedAt;
+    // correct-completed-timeline: only a completed task on a planned day can be corrected.
+    const second = await sync(first.body.cursor, first.anchor, [
+      mutation("correct-completed-timeline", task2, {
+        plannedStartMinutes: 600,
+        plannedMinutes: 30,
+        completedAt,
+        previousPlannedStartMinutes: null,
+        previousPlannedMinutes: null,
+        previousCompletedAt: completedAt
+      })
+    ]);
+
+    // A reference to a List or label that does not exist: the repository's
+    // TaskListNotFoundError or AdvancedEntityNotFoundError is not an
+    // ApplicationError, so the handler rethrows it and the whole request fails
+    // with no receipt. ADR 0055 asks for a `deleted` conflict instead; that is
+    // a behavior change for a later step. Each runs as its own request.
+    const isolated = async (single: unknown) => {
+      const response = await POST(
+        new Request(`${applicationOrigin}/api/sync`, {
+          method: "POST",
+          headers: headers(second.anchor),
+          body: JSON.stringify({
+            schemaVersion: 1,
+            scopeToken,
+            cursor: second.body.cursor,
+            continuation: null,
+            mutations: [single]
+          })
+        })
+      );
+      return { status: response.status, body: await response.json() };
+    };
+    const missingReferences = {
+      list: await isolated(
+        mutation("assign-list", task1, {
+          listId: missingList,
+          previousListId: null,
+          expectedListVersion: 1
+        })
+      ),
+      label: await isolated(
+        mutation("set-labels", task1, {
+          labels: [{ id: unknownLabel, name: "Unknown" }],
+          previousLabelIds: []
+        })
+      )
+    };
+
+    const receipts = await harness.queryRows(
+      `select client_sequence::int as "clientSequence", task_id::text as "taskId",
+              mutation_kind as "mutationKind", protocol_mutation_kind as "protocolMutationKind",
+              status, reason, conflict_fields as "conflictFields",
+              applied_revision::text as "appliedRevision", entity_kind as "entityKind"
+       from sync_mutation_receipts
+       where owner_id = $1
+       order by client_sequence`,
+      [ownerId]
+    );
+    const changeLog = await harness.queryRows(
+      `select revision::int as revision, task_id::text as "taskId", change_kind as "changeKind"
+       from task_changes
+       where owner_id = $1
+       order by revision, task_id`,
+      [ownerId]
+    );
+
+    expect(
+      normalize({
+        first: first.body,
+        second: second.body,
+        missingReferences,
         receipts,
         changeLog
       })

@@ -49,6 +49,33 @@ describe("sync mutation handler registry", () => {
   });
 });
 
+describe("sync mutation dispatch targets", () => {
+  it("pins each kind's target and its missing-task handling", () => {
+    expect(
+      Object.fromEntries(
+        SYNC_MUTATION_KINDS.map((kind) => {
+          const handler = SYNC_MUTATION_HANDLERS[kind];
+          return [
+            kind,
+            handler.target === "active-task" && handler.whenMissing
+              ? `${handler.target}, settles a missing task`
+              : handler.target
+          ];
+        })
+      )
+    ).toEqual({
+      create: "new-task",
+      patch: "active-task",
+      "set-completion": "active-task",
+      "correct-completed-timeline": "active-task",
+      place: "active-task",
+      "assign-list": "active-task",
+      "set-labels": "active-task",
+      delete: "active-task, settles a missing task"
+    });
+  });
+});
+
 describe("sync mutation dispatch", () => {
   function contextFor(input: { task: Task | null; latestChange: TaskChange | null }) {
     const storeResult = vi.fn<TaskMutationContext["storeResult"]>(async (result) => result);
