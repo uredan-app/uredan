@@ -265,6 +265,8 @@ export type ReplicaTransactionTables = {
   readonly outbox: Table<ReplicaOutboxRecord, [string, string]>;
   readonly meta: Table<ReplicaMetaRecord, string>;
   readonly conflicts: Table<PlannerReplicaConflict, [string, string]>;
+  readonly calendarEventRanges: Table<ReplicaCalendarEventRangeRecord, [string, string, string]>;
+  readonly attachmentThumbnails: Table<ReplicaAttachmentThumbnailRecord, [string, string]>;
 };
 
 export function transactionTables(transaction: Transaction): ReplicaTransactionTables {
@@ -280,6 +282,18 @@ export function transactionTables(transaction: Transaction): ReplicaTransactionT
     },
     get conflicts() {
       return transaction.table("conflicts") as Table<PlannerReplicaConflict, [string, string]>;
+    },
+    get calendarEventRanges() {
+      return transaction.table("calendarEventRanges") as Table<
+        ReplicaCalendarEventRangeRecord,
+        [string, string, string]
+      >;
+    },
+    get attachmentThumbnails() {
+      return transaction.table("attachmentThumbnails") as Table<
+        ReplicaAttachmentThumbnailRecord,
+        [string, string]
+      >;
     }
   };
 }

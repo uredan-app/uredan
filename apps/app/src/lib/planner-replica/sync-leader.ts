@@ -133,6 +133,8 @@ export class PlannerReplicaSyncLeadership {
   private readonly pending = new Map<string, PendingForward>();
   private started: Promise<void> | null = null;
   private unresponsiveUntil = Number.NEGATIVE_INFINITY;
+  /** Whether this tab, as leader, last told followers it was syncing. */
+  private reportedSyncing = false;
   private readonly lifecycle: Pick<EventTarget, "addEventListener" | "removeEventListener"> | null =
     typeof document !== "undefined" ? document : null;
 
@@ -207,6 +209,8 @@ export class PlannerReplicaSyncLeadership {
   private releaseLeadership() {
     const request = this.lockRequest;
     if (!request) return;
+    // Followers show the leader's sync; never leave them showing one this tab will not finish.
+    if (this.leader && this.reportedSyncing) this.reportSyncing(false);
     this.lockRequest = null;
     request.controller.abort();
     request.release?.();
@@ -251,6 +255,7 @@ export class PlannerReplicaSyncLeadership {
   /** The leader reports its sync activity so followers can show it. */
   reportSyncing(syncing: boolean, result?: SyncLeaderSyncResult) {
     if (!this.leader || !this.session) return;
+    this.reportedSyncing = syncing;
     this.host.post({
       kind: "sync-state",
       requestSync: false,
@@ -290,8 +295,10 @@ export class PlannerReplicaSyncLeadership {
     if (forward.ackTimer) clearTimeout(forward.ackTimer);
     forward.ackTimer = setTimeout(() => {
       if (forward.acknowledgedBy !== null) return;
-      // The leader may be frozen or gone; stop waiting on it until it is heard from.
+      // The leader may be frozen or gone; stop waiting on it until it is heard from, and stop
+      // showing a sync it may never finish.
       this.unresponsiveUntil = Date.now() + SYNC_LEADER_UNRESPONSIVE_MS;
+      this.host.remoteSyncChanged(false);
       this.finish(forward, null);
     }, SYNC_LEADER_ACK_TIMEOUT_MS);
     this.host.post({
@@ -319,6 +326,9 @@ export class PlannerReplicaSyncLeadership {
       case "sync-leader": {
         const changed = this.knownLeader !== value.tabId;
         this.knownLeader = value.tabId;
+        // The previous leader is gone, and with it any sync it was showing; the new one reports
+        // its own.
+        if (changed) this.host.remoteSyncChanged(false);
         // A new leader never saw requests sent to the old one; send them again.
         if (changed) {
           for (const forward of this.pending.values()) {

@@ -13,6 +13,7 @@ import {
   positionKeyFromLegacySortKey,
   response,
   spyOnTableMethod,
+  stubTableMethod,
   syncTasksToPlannerTasks,
   task,
   vi,
@@ -22,6 +23,8 @@ import {
 } from "./planner-replica-test-support";
 import {
   installTabCoordination,
+  networkSessionVerification,
+  TestBroadcastChannel,
   resetTabCoordination,
   TestLockManager
 } from "./planner-replica-tab-test-support";
@@ -154,7 +157,8 @@ async function openLive(databaseName: string, factory: IDBFactory, initialTasks 
       IDBKeyRange,
       initialTasks,
       cursor: "10",
-      online: () => false
+      online: () => false,
+      sessionVerificationFetch: networkSessionVerification("owner-one")
     }),
     syncLeadership: false
   });
@@ -332,6 +336,135 @@ describe("projection consistency", () => {
   });
 });
 
+describe("writes that another tab raced", () => {
+  it("gives two tabs creating at the top of the same day distinct positions", async () => {
+    installTabCoordination(new TestLockManager());
+    const factory = new IDBFactory();
+    const databaseName = `incremental-race-${crypto.randomUUID()}`;
+    const first = await openLive(databaseName, factory);
+    const second = await openLive(databaseName, factory);
+
+    await Promise.all([
+      first.create({ id: id(50), title: "A", plannedDate: DAY, backlogWeekStart: null }),
+      second.create({ id: id(51), title: "B", plannedDate: DAY, backlogWeekStart: null })
+    ]);
+    await vi.waitFor(() => expect(first.getTask(id(51))).toBeDefined());
+
+    const day = first.getSnapshot().syncTasks.filter((row) => row.plannedDate === DAY);
+    expect(new Set(day.map(({ positionKey }) => positionKey)).size).toBe(day.length);
+    // The second write read the first one's row, so it holds the day in full afterwards.
+    expect(
+      second.getGroupTasks({ plannedDate: DAY, backlogWeekStart: null }).map(({ id }) => id)
+    ).toEqual(
+      first.getGroupTasks({ plannedDate: DAY, backlogWeekStart: null }).map(({ id }) => id)
+    );
+    first.close();
+    second.close();
+  });
+
+  it("places next to a task another tab created before its message arrived", async () => {
+    installTabCoordination(new TestLockManager());
+    TestBroadcastChannel.synchronous = false;
+    const factory = new IDBFactory();
+    const databaseName = `incremental-race-place-${crypto.randomUUID()}`;
+    const writer = await openLive(databaseName, factory);
+    const placer = await openLive(databaseName, factory);
+    // The placer never hears about this create.
+    (placer as unknown as { channel: TestBroadcastChannel }).channel.listeners.clear();
+    await writer.create({
+      id: id(60),
+      title: "Created elsewhere",
+      plannedDate: NEXT_DAY,
+      backlogWeekStart: null
+    });
+
+    await placer.place(id(1), { plannedDate: NEXT_DAY, backlogWeekStart: null, index: 0 });
+
+    const placed = placer
+      .getSnapshot()
+      .queuedChanges.find(({ mutation }) => mutation.kind === "place")?.mutation;
+    expect(placed).toMatchObject({ kind: "place", afterId: null, beforeId: id(60) });
+    expect(
+      placer.getGroupTasks({ plannedDate: NEXT_DAY, backlogWeekStart: null }).map(({ id }) => id)
+    ).toEqual([id(1), id(60), id(3)]);
+    writer.close();
+    placer.close();
+  });
+
+  it("rereads every row on visibility regain after missing a change message", async () => {
+    installTabCoordination(new TestLockManager());
+    const page = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    vi.stubGlobal("document", page);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const factory = new IDBFactory();
+      const databaseName = `incremental-missed-${crypto.randomUUID()}`;
+      const writer = await openLive(databaseName, factory);
+      const reader = await openLive(databaseName, factory);
+      (reader as unknown as { channel: TestBroadcastChannel }).channel.listeners.clear();
+      await writer.patch(id(2), { title: "Missed by the other tab" });
+      expect(reader.getTask(id(2))?.title).toBe("Task 2");
+
+      // Within a minute of the last full reload nothing is reread.
+      page.dispatchEvent(new Event("visibilitychange"));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(reader.getTask(id(2))?.title).toBe("Task 2");
+
+      vi.setSystemTime(Date.now() + 61_000);
+      page.dispatchEvent(new Event("visibilitychange"));
+      await vi.waitFor(() => expect(reader.getTask(id(2))?.title).toBe("Missed by the other tab"));
+      writer.close();
+      reader.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stays uninitialized when its first load fails, then loads every row before writing", async () => {
+    installTabCoordination(new TestLockManager());
+    const replica = createPlannerReplica({
+      ...options(`incremental-init-failure-${crypto.randomUUID()}`, {
+        indexedDB: new IDBFactory(),
+        IDBKeyRange,
+        initialTasks: seed(),
+        cursor: "10",
+        online: () => false,
+        sessionVerificationFetch: networkSessionVerification("owner-one")
+      }),
+      syncLeadership: false
+    });
+    const database = (replica as unknown as { db: object }).db;
+    let failures = 1;
+    const restore = stubTableMethod(
+      database,
+      "tasks",
+      "where",
+      function (this: { where: unknown }, ...args: unknown[]) {
+        if (failures > 0) {
+          failures -= 1;
+          throw Object.assign(new Error("Read failed"), { name: "UnknownError" });
+        }
+        return (
+          Object.getPrototypeOf(Object.getPrototypeOf(this)) as {
+            where(...whereArgs: unknown[]): unknown;
+          }
+        ).where.apply(this, args);
+      }
+    );
+    try {
+      await expect(replica.initialize()).rejects.toThrow();
+      expect(replica.getSnapshot().initialized).toBe(false);
+
+      await replica.patch(id(1), { title: "After recovery" });
+      expect(replica.getSnapshot().tasks).toHaveLength(seed().length);
+      expect(replica.getTask(id(1))?.title).toBe("After recovery");
+    } finally {
+      restore();
+      replica.close();
+    }
+  });
+});
+
 describe("atomic multi-mutation replica write (Wave 2)", () => {
   it("commits many outbox records in one transaction, or none of them", async () => {
     const lockManager = installTabCoordination(new TestLockManager());
@@ -363,7 +496,9 @@ describe("atomic multi-mutation replica write (Wave 2)", () => {
     expect(result).toBe(id(20));
     expect(tasks.get(id(20))).toMatchObject({ listId: id(90), labelIds: [id(91)] });
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(messages).toEqual([{ kind: "changed", requestSync: true, taskIds: [id(20)] }]);
+    await vi.waitFor(() =>
+      expect(messages).toEqual([{ kind: "changed", requestSync: true, taskIds: [id(20)] }])
+    );
     const queued = replica.getSnapshot().queuedChanges.filter(({ taskId }) => taskId === id(20));
     expect(queued.map(({ mutation }) => mutation.kind)).toEqual([
       "create",
@@ -514,6 +649,41 @@ describe("canonical online results in the replica (LF-37)", () => {
     // An older result, or a page read before the canonical write, does not undo it.
     await replica.applyCanonicalTasks([canonical({ version: 4, title: "Stale" })]);
     expect(replica.getTask(id(2))?.version).toBe(5);
+    replica.close();
+  });
+
+  it("merges canonical values onto the server row, never onto queued local edits", async () => {
+    installTabCoordination(new TestLockManager());
+    const replica = await openLive(`canonical-values-${crypto.randomUUID()}`, new IDBFactory());
+    await replica.patch(id(2), { title: "Unsynced rename" });
+
+    // A result with no newer version is not server state worth storing.
+    await replica.applyCanonicalTaskValues(id(2), { version: 1, reminder: null });
+    await replica.applyCanonicalTaskValues(id(2), {
+      version: 2,
+      recurrenceStatus: "active"
+    });
+
+    const database = (
+      replica as unknown as {
+        db: {
+          tasks: { get(key: [string, string]): Promise<{ serverTask: SyncTask; task: SyncTask }> };
+        };
+      }
+    ).db;
+    const row = await database.tasks.get(["owner-one", id(2)]);
+    expect(row.serverTask).toMatchObject({
+      title: "Task 2",
+      version: 2,
+      recurrenceStatus: "active"
+    });
+    expect(row.task).toMatchObject({ title: "Unsynced rename", recurrenceStatus: "active" });
+    expect(replica.getSnapshot().pendingCount).toBe(1);
+
+    // An equal version from a later response does not overwrite what is stored.
+    const [planned] = syncTasksToPlannerTasks([dayTask(2, { version: 2, title: "Equal version" })]);
+    await replica.applyCanonicalTasks([planned!]);
+    expect((await database.tasks.get(["owner-one", id(2)])).serverTask.title).toBe("Task 2");
     replica.close();
   });
 

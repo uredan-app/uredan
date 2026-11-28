@@ -242,17 +242,23 @@ Tests are split by the responsibility they protect and share deterministic fixtu
   warnings, and persistent-storage requests with rounded estimates.
 - `planner-replica-incremental.test.ts`: projection equivalence with `syncTasksToPlannerTasks`,
   object and group identity, checklist parents, keyed peer reloads (and the full reload an older
-  tab's message needs), rebase writing only changed rows, both atomic-write shapes, and canonical
-  write-through with its version guard.
+  tab's message needs), rebase writing only changed rows, consistency after concurrent commands,
+  two tabs creating in the same day, placing next to another tab's unseen create, healing a
+  missed message on visibility regain, a failed first load, both atomic-write shapes, and
+  canonical write-through and value merges with their version guards.
 - `planner-replica-leader.test.ts`: election, forwarding through the leader, failure reporting,
-  failover with a resent request, `versionchange` resignation, the acknowledgement fallback,
-  interval coalescing, relayed sync details, and forced-offline shells.
+  failover with a resent request and the phase afterwards, taking over from a leader closed
+  mid-sync, an edit committed after the leader's last outbox read, an edit arriving during an
+  interval tick, `versionchange` resignation, the acknowledgement fallback, frozen leaders,
+  interval coalescing, relayed sync details, and forced-offline shells. Its channel delivers each
+  message in a later task, as a browser does.
 - `planner-replica-tab-registry.test.ts`: sharing, separation by key, grace-period release,
   unmounted renders, purged and closed replicas, and bootstrap adoption.
 - `planner-replica-perf.bench.test.ts`: the opt-in 5,000-task benchmark below
   (`UREDAN_REPLICA_BENCH=1`).
 - `e2e/planner/sync-leader-tabs.spec.ts`: three live-mode Planner tabs in Chromium, one sync
-  request per edit, and failover after the leader closes.
+  request per edit, failover after the leader closes, and a tab that takes over from a leader
+  closed mid-sync showing its own sync state.
 
 The #284 extraction was a code-only refactor. Existing journeys and their loading, offline,
 error, read-only, keyboard, touch, focus, and responsive behavior had zero intended delta, so the
@@ -320,8 +326,14 @@ implemented with today's fixed 30-second cadence.
   task object (plus the tasks whose group index shifted), not all of them. `getGroupTasks`,
   `getListTasks`, and `getTask` return arrays and objects that stay identical until they change.
 - **Local commands** read their task, and the members of a destination group, by key inside the
-  write transaction. Group membership comes from the projection; each member is reread by key,
-  so a command never scans every task.
+  write transaction. The tab records the metadata record its projection is known to match: every
+  local command and every sync, in any tab or build, rewrites the owner's metadata. While the
+  record a write reads is that one, group members come from the projection and each is reread by
+  key, so a command never scans every task. When it differs, another tab or build wrote rows this
+  tab may not have applied yet, so the write reads every owner row once, as before LF-29; a
+  concurrent create in the same day is never missed, and the projection is resynchronized from
+  those rows. Canonical results, queue review, and discarded captures do not rewrite the
+  metadata; a peer reads their rows through its `changed` message.
 - **Rebase** reads the outbox (unsynced work only), rereads by key the rows the response or its
   settled mutations touch, replays the remaining outbox over them, and writes only those rows.
   Completing an initial snapshot still visits every row once, to drop tasks the server no longer
@@ -329,19 +341,26 @@ implemented with today's fixed 30-second cadence.
 - **Peers.** A `changed` message names its rows (up to 512); peers reread only those, plus the
   queue and metadata. Messages that arrive while a reload is queued are merged. A message without
   `taskIds`, from an older tab or a very large change, reloads every row. Without a
-  BroadcastChannel, every refresh rereads every row, as before.
-- **Ordering.** A replica runs its projection transactions (local writes, rebases, canonical
-  results, and reloads) one at a time, in one queue, and applies each result before the next
-  starts, so a reload never overwrites a newer write. An idle queue starts at once, so a write
-  still opens its transaction in the caller's tick. The projection and outbox still commit in
-  one IndexedDB transaction, and staged continuation pages still apply in one transaction with
-  the final page.
-- **Transaction binding.** Every table operation inside these transactions uses the tables of
-  that transaction (`transactionTables`). Dexie otherwise finds the transaction through its
-  ambient zone, which nested async calls can lose while another transaction runs; an operation
-  would then run outside the transaction and commit on its own. Bound tables fail instead, and
-  nothing partial commits. Tests that inject storage failures use `stubTableMethod`, which also
-  reaches the bound tables.
+  BroadcastChannel, every refresh rereads every row, as before. As a safety net for a missed
+  message, a tab rereads every row when it becomes visible again (at most once a minute) and when
+  it returns from the back/forward cache.
+- **Startup.** A replica whose first full load fails is not initialized, so no command writes
+  against an empty projection, and a write never publishes a projection that was never loaded.
+- **Ordering.** A replica runs every transaction that writes task rows (local writes, rebases,
+  canonical results, cursor resets, and queue review) and every projection reload one at a time,
+  in one queue, and applies each result before the next starts, so a reload never overwrites a
+  newer write. An idle queue starts at once, so a write still opens its transaction in the
+  caller's tick. Transactions that write no task rows (upload attempt counts, a sync error, the
+  metadata catalog, bootstrap adoption, and the calendar and thumbnail caches) run outside the
+  queue. The projection and outbox still commit in one IndexedDB transaction, and staged
+  continuation pages still apply in one transaction with the final page.
+- **Transaction binding.** Every table operation inside a replica transaction, in
+  `replica-base.ts`, `replica.ts`, `task-operations.ts`, `session.ts`, and `namespace.ts`, uses the
+  tables of that transaction (`transactionTables`). Dexie otherwise finds the transaction through
+  its ambient zone, which nested async calls can lose while another transaction runs; an
+  operation would then run outside the transaction and commit on its own. Bound tables fail
+  instead, and nothing partial commits. Tests that inject storage failures use `stubTableMethod`,
+  which also reaches the bound tables.
 
 ### Atomic multi-mutation write (Wave 2)
 
@@ -370,7 +389,8 @@ destination in the same write when needed), `delete`, and `append`.
   replica through `usePlannerTabReplica`. Replicas are shared by database, owner, mode, session
   binding, and forced-offline state. An unused replica closes 15 seconds after its last surface
   unmounts, so a Planner to Tasks navigation reuses the open replica and its loaded projection.
-  Outside the authenticated shell a replica closes as soon as nothing uses it.
+  Outside the authenticated shell a replica closes as soon as nothing uses it. Server rendering
+  creates a throwaway instance and never caches one.
 - **Leader election.** Every live replica with a session binding that follows the browser's
   connectivity queues for an exclusive Web Lock per owner and session and holds it while open.
   The holder is the sync leader: only it polls, uploads, and pulls. When it closes, reloads,
@@ -384,8 +404,11 @@ destination in the same write when needed), `delete`, and `append`.
   lock, so a frozen or missing leader never strands queued work; for the next 30 seconds, or
   until the leader is heard from, that follower syncs by itself without waiting. A leader whose
   page is frozen (the Page Lifecycle `freeze` event) gives up leadership and queues again on
-  `resume`. A request the leader acknowledged is resent to a new leader. Requests made while one
-  is pending join it.
+  `resume`. A request the leader acknowledged is resent to a new leader. A request joins one
+  already pending only if that one is at least as strong (an explicit Retry, then a trigger, then
+  an interval tick), so an edit is never dropped as an early tick and a Retry still skips the
+  client backoff. A leader that joins a sync already in flight checks the outbox when it settles
+  and syncs again if a record committed after that sync last read it, from this tab or another.
 - **Local commands** still sync at once, through the leader: with a leader, a command's
   `changed` message asks no peer to sync and the writing tab asks the leader instead. Without Web
   Locks every tab is its own leader, and peers sync on `requestSync` as before. A tab from before
@@ -393,7 +416,10 @@ destination in the same write when needed), `delete`, and `append`.
 - **State in every tab.** The leader posts `sync-state` when a sync starts and ends. Followers
   show the syncing phase and list the finished sync, with its counts, in their sync details,
   which remain in-memory aggregates. A follower rereads metadata after a failed leader sync, so
-  the recovery notice appears in every tab.
+  the recovery notice appears in every tab. A leader that gives up leadership mid-sync reports
+  the sync as ended, and a follower stops showing a remote sync when it becomes the leader, when
+  a different leader announces itself, or when the leader does not acknowledge a request, so a
+  closed, crashed, or frozen leader never leaves another tab "syncing".
 - **Cadence.** `sync-cadence.ts` installs focus, visibility, `online`, and `offline` triggers and
   the 30-second visible interval for each tab that runs Planner. Every visible tab ticks; the
   leader drops a tick within 80 percent of an interval after its last sync, so several windows
@@ -410,9 +436,13 @@ projection of the replica (`plannerGroupsFromReplica`) that keeps unchanged days
 of canonical online endpoints (status, checklist, recurrence, reminders, grouping, split, Linear
 and GitHub capture, and conflicts) are written into the replica with `applyCanonicalTasks` as
 server state: nothing becomes pending, queued local changes replay on top, and the next pull
-replaces the rows with their revisioned records. The endpoints return a task version but no
+replaces the rows with their revisioned records. Partial metadata results (recurrence, reminder,
+checklist progress, and the like) go through `applyCanonicalTaskValues`, which merges them onto
+the stored server row, never onto queued local edits. A canonical result is stored only when its
+task version is newer than the stored server row's. The endpoints return a task version but no
 revision, so the stored revision stays the last pulled one, and a forward pull carrying an older
-task version for the same task is ignored; a snapshot always replaces. An in-flight command's
+task version for the same task is ignored; a snapshot always replaces. A checklist card's own
+echo of a change Planner already saved carries a provisional version and is not written. An in-flight command's
 presentation layer remains only until the command settles and is never folded into a second read
 model. Tasks keeps its server pages and their merge until its views move to the projection.
 

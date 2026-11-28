@@ -54,6 +54,7 @@ import {
   type ReplicaProjectionBroadcastMessage,
   type ReplicaSessionBroadcastMessage,
   type ReplicaTaskRecord,
+  type ReplicaTransactionTables,
   transactionTables
 } from "./storage";
 import { ReplicaTaskProjection } from "./projection";
@@ -81,7 +82,14 @@ export type ReplicaCommittedWrite = {
   /** The owner's complete conflict list, when the transaction changed it. */
   conflicts?: readonly PlannerReplicaConflict[];
   meta: ReplicaMetaRecord;
+  /** The metadata record the transaction read before writing. */
+  metaBefore?: ReplicaMetaRecord;
+  /** Every task row after the write, when the transaction read them all. */
+  allRows?: readonly ReplicaTaskRecord[];
 };
+
+/** A full reload on visibility regain heals a missed `changed` message at most this often. */
+export const PROJECTION_VERIFY_INTERVAL_MS = 60_000;
 
 function sameArray<T>(previous: readonly T[], next: readonly T[]): boolean {
   return previous.length === next.length && syncTasksEqual(previous, next);
@@ -106,6 +114,13 @@ export abstract class PlannerReplicaBase {
   protected snapshot = emptySnapshot();
   /** In-memory projection of every task row, kept current without rereading IndexedDB. */
   protected readonly projection = new ReplicaTaskProjection();
+  /**
+   * The metadata record the projection is known to match. Every local command and every sync
+   * rewrites the owner's metadata, so a write that finds a different record knows another tab or
+   * build wrote rows this tab may not have applied yet, and reads them from IndexedDB.
+   */
+  protected freshMeta: ReplicaMetaRecord | null = null;
+  private lastFullReloadAt = Number.NEGATIVE_INFINITY;
   /** The owner's queued mutations, by mutation ID. */
   protected readonly outboxRecords = new Map<string, ReplicaOutboxRecord>();
   protected conflictRecords: readonly PlannerReplicaConflict[] = [];
@@ -162,6 +177,10 @@ export abstract class PlannerReplicaBase {
         : null;
     this.channel?.addEventListener("message", this.handlePeerMessage);
     this.sessionChannel?.addEventListener("message", this.handleSessionPeerMessage);
+    if (this.channel && typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", this.verifyProjection);
+      window.addEventListener("pageshow", this.verifyProjection);
+    }
   }
 
   getSnapshot = (): PlannerReplicaSnapshot => this.snapshot;
@@ -356,6 +375,7 @@ export abstract class PlannerReplicaBase {
 
   private clearInMemoryState() {
     this.projection.clear();
+    this.freshMeta = null;
     this.outboxRecords.clear();
     this.conflictRecords = [];
     this.currentMeta = null;
@@ -409,6 +429,13 @@ export abstract class PlannerReplicaBase {
     return (this.options.online ?? (() => typeof navigator === "undefined" || navigator.onLine))();
   }
 
+  /** The owner's metadata, read through one transaction's bound tables. */
+  protected async boundMeta(tables: ReplicaTransactionTables): Promise<ReplicaMetaRecord> {
+    const meta = await tables.meta.get(this.options.ownerId);
+    if (!meta) throw new Error("Planner replica has not been initialized.");
+    return meta;
+  }
+
   protected async meta(): Promise<ReplicaMetaRecord> {
     const meta = await this.db.meta.get(this.options.ownerId);
     if (!meta) throw new Error("Planner replica has not been initialized.");
@@ -430,9 +457,10 @@ export abstract class PlannerReplicaBase {
     if (!this.initialized) await this.initialize();
     if (!this.initialized) throw new Error("Planner replica has not been initialized.");
     try {
-      const catalog = await this.db.transaction("rw", this.db.meta, async () => {
-        const meta = await this.meta();
-        const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+      const catalog = await this.db.transaction("rw", this.db.meta, async (transaction) => {
+        const tables = transactionTables(transaction);
+        const meta = await this.boundMeta(tables);
+        const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
         this.assertActiveSession(meta, active);
         const previous = meta.taskMetadataCatalog;
         const next: PlannerReplicaTaskMetadataCatalog = {
@@ -442,7 +470,7 @@ export abstract class PlannerReplicaBase {
           globalLabels: update.globalLabels ?? previous?.globalLabels ?? [],
           listLabels: update.listLabels ?? previous?.listLabels ?? []
         };
-        await this.db.meta.put({ ...meta, taskMetadataCatalog: next });
+        await tables.meta.put({ ...meta, taskMetadataCatalog: next });
         return next;
       });
       this.recordStorageWriteSuccess();
@@ -471,13 +499,19 @@ export abstract class PlannerReplicaBase {
   async loadTaskAttachmentThumbnail(attachmentId: string): Promise<string | null> {
     if (!this.initialized) await this.initialize();
     if (!this.initialized || this.purged) return null;
-    return await this.db.transaction("r", this.db.attachmentThumbnails, this.db.meta, async () => {
-      const meta = await this.meta();
-      const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
-      this.assertSessionFence(meta, active);
-      const record = await this.db.attachmentThumbnails.get([this.options.ownerId, attachmentId]);
-      return record && isTaskAttachmentThumbnailDataUrl(record.dataUrl) ? record.dataUrl : null;
-    });
+    return await this.db.transaction(
+      "r",
+      this.db.attachmentThumbnails,
+      this.db.meta,
+      async (transaction) => {
+        const tables = transactionTables(transaction);
+        const meta = await this.boundMeta(tables);
+        const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
+        this.assertSessionFence(meta, active);
+        const record = await tables.attachmentThumbnails.get([this.options.ownerId, attachmentId]);
+        return record && isTaskAttachmentThumbnailDataUrl(record.dataUrl) ? record.dataUrl : null;
+      }
+    );
   }
 
   async cacheTaskAttachmentThumbnail(attachmentId: string, dataUrl: string): Promise<void> {
@@ -489,32 +523,38 @@ export abstract class PlannerReplicaBase {
       throw new Error("Planner replica has not been initialized.");
     }
     try {
-      await this.db.transaction("rw", this.db.attachmentThumbnails, this.db.meta, async () => {
-        const meta = await this.meta();
-        const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
-        this.assertSessionFence(meta, active);
-        await this.db.attachmentThumbnails.put({
-          ownerId: this.options.ownerId,
-          attachmentId,
-          dataUrl,
-          cachedAt: this.now()
-        });
-        const records = await this.db.attachmentThumbnails
-          .where("ownerId")
-          .equals(this.options.ownerId)
-          .toArray();
-        const excess = records.length - TASK_ATTACHMENT_THUMBNAIL_CACHE_LIMIT;
-        if (excess <= 0) return;
-        const oldest = records
-          .toSorted(
-            (left, right) =>
-              left.cachedAt.localeCompare(right.cachedAt) ||
-              left.attachmentId.localeCompare(right.attachmentId)
-          )
-          .slice(0, excess)
-          .map(({ ownerId, attachmentId: id }) => [ownerId, id] as [string, string]);
-        await this.db.attachmentThumbnails.bulkDelete(oldest);
-      });
+      await this.db.transaction(
+        "rw",
+        this.db.attachmentThumbnails,
+        this.db.meta,
+        async (transaction) => {
+          const tables = transactionTables(transaction);
+          const meta = await this.boundMeta(tables);
+          const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
+          this.assertSessionFence(meta, active);
+          await tables.attachmentThumbnails.put({
+            ownerId: this.options.ownerId,
+            attachmentId,
+            dataUrl,
+            cachedAt: this.now()
+          });
+          const records = await tables.attachmentThumbnails
+            .where("ownerId")
+            .equals(this.options.ownerId)
+            .toArray();
+          const excess = records.length - TASK_ATTACHMENT_THUMBNAIL_CACHE_LIMIT;
+          if (excess <= 0) return;
+          const oldest = records
+            .toSorted(
+              (left, right) =>
+                left.cachedAt.localeCompare(right.cachedAt) ||
+                left.attachmentId.localeCompare(right.attachmentId)
+            )
+            .slice(0, excess)
+            .map(({ ownerId, attachmentId: id }) => [ownerId, id] as [string, string]);
+          await tables.attachmentThumbnails.bulkDelete(oldest);
+        }
+      );
     } catch (error) {
       await this.releaseDerivedCacheOnQuota(error, "attachmentThumbnails");
       throw error;
@@ -524,12 +564,18 @@ export abstract class PlannerReplicaBase {
   async removeTaskAttachmentThumbnail(attachmentId: string): Promise<void> {
     if (!this.initialized) await this.initialize();
     if (!this.initialized || this.purged) return;
-    await this.db.transaction("rw", this.db.attachmentThumbnails, this.db.meta, async () => {
-      const meta = await this.meta();
-      const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
-      this.assertSessionFence(meta, active);
-      await this.db.attachmentThumbnails.delete([this.options.ownerId, attachmentId]);
-    });
+    await this.db.transaction(
+      "rw",
+      this.db.attachmentThumbnails,
+      this.db.meta,
+      async (transaction) => {
+        const tables = transactionTables(transaction);
+        const meta = await this.boundMeta(tables);
+        const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
+        this.assertSessionFence(meta, active);
+        await tables.attachmentThumbnails.delete([this.options.ownerId, attachmentId]);
+      }
+    );
   }
 
   protected assertWritable(meta: ReplicaMetaRecord) {
@@ -767,10 +813,11 @@ export abstract class PlannerReplicaBase {
           : false;
       const at = this.now();
       let activatedSession = false;
-      await this.db.transaction("rw", this.db.tasks, this.db.meta, async () => {
-        let meta = await this.db.meta.get(this.options.ownerId);
+      await this.db.transaction("rw", this.db.tasks, this.db.meta, async (transaction) => {
+        const tables = transactionTables(transaction);
+        let meta = await tables.meta.get(this.options.ownerId);
         const existingMeta = Boolean(meta);
-        const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+        const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
         if (meta?.sessionEnding) throw new Error("The planner session is ending.");
         if (this.options.mode === "live") {
           if (!this.options.syncScopeToken) {
@@ -809,12 +856,12 @@ export abstract class PlannerReplicaBase {
           projectionVersion > TASK_PROJECTION_VERSION && newerProjectionTabOpen;
         if (existingMeta && projectionVersion !== TASK_PROJECTION_VERSION && !supersededByOpenTab) {
           if (this.options.mode === "live") {
-            const records = await this.db.tasks
+            const records = await tables.tasks
               .where("ownerId")
               .equals(this.options.ownerId)
               .toArray();
             if (records.length > 0) {
-              await this.db.tasks.bulkPut(
+              await tables.tasks.bulkPut(
                 records.map((record) => ({ ...record, seededFromInitial: true }))
               );
             }
@@ -846,12 +893,12 @@ export abstract class PlannerReplicaBase {
               seededFromInitial: this.options.mode === "live" && !isSyncTask(input)
             };
           });
-          if (records.length) await this.db.tasks.bulkPut(records);
+          if (records.length) await tables.tasks.bulkPut(records);
           meta.seeded = true;
         }
-        await this.db.meta.put(meta);
+        await tables.meta.put(meta);
         if (bootstrap && (this.options.mode !== "live" || this.options.syncScopeToken)) {
-          await this.db.meta.put(
+          await tables.meta.put(
             activeReplicaMeta(this.options.ownerId, this.options.syncScopeToken)
           );
           activatedSession = true;
@@ -863,6 +910,8 @@ export abstract class PlannerReplicaBase {
       }
       return await this.refresh();
     } catch (error) {
+      // Without a loaded projection, commands would write against an empty one.
+      if (!this.projection.loaded) this.initialized = false;
       // Opening can fail for reasons the write messages do not describe, such as a
       // private window without IndexedDB. Only a full device gets the quota copy; a
       // versionchange during startup has already recorded its reload message.
@@ -903,9 +952,10 @@ export abstract class PlannerReplicaBase {
       cachedAt: this.now()
     };
     const reconciliation = await this.db
-      .transaction("rw", this.db.calendarEventRanges, this.db.meta, async () => {
-        const meta = await this.meta();
-        const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+      .transaction("rw", this.db.calendarEventRanges, this.db.meta, async (transaction) => {
+        const tables = transactionTables(transaction);
+        const meta = await this.boundMeta(tables);
+        const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
         this.assertSessionFence(meta, active);
         // Adopting the first projection epoch has no cached range to invalidate,
         // so it must not ask the planner to discard and refetch what it just
@@ -915,15 +965,12 @@ export abstract class PlannerReplicaBase {
         if (next.status === "stale") return next.status;
         if (next.status === "changed") {
           if (!adoptsFirstEpoch) {
-            await this.db.calendarEventRanges
-              .where("ownerId")
-              .equals(this.options.ownerId)
-              .delete();
+            await tables.calendarEventRanges.where("ownerId").equals(this.options.ownerId).delete();
           }
-          await this.db.meta.put(next.meta);
+          await tables.meta.put(next.meta);
         }
-        await this.db.calendarEventRanges.put(record);
-        const ownerRanges = await this.db.calendarEventRanges
+        await tables.calendarEventRanges.put(record);
+        const ownerRanges = await tables.calendarEventRanges
           .where("ownerId")
           .equals(this.options.ownerId)
           .toArray();
@@ -938,7 +985,7 @@ export abstract class PlannerReplicaBase {
             )
             .slice(0, excess)
             .map((range) => calendarEventRangeKey(range.ownerId, range.startDate, range.endDate));
-          await this.db.calendarEventRanges.bulkDelete(oldestKeys);
+          await tables.calendarEventRanges.bulkDelete(oldestKeys);
         }
         return next.status === "changed" && adoptsFirstEpoch ? "current" : next.status;
       })
@@ -963,32 +1010,38 @@ export abstract class PlannerReplicaBase {
   ): Promise<PlannerReplicaCalendarEventRange | null> {
     assertCalendarEventRange(startDate, endDate);
     await this.ensureInitializedForCalendarEvents();
-    return await this.db.transaction("rw", this.db.calendarEventRanges, this.db.meta, async () => {
-      const meta = await this.meta();
-      const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
-      this.assertSessionFence(meta, active);
-      const key = calendarEventRangeKey(this.options.ownerId, startDate, endDate);
-      const record = await this.db.calendarEventRanges.get(key);
-      if (!record || record.projectionEpoch !== meta.calendarProjectionEpoch) return null;
-      const retentionCutoff = Date.parse(this.now()) - CALENDAR_EVENT_RETENTION_MILLISECONDS;
-      const retainedEvents = parseCalendarEventsResponse({ events: record.events }).filter(
-        (event) => Date.parse(event.lastConfirmedAt) >= retentionCutoff
-      );
-      if (retainedEvents.length === 0 && record.events.length > 0) {
-        await this.db.calendarEventRanges.delete(key);
-        return null;
+    return await this.db.transaction(
+      "rw",
+      this.db.calendarEventRanges,
+      this.db.meta,
+      async (transaction) => {
+        const tables = transactionTables(transaction);
+        const meta = await this.boundMeta(tables);
+        const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
+        this.assertSessionFence(meta, active);
+        const key = calendarEventRangeKey(this.options.ownerId, startDate, endDate);
+        const record = await tables.calendarEventRanges.get(key);
+        if (!record || record.projectionEpoch !== meta.calendarProjectionEpoch) return null;
+        const retentionCutoff = Date.parse(this.now()) - CALENDAR_EVENT_RETENTION_MILLISECONDS;
+        const retainedEvents = parseCalendarEventsResponse({ events: record.events }).filter(
+          (event) => Date.parse(event.lastConfirmedAt) >= retentionCutoff
+        );
+        if (retainedEvents.length === 0 && record.events.length > 0) {
+          await tables.calendarEventRanges.delete(key);
+          return null;
+        }
+        if (retainedEvents.length !== record.events.length) {
+          await tables.calendarEventRanges.put({ ...record, events: retainedEvents });
+        }
+        return {
+          startDate: record.startDate,
+          endDate: record.endDate,
+          projectionEpoch: record.projectionEpoch,
+          events: retainedEvents,
+          cachedAt: record.cachedAt
+        };
       }
-      if (retainedEvents.length !== record.events.length) {
-        await this.db.calendarEventRanges.put({ ...record, events: retainedEvents });
-      }
-      return {
-        startDate: record.startDate,
-        endDate: record.endDate,
-        projectionEpoch: record.projectionEpoch,
-        events: retainedEvents,
-        cachedAt: record.cachedAt
-      };
-    });
+    );
   }
 
   async reconcileCalendarProjectionEpoch(projectionEpochValue: string): Promise<boolean | null> {
@@ -998,14 +1051,15 @@ export abstract class PlannerReplicaBase {
       "rw",
       this.db.calendarEventRanges,
       this.db.meta,
-      async () => {
-        const meta = await this.meta();
-        const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+      async (transaction) => {
+        const tables = transactionTables(transaction);
+        const meta = await this.boundMeta(tables);
+        const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
         this.assertSessionFence(meta, active);
         const next = reconcileCalendarProjectionEpochMeta(meta, projectionEpoch);
         if (next.status !== "changed") return next.status;
-        await this.db.calendarEventRanges.where("ownerId").equals(this.options.ownerId).delete();
-        await this.db.meta.put(next.meta);
+        await tables.calendarEventRanges.where("ownerId").equals(this.options.ownerId).delete();
+        await tables.meta.put(next.meta);
         return next.status;
       }
     );
@@ -1077,9 +1131,31 @@ export abstract class PlannerReplicaBase {
       this.serverTitles.clear();
       this.rememberServerTitles(records);
       this.projection.reset(records.flatMap(({ task }) => (task ? [task] : [])));
+      this.freshMeta = meta;
+      this.lastFullReloadAt = Date.now();
       return await this.publish(meta);
     });
   }
+
+  /** Whether the projection matches IndexedDB as of this metadata record. */
+  protected projectionMatches(meta: ReplicaMetaRecord): boolean {
+    return (
+      this.projection.loaded && this.freshMeta !== null && syncTasksEqual(meta, this.freshMeta)
+    );
+  }
+
+  /**
+   * Rereads every row when the tab becomes visible again (at most once a minute) or returns
+   * from the back/forward cache, so a `changed` message this tab missed cannot leave rows stale
+   * for long.
+   */
+  private readonly verifyProjection = (event?: Event) => {
+    if (!this.initialized || this.purged || !this.projection.loaded) return;
+    const restored = event?.type === "pageshow" && (event as PageTransitionEvent).persisted;
+    if (event?.type === "visibilitychange" && document.visibilityState !== "visible") return;
+    if (!restored && Date.now() - this.lastFullReloadAt < PROJECTION_VERIFY_INTERVAL_MS) return;
+    void this.reloadAll().catch(() => undefined);
+  };
 
   /** Rereads the named rows, plus the queue and metadata. */
   protected reloadRows(taskIds: readonly string[]): Promise<PlannerReplicaSnapshot> {
@@ -1159,16 +1235,34 @@ export abstract class PlannerReplicaBase {
   /** Applies a committed write; call only from a queued projection update. */
   protected applyCommittedWriteNow(write: ReplicaCommittedWrite) {
     if (!this.initialized || this.purged) return;
-    const changes = new Map<string, SyncTask | null>();
-    for (const [id, record] of write.rows) {
-      changes.set(id, record?.task ?? null);
-      this.serverTitles.delete(id);
-      if (record) this.rememberServerTitles([record]);
+    if (!this.projection.loaded) {
+      // Never publish a partial projection; load every row instead.
+      void Promise.resolve()
+        .then(() => this.reloadAll())
+        .catch(() => undefined);
+      return;
     }
     for (const mutationId of write.outboxDeleted ?? []) this.outboxRecords.delete(mutationId);
     for (const record of write.outboxPut ?? []) this.outboxRecords.set(record.mutationId, record);
     if (write.conflicts) this.conflictRecords = write.conflicts;
-    if (this.projection.loaded) this.projection.apply(changes);
+    if (write.allRows) {
+      this.serverTitles.clear();
+      this.rememberServerTitles(write.allRows);
+      this.projection.reset(write.allRows.flatMap(({ task }) => (task ? [task] : [])));
+      this.freshMeta = write.meta;
+    } else {
+      const changes = new Map<string, SyncTask | null>();
+      for (const [id, record] of write.rows) {
+        changes.set(id, record?.task ?? null);
+        this.serverTitles.delete(id);
+        if (record) this.rememberServerTitles([record]);
+      }
+      const wasFresh = write.metaBefore !== undefined && this.projectionMatches(write.metaBefore);
+      this.projection.apply(changes);
+      // Another tab's rows may still be missing; only a write made against a matching
+      // projection keeps it matching.
+      if (wasFresh) this.freshMeta = write.meta;
+    }
     void this.publish(write.meta, { probeRecovery: false });
   }
 
@@ -1324,9 +1418,10 @@ export abstract class PlannerReplicaBase {
   private async probeStorageRecovery() {
     if (this.databaseVersionChanged) return;
     try {
-      await this.db.transaction("rw", this.db.meta, async () => {
-        const current = await this.db.meta.get(this.options.ownerId);
-        if (current) await this.db.meta.put(current);
+      await this.db.transaction("rw", this.db.meta, async (transaction) => {
+        const tables = transactionTables(transaction);
+        const current = await tables.meta.get(this.options.ownerId);
+        if (current) await tables.meta.put(current);
       });
       this.storageFailure = null;
     } catch {
@@ -1370,6 +1465,10 @@ export abstract class PlannerReplicaBase {
 
   close() {
     this.closedValue = true;
+    if (this.channel && typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.verifyProjection);
+      window.removeEventListener("pageshow", this.verifyProjection);
+    }
     this.db.on.versionchange.unsubscribe(this.handleVersionChange);
     this.db.on.blocked.unsubscribe(this.handleUpgradeBlocked);
     // Pending probes resolve "no newer tab" through their own timeouts.

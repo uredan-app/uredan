@@ -81,11 +81,16 @@ class ReplicaWriteTransaction implements PlannerReplicaWrite {
   readonly outbox: ReplicaOutboxRecord[] = [];
   sequence: string;
 
+  /** Every owner row, read once when the in-memory projection may be behind IndexedDB. */
+  allRows: ReplicaTaskRecord[] | null = null;
+
   constructor(
     private readonly operations: PlannerReplicaTaskOperations,
     private readonly tables: ReplicaTransactionTables,
     readonly meta: ReplicaMetaRecord,
-    readonly at: string
+    readonly at: string,
+    /** Whether the projection matches IndexedDB, so group members can come from memory. */
+    private readonly projectionCurrent: boolean
   ) {
     this.sequence = meta.clientSequence;
   }
@@ -119,11 +124,23 @@ class ReplicaWriteTransaction implements PlannerReplicaWrite {
   }
 
   /**
-   * A destination group in display order. Its members come from the in-memory projection and
-   * this write, and each is read by key, so a command never scans every task (LF-29).
+   * A destination group in display order. While the in-memory projection matches IndexedDB, its
+   * members come from the projection and each is reread by key, so a command never scans every
+   * task (LF-29). When another tab or build may have written rows this tab has not applied yet,
+   * every owner row is read once in this transaction, as before LF-29, so a concurrent create in
+   * the same group is never missed.
    */
   async group(placement: ReplicaPlacement, excludeId?: string): Promise<SyncTask[]> {
-    const ids = new Set(this.operations.groupTaskIds(placement));
+    const ids = new Set<string>();
+    if (this.projectionCurrent) {
+      for (const id of this.operations.groupTaskIds(placement)) ids.add(id);
+    } else {
+      this.allRows ??= await this.tables.tasks.where("ownerId").equals(this.ownerId).toArray();
+      for (const record of this.allRows) {
+        if (!this.rows.has(record.id)) this.rows.set(record.id, record);
+        if (record.task && hasPlacement(record.task, placement)) ids.add(record.id);
+      }
+    }
     for (const [id, record] of this.rows) {
       if (record.task && hasPlacement(record.task, placement)) ids.add(id);
     }
@@ -414,6 +431,7 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
   ): Promise<PlannerReplicaWriteResult<T>> {
     if (!this.initialized) await this.initialize();
     if (!this.initialized) throw new Error("Planner replica has not been initialized.");
+    if (!this.projection.loaded) await this.reloadAll();
     const ownerId = this.options.ownerId;
     const { result, written } = await this.enqueueProjection(async () => {
       let committed: ReplicaWriteTransaction | null = null;
@@ -430,7 +448,13 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
             if (!meta) throw new Error("Planner replica has not been initialized.");
             this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
             this.assertWritable(meta);
-            const write = new ReplicaWriteTransaction(this, tables, meta, this.now());
+            const write = new ReplicaWriteTransaction(
+              this,
+              tables,
+              meta,
+              this.now(),
+              this.projectionMatches(meta)
+            );
             value = await command(write);
             committed = write;
             if (write.written.size === 0) return;
@@ -456,10 +480,21 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
         const record = write.rows.get(id)!;
         rows.set(id, record.task || record.serverTask ? record : null);
       }
+      const nextMeta = { ...write.meta, clientSequence: write.sequence, lastError: null };
       this.applyCommittedWriteNow({
         rows,
         outboxPut: write.outbox,
-        meta: { ...write.meta, clientSequence: write.sequence, lastError: null }
+        meta: nextMeta,
+        metaBefore: write.meta,
+        // Rows read in full resynchronize the projection with what this write committed.
+        ...(write.allRows
+          ? {
+              allRows: [
+                ...write.allRows.filter((record) => !write.written.has(record.id)),
+                ...[...rows.values()].filter((record): record is ReplicaTaskRecord => !!record)
+              ]
+            }
+          : {})
       });
       return { result: value, written: write };
     });
@@ -575,7 +610,8 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
         this.applyCommittedWriteNow({
           rows: new Map([[taskId, null]]),
           outboxDeleted: removedMutationIds,
-          meta
+          meta,
+          metaBefore: meta
         });
         return discarded as PlannerReplicaCreateInput | null;
       });

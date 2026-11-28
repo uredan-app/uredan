@@ -61,6 +61,7 @@ import {
   applyMutationToRow,
   canonicalSyncTask,
   hasPlacement,
+  plannerTaskFromSyncTask,
   mutationFields,
   mutationRowIds,
   taskKey
@@ -116,6 +117,12 @@ export type PlannerReplicaSyncRequestOptions = {
   /** An interval tick is dropped when the leader synced recently. */
   reason?: PlannerSyncReason;
 };
+
+/** How strongly a request needs a sync: an explicit Retry, then a trigger, then an interval tick. */
+function syncRequestStrength(options: PlannerReplicaSyncRequestOptions): number {
+  if (options.explicit) return 2;
+  return options.reason === "interval" ? 0 : 1;
+}
 
 /** A sync the leader tab ran for this follower ended with an error. */
 export class PlannerSyncLeaderError extends Error {
@@ -200,7 +207,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   private syncActivity: SyncActivityTracker | undefined;
   /** A remote user gesture forwarded by a follower tab, honoured for one sync. */
   private forwardedGesture = false;
-  private pendingForward: Promise<PlannerReplicaSyncAttempt | null> | null = null;
+  private pendingForward: {
+    promise: Promise<PlannerReplicaSyncAttempt | null>;
+    strength: number;
+  } | null = null;
   /** Aggregate counts of this tab's latest sync, reported to follower tabs. */
   private lastSyncCounts: { label: string; value: number }[] = [];
 
@@ -269,7 +279,13 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   }
 
   private handleLeadershipChange(leader: boolean) {
-    if (!leader || !this.initialized || this.purged) return;
+    if (!leader) return;
+    // A sync the previous leader was showing ended with it; this tab now reports its own.
+    if (this.remoteSyncing) {
+      this.remoteSyncing = false;
+      this.republish();
+    }
+    if (!this.initialized || this.purged) return;
     // Work queued while the previous leader was closing is uploaded now.
     if (this.outboxRecords.size > 0) this.requestSync("trigger");
   }
@@ -330,11 +346,12 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       this.bootstrapOverride = bootstrap;
       return;
     }
-    await this.db.transaction("rw", this.db.meta, async () => {
-      const meta = await this.meta();
-      const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
+    await this.db.transaction("rw", this.db.meta, async (transaction) => {
+      const tables = transactionTables(transaction);
+      const meta = await this.boundMeta(tables);
+      const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
       this.assertSessionFence(meta, active);
-      await this.db.meta.put({ ...meta, bootstrap, lastOpenedAt: this.now() });
+      await tables.meta.put({ ...meta, bootstrap, lastOpenedAt: this.now() });
     });
   }
 
@@ -347,6 +364,41 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
    */
   async applyCanonicalTasks(tasks: readonly PlannerTask[]): Promise<void> {
     if (tasks.length === 0) return;
+    const latest = new Map(tasks.map((task) => [task.id, task]));
+    await this.commitCanonical([...latest.keys()], (id, record, at) => {
+      const canonical = latest.get(id)!;
+      const server = record.serverTask;
+      // An equal version is no newer than what a pull already stored.
+      if (server && (canonical.version ?? 0) <= server.version) return null;
+      return canonicalSyncTask(canonical, server ?? record.task, at);
+    });
+  }
+
+  /**
+   * Merges canonical field values from an online endpoint (recurrence, reminder, checklist
+   * progress, and the like) into the stored server row of one task. The values land on the
+   * server state the replica last received, never on queued local edits; a result without a
+   * newer task version than that server state is ignored.
+   */
+  async applyCanonicalTaskValues(taskId: string, values: Partial<PlannerTask>): Promise<void> {
+    await this.commitCanonical([taskId], (_id, record, at) => {
+      const server = record.serverTask;
+      if (!server || values.version === undefined || values.version <= server.version) {
+        return null;
+      }
+      return canonicalSyncTask(
+        { ...plannerTaskFromSyncTask(server, 0), ...values, id: server.id },
+        server,
+        at
+      );
+    });
+  }
+
+  /** Writes canonical server rows and replays queued local work on top, without queueing. */
+  private async commitCanonical(
+    ids: readonly string[],
+    serverTaskFor: (id: string, record: ReplicaTaskRecord, at: string) => SyncTask | null
+  ): Promise<void> {
     if (!this.initialized) await this.initialize();
     if (!this.initialized || this.purged) return;
     const ownerId = this.options.ownerId;
@@ -363,7 +415,6 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             const meta = await tables.meta.get(ownerId);
             if (!meta) throw new Error("Planner replica has not been initialized.");
             this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
-            const ids = [...new Set(tasks.map(({ id }) => id))];
             const stored = await tables.tasks.bulkGet(ids.map((id) => taskKey(ownerId, id)));
             const outbox = (await tables.outbox.where("ownerId").equals(ownerId).toArray()).sort(
               (left, right) => left.sequenceKey.localeCompare(right.sequenceKey)
@@ -371,7 +422,6 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             const at = this.now();
             const rows = new Map<string, ReplicaTaskRecord | null>();
             for (const [index, id] of ids.entries()) {
-              const canonical = tasks.findLast((task) => task.id === id)!;
               const record: ReplicaTaskRecord = stored[index] ?? {
                 ownerId,
                 id,
@@ -379,9 +429,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
                 task: null,
                 seededFromInitial: false
               };
-              const server = record.serverTask;
-              if (server && (canonical.version ?? 0) < server.version) continue;
-              const serverTask = canonicalSyncTask(canonical, server ?? record.task, at);
+              const serverTask = serverTaskFor(id, record, at);
+              if (!serverTask) continue;
               let task: SyncTask | null = serverTask;
               for (const pending of outbox) {
                 if (mutationRowIds(pending.mutation).includes(id)) {
@@ -394,7 +443,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             await tables.tasks.bulkPut(
               [...rows.values()].filter((row): row is ReplicaTaskRecord => row !== null)
             );
-            committed = { rows, meta };
+            committed = { rows, meta, metaBefore: meta };
           }
         );
       } catch (error) {
@@ -723,7 +772,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             rows,
             outboxDeleted: settled.map(({ mutationId }) => mutationId),
             conflicts: conflictRecords,
-            meta: nextMeta
+            meta: nextMeta,
+            metaBefore: meta
           };
         }
       );
@@ -785,11 +835,21 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     // whether it follows.
     if (this.leadership) await this.leadership.start();
     if (this.leadership?.isFollower) {
-      // Requests made while one is already with the leader join it, as a local sync would.
-      this.pendingForward ??= this.forwardToLeader(options).finally(() => {
-        this.pendingForward = null;
-      });
-      const outcome = await this.pendingForward;
+      // A request joins one already with the leader only if that one is at least as strong:
+      // an edit's trigger must not be dropped as an early interval tick, and a Retry must skip
+      // the backoff a plain trigger honours.
+      const strength = syncRequestStrength(options);
+      let pending = this.pendingForward;
+      if (!pending || pending.strength < strength) {
+        const promise: Promise<PlannerReplicaSyncAttempt | null> = this.forwardToLeader(
+          options
+        ).finally(() => {
+          if (this.pendingForward?.promise === promise) this.pendingForward = null;
+        });
+        pending = { promise, strength };
+        this.pendingForward = pending;
+      }
+      const outcome = await pending.promise;
       if (outcome) return outcome;
     }
     return this.attemptLocalSync(options, this.userActivated());
@@ -838,9 +898,18 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
 
   private async attemptLocalSync(
     options: PlannerReplicaSyncRequestOptions,
-    userGesture: boolean
+    userGesture: boolean,
+    rerun = 0
   ): Promise<PlannerReplicaSyncAttempt> {
-    if (this.syncPromise) return { status: "synced", snapshot: await this.syncPromise };
+    if (this.syncPromise) {
+      const snapshot = await this.syncPromise;
+      // The joined sync may have read the outbox before a record this request is about (from
+      // this tab or a follower) committed; upload anything still queued.
+      if (rerun < 2 && (await this.outboxHasRecords())) {
+        return this.attemptLocalSync({ ...options, reason: "trigger" }, userGesture, rerun + 1);
+      }
+      return { status: "synced", snapshot };
+    }
     if (options.explicit) this.backoffUntil = Number.NEGATIVE_INFINITY;
     if (
       options.reason === "interval" &&
@@ -860,6 +929,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       };
     }
     return { status: "synced", snapshot: await this.coordinatedSync() };
+  }
+
+  private async outboxHasRecords(): Promise<boolean> {
+    return (await this.db.outbox.where("ownerId").equals(this.options.ownerId).count()) > 0;
   }
 
   private coordinatedSync(): Promise<PlannerReplicaSnapshot> {
@@ -1011,10 +1084,11 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     } catch (error) {
       this.recordSyncFailure(error);
       const message = error instanceof Error ? error.message : "Planner sync failed.";
-      await this.db.transaction("rw", this.db.meta, async () => {
-        const meta = await this.meta();
-        this.assertActiveSession(meta, await this.db.meta.get(ACTIVE_REPLICA_META_KEY));
-        await this.db.meta.update(this.options.ownerId, {
+      await this.db.transaction("rw", this.db.meta, async (transaction) => {
+        const tables = transactionTables(transaction);
+        const meta = await this.boundMeta(tables);
+        this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+        await tables.meta.update(this.options.ownerId, {
           lastError: message,
           lastFailedMutationId: error instanceof PlannerSyncRequestError ? error.mutationId : null
         });
@@ -1035,29 +1109,32 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
    * lets the next pull rebuild this replica from a complete snapshot.
    */
   private async resetCursor(): Promise<void> {
-    await this.db.transaction("rw", this.db.tasks, this.db.meta, async () => {
-      const ownerId = this.options.ownerId;
-      const meta = await this.meta();
-      this.assertActiveSession(meta, await this.db.meta.get(ACTIVE_REPLICA_META_KEY));
-      const records = await this.db.tasks.where("ownerId").equals(ownerId).toArray();
-      // Tasks absent from the fresh snapshot leave the server-side view.
-      if (records.length > 0) {
-        await this.db.tasks.bulkPut(
-          records.map((record) => ({ ...record, seededFromInitial: true }))
-        );
-      }
-      const reset: SyncMetaRecord = {
-        ...meta,
-        cursor: null,
-        cursorAnchor: null,
-        continuation: null,
-        stagedChanges: [],
-        initialSnapshotTaskIds: [],
-        taskProjectionRefreshPending: true,
-        lastError: null
-      };
-      await this.db.meta.put(reset);
-    });
+    await this.enqueueProjection(() =>
+      this.db.transaction("rw", this.db.tasks, this.db.meta, async (transaction) => {
+        const tables = transactionTables(transaction);
+        const ownerId = this.options.ownerId;
+        const meta = await this.boundMeta(tables);
+        this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+        const records = await tables.tasks.where("ownerId").equals(ownerId).toArray();
+        // Tasks absent from the fresh snapshot leave the server-side view.
+        if (records.length > 0) {
+          await tables.tasks.bulkPut(
+            records.map((record) => ({ ...record, seededFromInitial: true }))
+          );
+        }
+        const reset: SyncMetaRecord = {
+          ...meta,
+          cursor: null,
+          cursorAnchor: null,
+          continuation: null,
+          stagedChanges: [],
+          initialSnapshotTaskIds: [],
+          taskProjectionRefreshPending: true,
+          lastError: null
+        };
+        await tables.meta.put(reset);
+      })
+    );
   }
 
   private cursorAnchorFor(meta: ReplicaMetaRecord): string | null {
@@ -1071,15 +1148,19 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   private async recordUploadAttempt(mutations: readonly SyncMutation[]): Promise<void> {
     if (mutations.length === 0) return;
     const ownerId = this.options.ownerId;
-    await this.db.transaction("rw", this.db.outbox, this.db.meta, async () => {
-      this.assertActiveSession(await this.meta(), await this.db.meta.get(ACTIVE_REPLICA_META_KEY));
-      const records = await this.db.outbox.bulkGet(
+    await this.db.transaction("rw", this.db.outbox, this.db.meta, async (transaction) => {
+      const tables = transactionTables(transaction);
+      this.assertActiveSession(
+        await this.boundMeta(tables),
+        await tables.meta.get(ACTIVE_REPLICA_META_KEY)
+      );
+      const records = await tables.outbox.bulkGet(
         mutations.map(({ mutationId }) => taskKey(ownerId, mutationId))
       );
       const attempted = records.flatMap((record) =>
         record ? [{ ...record, attempts: (record.attempts ?? 0) + 1 }] : []
       );
-      if (attempted.length > 0) await this.db.outbox.bulkPut(attempted);
+      if (attempted.length > 0) await tables.outbox.bulkPut(attempted);
     });
   }
 
@@ -1275,138 +1356,144 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   async setAsideQueuedTask(taskId: string, reviewedMutationIds: readonly string[]): Promise<void> {
     await this.coordinateQueueDecision(async () => {
       await this.pullForQueueRecovery();
-      await this.db.transaction(
-        "rw",
-        this.db.tasks,
-        this.db.outbox,
-        this.db.conflicts,
-        this.db.meta,
-        async () => {
-          const ownerId = this.options.ownerId;
-          const meta = await this.meta();
-          this.assertActiveSession(meta, await this.db.meta.get(ACTIVE_REPLICA_META_KEY));
-          const queued = await this.db.outbox
-            .where("[ownerId+taskId]")
-            .equals([ownerId, taskId])
-            .toArray();
-          const expected = new Set(reviewedMutationIds);
-          if (
-            !queued.length ||
-            queued.length !== expected.size ||
-            queued.some((item) => !expected.has(item.mutationId))
-          ) {
-            throw new PlannerQueueRecoveryError(
-              "The queue changed. Review it again before removing changes."
-            );
-          }
-          const record = await this.db.tasks.get(taskKey(ownerId, taskId));
-          if (
-            !record?.serverTask ||
-            queued.some((item) => ["create", "place", "delete"].includes(item.mutation.kind))
-          ) {
-            const allQueued = await this.db.outbox.where("ownerId").equals(ownerId).toArray();
+      await this.enqueueProjection(() =>
+        this.db.transaction(
+          "rw",
+          this.db.tasks,
+          this.db.outbox,
+          this.db.conflicts,
+          this.db.meta,
+          async (transaction) => {
+            const tables = transactionTables(transaction);
+            const ownerId = this.options.ownerId;
+            const meta = await this.boundMeta(tables);
+            this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+            const queued = await tables.outbox
+              .where("[ownerId+taskId]")
+              .equals([ownerId, taskId])
+              .toArray();
+            const expected = new Set(reviewedMutationIds);
             if (
-              allQueued.some(
-                (item) =>
-                  item.taskId !== taskId &&
-                  item.mutation.kind === "place" &&
-                  (item.mutation.beforeId === taskId || item.mutation.afterId === taskId)
-              )
+              !queued.length ||
+              queued.length !== expected.size ||
+              queued.some((item) => !expected.has(item.mutationId))
             ) {
               throw new PlannerQueueRecoveryError(
-                "Another queued task uses this task's position. Retry sync before removing these changes."
+                "The queue changed. Review it again before removing changes."
               );
             }
+            const record = await tables.tasks.get(taskKey(ownerId, taskId));
+            if (
+              !record?.serverTask ||
+              queued.some((item) => ["create", "place", "delete"].includes(item.mutation.kind))
+            ) {
+              const allQueued = await tables.outbox.where("ownerId").equals(ownerId).toArray();
+              if (
+                allQueued.some(
+                  (item) =>
+                    item.taskId !== taskId &&
+                    item.mutation.kind === "place" &&
+                    (item.mutation.beforeId === taskId || item.mutation.afterId === taskId)
+                )
+              ) {
+                throw new PlannerQueueRecoveryError(
+                  "Another queued task uses this task's position. Retry sync before removing these changes."
+                );
+              }
+            }
+            for (const pending of queued) {
+              await tables.conflicts.put({
+                ...this.toConflict(
+                  pending,
+                  { mutationId: pending.mutationId, status: "rejected", reason: "invalid" },
+                  record?.task ?? null,
+                  record?.serverTask ?? null
+                ),
+                status: "paused",
+                reason: "set-aside",
+                queuedRecord: pending
+              });
+              await tables.outbox.delete(taskKey(ownerId, pending.mutationId));
+            }
+            if (record) await tables.tasks.put({ ...record, task: record.serverTask });
           }
-          for (const pending of queued) {
-            await this.db.conflicts.put({
-              ...this.toConflict(
-                pending,
-                { mutationId: pending.mutationId, status: "rejected", reason: "invalid" },
-                record?.task ?? null,
-                record?.serverTask ?? null
-              ),
-              status: "paused",
-              reason: "set-aside",
-              queuedRecord: pending
-            });
-            await this.db.outbox.delete(taskKey(ownerId, pending.mutationId));
-          }
-          if (record) await this.db.tasks.put({ ...record, task: record.serverTask });
-        }
+        )
       );
     });
   }
 
   async restoreQueuedTask(taskId: string): Promise<void> {
     await this.coordinateQueueDecision(async () => {
-      await this.db.transaction(
-        "rw",
-        this.db.tasks,
-        this.db.outbox,
-        this.db.conflicts,
-        this.db.meta,
-        async () => {
-          const ownerId = this.options.ownerId;
-          const meta = await this.meta();
-          this.assertActiveSession(meta, await this.db.meta.get(ACTIVE_REPLICA_META_KEY));
-          try {
-            this.assertWritable(meta);
-          } catch {
-            throw new PlannerQueueRecoveryError("Writable access is needed to restore changes.");
-          }
-          const queued = await this.db.outbox
-            .where("[ownerId+taskId]")
-            .equals([ownerId, taskId])
-            .count();
-          if (queued > 0)
-            throw new PlannerQueueRecoveryError(
-              "Sync this task's newer changes before restoring the saved attempt."
-            );
-          const retained = (
-            await this.db.conflicts.where("[ownerId+taskId]").equals([ownerId, taskId]).toArray()
-          )
-            .filter((item) => item.status === "paused")
-            .sort((left, right) =>
-              (left.queuedRecord?.sequenceKey ?? "").localeCompare(
-                right.queuedRecord?.sequenceKey ?? ""
-              )
-            );
-          if (
-            !retained.length ||
-            retained.some(
-              (item) =>
-                !item.queuedRecord ||
-                item.queuedRecord.ownerId !== ownerId ||
-                item.queuedRecord.taskId !== taskId ||
-                item.queuedRecord.mutationId !== item.mutationId ||
-                item.queuedRecord.mutation.mutationId !== item.mutationId
+      await this.enqueueProjection(() =>
+        this.db.transaction(
+          "rw",
+          this.db.tasks,
+          this.db.outbox,
+          this.db.conflicts,
+          this.db.meta,
+          async (transaction) => {
+            const tables = transactionTables(transaction);
+            const ownerId = this.options.ownerId;
+            const meta = await this.boundMeta(tables);
+            this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+            try {
+              this.assertWritable(meta);
+            } catch {
+              throw new PlannerQueueRecoveryError("Writable access is needed to restore changes.");
+            }
+            const queued = await tables.outbox
+              .where("[ownerId+taskId]")
+              .equals([ownerId, taskId])
+              .count();
+            if (queued > 0)
+              throw new PlannerQueueRecoveryError(
+                "Sync this task's newer changes before restoring the saved attempt."
+              );
+            const retained = (
+              await tables.conflicts.where("[ownerId+taskId]").equals([ownerId, taskId]).toArray()
             )
-          ) {
-            throw new PlannerQueueRecoveryError("The saved attempt could not be restored.");
+              .filter((item) => item.status === "paused")
+              .sort((left, right) =>
+                (left.queuedRecord?.sequenceKey ?? "").localeCompare(
+                  right.queuedRecord?.sequenceKey ?? ""
+                )
+              );
+            if (
+              !retained.length ||
+              retained.some(
+                (item) =>
+                  !item.queuedRecord ||
+                  item.queuedRecord.ownerId !== ownerId ||
+                  item.queuedRecord.taskId !== taskId ||
+                  item.queuedRecord.mutationId !== item.mutationId ||
+                  item.queuedRecord.mutation.mutationId !== item.mutationId
+              )
+            ) {
+              throw new PlannerQueueRecoveryError("The saved attempt could not be restored.");
+            }
+            const record = await tables.tasks.get(taskKey(ownerId, taskId));
+            const restored: ReplicaTaskRecord = record ?? {
+              ownerId,
+              id: taskId,
+              serverTask: null,
+              task: null
+            };
+            restored.task = restored.serverTask;
+            for (const item of retained) {
+              const pending = item.queuedRecord!;
+              syncMutationSchema.parse(pending.mutation);
+              await tables.outbox.add(pending);
+              restored.task = applyMutationToRow(
+                restored.task,
+                pending.mutation,
+                pending.createdAt,
+                taskId
+              );
+              await tables.conflicts.delete(taskKey(ownerId, item.mutationId));
+            }
+            await tables.tasks.put(restored);
           }
-          const record = await this.db.tasks.get(taskKey(ownerId, taskId));
-          const restored: ReplicaTaskRecord = record ?? {
-            ownerId,
-            id: taskId,
-            serverTask: null,
-            task: null
-          };
-          restored.task = restored.serverTask;
-          for (const item of retained) {
-            const pending = item.queuedRecord!;
-            syncMutationSchema.parse(pending.mutation);
-            await this.db.outbox.add(pending);
-            restored.task = applyMutationToRow(
-              restored.task,
-              pending.mutation,
-              pending.createdAt,
-              taskId
-            );
-            await this.db.conflicts.delete(taskKey(ownerId, item.mutationId));
-          }
-          await this.db.tasks.put(restored);
-        }
+        )
       );
     });
   }

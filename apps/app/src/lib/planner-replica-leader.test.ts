@@ -16,6 +16,7 @@ import {
 } from "./planner-replica-test-support";
 import {
   installTabCoordination,
+  networkSessionVerification,
   resetTabCoordination,
   type TestBroadcastChannel,
   TestLockManager
@@ -57,13 +58,20 @@ async function openTabs(count: number, databaseName: string, factory = new IDBFa
         IDBKeyRange,
         initialTasks: [task()],
         cursor: "1",
-        fetch: fetcher as typeof fetch
+        fetch: fetcher as typeof fetch,
+        sessionVerificationFetch: networkSessionVerification("owner-one")
       }),
       syncLeadership: true
     });
     await replica.initialize();
     tabs.push({ replica, fetch: fetcher });
   }
+  // Every tab knows its session key, so none ignores the leader's messages.
+  await Promise.all(
+    tabs.map(({ replica }) =>
+      (replica as unknown as { leadership: { start(): Promise<void> } | null }).leadership?.start()
+    )
+  );
   await vi.waitFor(() => {
     expect(tabs.filter(({ replica }) => replica.isSyncLeader)).toHaveLength(1);
   });
@@ -137,6 +145,93 @@ describe("planner sync leader (LF-30)", () => {
     await expect(pending).resolves.toMatchObject({ status: "synced" });
     expect(follower!.replica.isSyncLeader).toBe(true);
     expect(follower!.fetch).toHaveBeenCalledTimes(1);
+    // The old leader's unfinished sync is not shown here any more.
+    await vi.waitFor(() => expect(follower!.replica.getSnapshot().phase).toBe("idle"));
+    follower!.replica.close();
+  });
+
+  it("does not stay syncing after taking over from a leader that closed mid-sync", async () => {
+    installTabCoordination(new TestLockManager());
+    const [leader, follower] = await openTabs(2, `leader-midsync-${crypto.randomUUID()}`);
+    let releaseLeaderFetch!: () => void;
+    leader!.fetch.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          releaseLeaderFetch = () => resolve(new Response(null, { status: 503 }));
+        })
+    );
+    // The leader starts a sync on its own and reports it to the follower.
+    void leader!.replica.sync().catch(() => undefined);
+    await vi.waitFor(() => expect(follower!.replica.getSnapshot().phase).toBe("syncing"));
+
+    leader!.replica.close();
+    releaseLeaderFetch();
+
+    await vi.waitFor(() => expect(follower!.replica.isSyncLeader).toBe(true));
+    await vi.waitFor(() => expect(follower!.replica.getSnapshot().phase).toBe("idle"));
+    await expect(follower!.replica.attemptSync({ explicit: true })).resolves.toMatchObject({
+      status: "synced"
+    });
+    expect(follower!.replica.getSnapshot()).toMatchObject({ phase: "idle", syncError: null });
+    follower!.replica.close();
+  });
+
+  it("uploads a follower edit committed after the leader's sync last read the outbox", async () => {
+    installTabCoordination(new TestLockManager());
+    const [leader, follower] = await openTabs(2, `leader-late-edit-${crypto.randomUUID()}`);
+    await leader!.replica.attemptSync();
+    leader!.fetch.mockClear();
+    // The follower commits its edit while the leader finishes a sync whose outbox read is done.
+    const internals = leader!.replica as unknown as { refresh: () => Promise<unknown> };
+    const refresh = internals.refresh.bind(internals);
+    let calls = 0;
+    internals.refresh = async () => {
+      calls += 1;
+      if (calls === 2) await follower!.replica.patch(task().id, { title: "Late edit" });
+      return refresh();
+    };
+
+    await leader!.replica.attemptSync();
+
+    await vi.waitFor(() => expect(follower!.replica.getSnapshot().pendingCount).toBe(0));
+    const uploaded = leader!.fetch.mock.calls.flatMap(
+      ([, init]) => (JSON.parse(String(init?.body)) as PlannerSyncRequest).mutations
+    );
+    expect(uploaded).toHaveLength(1);
+    expect(follower!.fetch).not.toHaveBeenCalled();
+    leader!.replica.close();
+    follower!.replica.close();
+  });
+
+  it("does not let an edit's sync request join a pending interval tick", async () => {
+    installTabCoordination(new TestLockManager());
+    const [leader, follower] = await openTabs(2, `leader-interval-edit-${crypto.randomUUID()}`);
+    await leader!.replica.attemptSync();
+    leader!.fetch.mockClear();
+    const internals = leader!.replica as unknown as { refresh: () => Promise<unknown> };
+    const refresh = internals.refresh.bind(internals);
+    let releaseGate: (() => void) | null = null;
+    let gated = true;
+    internals.refresh = async () => {
+      if (gated) {
+        gated = false;
+        await new Promise<void>((resolve) => {
+          releaseGate = resolve;
+        });
+      }
+      return refresh();
+    };
+
+    // An interval tick is with the leader, which drops it as not due, when the edit arrives.
+    const interval = follower!.replica.attemptSync({ reason: "interval" });
+    await vi.waitFor(() => expect(releaseGate).not.toBeNull());
+    await follower!.replica.patch(task().id, { title: "Edit during an interval tick" });
+    releaseGate!();
+    await interval;
+
+    await vi.waitFor(() => expect(follower!.replica.getSnapshot().pendingCount).toBe(0));
+    expect(leader!.fetch).toHaveBeenCalledTimes(1);
+    leader!.replica.close();
     follower!.replica.close();
   });
 
@@ -192,7 +287,8 @@ describe("planner sync leader (LF-30)", () => {
         IDBKeyRange,
         initialTasks: [task()],
         cursor: "1",
-        fetch: acknowledgingFetch() as typeof fetch
+        fetch: acknowledgingFetch() as typeof fetch,
+        sessionVerificationFetch: networkSessionVerification("owner-one")
       }),
       syncLeadership: true
     });
@@ -252,12 +348,18 @@ describe("planner sync leader (LF-30)", () => {
     const locks = installTabCoordination(new TestLockManager());
     const databaseName = `leader-offline-${crypto.randomUUID()}`;
     const shell = createPlannerReplica({
-      ...options(databaseName, { initialTasks: [task()], online: () => false }),
+      ...options(databaseName, {
+        initialTasks: [task()],
+        online: () => false,
+        sessionVerificationFetch: networkSessionVerification("owner-one")
+      }),
       syncLeadership: false
     });
     await shell.initialize();
     expect(shell.isSyncLeader).toBe(true);
-    await expect(shell.attemptSync()).resolves.toMatchObject({ status: "offline" });
+    const attempt = await shell.attemptSync();
+    if (attempt.status !== "offline") console.log("ZZ", JSON.stringify(attempt.snapshot));
+    expect(attempt).toMatchObject({ status: "offline" });
     expect(locks.granted.some((name) => name.includes("sync-leader"))).toBe(false);
     shell.close();
   });

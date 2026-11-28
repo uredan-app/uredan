@@ -10,6 +10,10 @@ const SCOPE_TOKEN = "a".repeat(64);
 type SyncServer = {
   /** Every `/api/sync` request, with the number of mutations it uploaded. */
   requests: number[];
+  /** Decides how an upload from a page is answered; the default applies it. */
+  upload?: (page: Page) => "apply" | "hold" | "unavailable";
+  /** Uploads held open, as a slow network would. */
+  held: number;
 };
 
 /**
@@ -17,7 +21,7 @@ type SyncServer = {
  * elect a sync leader exactly as signed-in tabs do.
  */
 async function serveLiveSync(context: BrowserContext): Promise<SyncServer> {
-  const server: SyncServer = { requests: [] };
+  const server: SyncServer = { requests: [], held: 0 };
   await context.route(
     (url) => url.pathname === "/planner" && !url.searchParams.has("_rsc"),
     async (route) => {
@@ -35,6 +39,19 @@ async function serveLiveSync(context: BrowserContext): Promise<SyncServer> {
   await context.route("**/api/sync", async (route) => {
     const request = route.request().postDataJSON() as { mutations: Array<{ mutationId: string }> };
     server.requests.push(request.mutations.length);
+    const decision =
+      request.mutations.length > 0
+        ? (server.upload?.(route.request().frame().page()) ?? "apply")
+        : "apply";
+    if (decision === "hold") {
+      server.held += 1;
+      // Never answered: the tab closes while it waits.
+      return;
+    }
+    if (decision === "unavailable") {
+      await route.fulfill({ status: 503, json: { error: "Unavailable" } });
+      return;
+    }
     const results = request.mutations.map(({ mutationId }) => {
       revision += 1;
       return { mutationId, status: "applied", revision: String(revision) };
@@ -130,5 +147,40 @@ test("three open tabs send one sync request per edit, and another tab leads afte
   } finally {
     await second.close();
     await third.close();
+  }
+});
+
+test("a tab that takes over from a leader closed mid-sync shows its own sync state", async ({
+  context,
+  page
+}, testInfo) => {
+  test.skip(
+    testInfo.project.name !== "chromium-desktop-1280",
+    "One desktop browser reference proves the cross-tab sync leader journey."
+  );
+  const server = await serveLiveSync(context);
+  await context.addCookies([
+    { name: WEEKLY_REVIEW_MOCK_COOKIE_NAME, value: "2026-07-27", url: APP_URL }
+  ]);
+  const second = await context.newPage();
+  try {
+    await openPlanner(page);
+    await openPlanner(second);
+    await syncQuiet(server);
+
+    // The first tab leads; its upload is still in flight when it closes. The tab that takes
+    // over uploads the same change and the server is unavailable for it.
+    server.upload = (source) => (source === second ? "unavailable" : "hold");
+    await captureInBraindump(page, "Uploading when the leader closes");
+    await expect.poll(() => server.held).toBe(1);
+    await expect(braindumpTask(second, "Uploading when the leader closes")).toBeVisible();
+    await page.close();
+
+    // A stuck "syncing" state would hide this notice for good.
+    await expect(second.getByText("1 change could not sync yet")).toBeVisible({
+      timeout: 15_000
+    });
+  } finally {
+    await second.close();
   }
 });

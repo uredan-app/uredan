@@ -3996,15 +3996,16 @@ export function PlannerClient({
         ...values
       };
       setMutationState((current) => mergePlannerTaskMetadata(current, taskId, resolvedValues));
-      // The replica's task is the base: the view may still show an in-flight command's layer.
-      const replicaTask = replicaRef.current?.getTask(taskId);
-      if (replicaTask) {
-        void persistCanonicalTasks([{ ...replicaTask, ...resolvedValues }]).catch(() => undefined);
+      // Merged onto the server row the replica holds, never onto queued local edits.
+      if (usesReplica) {
+        void replicaRef.current
+          ?.applyCanonicalTaskValues(taskId, resolvedValues)
+          .catch(() => undefined);
       }
       const current = inspectedTaskRef.current;
       if (current?.id === taskId) setInspectedTask({ ...current, ...resolvedValues });
     },
-    [groupsRef, persistCanonicalTasks, replicaRef, setInspectedTask, setMutationState]
+    [groupsRef, replicaRef, setInspectedTask, setMutationState, usesReplica]
   );
 
   const mergeChecklistCreatedTask = useCallback(

@@ -29,7 +29,15 @@ export function usePlannerTabReplica(options: PlannerTabReplicaOptions): Planner
   });
   const key = registry.key(options);
   // The key names everything that selects a replica; other options apply only on creation.
-  const replica = useMemo(() => registry.get(options, createPlannerReplica), [registry, key]);
+  const replica = useMemo(
+    () =>
+      // Server rendering gets a throwaway instance: a module-level registry there would cache
+      // replicas across requests.
+      typeof window === "undefined"
+        ? createPlannerReplica(options)
+        : registry.get(options, createPlannerReplica),
+    [registry, key]
+  );
   useEffect(
     () =>
       registry.retain(replica, {

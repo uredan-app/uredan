@@ -1,10 +1,13 @@
 import { vi } from "vitest";
 
 /**
- * Deterministic, synchronous BroadcastChannel for tests that open several replicas ("tabs") in
- * one process. Messages reach every other open instance with the same name, never the sender.
+ * BroadcastChannel for tests that open several replicas ("tabs") in one process. Messages reach
+ * every other open instance with the same name, never the sender. Like a browser channel, each
+ * message is delivered in a later task, so a receiver can act on stale state in between; set
+ * `TestBroadcastChannel.synchronous` to deliver in the sender's call instead.
  */
 export class TestBroadcastChannel {
+  static synchronous = false;
   static readonly instances: TestBroadcastChannel[] = [];
   private static readonly channels = new Map<string, Set<TestBroadcastChannel>>();
 
@@ -23,12 +26,17 @@ export class TestBroadcastChannel {
     // Structured clone, as a real channel does, so a receiver never shares an object with
     // the sender.
     const data = structuredClone(message);
-    for (const peer of TestBroadcastChannel.channels.get(this.name) ?? []) {
-      if (peer === this || peer.closed) continue;
-      for (const listener of peer.listeners) {
-        listener({ data } as MessageEvent<unknown>);
+    const peers = [...(TestBroadcastChannel.channels.get(this.name) ?? [])].filter(
+      (peer) => peer !== this
+    );
+    const deliver = () => {
+      for (const peer of peers) {
+        if (peer.closed) continue;
+        for (const listener of peer.listeners) listener({ data } as MessageEvent<unknown>);
       }
-    }
+    };
+    if (TestBroadcastChannel.synchronous) deliver();
+    else setTimeout(deliver, 0);
   }
 
   addEventListener(type: string, listener: (event: MessageEvent<unknown>) => void) {
@@ -49,6 +57,7 @@ export class TestBroadcastChannel {
   }
 
   static reset() {
+    TestBroadcastChannel.synchronous = false;
     for (const instance of TestBroadcastChannel.instances) instance.close();
     TestBroadcastChannel.instances.length = 0;
     TestBroadcastChannel.channels.clear();
@@ -151,4 +160,19 @@ export function installTabCoordination(lockManager = new TestLockManager()) {
 export function resetTabCoordination() {
   TestBroadcastChannel.reset();
   vi.unstubAllGlobals();
+}
+
+/**
+ * A session-verification response that, like the network, arrives in a later task. A browser
+ * delivers the first activation's quarantine message during that request, before the replica is
+ * initialized; an instant mock would let the message arrive afterwards instead.
+ */
+export function networkSessionVerification(ownerId: string): typeof fetch {
+  return vi.fn(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return new Response(JSON.stringify({ ownerId }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  }) as typeof fetch;
 }
