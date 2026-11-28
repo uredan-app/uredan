@@ -1,0 +1,1580 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`planner sync protocol characterization > keeps every exported schema's structure 1`] = `
+{
+  "plannerSyncRequestEnvelopeSchema": "410f6ff58c26fd9a9d1494f3616d975c6c0ce9732843b4eac563e2b6713187a3",
+  "plannerSyncRequestSchema": "24c06cf5fd8a9088ddda3caee5f5f16186c4d00d9f84c8ad99b3cac9f860a2df",
+  "plannerSyncResponseSchema": "9d903a5192160d241e62d4fb34bfc25dba7a41bc4ecf64a304068da4ffb3c3c7",
+  "syncChangeSchema": "24a5f0c00f9d6f6515bf67b3eb4cf0465a1f8e422b31ee77fd8f608ac1b1dbb3",
+  "syncMutationReceiptIdentitySchema": "59413e68a76caa1cc13ff0ab25e1607ee8e9b2cc4e506e6d78ed859707f07d5d",
+  "syncMutationResultSchema": "14dc7ddd8ece14bd48454830ab2acd62f28383d5bfa485b2fd501892c4f6a828",
+  "syncMutationSchema": "de58f291cf24393550f3f58202a1d5d738c1e8a3cb7d3533904259b83c068464",
+  "syncTaskPlacementSchema": "1720cb3d2c8b8357adaf0524cbb39f69f7503d5a06e956022799565239d069ec",
+  "syncTaskSchema": "c7e4c68af966b8efe6acf45e4ef6148a321d742f211e999ead5450e05bb270c5",
+}
+`;
+
+exports[`planner sync protocol characterization > parses every branch of the mutation corpus exactly as before 1`] = `
+{
+  "assign-list: Braindump": {
+    "data": {
+      "baseRevision": "4",
+      "clientId": "00000000-0000-4000-8000-000000000002",
+      "clientSequence": "7",
+      "kind": "assign-list",
+      "listId": null,
+      "mutationId": "00000000-0000-4000-8000-000000000001",
+      "previousListId": "00000000-0000-4000-8000-000000000004",
+      "schemaVersion": 1,
+      "taskId": "00000000-0000-4000-8000-000000000003",
+    },
+    "success": true,
+  },
+  "assign-list: Braindump with version": {
+    "issues": [
+      {
+        "code": "custom",
+        "message": "A target List version is required only for List assignment.",
+        "path": [],
+      },
+    ],
+    "success": false,
+  },
+  "assign-list: List": {
+    "data": {
+      "baseRevision": "4",
+      "clientId": "00000000-0000-4000-8000-000000000002",
+      "clientSequence": "7",
+      "expectedListVersion": 2,
+      "kind": "assign-list",
+      "listId": "00000000-0000-4000-8000-000000000004",
+      "mutationId": "00000000-0000-4000-8000-000000000001",
+      "previousListId": null,
+      "schemaVersion": 1,
+      "taskId": "00000000-0000-4000-8000-000000000003",
+    },
+    "success": true,
+  },
+  "assign-list: List without version": {
+    "issues": [
+      {
+        "code": "custom",
+        "message": "A target List version is required only for List assignment.",
+        "path": [],
+      },
+    ],
+    "success": false,
+  },
+  "client sequence with leading zero": {
+    "issues": [
+      {
+        "code": "invalid_format",
+        "message": "Invalid string: must match pattern /^(0|[1-9]\\d*)$/",
+        "path": [
+          "clientSequence",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "correct-completed-timeline: missing previous": {
+    "issues": [
+      {
+        "code": "invalid_type",
+        "message": "Invalid input: expected string, received undefined",
+        "path": [
+          "previousCompletedAt",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "correct-completed-timeline: past the day": {
+    "issues": [
+      {
+        "code": "custom",
+        "message": "A completed Timeline correction must remain within its planned local day.",
+        "path": [],
+      },
+    ],
+    "success": false,
+  },
+  "correct-completed-timeline: valid": {
+    "data": {
+      "baseRevision": "4",
+      "clientId": "00000000-0000-4000-8000-000000000002",
+      "clientSequence": "7",
+      "completedAt": "2026-11-28T10:00:00.000Z",
+      "kind": "correct-completed-timeline",
+      "mutationId": "00000000-0000-4000-8000-000000000001",
+      "plannedMinutes": 30,
+      "plannedStartMinutes": 540,
+      "previousCompletedAt": "2026-11-28T10:00:00.000Z",
+      "previousPlannedMinutes": null,
+      "previousPlannedStartMinutes": null,
+      "schemaVersion": 1,
+      "taskId": "00000000-0000-4000-8000-000000000003",
+    },
+    "success": true,
+  },
+  "create: base revision": {
+    "issues": [
+      {
+        "code": "invalid_type",
+        "message": "Invalid input: expected null, received string",
+        "path": [
+          "baseRevision",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "create: blank title": {
+    "issues": [
+      {
+        "code": "too_small",
+        "message": "Too small: expected string to have >=1 characters",
+        "path": [
+          "task",
+          "title",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "create: due date and time": {
+    "data": {
+      "baseRevision": null,
+      "clientId": "00000000-0000-4000-8000-000000000002",
+      "clientSequence": "7",
+      "kind": "create",
+      "mutationId": "00000000-0000-4000-8000-000000000001",
+      "schemaVersion": 1,
+      "task": {
+        "backlogWeekStart": null,
+        "dueDate": "2026-12-01",
+        "dueTime": "09:30",
+        "id": "00000000-0000-4000-8000-000000000003",
+        "notes": null,
+        "plannedDate": "2026-11-28",
+        "plannedMinutes": 30,
+        "plannedStartMinutes": null,
+        "positionKey": "0000000000000000000000000000000000001024",
+        "priority": "high",
+        "title": "Offline capture",
+      },
+      "taskId": "00000000-0000-4000-8000-000000000003",
+    },
+    "success": true,
+  },
+  "create: due time without date": {
+    "issues": [
+      {
+        "code": "custom",
+        "message": "A due time requires a due date.",
+        "path": [
+          "task",
+          "dueTime",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "create: extra task key": {
+    "issues": [
+      {
+        "code": "unrecognized_keys",
+        "message": "Unrecognized key: "revision"",
+        "path": [
+          "task",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "create: planned day and backlog": {
+    "issues": [
+      {
+        "code": "custom",
+        "message": "A task cannot have both a planned day and a weekly backlog.",
+        "path": [
+          "task",
+          "backlogWeekStart",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "create: valid": {
+    "data": {
+      "baseRevision": null,
+      "clientId": "00000000-0000-4000-8000-000000000002",
+      "clientSequence": "7",
+      "kind": "create",
+      "mutationId": "00000000-0000-4000-8000-000000000001",
+      "schemaVersion": 1,
+      "task": {
+        "backlogWeekStart": null,
+        "dueDate": null,
+        "dueTime": null,
+        "id": "00000000-0000-4000-8000-000000000003",
+        "notes": null,
+        "plannedDate": "2026-11-28",
+        "plannedMinutes": 30,
+        "plannedStartMinutes": null,
+        "positionKey": "0000000000000000000000000000000000001024",
+        "priority": "high",
+        "title": "Offline capture",
+      },
+      "taskId": "00000000-0000-4000-8000-000000000003",
+    },
+    "success": true,
+  },
+  "create: weekly backlog": {
+    "data": {
+      "baseRevision": null,
+      "clientId": "00000000-0000-4000-8000-000000000002",
+      "clientSequence": "7",
+      "kind": "create",
+      "mutationId": "00000000-0000-4000-8000-000000000001",
+      "schemaVersion": 1,
+      "task": {
+        "backlogWeekStart": "2026-11-23",
+        "dueDate": null,
+        "dueTime": null,
+        "id": "00000000-0000-4000-8000-000000000003",
+        "notes": null,
+        "plannedDate": null,
+        "plannedMinutes": 30,
+        "plannedStartMinutes": null,
+        "positionKey": "0000000000000000000000000000000000001024",
+        "priority": "high",
+        "title": "Offline capture",
+      },
+      "taskId": "00000000-0000-4000-8000-000000000003",
+    },
+    "success": true,
+  },
+  "delete: extra key": {
+    "issues": [
+      {
+        "code": "unrecognized_keys",
+        "message": "Unrecognized key: "reason"",
+        "path": [],
+      },
+    ],
+    "success": false,
+  },
+  "delete: valid": {
+    "data": {
+      "baseRevision": "4",
+      "clientId": "00000000-0000-4000-8000-000000000002",
+      "clientSequence": "7",
+      "kind": "delete",
+      "mutationId": "00000000-0000-4000-8000-000000000001",
+      "schemaVersion": 1,
+      "taskId": "00000000-0000-4000-8000-000000000003",
+    },
+    "success": true,
+  },
+  "missing kind": {
+    "issues": [
+      {
+        "code": "invalid_union",
+        "message": "Invalid discriminator value. Expected 'create' | 'patch' | 'set-completion' | 'correct-completed-timeline' | 'place' | 'assign-list' | 'set-labels' | 'delete'",
+        "path": [
+          "kind",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "newer schema version": {
+    "issues": [
+      {
+        "code": "invalid_value",
+        "message": "Invalid input: expected 1",
+        "path": [
+          "schemaVersion",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "not an object": {
+    "issues": [
+      {
+        "code": "invalid_type",
+        "message": "Invalid input: expected object, received string",
+        "path": [],
+      },
+    ],
+    "success": false,
+  },
+  "owner identifier": {
+    "issues": [
+      {
+        "code": "unrecognized_keys",
+        "message": "Unrecognized key: "ownerId"",
+        "path": [],
+      },
+    ],
+    "success": false,
+  },
+  "patch: cleared due date keeps a time": {
+    "issues": [
+      {
+        "code": "custom",
+        "message": "A due-date patch requires a valid date and time pair.",
+        "path": [
+          "values",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "patch: due date": {
+    "data": {
+      "baseRevision": "4",
+      "clientId": "00000000-0000-4000-8000-000000000002",
+      "clientSequence": "7",
+      "expected": {
+        "dueDate": null,
+        "dueTime": null,
+      },
+      "kind": "patch",
+      "mutationId": "00000000-0000-4000-8000-000000000001",
+      "schemaVersion": 1,
+      "taskId": "00000000-0000-4000-8000-000000000003",
+      "values": {
+        "dueDate": "2026-12-01",
+        "dueTime": null,
+      },
+    },
+    "success": true,
+  },
+  "patch: due date with title": {
+    "issues": [
+      {
+        "code": "custom",
+        "message": "A due date must be synchronized independently.",
+        "path": [
+          "values",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "patch: due date without time": {
+    "issues": [
+      {
+        "code": "custom",
+        "message": "A due-date patch requires a valid date and time pair.",
+        "path": [
+          "values",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "patch: empty values": {
+    "issues": [
+      {
+        "code": "custom",
+        "message": "At least one task field is required.",
+        "path": [
+          "values",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "patch: legacy timeline without base": {
+    "data": {
+      "baseRevision": "4",
+      "clientId": "00000000-0000-4000-8000-000000000002",
+      "clientSequence": "7",
+      "expected": {
+        "plannedStartMinutes": null,
+      },
+      "kind": "patch",
+      "mutationId": "00000000-0000-4000-8000-000000000001",
+      "schemaVersion": 1,
+      "taskId": "00000000-0000-4000-8000-000000000003",
+      "values": {
+        "plannedStartMinutes": 600,
+      },
+    },
+    "success": true,
+  },
+  "patch: missing expected": {
+    "issues": [
+      {
+        "code": "custom",
+        "message": "Every changed field requires its expected base value.",
+        "path": [],
+      },
+    ],
+    "success": false,
+  },
+  "patch: several fields": {
+    "data": {
+      "baseRevision": "4",
+      "clientId": "00000000-0000-4000-8000-000000000002",
+      "clientSequence": "7",
+      "expected": {
+        "notes": null,
+        "plannedMinutes": null,
+        "priority": "none",
+      },
+      "kind": "patch",
+      "mutationId": "00000000-0000-4000-8000-000000000001",
+      "schemaVersion": 1,
+      "taskId": "00000000-0000-4000-8000-000000000003",
+      "values": {
+        "notes": "Notes",
+        "plannedMinutes": 45,
+        "priority": "low",
+      },
+    },
+    "success": true,
+  },
+  "patch: timeline": {
+    "data": {
+      "baseRevision": "4",
+      "clientId": "00000000-0000-4000-8000-000000000002",
+      "clientSequence": "7",
+      "expected": {
+        "plannedStartMinutes": 540,
+      },
+      "kind": "patch",
+      "mutationId": "00000000-0000-4000-8000-000000000001",
+      "schemaVersion": 1,
+      "taskId": "00000000-0000-4000-8000-000000000003",
+      "values": {
+        "plannedStartMinutes": 600,
+      },
+    },
+    "success": true,
+  },
+  "patch: timeline off the day": {
+    "issues": [
+      {
+        "code": "too_big",
+        "message": "Too big: expected number to be <=1439",
+        "path": [
+          "values",
+          "plannedStartMinutes",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "patch: timeline with title": {
+    "issues": [
+      {
+        "code": "custom",
+        "message": "A timeline placement must be synchronized independently.",
+        "path": [
+          "values",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "patch: title": {
+    "data": {
+      "baseRevision": "4",
+      "clientId": "00000000-0000-4000-8000-000000000002",
+      "clientSequence": "7",
+      "expected": {
+        "title": "Original",
+      },
+      "kind": "patch",
+      "mutationId": "00000000-0000-4000-8000-000000000001",
+      "schemaVersion": 1,
+      "taskId": "00000000-0000-4000-8000-000000000003",
+      "values": {
+        "title": "Changed",
+      },
+    },
+    "success": true,
+  },
+  "patch: unknown field": {
+    "issues": [
+      {
+        "code": "unrecognized_keys",
+        "message": "Unrecognized key: "status"",
+        "path": [
+          "values",
+        ],
+      },
+      {
+        "code": "unrecognized_keys",
+        "message": "Unrecognized key: "status"",
+        "path": [
+          "expected",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "place: backlog not on Monday": {
+    "issues": [
+      {
+        "code": "custom",
+        "message": "A weekly backlog must start on Monday.",
+        "path": [
+          "backlogWeekStart",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "place: invalid position key": {
+    "issues": [
+      {
+        "code": "invalid_format",
+        "message": "Invalid string: must match pattern /^\\d{40}$/",
+        "path": [
+          "positionKey",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "place: planned day and backlog": {
+    "issues": [
+      {
+        "code": "custom",
+        "message": "A task cannot have both a planned day and a weekly backlog.",
+        "path": [
+          "backlogWeekStart",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "place: previous planned day and backlog": {
+    "issues": [
+      {
+        "code": "custom",
+        "message": "A task cannot previously have both a planned day and a weekly backlog.",
+        "path": [
+          "previousBacklogWeekStart",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "place: valid": {
+    "data": {
+      "afterId": "00000000-0000-4000-8000-000000000006",
+      "backlogWeekStart": null,
+      "baseRevision": "4",
+      "beforeId": null,
+      "clientId": "00000000-0000-4000-8000-000000000002",
+      "clientSequence": "7",
+      "kind": "place",
+      "mutationId": "00000000-0000-4000-8000-000000000001",
+      "plannedDate": "2026-11-29",
+      "positionKey": "0000000000000000000000000000000000001024",
+      "previousBacklogWeekStart": null,
+      "previousPlannedDate": "2026-11-28",
+      "previousPositionKey": "0000000000000000000000000000000000001024",
+      "schemaVersion": 1,
+      "taskId": "00000000-0000-4000-8000-000000000003",
+    },
+    "success": true,
+  },
+  "place: weekly backlog": {
+    "data": {
+      "afterId": "00000000-0000-4000-8000-000000000006",
+      "backlogWeekStart": "2026-11-30",
+      "baseRevision": "4",
+      "beforeId": null,
+      "clientId": "00000000-0000-4000-8000-000000000002",
+      "clientSequence": "7",
+      "kind": "place",
+      "mutationId": "00000000-0000-4000-8000-000000000001",
+      "plannedDate": null,
+      "positionKey": "0000000000000000000000000000000000001024",
+      "previousBacklogWeekStart": null,
+      "previousPlannedDate": "2026-11-28",
+      "previousPositionKey": "0000000000000000000000000000000000001024",
+      "schemaVersion": 1,
+      "taskId": "00000000-0000-4000-8000-000000000003",
+    },
+    "success": true,
+  },
+  "revision above BIGINT": {
+    "issues": [
+      {
+        "code": "custom",
+        "message": "Revision exceeds BIGINT.",
+        "path": [
+          "baseRevision",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "set-completion: not boolean": {
+    "issues": [
+      {
+        "code": "invalid_type",
+        "message": "Invalid input: expected boolean, received string",
+        "path": [
+          "completed",
+        ],
+      },
+    ],
+    "success": false,
+  },
+  "set-completion: valid": {
+    "data": {
+      "baseRevision": "4",
+      "clientId": "00000000-0000-4000-8000-000000000002",
+      "clientSequence": "7",
+      "completed": true,
+      "kind": "set-completion",
+      "mutationId": "00000000-0000-4000-8000-000000000001",
+      "schemaVersion": 1,
+      "taskId": "00000000-0000-4000-8000-000000000003",
+    },
+    "success": true,
+  },
+  "set-labels: duplicate label": {
+    "issues": [
+      {
+        "code": "custom",
+        "message": "Label IDs must be unique.",
+        "path": [],
+      },
+    ],
+    "success": false,
+  },
+  "set-labels: duplicate previous label": {
+    "issues": [
+      {
+        "code": "custom",
+        "message": "Previous label IDs must be unique.",
+        "path": [],
+      },
+    ],
+    "success": false,
+  },
+  "set-labels: valid": {
+    "data": {
+      "baseRevision": "4",
+      "clientId": "00000000-0000-4000-8000-000000000002",
+      "clientSequence": "7",
+      "kind": "set-labels",
+      "labels": [
+        {
+          "id": "00000000-0000-4000-8000-000000000005",
+          "name": "Calls",
+        },
+      ],
+      "mutationId": "00000000-0000-4000-8000-000000000001",
+      "previousLabelIds": [],
+      "schemaVersion": 1,
+      "taskId": "00000000-0000-4000-8000-000000000003",
+    },
+    "success": true,
+  },
+  "unknown kind": {
+    "issues": [
+      {
+        "code": "invalid_union",
+        "message": "Invalid discriminator value. Expected 'create' | 'patch' | 'set-completion' | 'correct-completed-timeline' | 'place' | 'assign-list' | 'set-labels' | 'delete'",
+        "path": [
+          "kind",
+        ],
+      },
+    ],
+    "success": false,
+  },
+}
+`;
+
+exports[`planner sync protocol characterization > parses responses strictly on the server and tolerantly in browsers exactly as before 1`] = `
+{
+  "every result status": {
+    "strict": {
+      "data": {
+        "changes": [],
+        "continuation": null,
+        "cursor": "4",
+        "entitlement": {
+          "canWrite": true,
+          "state": "active",
+          "writeEndsAt": null,
+        },
+        "hasMore": false,
+        "results": [
+          {
+            "mutationId": "00000000-0000-4000-8000-000000000001",
+            "revision": "4",
+            "status": "applied",
+          },
+          {
+            "mutationId": "00000000-0000-4000-8000-000000000001",
+            "revision": null,
+            "status": "duplicate",
+          },
+          {
+            "fields": [
+              "title",
+            ],
+            "mutationId": "00000000-0000-4000-8000-000000000001",
+            "reason": "changed-field",
+            "serverTask": {
+              "backlogWeekStart": null,
+              "checklistPlannedMinutes": null,
+              "checklistProgress": null,
+              "completedAt": null,
+              "createdAt": "2026-11-28T10:00:00.000Z",
+              "dueDate": null,
+              "dueTime": null,
+              "id": "00000000-0000-4000-8000-000000000003",
+              "labels": [],
+              "listId": null,
+              "notes": null,
+              "organizationSortKey": null,
+              "plannedDate": "2026-11-28",
+              "plannedMinutes": null,
+              "positionKey": "0000000000000000000000000000000000001024",
+              "priority": "none",
+              "recurrenceStatus": null,
+              "reminder": null,
+              "revision": "4",
+              "rolloverCount": 0,
+              "title": "Task",
+              "updatedAt": "2026-11-28T10:00:00.000Z",
+              "version": 0,
+              "workSessions": [],
+            },
+            "status": "conflict",
+          },
+          {
+            "mutationId": "00000000-0000-4000-8000-000000000001",
+            "reason": "not-found",
+            "status": "rejected",
+          },
+        ],
+        "schemaVersion": 1,
+        "serverNow": "2026-11-28T10:00:00.000Z",
+      },
+      "success": true,
+    },
+    "tolerant": {
+      "degraded": [],
+      "response": {
+        "changes": [],
+        "continuation": null,
+        "cursor": "4",
+        "entitlement": {
+          "canWrite": true,
+          "state": "active",
+          "writeEndsAt": null,
+        },
+        "hasMore": false,
+        "results": [
+          {
+            "mutationId": "00000000-0000-4000-8000-000000000001",
+            "revision": "4",
+            "status": "applied",
+          },
+          {
+            "mutationId": "00000000-0000-4000-8000-000000000001",
+            "revision": null,
+            "status": "duplicate",
+          },
+          {
+            "fields": [
+              "title",
+            ],
+            "mutationId": "00000000-0000-4000-8000-000000000001",
+            "reason": "changed-field",
+            "serverTask": {
+              "backlogWeekStart": null,
+              "checklistPlannedMinutes": null,
+              "checklistProgress": null,
+              "completedAt": null,
+              "createdAt": "2026-11-28T10:00:00.000Z",
+              "dueDate": null,
+              "dueTime": null,
+              "id": "00000000-0000-4000-8000-000000000003",
+              "labels": [],
+              "listId": null,
+              "notes": null,
+              "organizationSortKey": null,
+              "plannedDate": "2026-11-28",
+              "plannedMinutes": null,
+              "positionKey": "0000000000000000000000000000000000001024",
+              "priority": "none",
+              "recurrenceStatus": null,
+              "reminder": null,
+              "revision": "4",
+              "rolloverCount": 0,
+              "title": "Task",
+              "updatedAt": "2026-11-28T10:00:00.000Z",
+              "version": 0,
+              "workSessions": [],
+            },
+            "status": "conflict",
+          },
+          {
+            "mutationId": "00000000-0000-4000-8000-000000000001",
+            "reason": "not-found",
+            "status": "rejected",
+          },
+        ],
+        "schemaVersion": 1,
+        "serverNow": "2026-11-28T10:00:00.000Z",
+      },
+      "status": "compatible",
+    },
+  },
+  "extra response key": {
+    "strict": {
+      "issues": [
+        {
+          "code": "unrecognized_keys",
+          "message": "Unrecognized key: "features"",
+          "path": [],
+        },
+      ],
+      "success": false,
+    },
+    "tolerant": {
+      "degraded": [],
+      "response": {
+        "changes": [],
+        "continuation": null,
+        "cursor": "4",
+        "entitlement": {
+          "canWrite": true,
+          "state": "active",
+          "writeEndsAt": null,
+        },
+        "hasMore": false,
+        "results": [],
+        "schemaVersion": 1,
+        "serverNow": "2026-11-28T10:00:00.000Z",
+      },
+      "status": "compatible",
+    },
+  },
+  "unknown change kind": {
+    "strict": {
+      "issues": [
+        {
+          "code": "invalid_union",
+          "message": "Invalid discriminator value. Expected 'upsert' | 'delete'",
+          "path": [
+            "changes",
+            "0",
+            "kind",
+          ],
+        },
+      ],
+      "success": false,
+    },
+    "tolerant": {
+      "issueCount": 1,
+      "status": "incompatible",
+    },
+  },
+  "unknown presentation values": {
+    "strict": {
+      "issues": [
+        {
+          "code": "invalid_value",
+          "message": "Invalid option: expected one of "read-only"|"not-found"|"invalid"",
+          "path": [
+            "results",
+            "0",
+            "reason",
+          ],
+        },
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected string, received undefined",
+          "path": [
+            "changes",
+            "0",
+            "task",
+            "workSessions",
+            "0",
+            "taskId",
+          ],
+        },
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected string, received undefined",
+          "path": [
+            "changes",
+            "0",
+            "task",
+            "workSessions",
+            "0",
+            "provider",
+          ],
+        },
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected string, received undefined",
+          "path": [
+            "changes",
+            "0",
+            "task",
+            "workSessions",
+            "0",
+            "clientName",
+          ],
+        },
+        {
+          "code": "invalid_value",
+          "message": "Invalid option: expected one of "worker"|"reviewer"|"verifier"",
+          "path": [
+            "changes",
+            "0",
+            "task",
+            "workSessions",
+            "0",
+            "role",
+          ],
+        },
+        {
+          "code": "invalid_value",
+          "message": "Invalid option: expected one of "working"|"waiting"|"completed"|"failed"|"cancelled"",
+          "path": [
+            "changes",
+            "0",
+            "task",
+            "workSessions",
+            "0",
+            "status",
+          ],
+        },
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected string, received undefined",
+          "path": [
+            "changes",
+            "0",
+            "task",
+            "workSessions",
+            "0",
+            "referenceId",
+          ],
+        },
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected string, received undefined",
+          "path": [
+            "changes",
+            "0",
+            "task",
+            "workSessions",
+            "0",
+            "referenceUrl",
+          ],
+        },
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected number, received undefined",
+          "path": [
+            "changes",
+            "0",
+            "task",
+            "workSessions",
+            "0",
+            "version",
+          ],
+        },
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected string, received undefined",
+          "path": [
+            "changes",
+            "0",
+            "task",
+            "workSessions",
+            "0",
+            "startedAt",
+          ],
+        },
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected string, received undefined",
+          "path": [
+            "changes",
+            "0",
+            "task",
+            "workSessions",
+            "0",
+            "updatedAt",
+          ],
+        },
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected string, received undefined",
+          "path": [
+            "changes",
+            "0",
+            "task",
+            "workSessions",
+            "0",
+            "finishedAt",
+          ],
+        },
+        {
+          "code": "invalid_value",
+          "message": "Invalid option: expected one of "active"|"paused"",
+          "path": [
+            "changes",
+            "0",
+            "task",
+            "recurrenceStatus",
+          ],
+        },
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected string, received undefined",
+          "path": [
+            "changes",
+            "0",
+            "task",
+            "reminder",
+            "localTime",
+          ],
+        },
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected string, received undefined",
+          "path": [
+            "changes",
+            "0",
+            "task",
+            "reminder",
+            "timezone",
+          ],
+        },
+        {
+          "code": "invalid_value",
+          "message": "Invalid option: expected one of "scheduled"|"suspended"",
+          "path": [
+            "changes",
+            "0",
+            "task",
+            "reminder",
+            "status",
+          ],
+        },
+        {
+          "code": "invalid_value",
+          "message": "Invalid option: expected one of "trialing"|"active"|"past_due"|"expired"|"read_only"",
+          "path": [
+            "entitlement",
+            "state",
+          ],
+        },
+      ],
+      "success": false,
+    },
+    "tolerant": {
+      "degraded": [
+        "entitlement.state",
+        "result.rejected.reason",
+        "task.recurrenceStatus",
+        "task.reminder",
+        "task.workSessions",
+      ],
+      "response": {
+        "changes": [
+          {
+            "kind": "upsert",
+            "revision": "4",
+            "task": {
+              "backlogWeekStart": null,
+              "checklistPlannedMinutes": null,
+              "checklistProgress": null,
+              "completedAt": null,
+              "createdAt": "2026-11-28T10:00:00.000Z",
+              "dueDate": null,
+              "dueTime": null,
+              "id": "00000000-0000-4000-8000-000000000003",
+              "labels": [],
+              "listId": null,
+              "notes": null,
+              "organizationSortKey": null,
+              "plannedDate": "2026-11-28",
+              "plannedMinutes": null,
+              "positionKey": "0000000000000000000000000000000000001024",
+              "priority": "none",
+              "recurrenceStatus": null,
+              "reminder": null,
+              "revision": "4",
+              "rolloverCount": 0,
+              "title": "Task",
+              "updatedAt": "2026-11-28T10:00:00.000Z",
+              "version": 0,
+              "workSessions": [],
+            },
+          },
+        ],
+        "continuation": null,
+        "cursor": "4",
+        "entitlement": {
+          "canWrite": false,
+          "state": "read_only",
+          "writeEndsAt": null,
+        },
+        "hasMore": false,
+        "results": [
+          {
+            "mutationId": "00000000-0000-4000-8000-000000000001",
+            "reason": "invalid",
+            "status": "rejected",
+          },
+        ],
+        "schemaVersion": 1,
+        "serverNow": "2026-11-28T10:00:00.000Z",
+      },
+      "status": "compatible",
+    },
+  },
+  "upsert and delete": {
+    "strict": {
+      "data": {
+        "changes": [
+          {
+            "kind": "upsert",
+            "revision": "4",
+            "task": {
+              "backlogWeekStart": null,
+              "checklistPlannedMinutes": null,
+              "checklistProgress": null,
+              "completedAt": null,
+              "createdAt": "2026-11-28T10:00:00.000Z",
+              "dueDate": null,
+              "dueTime": null,
+              "id": "00000000-0000-4000-8000-000000000003",
+              "labels": [],
+              "listId": null,
+              "notes": null,
+              "organizationSortKey": null,
+              "plannedDate": "2026-11-28",
+              "plannedMinutes": null,
+              "positionKey": "0000000000000000000000000000000000001024",
+              "priority": "none",
+              "recurrenceStatus": null,
+              "reminder": null,
+              "revision": "4",
+              "rolloverCount": 0,
+              "title": "Task",
+              "updatedAt": "2026-11-28T10:00:00.000Z",
+              "version": 0,
+              "workSessions": [],
+            },
+          },
+          {
+            "kind": "delete",
+            "revision": "5",
+            "taskId": "00000000-0000-4000-8000-000000000006",
+          },
+        ],
+        "continuation": null,
+        "cursor": "4",
+        "entitlement": {
+          "canWrite": true,
+          "state": "active",
+          "writeEndsAt": null,
+        },
+        "hasMore": false,
+        "results": [],
+        "schemaVersion": 1,
+        "serverNow": "2026-11-28T10:00:00.000Z",
+      },
+      "success": true,
+    },
+    "tolerant": {
+      "degraded": [],
+      "response": {
+        "changes": [
+          {
+            "kind": "upsert",
+            "revision": "4",
+            "task": {
+              "backlogWeekStart": null,
+              "checklistPlannedMinutes": null,
+              "checklistProgress": null,
+              "completedAt": null,
+              "createdAt": "2026-11-28T10:00:00.000Z",
+              "dueDate": null,
+              "dueTime": null,
+              "id": "00000000-0000-4000-8000-000000000003",
+              "labels": [],
+              "listId": null,
+              "notes": null,
+              "organizationSortKey": null,
+              "plannedDate": "2026-11-28",
+              "plannedMinutes": null,
+              "positionKey": "0000000000000000000000000000000000001024",
+              "priority": "none",
+              "recurrenceStatus": null,
+              "reminder": null,
+              "revision": "4",
+              "rolloverCount": 0,
+              "title": "Task",
+              "updatedAt": "2026-11-28T10:00:00.000Z",
+              "version": 0,
+              "workSessions": [],
+            },
+          },
+          {
+            "kind": "delete",
+            "revision": "5",
+            "taskId": "00000000-0000-4000-8000-000000000006",
+          },
+        ],
+        "continuation": null,
+        "cursor": "4",
+        "entitlement": {
+          "canWrite": true,
+          "state": "active",
+          "writeEndsAt": null,
+        },
+        "hasMore": false,
+        "results": [],
+        "schemaVersion": 1,
+        "serverNow": "2026-11-28T10:00:00.000Z",
+      },
+      "status": "compatible",
+    },
+  },
+}
+`;
+
+exports[`planner sync protocol characterization > validates whole requests and the per-item envelope exactly as before 1`] = `
+{
+  "continued pull with mutations": {
+    "envelope": {
+      "issues": [
+        {
+          "code": "custom",
+          "message": "A continued pull cannot upload mutations.",
+          "path": [],
+        },
+      ],
+      "success": false,
+    },
+    "receiptIdentity": {
+      "data": {
+        "clientId": "00000000-0000-4000-8000-000000000002",
+        "clientSequence": "7",
+        "mutationId": "00000000-0000-4000-8000-000000000001",
+        "taskId": "00000000-0000-4000-8000-000000000003",
+      },
+      "success": true,
+    },
+    "request": {
+      "issues": [
+        {
+          "code": "custom",
+          "message": "A continued pull cannot upload mutations.",
+          "path": [],
+        },
+      ],
+      "success": false,
+    },
+  },
+  "item without mutation ID": {
+    "envelope": {
+      "issues": [
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected string, received undefined",
+          "path": [
+            "mutations",
+            "0",
+            "mutationId",
+          ],
+        },
+      ],
+      "success": false,
+    },
+    "receiptIdentity": {
+      "issues": [
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected string, received undefined",
+          "path": [
+            "mutationId",
+          ],
+        },
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected string, received undefined",
+          "path": [
+            "clientId",
+          ],
+        },
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected string, received undefined",
+          "path": [
+            "clientSequence",
+          ],
+        },
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected string, received undefined",
+          "path": [
+            "taskId",
+          ],
+        },
+      ],
+      "success": false,
+    },
+    "request": {
+      "issues": [
+        {
+          "code": "invalid_value",
+          "message": "Invalid input: expected 1",
+          "path": [
+            "mutations",
+            "0",
+            "schemaVersion",
+          ],
+        },
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected string, received undefined",
+          "path": [
+            "mutations",
+            "0",
+            "mutationId",
+          ],
+        },
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected string, received undefined",
+          "path": [
+            "mutations",
+            "0",
+            "clientId",
+          ],
+        },
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected string, received undefined",
+          "path": [
+            "mutations",
+            "0",
+            "clientSequence",
+          ],
+        },
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected string, received undefined",
+          "path": [
+            "mutations",
+            "0",
+            "taskId",
+          ],
+        },
+        {
+          "code": "invalid_type",
+          "message": "Invalid input: expected string, received undefined",
+          "path": [
+            "mutations",
+            "0",
+            "baseRevision",
+          ],
+        },
+      ],
+      "success": false,
+    },
+  },
+  "one invalid item": {
+    "envelope": {
+      "data": {
+        "continuation": null,
+        "cursor": "4",
+        "mutations": [
+          {
+            "baseRevision": "4",
+            "clientId": "00000000-0000-4000-8000-000000000002",
+            "clientSequence": "7",
+            "expected": {
+              "title": "Original",
+            },
+            "kind": "patch",
+            "mutationId": "00000000-0000-4000-8000-000000000001",
+            "schemaVersion": 1,
+            "taskId": "00000000-0000-4000-8000-000000000003",
+            "values": {
+              "title": "Changed",
+            },
+          },
+          {
+            "baseRevision": "4",
+            "clientId": "00000000-0000-4000-8000-000000000002",
+            "clientSequence": "7",
+            "kind": "restore-from-trash",
+            "mutationId": "00000000-0000-4000-8000-000000000001",
+            "schemaVersion": 1,
+            "taskId": "00000000-0000-4000-8000-000000000003",
+          },
+        ],
+        "schemaVersion": 1,
+        "scopeToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      },
+      "success": true,
+    },
+    "receiptIdentity": {
+      "data": {
+        "clientId": "00000000-0000-4000-8000-000000000002",
+        "clientSequence": "7",
+        "mutationId": "00000000-0000-4000-8000-000000000001",
+        "taskId": "00000000-0000-4000-8000-000000000003",
+      },
+      "success": true,
+    },
+    "request": {
+      "issues": [
+        {
+          "code": "invalid_union",
+          "message": "Invalid discriminator value. Expected 'create' | 'patch' | 'set-completion' | 'correct-completed-timeline' | 'place' | 'assign-list' | 'set-labels' | 'delete'",
+          "path": [
+            "mutations",
+            "1",
+            "kind",
+          ],
+        },
+      ],
+      "success": false,
+    },
+  },
+  "too many items": {
+    "envelope": {
+      "issues": [
+        {
+          "code": "too_big",
+          "message": "Too big: expected array to have <=25 items",
+          "path": [
+            "mutations",
+          ],
+        },
+      ],
+      "success": false,
+    },
+    "receiptIdentity": {
+      "data": {
+        "clientId": "00000000-0000-4000-8000-000000000002",
+        "clientSequence": "7",
+        "mutationId": "00000000-0000-4000-8000-000000000001",
+        "taskId": "00000000-0000-4000-8000-000000000003",
+      },
+      "success": true,
+    },
+    "request": {
+      "issues": [
+        {
+          "code": "too_big",
+          "message": "Too big: expected array to have <=25 items",
+          "path": [
+            "mutations",
+          ],
+        },
+      ],
+      "success": false,
+    },
+  },
+  "valid batch": {
+    "envelope": {
+      "data": {
+        "continuation": null,
+        "cursor": "4",
+        "mutations": [
+          {
+            "baseRevision": "4",
+            "clientId": "00000000-0000-4000-8000-000000000002",
+            "clientSequence": "7",
+            "expected": {
+              "title": "Original",
+            },
+            "kind": "patch",
+            "mutationId": "00000000-0000-4000-8000-000000000001",
+            "schemaVersion": 1,
+            "taskId": "00000000-0000-4000-8000-000000000003",
+            "values": {
+              "title": "Changed",
+            },
+          },
+          {
+            "baseRevision": "4",
+            "clientId": "00000000-0000-4000-8000-000000000002",
+            "clientSequence": "7",
+            "kind": "delete",
+            "mutationId": "00000000-0000-4000-8000-000000000001",
+            "schemaVersion": 1,
+            "taskId": "00000000-0000-4000-8000-000000000003",
+          },
+        ],
+        "schemaVersion": 1,
+        "scopeToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      },
+      "success": true,
+    },
+    "receiptIdentity": {
+      "data": {
+        "clientId": "00000000-0000-4000-8000-000000000002",
+        "clientSequence": "7",
+        "mutationId": "00000000-0000-4000-8000-000000000001",
+        "taskId": "00000000-0000-4000-8000-000000000003",
+      },
+      "success": true,
+    },
+    "request": {
+      "data": {
+        "continuation": null,
+        "cursor": "4",
+        "mutations": [
+          {
+            "baseRevision": "4",
+            "clientId": "00000000-0000-4000-8000-000000000002",
+            "clientSequence": "7",
+            "expected": {
+              "title": "Original",
+            },
+            "kind": "patch",
+            "mutationId": "00000000-0000-4000-8000-000000000001",
+            "schemaVersion": 1,
+            "taskId": "00000000-0000-4000-8000-000000000003",
+            "values": {
+              "title": "Changed",
+            },
+          },
+          {
+            "baseRevision": "4",
+            "clientId": "00000000-0000-4000-8000-000000000002",
+            "clientSequence": "7",
+            "kind": "delete",
+            "mutationId": "00000000-0000-4000-8000-000000000001",
+            "schemaVersion": 1,
+            "taskId": "00000000-0000-4000-8000-000000000003",
+          },
+        ],
+        "schemaVersion": 1,
+        "scopeToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      },
+      "success": true,
+    },
+  },
+}
+`;
