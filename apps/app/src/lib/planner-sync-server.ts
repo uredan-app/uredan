@@ -1177,8 +1177,8 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
 }
 
 /**
- * A mutation kind this build does not know, from a revision-3 or later
- * client. A later build may have added it (Track B's `restore` or
+ * A well-formed mutation kind token this build does not know, from a
+ * revision-3 or later client. A later build may have added it (Track B's `restore` or
  * `list-create`, say) and the application rolled back to this one, so it
  * waits unsettled instead of losing the user's intent to a permanent
  * rejection (ADR 0055, "Rollback"). A known kind that fails validation is
@@ -1189,9 +1189,15 @@ function unknownKindFromEntityClient(
   rawMutation: Record<string, unknown>,
   clientRevision: number
 ): boolean {
+  const kind = rawMutation.kind;
   return (
     clientRevision >= PLANNER_SYNC_ENTITY_CLIENT_REVISION &&
-    knownMutationKind(rawMutation.kind) === null
+    // Only a well-formed kind token can ever be registered by a later build.
+    // A malformed kind would wait forever and hold back every later mutation
+    // of its record, so it is settled as invalid like any other bad input.
+    typeof kind === "string" &&
+    RECEIPT_KIND_TOKEN.test(kind) &&
+    knownMutationKind(kind) === null
   );
 }
 

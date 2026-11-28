@@ -188,6 +188,46 @@ describe("revision-3 synchronization", () => {
     });
   });
 
+  it("rejects a malformed kind, which no later build can register", async () => {
+    const rejected = [{ mutationId: base.mutationId, status: "rejected", reason: "invalid" }];
+    for (const kind of ["Patch", "restore_from_trash", "x".repeat(41), 7, null, undefined]) {
+      await expect(settle(3, { ...laterTaskKind, kind }, [])).resolves.toEqual({
+        deferred: false,
+        results: rejected
+      });
+    }
+    // A well-formed unknown kind still waits.
+    await expect(
+      settle(3, { ...laterTaskKind, kind: "set-organization-order" }, [])
+    ).resolves.toEqual({ deferred: true, results: [] });
+  });
+
+  it("does not hold back a task's later mutations behind a malformed kind", async () => {
+    const fake = persistence();
+    const applyMutation = vi.fn<PlannerSyncPersistence["applyMutation"]>(async (input) => ({
+      mutationId: input.mutation.mutationId,
+      status: "applied",
+      revision: "9"
+    }));
+    const later = {
+      ...base,
+      mutationId: "66666666-6666-4666-8666-666666666666",
+      clientSequence: "2",
+      taskId,
+      kind: "set-completion",
+      completed: true
+    };
+    const { response } = await syncPlanner(
+      { ...context, clientRevision: 3 },
+      { ...request, mutations: [{ ...laterTaskKind, kind: "Patch" }, later] },
+      { ...fake.persistence, applyMutation }
+    );
+    expect(response.results).toEqual([
+      { mutationId: base.mutationId, status: "rejected", reason: "invalid" },
+      { mutationId: later.mutationId, status: "applied", revision: "9" }
+    ]);
+  });
+
   it("still rejects a known kind that fails validation, and an earlier client's unknown kind", async () => {
     const rejected = [{ mutationId: base.mutationId, status: "rejected", reason: "invalid" }];
     await expect(settle(3, invalidKnownKind, [])).resolves.toEqual({

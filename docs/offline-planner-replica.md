@@ -419,9 +419,12 @@ Release A stays safe.
   - These stay unsettled, with no receipt, and so do the later mutations of
     the same record:
     - an entity-addressed mutation whose entity kind is switched off;
-    - from a client at revision 3 or later, any mutation kind this build does
-      not know. A rollback from a build that added the kind therefore keeps
-      the user's queued intent.
+    - from a client at revision 3 or later, any well-formed kind token
+      (`^[a-z][a-z0-9-]{0,39}$`) this build does not know. A rollback from a
+      build that added the kind therefore keeps the user's queued intent.
+  - A kind that is not such a token can never be registered, so it is settled
+    `rejected/invalid`. Otherwise it would hold back the record's later
+    mutations forever.
   - A known kind that fails validation is settled `rejected/invalid`. An
     entity-addressed one stores its receipt under its entity ID, with
     `entity_kind` set.
