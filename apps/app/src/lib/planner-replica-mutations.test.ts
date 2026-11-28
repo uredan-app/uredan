@@ -756,7 +756,7 @@ describe("planner browser replica local mutations and ordering", () => {
     replica.close();
   });
 
-  it("rejects compaction if another account activates before the fallback transaction", async () => {
+  it("fences a compacting placement when another account activates first", async () => {
     const databaseName = `replica-stale-compaction-${crypto.randomUUID()}`;
     const firstTask = task({ positionKey: formatPositionKey(100n) });
     const secondTask = task({
@@ -789,18 +789,9 @@ describe("planner browser replica local mutations and ordering", () => {
     );
     await current.initialize();
 
-    const compaction = stale as unknown as {
-      compactAndPlace(
-        taskId: string,
-        input: {
-          plannedDate: string | null;
-          backlogWeekStart: string | null;
-          index: number;
-        }
-      ): Promise<unknown>;
-    };
+    // Compaction now runs inside the placement's own transaction, behind the same fence.
     await expect(
-      compaction.compactAndPlace(moving.id, {
+      stale.place(moving.id, {
         plannedDate: "2026-07-28",
         backlogWeekStart: null,
         index: 1

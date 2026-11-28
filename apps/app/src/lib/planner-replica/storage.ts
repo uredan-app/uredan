@@ -1,6 +1,6 @@
 import type { SyncActivityTracker } from "../sync-activity";
 import type { TaskLabelOption, TaskListColorToken, TaskListIconName } from "@uredan/ui";
-import Dexie, { type Table } from "dexie";
+import Dexie, { type Table, type Transaction } from "dexie";
 
 import type { PersistentStorageResult, StorageDurabilityEnvironment } from "../storage-durability";
 import type { CalendarEventProjection } from "../calendar-events-client";
@@ -19,6 +19,11 @@ export type ReplicaPhase = "idle" | "offline" | "syncing" | "error";
 export type ReplicaBroadcastMessage = {
   kind: "changed" | "purged" | "calendar-events-purged";
   requestSync: boolean;
+  /**
+   * For `changed`: the task rows the change wrote, so peers reread only those. Absent from
+   * older tabs and from very large changes, which make peers reread every row.
+   */
+  taskIds?: string[];
 };
 /**
  * Cross-tab probe for tabs running different `TASK_PROJECTION_VERSION`s. A tab
@@ -248,6 +253,35 @@ export class ReplicaDatabase extends Dexie {
       attachmentThumbnails: "[ownerId+attachmentId], ownerId, [ownerId+cachedAt]"
     });
   }
+}
+
+/**
+ * The replica's tables bound to one transaction. Operations on them always run in that
+ * transaction, whatever Dexie's ambient zone is after awaiting nested async functions, so a lost
+ * zone fails loudly instead of silently writing outside the transaction.
+ */
+export type ReplicaTransactionTables = {
+  readonly tasks: Table<ReplicaTaskRecord, [string, string]>;
+  readonly outbox: Table<ReplicaOutboxRecord, [string, string]>;
+  readonly meta: Table<ReplicaMetaRecord, string>;
+  readonly conflicts: Table<PlannerReplicaConflict, [string, string]>;
+};
+
+export function transactionTables(transaction: Transaction): ReplicaTransactionTables {
+  return {
+    get tasks() {
+      return transaction.table("tasks") as Table<ReplicaTaskRecord, [string, string]>;
+    },
+    get outbox() {
+      return transaction.table("outbox") as Table<ReplicaOutboxRecord, [string, string]>;
+    },
+    get meta() {
+      return transaction.table("meta") as Table<ReplicaMetaRecord, string>;
+    },
+    get conflicts() {
+      return transaction.table("conflicts") as Table<PlannerReplicaConflict, [string, string]>;
+    }
+  };
 }
 
 export type PlannerReplicaSnapshot = {

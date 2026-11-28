@@ -2,11 +2,10 @@
 
 import { useProductShellQuickAdd } from "@/components/authenticated-product-shell";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
-import { useResourceLifetime } from "@/hooks/use-resource-lifetime";
+import { usePlannerTabReplica } from "@/hooks/use-planner-tab-replica";
 import { useTaskCreationDrafts } from "@/hooks/use-task-creation-drafts";
 import type { OfflineCaptureSignOutState } from "@/lib/offline-sign-out";
 import { BRAINDUMP_GROUP, placementForGroup, type PlannerTask } from "@/lib/planner";
-import { createPlannerReplica } from "@/lib/planner-replica";
 import { waitForPlannerReplicaCreateAcknowledgement } from "@/lib/planner-mutations";
 import { assignQuickAddLabels } from "@/lib/quick-add-labels";
 import { createDueDateOptions } from "@/lib/task-date-options";
@@ -37,7 +36,7 @@ import {
   isOfflineCatalogFailure
 } from "./task-client/task-client-catalog";
 import {
-  applyLocalTaskDetails,
+  createTaskWithLocalDetails,
   createLocallyOrOnServer,
   LocalTaskCreateUnavailableError,
   localTaskDetailFailureMessage
@@ -127,20 +126,17 @@ export function RouteQuickAdd({
   const dueOptions = useMemo<TaskDayOption[]>(() => createDueDateOptions(today), [today]);
   const offlineCaptureEnabled =
     mode === "live" && Boolean(offlineReplicaOwnerId) && Boolean(offlineReplicaSessionBinding);
-  const offlineReplica = useMemo(
-    () =>
-      createPlannerReplica({
-        ownerId: offlineReplicaOwnerId ?? "offline-quick-add-disabled",
-        mode: offlineCaptureEnabled ? "live" : "mock",
-        initialTasks: [],
-        entitlement: {
-          state: canWrite ? "active" : "read_only",
-          canWrite
-        },
-        syncScopeToken: offlineCaptureEnabled ? offlineReplicaSessionBinding : null
-      }),
-    [canWrite, offlineCaptureEnabled, offlineReplicaOwnerId, offlineReplicaSessionBinding]
-  );
+  // The tab's shared replica (LF-30); the registry closes it once no surface uses it.
+  const offlineReplica = usePlannerTabReplica({
+    ownerId: offlineReplicaOwnerId ?? "offline-quick-add-disabled",
+    mode: offlineCaptureEnabled ? "live" : "mock",
+    initialTasks: [],
+    entitlement: {
+      state: canWrite ? "active" : "read_only",
+      canWrite
+    },
+    syncScopeToken: offlineCaptureEnabled ? offlineReplicaSessionBinding : null
+  });
   const onSyncedTask = useCallback((task: PlannerTask) => {
     setAnnouncement(`Synchronized ${task.title}.`);
     window.dispatchEvent(
@@ -175,8 +171,6 @@ export function RouteQuickAdd({
       setOpen((current) => !current);
     }
   });
-
-  useResourceLifetime(offlineReplica, (replica) => replica.close());
 
   useEffect(() => {
     if (portalMobileTrigger) setMobilePortalReady(true);
@@ -327,30 +321,35 @@ export function RouteQuickAdd({
     });
     const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
     let created: PlannerTask;
+    let details: Awaited<ReturnType<typeof createTaskWithLocalDetails>>;
     try {
       await offlineReplica.initialize();
-      created = await offlineReplica.create({
-        title: value.title,
-        plannedMinutes: value.plannedMinutes,
-        priority: value.priority,
-        plannedDate: placement.plannedDate,
-        backlogWeekStart: placement.backlogWeekStart,
-        dueDate: value.dueDate,
-        dueTime: value.dueDate ? value.dueTime : null
-      });
+      // The task, its List, and its global labels commit as one replica write.
+      details = await createTaskWithLocalDetails(
+        offlineReplica,
+        {
+          title: value.title,
+          plannedMinutes: value.plannedMinutes,
+          priority: value.priority,
+          plannedDate: placement.plannedDate,
+          backlogWeekStart: placement.backlogWeekStart,
+          dueDate: value.dueDate,
+          dueTime: value.dueDate ? value.dueTime : null
+        },
+        {
+          listId: value.listId,
+          listVersion: () =>
+            value.listId
+              ? (listVersionsRef.current.get(value.listId) ?? listVersion ?? null)
+              : null,
+          globalLabels: selectedLabels
+        }
+      );
     } catch (error) {
       // Nothing was written locally; the caller may still create the task on the server.
       throw new LocalTaskCreateUnavailableError(error);
     }
-    // The List and labels are separate replica transactions. One that fails leaves the task in
-    // place, and the follow-up's retry finishes it instead of creating another task.
-    const details = await applyLocalTaskDetails(offlineReplica, created.id, {
-      listId: value.listId,
-      listVersion: () =>
-        value.listId ? (listVersionsRef.current.get(value.listId) ?? listVersion ?? null) : null,
-      globalLabels: selectedLabels
-    });
-    created = details.task ?? created;
+    created = details.task;
     setError(null);
     setAnnouncement(
       offline

@@ -1,5 +1,9 @@
 import type { PlannerTask } from "@/lib/planner";
-import type { PlannerReplica, PlannerReplicaLabel } from "@/lib/planner-replica";
+import type {
+  PlannerReplica,
+  PlannerReplicaCreateInput,
+  PlannerReplicaLabel
+} from "@/lib/planner-replica";
 
 /** A detail of a just-created task that its own replica transaction did not commit. */
 export type LocalTaskDetailFailure = "List" | "labels";
@@ -28,10 +32,10 @@ export type LocalTaskDetailsResult = {
 };
 
 /**
- * Apply a just-created task's List and global labels as local replica commands. The create, the
- * List assignment, and the label assignment are separate replica transactions, so a later step
- * can fail after the task already exists. This reports which details are missing and returns a
- * retry for exactly those steps on the same task ID.
+ * Apply an existing task's List and global labels as local replica commands, each in its own
+ * replica transaction. A new task gets its details atomically through
+ * {@link createTaskWithLocalDetails}; this remains the retry for a detail that could not be
+ * included then (a List whose version this device did not know).
  */
 export async function applyLocalTaskDetails(
   replica: Pick<PlannerReplica, "assignList" | "setLabels">,
@@ -70,6 +74,50 @@ export async function applyLocalTaskDetails(
         listId: failures.includes("List") ? details.listId : null,
         listVersion: details.listVersion,
         globalLabels: failures.includes("labels") ? details.globalLabels : []
+      })
+  };
+}
+
+export type CreateTaskWithLocalDetailsResult = Omit<LocalTaskDetailsResult, "task"> & {
+  task: PlannerTask;
+};
+
+/**
+ * Create a task with its List and global labels as one atomic replica write (ADR 0010, Wave 2):
+ * the task, its `create`, `assign-list`, and `set-labels` outbox records, and its projection
+ * commit together, or none of them does. A List whose version this device does not know cannot be
+ * assigned by the protocol, so it is left out and reported with a retry for the same task.
+ */
+export async function createTaskWithLocalDetails(
+  replica: Pick<PlannerReplica, "write" | "assignList" | "setLabels">,
+  input: PlannerReplicaCreateInput,
+  details: LocalTaskDetails
+): Promise<CreateTaskWithLocalDetailsResult> {
+  const listVersion = details.listId ? await details.listVersion() : null;
+  const listId = details.listId && listVersion !== null ? details.listId : null;
+  const { result: taskId, tasks } = await replica.write(async (write) => {
+    const created = await write.create(input);
+    if (listId) await write.assignList(created.id, listId, listVersion ?? undefined);
+    if (details.globalLabels.length > 0) {
+      await write.setLabels(
+        created.id,
+        details.globalLabels.map(({ id, name }) => ({ id, name }))
+      );
+    }
+    return created.id;
+  });
+  const task = tasks.get(taskId);
+  if (!task) throw new Error("The task could not be saved on this device.");
+  if (!details.listId || listId) return { task, failures: [], retry: null };
+  const failures: LocalTaskDetailFailure[] = ["List"];
+  return {
+    task,
+    failures,
+    retry: () =>
+      applyLocalTaskDetails(replica, task.id, {
+        listId: details.listId,
+        listVersion: details.listVersion,
+        globalLabels: []
       })
   };
 }

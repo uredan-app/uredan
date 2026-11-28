@@ -92,7 +92,6 @@ import { linearAvailableWorkPanelProps } from "@/lib/linear-available-work-panel
 import { azureDevOpsAvailableWorkPanelProps } from "@/lib/azure-devops-available-work-panel-props";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
-import { useResourceLifetime } from "@/hooks/use-resource-lifetime";
 import { useTaskCreationDrafts } from "@/hooks/use-task-creation-drafts";
 import { assignQuickAddLabels, assignQuickAddListLabels } from "@/lib/quick-add-labels";
 import {
@@ -319,7 +318,7 @@ import {
   isOfflineCatalogFailure
 } from "./task-client/task-client-catalog";
 import {
-  applyLocalTaskDetails,
+  createTaskWithLocalDetails,
   localTaskDetailFailureMessage,
   type LocalTaskDetailFailure,
   type LocalTaskDetailsResult
@@ -603,6 +602,7 @@ export function PlannerClient({
   );
   const {
     beginMutation,
+    canonicalTaskSinkRef,
     confirmMutation,
     dragGroupsRef,
     dragSnapshotRef,
@@ -743,6 +743,29 @@ export function PlannerClient({
     usesLocalPersistence,
     usesReplica
   });
+  /**
+   * Writes canonical results of online endpoints into the replica, the only read model
+   * (LF-37). A result is written when the replica lacks the task or holds an older version of
+   * it; a local command's own result already is the replica's state and is skipped.
+   */
+  const persistCanonicalTasks = useCallback(
+    async (tasks: readonly PlannerTask[]): Promise<void> => {
+      const replica = replicaRef.current;
+      if (!usesReplica || !replica) return;
+      const newer = tasks.filter((task) => {
+        const current = replica.getTask(task.id);
+        return !current || (task.version ?? 0) > (current.version ?? 0);
+      });
+      if (newer.length > 0) await replica.applyCanonicalTasks(newer);
+    },
+    [replicaRef, usesReplica]
+  );
+  useEffect(() => {
+    canonicalTaskSinkRef.current = usesReplica ? persistCanonicalTasks : null;
+    return () => {
+      canonicalTaskSinkRef.current = null;
+    };
+  }, [canonicalTaskSinkRef, persistCanonicalTasks, usesReplica]);
   const {
     calendarEventPendingIds,
     calendarEventsByDate,
@@ -1030,9 +1053,10 @@ export function PlannerClient({
           task
         })
       }));
+      void persistCanonicalTasks([task]).catch(() => undefined);
       setActionAnnouncement(`Synced ${task.title} from this device.`);
     },
-    [mutationRevisionRef, setMutationState]
+    [mutationRevisionRef, persistCanonicalTasks, setMutationState]
   );
   const availableWorkDestinations = useMemo(
     () => [
@@ -1068,6 +1092,7 @@ export function PlannerClient({
         ...current,
         authoritative: applyPlannerChange(current.authoritative, { kind: "create", task })
       }));
+      await persistCanonicalTasks([task]).catch(() => undefined);
       setActionAnnouncement(`Added ${task.title} from GitHub.`);
     }
   });
@@ -1085,6 +1110,7 @@ export function PlannerClient({
         ...current,
         authoritative: applyPlannerChange(current.authoritative, { kind: "create", task })
       }));
+      void persistCanonicalTasks([task]).catch(() => undefined);
     },
     onOpenTask: (task, restoreFocus) => {
       openInspectTask(task);
@@ -1422,7 +1448,7 @@ export function PlannerClient({
     [availableQuickAddListIds, plannerQuickLinkFilter, taskCreationDrafts]
   );
 
-  useResourceLifetime(quickAddReplica, (replica) => replica.close());
+  // The tab replica registry closes the shared replica once no surface of this tab uses it.
 
   const setInspectedTask = useCallback((task: PlannerTask | null) => {
     inspectedTaskRef.current = task;
@@ -2132,6 +2158,7 @@ export function PlannerClient({
           task: conflictTask
         })
       }));
+      void persistCanonicalTasks([conflictTask]).catch(() => undefined);
     }
     requestPlannerRevalidationRef.current();
 
@@ -2428,6 +2455,19 @@ export function PlannerClient({
         authoritative = applyPlannerChange(authoritative, { kind: "create", task: parent });
         return { ...current, authoritative };
       });
+      await persistCanonicalTasks([
+        ...groupingTasks.map((source) => ({
+          ...source,
+          parentTaskId: parent.id,
+          listId: parentListId,
+          plannedDate: null,
+          backlogWeekStart: null,
+          plannedStartMinutes: null,
+          version: sourceTaskVersions[source.id] ?? source.version,
+          ...(source.listId === parentListId ? {} : { status: undefined, statusOptions: undefined })
+        })),
+        parent
+      ]).catch(() => undefined);
       if (usesReplica) void syncReplica();
       clearTaskSelection();
       setGroupingDialogOpen(false);
@@ -2457,6 +2497,7 @@ export function PlannerClient({
         { kind: "create", task: result.created }
       )
     }));
+    await persistCanonicalTasks([result.source, result.created]).catch(() => undefined);
     setActionAnnouncement(
       `Split ${task.title} into ${originalPlannedMinutes} and ${createdPlannedMinutes} minutes.`
     );
@@ -2938,23 +2979,26 @@ export function PlannerClient({
           if (listId && !quickAddLists.some(({ id }) => id === listId)) {
             throw new Error("The selected List is no longer available.");
           }
-          createdInReplica = true;
           const replica = currentReplica();
-          const localTask = await replica.create({ ...input, id: optimisticTask.id });
-          // The List and labels are separate replica transactions after the create. One that
-          // fails leaves the task in place and is reported with a retry for the same task.
-          const details = await applyLocalTaskDetails(replica, localTask.id, {
-            listId,
-            listVersion: () => quickAddLists.find(({ id }) => id === listId)?.version ?? null,
-            globalLabels:
-              options.replicaLabels ??
-              (options.projection?.labelIds ?? []).flatMap((labelId) => {
-                const label = quickAddLabelsById.get(labelId);
-                return label ? [{ id: label.id, name: label.name }] : [];
-              })
-          });
+          // The task, its List, and its global labels commit as one replica write; only a List
+          // whose version is unknown is left out and reported with a retry for the same task.
+          const details = await createTaskWithLocalDetails(
+            replica,
+            { ...input, id: optimisticTask.id },
+            {
+              listId,
+              listVersion: () => quickAddLists.find(({ id }) => id === listId)?.version ?? null,
+              globalLabels:
+                options.replicaLabels ??
+                (options.projection?.labelIds ?? []).flatMap((labelId) => {
+                  const label = quickAddLabelsById.get(labelId);
+                  return label ? [{ id: label.id, name: label.name }] : [];
+                })
+            }
+          );
+          createdInReplica = true;
           if (details.retry) incompleteDetails = details;
-          return details.task ?? localTask;
+          return details.task;
         }
         return mutations?.onCreateTask
           ? mutations.onCreateTask(input)
@@ -3952,10 +3996,15 @@ export function PlannerClient({
         ...values
       };
       setMutationState((current) => mergePlannerTaskMetadata(current, taskId, resolvedValues));
+      // The replica's task is the base: the view may still show an in-flight command's layer.
+      const replicaTask = replicaRef.current?.getTask(taskId);
+      if (replicaTask) {
+        void persistCanonicalTasks([{ ...replicaTask, ...resolvedValues }]).catch(() => undefined);
+      }
       const current = inspectedTaskRef.current;
       if (current?.id === taskId) setInspectedTask({ ...current, ...resolvedValues });
     },
-    [groupsRef, setInspectedTask, setMutationState]
+    [groupsRef, persistCanonicalTasks, replicaRef, setInspectedTask, setMutationState]
   );
 
   const mergeChecklistCreatedTask = useCallback(
@@ -3964,9 +4013,10 @@ export function PlannerClient({
         ...current,
         authoritative: applyPlannerChange(current.authoritative, { kind: "create", task })
       }));
+      await persistCanonicalTasks([task]).catch(() => undefined);
       setActionAnnouncement(`Created task ${task.title} from a checklist item.`);
     },
-    [setMutationState]
+    [persistCanonicalTasks, setMutationState]
   );
 
   const mergeChecklistTaskChange = useCallback(
@@ -3978,6 +4028,8 @@ export function PlannerClient({
           task: changedTask
         })
       }));
+      // A checklist card reports a change after Planner's own command saved it, which already
+      // wrote the replica; its echo carries a provisional version, so it is not server state.
       const current = inspectedTaskRef.current;
       if (current?.id === changedTask.id) setInspectedTask({ ...current, ...changedTask });
     },
@@ -4811,12 +4863,16 @@ export function PlannerClient({
                   ? weeklyBacklogGroup(destination.backlogWeekStart)
                   : BRAINDUMP_GROUP)
             );
-            for (const movedTaskId of movedTaskIds) {
-              await currentReplica().place(movedTaskId, {
-                ...destinationPlacement,
-                index: destination.taskIds.indexOf(movedTaskId)
-              });
-            }
+            // Every moved task commits in one replica write: one transaction, one snapshot,
+            // and one sync request, however many tasks moved.
+            await currentReplica().write(async (write) => {
+              for (const movedTaskId of movedTaskIds) {
+                await write.place(movedTaskId, {
+                  ...destinationPlacement,
+                  index: destination.taskIds.indexOf(movedTaskId)
+                });
+              }
+            });
             return undefined;
           }
           const taskById = new Map(
@@ -5263,6 +5319,7 @@ export function PlannerClient({
             task: saved
           })
         }));
+        if (!placesInReplica) await persistCanonicalTasks([saved]).catch(() => undefined);
         mergeInspectedTaskResult(saved);
         if (announce) {
           setActionAnnouncement(

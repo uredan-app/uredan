@@ -101,7 +101,8 @@ test("warns when unsynced changes are old enough for the browser to evict them",
   ]);
   await page.goto(`${APP_URL}${PLANNER_PATH}`);
   await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
-  await expect.poll(() => initialPulls).toBeGreaterThanOrEqual(2);
+  // The tab's one replica (LF-30) finishes its initial pull before the device goes offline.
+  await expect.poll(() => initialPulls).toBeGreaterThanOrEqual(1);
 
   await context.setOffline(true);
   const composer = plannerComposer(page, "2026-07-27").getByRole("textbox", {

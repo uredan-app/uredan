@@ -35,6 +35,7 @@ import {
   isTaskAttachmentThumbnailDataUrl,
   replicaChannelName,
   sessionChannelName,
+  type PlannerReplicaBootstrap,
   type PlannerReplicaCalendarEventRange,
   type PlannerReplicaCalendarEventRangeInput,
   type PlannerReplicaOptions,
@@ -46,20 +47,45 @@ import {
   type PlannerReplicaTaskMetadataCatalogUpdate,
   type ReplicaBroadcastMessage,
   type ReplicaCalendarEventRangeRecord,
+  type PlannerReplicaConflict,
+  type PlannerReplicaQueuedChange,
   type ReplicaMetaRecord,
+  type ReplicaOutboxRecord,
   type ReplicaProjectionBroadcastMessage,
-  type ReplicaSessionBroadcastMessage
+  type ReplicaSessionBroadcastMessage,
+  type ReplicaTaskRecord,
+  transactionTables
 } from "./storage";
+import { ReplicaTaskProjection } from "./projection";
 import {
-  compareTasks,
   emptySnapshot,
   isSyncTask,
   normalizeEntitlement,
-  syncTasksToPlannerTasks
+  syncTasksEqual
 } from "./task-materialization";
 
 /** Default wait for a newer tab to answer the cross-tab projection probe. */
 export const PROJECTION_PROBE_TIMEOUT_MS = 300;
+/**
+ * A `changed` message names at most this many tasks. A larger change (a snapshot bootstrap or a
+ * cursor reset) omits the list, and peers reload every row once.
+ */
+export const CHANGED_TASK_IDS_LIMIT = 512;
+
+/** The rows, queue records, and metadata one committed transaction wrote. */
+export type ReplicaCommittedWrite = {
+  /** Written task rows by ID; `null` means the row was deleted. */
+  rows: ReadonlyMap<string, ReplicaTaskRecord | null>;
+  outboxPut?: readonly ReplicaOutboxRecord[];
+  outboxDeleted?: readonly string[];
+  /** The owner's complete conflict list, when the transaction changed it. */
+  conflicts?: readonly PlannerReplicaConflict[];
+  meta: ReplicaMetaRecord;
+};
+
+function sameArray<T>(previous: readonly T[], next: readonly T[]): boolean {
+  return previous.length === next.length && syncTasksEqual(previous, next);
+}
 const STORAGE_DURABILITY_CHECK_INTERVAL_MS = 5 * 60_000;
 
 // One persistence request per page for replicas using the browser's own storage.
@@ -78,7 +104,26 @@ export abstract class PlannerReplicaBase {
   protected readonly databaseName: string;
   protected readonly coordinationKey: string;
   protected snapshot = emptySnapshot();
+  /** In-memory projection of every task row, kept current without rereading IndexedDB. */
+  protected readonly projection = new ReplicaTaskProjection();
+  /** The owner's queued mutations, by mutation ID. */
+  protected readonly outboxRecords = new Map<string, ReplicaOutboxRecord>();
+  protected conflictRecords: readonly PlannerReplicaConflict[] = [];
+  protected currentMeta: ReplicaMetaRecord | null = null;
+  /** Server titles of rows whose queued change deleted them locally, for queue review. */
+  private readonly serverTitles = new Map<string, string>();
+  /**
+   * Projection updates apply in this order. A local write reserves its slot before its
+   * transaction starts, so a peer reload queued behind it can never be overwritten by it.
+   */
+  private projectionTail: Promise<void> = Promise.resolve();
+  /** Projection updates queued or running. */
+  private projectionUpdates = 0;
+  private pendingPeerRows: Set<string> | "all" | null = null;
+  private peerReload: Promise<void> | null = null;
   protected initialized = false;
+  /** A bootstrap adopted after construction, by a tab that shares this replica. */
+  protected bootstrapOverride: PlannerReplicaBootstrap | undefined;
   protected purged = false;
   protected syncing = false;
   protected syncPromise: Promise<PlannerReplicaSnapshot> | null = null;
@@ -121,6 +166,18 @@ export abstract class PlannerReplicaBase {
 
   getSnapshot = (): PlannerReplicaSnapshot => this.snapshot;
 
+  private closedValue = false;
+
+  /** True after `close()`; a closed replica never reopens. */
+  get isClosed(): boolean {
+    return this.closedValue;
+  }
+
+  /** True after a purge, session end, or account switch cleared this replica. */
+  get isPurged(): boolean {
+    return this.purged;
+  }
+
   abstract sync(): Promise<PlannerReplicaSnapshot>;
 
   subscribe = (listener: () => void): (() => void) => {
@@ -147,11 +204,15 @@ export abstract class PlannerReplicaBase {
 
   private readonly handleVersionChange = () => {
     this.databaseVersionChanged = true;
+    this.handleConnectionClosed();
     this.db.close({ disableAutoOpen: true });
     this.publishStorageFailure(new PlannerReplicaStorageError("closed"));
     // Returning false skips Dexie's default handler, which would reopen later.
     return false;
   };
+
+  /** The connection closed for good after a versionchange; subclasses stop syncing. */
+  protected handleConnectionClosed(): void {}
 
   private readonly handleUpgradeBlocked = () => {
     this.upgradeBlocked = true;
@@ -209,6 +270,15 @@ export abstract class PlannerReplicaBase {
       return;
     }
     if (
+      event.data &&
+      typeof event.data === "object" &&
+      typeof (event.data as { kind?: unknown }).kind === "string" &&
+      (event.data as { kind: string }).kind.startsWith("sync-")
+    ) {
+      this.handleCoordinationMessage(event.data);
+      return;
+    }
+    if (
       !event.data ||
       !["changed", "purged", "calendar-events-purged"].includes(event.data.kind) ||
       typeof event.data.requestSync !== "boolean"
@@ -220,17 +290,45 @@ export abstract class PlannerReplicaBase {
       return;
     }
     if (event.data.kind === "purged") {
-      this.purged = true;
-      this.initialized = false;
-      this.snapshot = emptySnapshot();
-      this.emit();
+      this.markPurged();
       return;
     }
     if (!this.initialized) return;
-    void this.refresh()
-      .then(() => (event.data.requestSync ? this.sync() : undefined))
+    const taskIds = (event.data as ReplicaBroadcastMessage).taskIds;
+    const rows =
+      Array.isArray(taskIds) && taskIds.every((id) => typeof id === "string") ? taskIds : null;
+    const requestSync = event.data.requestSync;
+    void this.reloadAfterPeerChange(rows)
+      .then(() => (requestSync ? this.handlePeerSyncRequest() : undefined))
       .catch(() => undefined);
   };
+
+  /** A tab running an older build asked every tab to sync after its local change. */
+  protected handlePeerSyncRequest(): Promise<unknown> {
+    return this.sync();
+  }
+
+  /**
+   * Coalesces peer change messages that arrive while a reload is queued into one keyed read, or
+   * one complete reload when a message did not name its tasks.
+   */
+  private reloadAfterPeerChange(taskIds: readonly string[] | null): Promise<void> {
+    if (taskIds === null || this.pendingPeerRows === "all") this.pendingPeerRows = "all";
+    else {
+      this.pendingPeerRows ??= new Set<string>();
+      for (const id of taskIds) this.pendingPeerRows.add(id);
+    }
+    if (this.peerReload) return this.peerReload;
+    const reload = Promise.resolve().then(async () => {
+      const rows = this.pendingPeerRows;
+      this.pendingPeerRows = null;
+      this.peerReload = null;
+      if (rows === "all" || rows === null || !this.projection.loaded) await this.reloadAll();
+      else await this.reloadRows([...rows]);
+    });
+    this.peerReload = reload;
+    return reload;
+  }
 
   private readonly handleSessionPeerMessage = (
     event: MessageEvent<ReplicaSessionBroadcastMessage>
@@ -244,15 +342,52 @@ export abstract class PlannerReplicaBase {
       event.data.sessionBinding === this.options.syncScopeToken;
     if (sameOwner && sameSession) return;
     if (!this.initialized) return;
+    this.markPurged();
+  };
+
+  /** Forgets every in-memory row after a purge, session end, or account switch. */
+  protected markPurged() {
     this.purged = true;
     this.initialized = false;
+    this.clearInMemoryState();
     this.snapshot = emptySnapshot();
     this.emit();
-  };
+  }
+
+  private clearInMemoryState() {
+    this.projection.clear();
+    this.outboxRecords.clear();
+    this.conflictRecords = [];
+    this.currentMeta = null;
+    this.serverTitles.clear();
+  }
 
   protected notifyPeers(message: ReplicaBroadcastMessage) {
     this.channel?.postMessage(message);
   }
+
+  /** Tells other tabs which rows changed, so they reread only those. */
+  protected notifyChanged(taskIds: Iterable<string> | null, requestSync = false) {
+    const ids = taskIds === null ? null : [...new Set(taskIds)];
+    this.notifyPeers({
+      kind: "changed",
+      requestSync,
+      ...(ids && ids.length <= CHANGED_TASK_IDS_LIMIT ? { taskIds: ids } : {})
+    });
+  }
+
+  /** After a local command, tells peers which rows changed (and, without a leader, to sync). */
+  protected announceLocalChange(taskIds: Iterable<string> | null) {
+    this.notifyChanged(taskIds, this.options.mode === "live");
+  }
+
+  /** Posts a coordination message on the owner's replica channel. */
+  protected postCoordinationMessage(message: object) {
+    this.channel?.postMessage(message);
+  }
+
+  /** Receives coordination messages other than the replica's own kinds. */
+  protected handleCoordinationMessage(_message: unknown): void {}
 
   protected notifySessionPeers(ownerId: string | null, sessionBinding: string | null) {
     this.sessionChannel?.postMessage({
@@ -452,10 +587,20 @@ export abstract class PlannerReplicaBase {
     );
   }
 
+  /** The unsafe-storage message, including a newer projection another tab stored. */
+  private currentStorageError(meta: ReplicaMetaRecord | null = this.currentMeta): string | null {
+    return (
+      this.storageErrorMessage() ??
+      (meta && storedProjectionVersion(meta) > TASK_PROJECTION_VERSION
+        ? new PlannerReplicaStorageError("superseded").message
+        : null)
+    );
+  }
+
   private publishStorageState() {
     this.snapshot = {
       ...this.snapshot,
-      storageError: this.storageErrorMessage(),
+      storageError: this.currentStorageError(),
       durabilityWarning: this.durabilityWarning(),
       storageDiagnostics: this.storageDiagnostics
     };
@@ -684,8 +829,9 @@ export abstract class PlannerReplicaBase {
         }
         if (this.options.syncScopeToken) meta.sessionBinding = this.options.syncScopeToken;
         meta.sessionEnding = false;
-        if (this.options.bootstrap) {
-          meta.bootstrap = this.options.bootstrap;
+        const bootstrap = this.bootstrapOverride ?? this.options.bootstrap;
+        if (bootstrap) {
+          meta.bootstrap = bootstrap;
           meta.lastOpenedAt = at;
         }
         if (this.options.mode === "mock") meta.fullySynced = true;
@@ -704,10 +850,7 @@ export abstract class PlannerReplicaBase {
           meta.seeded = true;
         }
         await this.db.meta.put(meta);
-        if (
-          this.options.bootstrap &&
-          (this.options.mode !== "live" || this.options.syncScopeToken)
-        ) {
+        if (bootstrap && (this.options.mode !== "live" || this.options.syncScopeToken)) {
           await this.db.meta.put(
             activeReplicaMeta(this.options.ownerId, this.options.syncScopeToken)
           );
@@ -871,39 +1014,216 @@ export abstract class PlannerReplicaBase {
     return status === "changed";
   }
 
+  /**
+   * Publishes the current queue and metadata. Task rows are reread only when this tab has not
+   * loaded them yet: every write in this tab updates the projection directly, and other tabs
+   * name the rows they wrote (LF-29).
+   */
   protected async refresh(): Promise<PlannerReplicaSnapshot> {
     if (!this.initialized) return this.snapshot;
-    const [records, outbox, conflicts, meta, active] = await Promise.all([
-      this.db.tasks.where("ownerId").equals(this.options.ownerId).toArray(),
-      this.db.outbox.where("ownerId").equals(this.options.ownerId).toArray(),
-      this.db.conflicts.where("ownerId").equals(this.options.ownerId).toArray(),
-      this.meta(),
-      this.db.meta.get(ACTIVE_REPLICA_META_KEY)
-    ]);
+    // Without a channel no peer can name its changes, so every refresh rereads every row.
+    if (!this.projection.loaded || !this.channel) return this.reloadAll();
+    return this.reloadQueue();
+  }
+
+  /**
+   * Runs one projection update after every update queued before it. Every transaction this
+   * replica starts for its projection (local writes, rebases, canonical results, and reloads)
+   * runs here, one at a time, so a reload never overwrites a newer write and no two of this
+   * replica's transactions interleave.
+   */
+  protected enqueueProjection<T>(update: () => Promise<T>): Promise<T> {
+    // An idle queue starts at once, so a write opens its transaction in the caller's tick, as
+    // a direct IndexedDB call would; anything queued behind waits its turn.
+    const idle = this.projectionUpdates === 0;
+    this.projectionUpdates += 1;
+    const run = (idle ? update() : this.projectionTail.then(update)).finally(() => {
+      this.projectionUpdates -= 1;
+    });
+    this.projectionTail = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  }
+
+  /** Rereads every row, the queue, and metadata. */
+  protected reloadAll(): Promise<PlannerReplicaSnapshot> {
+    return this.enqueueProjection(async () => {
+      if (!this.initialized) return this.snapshot;
+      const ownerId = this.options.ownerId;
+      const [records, outbox, conflicts, meta, active] = await this.db.transaction(
+        "r",
+        this.db.tasks,
+        this.db.outbox,
+        this.db.conflicts,
+        this.db.meta,
+        (transaction) => {
+          const tables = transactionTables(transaction);
+          return Promise.all([
+            tables.tasks.where("ownerId").equals(ownerId).toArray(),
+            tables.outbox.where("ownerId").equals(ownerId).toArray(),
+            tables.conflicts.where("ownerId").equals(ownerId).toArray(),
+            tables.meta.get(ownerId),
+            tables.meta.get(ACTIVE_REPLICA_META_KEY)
+          ]);
+        }
+      );
+      if (!meta) throw new Error("Planner replica has not been initialized.");
+      if (!this.acceptFence(meta, active)) return this.snapshot;
+      this.outboxRecords.clear();
+      for (const record of outbox) this.outboxRecords.set(record.mutationId, record);
+      this.conflictRecords = conflicts;
+      this.serverTitles.clear();
+      this.rememberServerTitles(records);
+      this.projection.reset(records.flatMap(({ task }) => (task ? [task] : [])));
+      return await this.publish(meta);
+    });
+  }
+
+  /** Rereads the named rows, plus the queue and metadata. */
+  protected reloadRows(taskIds: readonly string[]): Promise<PlannerReplicaSnapshot> {
+    return this.enqueueProjection(async () => {
+      if (!this.initialized) return this.snapshot;
+      const ownerId = this.options.ownerId;
+      const [records, outbox, conflicts, meta, active] = await this.db.transaction(
+        "r",
+        this.db.tasks,
+        this.db.outbox,
+        this.db.conflicts,
+        this.db.meta,
+        (transaction) => {
+          const tables = transactionTables(transaction);
+          return Promise.all([
+            tables.tasks.bulkGet(taskIds.map((id) => [ownerId, id] as [string, string])),
+            tables.outbox.where("ownerId").equals(ownerId).toArray(),
+            tables.conflicts.where("ownerId").equals(ownerId).toArray(),
+            tables.meta.get(ownerId),
+            tables.meta.get(ACTIVE_REPLICA_META_KEY)
+          ]);
+        }
+      );
+      if (!meta) throw new Error("Planner replica has not been initialized.");
+      if (!this.acceptFence(meta, active)) return this.snapshot;
+      this.outboxRecords.clear();
+      for (const record of outbox) this.outboxRecords.set(record.mutationId, record);
+      this.conflictRecords = conflicts;
+      const changes = new Map<string, SyncTask | null>();
+      for (const [index, id] of taskIds.entries()) {
+        const record = records[index];
+        changes.set(id, record?.task ?? null);
+        this.serverTitles.delete(id);
+        if (record) this.rememberServerTitles([record]);
+      }
+      this.projection.apply(changes);
+      return await this.publish(meta);
+    });
+  }
+
+  /** Rereads the queue and metadata only; the queue holds unsynced work, not every task. */
+  protected reloadQueue(): Promise<PlannerReplicaSnapshot> {
+    return this.enqueueProjection(async () => {
+      if (!this.initialized) return this.snapshot;
+      const ownerId = this.options.ownerId;
+      const [outbox, conflicts, meta, active] = await this.db.transaction(
+        "r",
+        this.db.outbox,
+        this.db.conflicts,
+        this.db.meta,
+        (transaction) => {
+          const tables = transactionTables(transaction);
+          return Promise.all([
+            tables.outbox.where("ownerId").equals(ownerId).toArray(),
+            tables.conflicts.where("ownerId").equals(ownerId).toArray(),
+            tables.meta.get(ownerId),
+            tables.meta.get(ACTIVE_REPLICA_META_KEY)
+          ]);
+        }
+      );
+      if (!meta) throw new Error("Planner replica has not been initialized.");
+      if (!this.acceptFence(meta, active)) return this.snapshot;
+      this.outboxRecords.clear();
+      for (const record of outbox) this.outboxRecords.set(record.mutationId, record);
+      this.conflictRecords = conflicts;
+      return await this.publish(meta);
+    });
+  }
+
+  /** Applies a committed write to the in-memory state and publishes it, in projection order. */
+  protected applyCommittedWrite(write: ReplicaCommittedWrite): Promise<void> {
+    return this.enqueueProjection(async () => {
+      this.applyCommittedWriteNow(write);
+    });
+  }
+
+  /** Applies a committed write; call only from a queued projection update. */
+  protected applyCommittedWriteNow(write: ReplicaCommittedWrite) {
+    if (!this.initialized || this.purged) return;
+    const changes = new Map<string, SyncTask | null>();
+    for (const [id, record] of write.rows) {
+      changes.set(id, record?.task ?? null);
+      this.serverTitles.delete(id);
+      if (record) this.rememberServerTitles([record]);
+    }
+    for (const mutationId of write.outboxDeleted ?? []) this.outboxRecords.delete(mutationId);
+    for (const record of write.outboxPut ?? []) this.outboxRecords.set(record.mutationId, record);
+    if (write.conflicts) this.conflictRecords = write.conflicts;
+    if (this.projection.loaded) this.projection.apply(changes);
+    void this.publish(write.meta, { probeRecovery: false });
+  }
+
+  private rememberServerTitles(records: readonly ReplicaTaskRecord[]) {
+    for (const record of records) {
+      if (!record.task && record.serverTask)
+        this.serverTitles.set(record.id, record.serverTask.title);
+    }
+  }
+
+  /** Applies the session fence to a read; a changed session clears this tab. */
+  private acceptFence(meta: ReplicaMetaRecord, active: ReplicaMetaRecord | undefined): boolean {
     try {
       this.assertSessionFence(meta, active);
+      return true;
     } catch {
-      this.purged = true;
-      this.initialized = false;
-      this.snapshot = emptySnapshot();
-      this.emit();
-      return this.snapshot;
+      this.markPurged();
+      return false;
     }
+  }
+
+  /** Whether a sync is running for this tab, here or in the sync leader tab. */
+  protected syncActive(): boolean {
+    return this.syncing;
+  }
+
+  /** Builds the snapshot from in-memory state, keeping unchanged arrays and tasks identical. */
+  protected async publish(
+    meta: ReplicaMetaRecord,
+    options: { probeRecovery?: boolean } = {}
+  ): Promise<PlannerReplicaSnapshot> {
+    this.currentMeta = meta;
     if (
       this.storageFailure?.code === "superseded" &&
       storedProjectionVersion(meta) <= TASK_PROJECTION_VERSION
     ) {
       this.storageFailure = null;
     }
-    if (this.storageFailure && this.storageFailure.code !== "superseded") {
+    if (
+      options.probeRecovery !== false &&
+      this.storageFailure &&
+      this.storageFailure.code !== "superseded"
+    ) {
       await this.probeStorageRecovery();
     }
+    const outbox = [...this.outboxRecords.values()].sort((left, right) =>
+      left.sequenceKey.localeCompare(right.sequenceKey)
+    );
+    const conflicts = this.conflictRecords;
+    const syncing = this.syncActive();
     this.oldestPendingCreatedAt = outbox.reduce<string | null>(
       (oldest, { createdAt }) =>
         oldest === null || Date.parse(createdAt) < Date.parse(oldest) ? createdAt : oldest,
       null
     );
-    const syncTasks = records.flatMap(({ task }) => (task ? [task] : []));
     const pendingCreates: PlannerReplicaPendingCreate[] = [
       ...outbox.flatMap((record) =>
         record.mutation.kind === "create"
@@ -914,7 +1234,7 @@ export abstract class PlannerReplicaBase {
                 title: record.mutation.task.title,
                 createdAt: record.createdAt,
                 attempts: record.attempts,
-                status: this.syncing ? ("syncing" as const) : ("waiting" as const),
+                status: syncing ? ("syncing" as const) : ("waiting" as const),
                 reason: null
               }
             ]
@@ -940,44 +1260,38 @@ export abstract class PlannerReplicaBase {
         Date.parse(left.createdAt) - Date.parse(right.createdAt) ||
         left.mutationId.localeCompare(right.mutationId)
     );
-    const recordById = new Map(records.map((record) => [record.id, record]));
+    const queuedChanges: PlannerReplicaQueuedChange[] = outbox.map((pending) => ({
+      mutationId: pending.mutationId,
+      taskId: pending.taskId,
+      taskTitle:
+        this.projection.syncTask(pending.taskId)?.title ??
+        this.serverTitles.get(pending.taskId) ??
+        (pending.mutation.kind === "create" ? pending.mutation.task.title : "Task"),
+      mutation: pending.mutation,
+      failed: pending.mutationId === meta.lastFailedMutationId
+    }));
+    const pendingTaskIds = [...new Set(outbox.map(({ taskId }) => taskId))].sort();
+    const previous = this.snapshot;
+    const tasks = this.projection.tasks();
     this.snapshot = {
       initialized: true,
-      syncTasks: [...syncTasks].sort(compareTasks),
-      tasks: syncTasksToPlannerTasks(syncTasks),
+      syncTasks: this.projection.syncTasks(),
+      tasks,
       pendingCount: outbox.length,
-      queuedChanges: [...outbox]
-        .sort((left, right) => left.sequenceKey.localeCompare(right.sequenceKey))
-        .map((pending) => {
-          const record = recordById.get(pending.taskId);
-          return {
-            mutationId: pending.mutationId,
-            taskId: pending.taskId,
-            taskTitle:
-              record?.task?.title ??
-              record?.serverTask?.title ??
-              (pending.mutation.kind === "create" ? pending.mutation.task.title : "Task"),
-            mutation: pending.mutation,
-            failed: pending.mutationId === meta.lastFailedMutationId
-          };
-        }),
+      queuedChanges: sameArray(previous.queuedChanges, queuedChanges)
+        ? previous.queuedChanges
+        : queuedChanges,
       syncError: meta.lastError,
-      pendingTaskIds: [...new Set(outbox.map(({ taskId }) => taskId))].sort(),
-      pendingCreates,
-      conflicts,
-      phase: this.syncing
-        ? "syncing"
-        : !this.isOnline()
-          ? "offline"
-          : meta.lastError
-            ? "error"
-            : "idle",
+      pendingTaskIds: sameArray(previous.pendingTaskIds, pendingTaskIds)
+        ? previous.pendingTaskIds
+        : pendingTaskIds,
+      pendingCreates: sameArray(previous.pendingCreates, pendingCreates)
+        ? previous.pendingCreates
+        : pendingCreates,
+      conflicts: sameArray(previous.conflicts, conflicts) ? previous.conflicts : [...conflicts],
+      phase: syncing ? "syncing" : !this.isOnline() ? "offline" : meta.lastError ? "error" : "idle",
       lastSyncedAt: meta.lastSyncedAt,
-      storageError:
-        this.storageErrorMessage() ??
-        (storedProjectionVersion(meta) > TASK_PROJECTION_VERSION
-          ? new PlannerReplicaStorageError("superseded").message
-          : null),
+      storageError: this.currentStorageError(meta),
       entitlement: meta.entitlement,
       durabilityWarning: this.durabilityWarning(),
       storageDiagnostics: this.storageDiagnostics
@@ -988,6 +1302,19 @@ export abstract class PlannerReplicaBase {
     }
     return this.snapshot;
   }
+
+  /** Projected task by ID from memory, or undefined before the first load. */
+  getTask = (taskId: string) => this.projection.task(taskId);
+
+  /**
+   * One placement group's tasks in display order. The array is the same object until that group
+   * changes, so a component that renders one day can subscribe to it alone.
+   */
+  getGroupTasks = (placement: { plannedDate: string | null; backlogWeekStart: string | null }) =>
+    this.projection.group(placement);
+
+  /** Tasks assigned to a List (or to no List, for `null`); stable until one of them changes. */
+  getListTasks = (listId: string | null) => this.projection.list(listId);
 
   /**
    * After a quota or write failure, rewrites the owner's metadata record inside one
@@ -1018,13 +1345,11 @@ export abstract class PlannerReplicaBase {
       this.options.mode === "live"
     );
     if (result.status === "blocked") {
-      await this.refresh();
+      // Another tab's queued work blocked the session end; show all of it.
+      await this.reloadAll();
       return result;
     }
-    this.initialized = false;
-    this.purged = true;
-    this.snapshot = emptySnapshot();
-    this.emit();
+    this.markPurged();
     this.notifyPeers({ kind: "purged", requestSync: false });
     this.notifySessionPeers(null, null);
     return result;
@@ -1039,14 +1364,12 @@ export abstract class PlannerReplicaBase {
       false
     );
     if (result.status === "blocked") return;
-    this.initialized = false;
-    this.purged = true;
-    this.snapshot = emptySnapshot();
-    this.emit();
+    this.markPurged();
     this.notifyPeers({ kind: "purged", requestSync: false });
   }
 
   close() {
+    this.closedValue = true;
     this.db.on.versionchange.unsubscribe(this.handleVersionChange);
     this.db.on.blocked.unsubscribe(this.handleUpgradeBlocked);
     // Pending probes resolve "no newer tab" through their own timeouts.
