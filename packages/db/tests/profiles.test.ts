@@ -279,8 +279,8 @@ describe("profile task rollover", () => {
       })),
       select: vi.fn((selection?: Record<string, unknown>) =>
         queryChain(
-          selection && Object.keys(selection).length === 1 && "revision" in selection
-            ? [{ revision: headRevision }]
+          selection && "revision" in selection && "isolation" in selection
+            ? [{ revision: headRevision, isolation: "read committed" }]
             : [overdueTask]
         )
       ),
