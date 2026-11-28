@@ -29,6 +29,7 @@ import {
 } from "./planner-replica-test-support";
 import {
   installTabCoordination,
+  networkSessionVerification,
   resetTabCoordination,
   TestLockManager
 } from "./planner-replica-tab-test-support";
@@ -132,6 +133,8 @@ describe.runIf(enabled)("planner replica cost with 5,000 tasks", () => {
         IDBKeyRange,
         initialTasks: seed,
         cursor: String(TOTAL_TASKS),
+        // Like the network, so the first activation's quarantine message arrives during it.
+        sessionVerificationFetch: networkSessionVerification("owner-one"),
         ...overrides
       }),
       ...(syncLeadership === undefined ? {} : { syncLeadership })
@@ -151,6 +154,8 @@ describe.runIf(enabled)("planner replica cost with 5,000 tasks", () => {
     installTabCoordination(new TestLockManager());
     const factory = new IDBFactory();
     const databaseName = `replica-bench-${crypto.randomUUID()}`;
+    // Like a server, every acknowledgement carries a revision above any the replica has seen.
+    let revision = 100_000;
     const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as PlannerSyncRequest;
       return jsonResponse(
@@ -159,7 +164,7 @@ describe.runIf(enabled)("planner replica cost with 5,000 tasks", () => {
           results: body.mutations.map((mutation) => ({
             mutationId: mutation.mutationId,
             status: "applied" as const,
-            revision: String(TOTAL_TASKS + 1)
+            revision: String((revision += 1))
           }))
         })
       );
@@ -316,6 +321,19 @@ describe.runIf(enabled)("planner replica cost with 5,000 tasks", () => {
       await seen;
       peerTimes.push(performance.now() - started);
     }
+    // A create right after another tab wrote reads every row once (the projection may be behind).
+    const createAfterPeerTimes: number[] = [];
+    for (let sample = 0; sample < SAMPLES; sample += 1) {
+      await peer.patch(todayTasks[sample]!.id, { title: `Peer write ${sample}` });
+      started = performance.now();
+      await replica.create({
+        id: `00000000-0000-4000-c000-${String(sample).padStart(12, "0")}`,
+        title: `After peer ${sample}`,
+        plannedDate: addDays(TODAY, 3),
+        backlogWeekStart: null
+      });
+      createAfterPeerTimes.push(performance.now() - started);
+    }
     unsubscribe();
     peer.close();
     replica.close();
@@ -337,7 +355,8 @@ describe.runIf(enabled)("planner replica cost with 5,000 tasks", () => {
       syncAcknowledgeOneMs: stats(ackTimes),
       syncPull100Ms: stats(pullTimes),
       syncContinuation3x100Ms: stats(continuationTimes),
-      peerTabSeesChangeMs: stats(peerTimes)
+      peerTabSeesChangeMs: stats(peerTimes),
+      createAfterAnotherTabWroteMs: stats(createAfterPeerTimes)
     });
   }, 600_000);
 

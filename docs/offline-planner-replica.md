@@ -452,23 +452,26 @@ The opt-in benchmark `apps/app/src/lib/planner-replica-perf.bench.test.ts` seeds
 2,000 active across 28 days, the Braindump, a weekly Backlog, and Lists, plus 3,000 completed
 tasks of history. It runs on fake-indexeddb under Node 22, so absolute times are not browser
 times. Each column is the mean of two medians from paired runs, `main` at `4418848c` and this
-change back to back on the same machine under the same load.
+change back to back on the same machine under the same load (one run for the row about another
+tab's write). That row is the slower path: the projection may be behind, so the write reads every
+row, as every placement write did before.
 
 | Measure (median)                         | Before  | After   |
 | ---------------------------------------- | ------- | ------- |
-| `patch` command                          | 68.5 ms | 0.9 ms  |
-| `setCompletion` command                  | 63.1 ms | 0.8 ms  |
-| `create` command                         | 69.8 ms | 2.7 ms  |
-| `place` command                          | 69.7 ms | 2.8 ms  |
+| `patch` command                          | 56.1 ms | 0.4 ms  |
+| `setCompletion` command                  | 56.0 ms | 0.4 ms  |
+| `create` command                         | 56.4 ms | 1.8 ms  |
+| `place` command                          | 56.5 ms | 1.7 ms  |
+| `create` right after another tab wrote   | 92 ms   | 33 ms   |
 | Task objects replaced per `patch`        | 5,007   | 1       |
 | Task objects replaced per `place`        | 5,008   | 31      |
 | Snapshots published per command          | 1       | 1       |
-| Sync acknowledging one change            | 399 ms  | 5.1 ms  |
-| Sync pulling 100 changed tasks           | 434 ms  | 17.9 ms |
-| Sync of one revision over 3 pages of 100 | 800 ms  | 38.0 ms |
-| Another tab shows a change               | 155 ms  | 3.1 ms  |
-| Sync requests per edit with 3 tabs       | 2.7     | 1       |
-| Cold open                                | 436 ms  | 354 ms  |
+| Sync acknowledging one change            | 219 ms  | 1.3 ms  |
+| Sync pulling 100 changed tasks           | 225 ms  | 7.7 ms  |
+| Sync of one revision over 3 pages of 100 | 476 ms  | 21.6 ms |
+| Another tab shows a change               | 89 ms   | 1.7 ms  |
+| Sync requests per edit with 3 tabs       | 3       | 1       |
+| Cold open                                | 194 ms  | 188 ms  |
 
 In Chromium, `sync-leader-tabs.spec.ts` observes one `/api/sync` request for a capture with three
 Planner tabs open. A `create` or `place` replaces the tasks whose position in their group shifted,
