@@ -319,11 +319,11 @@ describePostgres("sync mutation dispatch characterization", () => {
       unknownKind
     ]);
 
-    const completedAt = (
-      first.body.changes.find(
-        (change) => (change.task as { id?: string } | undefined)?.id === task1
-      )?.task as { completedAt: string }
-    ).completedAt;
+    const completedTask = first.body.changes.find(
+      (change) => (change.task as { id?: string } | undefined)?.id === task1
+    );
+    expect(completedTask).toBeDefined();
+    const completedAt = (completedTask!.task as { completedAt: string }).completedAt;
     const second = await sync(first.body.cursor, first.anchor, [
       mutation("correct-completed-timeline", task1, {
         plannedStartMinutes: 600,

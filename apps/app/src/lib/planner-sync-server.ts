@@ -1,15 +1,10 @@
 import { createHash } from "node:crypto";
 
-import {
-  ApplicationError,
-  createTaskInputSchema as canonicalCreateTaskInputSchema,
-  setTaskDueInputSchema as canonicalSetTaskDueInputSchema
-} from "@uredan/application";
+import { ApplicationError } from "@uredan/application";
 import {
   createTaskAttachmentRepository,
   createTaskChecklistRepository,
   createTaskLabelRepository,
-  createTaskListRepository,
   createTaskReminderRepository,
   createTaskRecurrenceRepository,
   createTaskRepository,
@@ -55,59 +50,43 @@ import {
   type SyncChange,
   type SyncContinuation,
   type SyncMutation,
-  type SyncMutationResult,
-  type SyncTask
+  type SyncMutationResult
 } from "./planner-sync-protocol";
-import { createAdvancedBrowserTaskApplication } from "./advanced-task-system-server";
 import {
-  createAdvancedRepositories,
-  createAdvancedTaskPersistencePort
-} from "./advanced-task-persistence";
-import { createBrowserTaskApplication } from "./task-application-server";
-import type { TaskSystemContext } from "./task-system-server";
+  createCanonicalAdvancedSyncApplication,
+  createCanonicalSyncApplication
+} from "./planner-sync-server/canonical";
+import { dispatchSyncMutation, legacyReceiptMutationKind } from "./planner-sync-server/registry";
+import {
+  conflictResult,
+  metadataConflictResult,
+  rejectedResult,
+  requireTaskRevision,
+  type PersistedMutationResult
+} from "./planner-sync-server/results";
 import {
   serializeSyncTask,
   serializeSyncTasksWithMetadata,
   type SyncEntitlementView
 } from "./planner-server";
 
+/**
+ * The sync route's server: receipts, replay protection, and pulls. Mutation
+ * dispatch lives in per-family modules under `planner-sync-server/` behind
+ * one handler registry; this entrypoint keeps every name it exported before.
+ */
+export {
+  canonicalSyncCreateInput,
+  canonicalSyncSetDueInput,
+  canonicalSyncTaskProfile
+} from "./planner-sync-server/canonical";
+
 const TRANSACTION_RETRY_LIMIT = 3;
 const TRANSACTION_CONFLICT_CODES = new Set(["40001", "40P01"]);
-const LEGACY_SORT_KEY_SCALE = 1_000_000_000_000;
-const PATCH_FIELDS = [
-  "title",
-  "notes",
-  "plannedMinutes",
-  "plannedStartMinutes",
-  "priority"
-] as const;
 
-type PatchMutation = Extract<SyncMutation, { kind: "patch" }>;
-type CreateMutation = Extract<SyncMutation, { kind: "create" }>;
 type StoredReceipt = typeof syncMutationReceipts.$inferSelect;
 type StoredTaskChange = typeof taskChanges.$inferSelect;
 type StoredOwnerTaskChange = Extract<OwnerChange, { source: "task" }>;
-type AppliedMutationResult = {
-  mutationId: string;
-  status: "applied";
-  revision: string | null;
-};
-type ConflictMutationResult = Extract<SyncMutationResult, { status: "conflict" }>;
-type RejectedMutationResult = Extract<SyncMutationResult, { status: "rejected" }>;
-type PersistedMutationResult =
-  AppliedMutationResult | ConflictMutationResult | RejectedMutationResult;
-type LegacyReceiptMutationKind = "create" | "delete" | "patch" | "place" | "set-completion";
-
-const LEGACY_RECEIPT_MUTATION_KIND = {
-  create: "create",
-  patch: "patch",
-  "set-completion": "set-completion",
-  "correct-completed-timeline": "patch",
-  place: "place",
-  "assign-list": "patch",
-  "set-labels": "patch",
-  delete: "delete"
-} as const satisfies Record<SyncMutation["kind"], LegacyReceiptMutationKind>;
 
 export interface PlannerSyncPersistence {
   applyMutation(input: {
@@ -331,224 +310,6 @@ function continuationAfter(change: OwnerChange): SyncContinuation {
       };
 }
 
-function legacySortKey(positionKey: string): number {
-  return Number(BigInt(positionKey)) / LEGACY_SORT_KEY_SCALE;
-}
-
-export function canonicalSyncCreateInput(mutation: CreateMutation) {
-  const result = canonicalCreateTaskInputSchema.safeParse({
-    mutationId: mutation.mutationId,
-    taskId: mutation.task.id,
-    title: mutation.task.title,
-    notes: mutation.task.notes,
-    plannedMinutes: mutation.task.plannedMinutes,
-    priority: mutation.task.priority,
-    organization: { kind: "braindump" },
-    placement:
-      mutation.task.plannedDate !== null
-        ? { kind: "planned_day", date: mutation.task.plannedDate }
-        : mutation.task.backlogWeekStart !== null
-          ? {
-              kind: "weekly_backlog",
-              weekStart: mutation.task.backlogWeekStart
-            }
-          : { kind: "none" },
-    due: mutation.task.dueDate
-      ? {
-          date: mutation.task.dueDate,
-          time: mutation.task.dueTime
-        }
-      : null
-  });
-  return result.success ? result.data : null;
-}
-
-export function canonicalSyncSetDueInput(input: {
-  mutationId: string;
-  taskId: string;
-  expectedVersion: number;
-  dueDate: string;
-  dueTime: string | null;
-}) {
-  return canonicalSetTaskDueInputSchema.parse({
-    mutationId: input.mutationId,
-    taskId: input.taskId,
-    expectedVersion: input.expectedVersion,
-    due: { date: input.dueDate, time: input.dueTime }
-  });
-}
-
-function createCanonicalSyncApplication(
-  database: TaskRepositoryDatabase,
-  ownerId: string,
-  now: Date,
-  timezone: string
-) {
-  const repositoriesFor = (taskDatabase: TaskRepositoryDatabase) => ({
-    taskRepository: createTaskRepository(taskDatabase),
-    taskAttachmentRepository: createTaskAttachmentRepository(taskDatabase),
-    taskListRepository: createTaskListRepository(taskDatabase),
-    taskChecklistRepository: createTaskChecklistRepository(taskDatabase),
-    taskLabelRepository: createTaskLabelRepository(taskDatabase),
-    taskRecurrenceRepository: createTaskRecurrenceRepository(taskDatabase),
-    taskReminderRepository: createTaskReminderRepository(taskDatabase)
-  });
-  const repositories = repositoriesFor(database);
-  const mutationReceiptRepository = {
-    async get() {
-      return null;
-    },
-    async record() {
-      throw new Error("Sync uses its protocol receipt instead of a browser mutation receipt.");
-    },
-    async executeOnce(
-      receiptOwnerId: string,
-      _input: unknown,
-      mutation: (transaction: TaskRepositoryDatabase) => Promise<unknown>
-    ) {
-      if (receiptOwnerId !== ownerId) {
-        throw new ApplicationError("NOT_FOUND", "The requested item was not found.");
-      }
-      return {
-        replayed: false,
-        result: await mutation(database)
-      };
-    }
-  } as TaskSystemContext["mutationReceiptRepository"];
-  return createBrowserTaskApplication(
-    {
-      ownerId,
-      today: now.toISOString().slice(0, 10),
-      now,
-      ...repositories,
-      mutationReceiptRepository,
-      repositoriesFor
-    },
-    {
-      profiles: {
-        async ensure({ ownerId: requestedOwnerId }) {
-          if (requestedOwnerId !== ownerId) {
-            throw new ApplicationError("NOT_FOUND", "The requested item was not found.");
-          }
-          return canonicalSyncTaskProfile(timezone);
-        }
-      }
-    }
-  );
-}
-
-export function canonicalSyncTaskProfile(timezone: string) {
-  return {
-    timezone,
-    workingHoursStartMinutes: 540,
-    workingHoursEndMinutes: 1020,
-    planningIncrementMinutes: 5,
-    dailyCapacityMinutes: 360,
-    automaticDurationEnabled: true
-  };
-}
-
-function createCanonicalAdvancedSyncApplication(
-  database: TaskRepositoryDatabase,
-  ownerId: string,
-  now: Date,
-  timezone: string
-) {
-  const repositories = createAdvancedRepositories(database);
-  const port = createAdvancedTaskPersistencePort({
-    getRepositories: () => repositories,
-    repositoriesFor: createAdvancedRepositories
-  });
-  return createAdvancedBrowserTaskApplication(
-    {
-      ownerId,
-      today: now.toISOString().slice(0, 10),
-      timezone,
-      now: now.toISOString()
-    },
-    {
-      port,
-      executeIdempotently: async (input, mutation) => {
-        if (input.ownerId !== ownerId) {
-          throw new ApplicationError("NOT_FOUND", "The requested item was not found.");
-        }
-        return mutation();
-      }
-    }
-  );
-}
-
-function conflictingPatchFields(task: Task, mutation: PatchMutation): string[] {
-  return PATCH_FIELDS.filter((field) => {
-    if (!Object.prototype.hasOwnProperty.call(mutation.values, field)) return false;
-    const current = task[field];
-    const expected = mutation.expected[field];
-    const desired = mutation.values[field];
-    return current !== expected && current !== desired;
-  });
-}
-
-function mutationBaseIsValid(mutation: SyncMutation, task: Task): boolean {
-  if (mutation.kind === "create" || mutation.baseRevision === null) return false;
-  return BigInt(mutation.baseRevision) <= requireTaskRevision(task);
-}
-
-function requireTaskRevision(task: Task): bigint {
-  if (task.revision === null) {
-    throw new Error("Task sync metadata was not reconciled before synchronization.");
-  }
-  return task.revision;
-}
-
-function appliedResult(mutationId: string, revision: bigint): AppliedMutationResult {
-  return {
-    mutationId,
-    status: "applied",
-    revision: revision.toString()
-  };
-}
-
-function rejectedResult(
-  mutationId: string,
-  reason: RejectedMutationResult["reason"]
-): RejectedMutationResult {
-  return {
-    mutationId,
-    status: "rejected",
-    reason
-  };
-}
-
-function conflictResult(
-  mutationId: string,
-  reason: ConflictMutationResult["reason"],
-  fields: string[],
-  serverTask: Task | null
-): ConflictMutationResult {
-  return {
-    mutationId,
-    status: "conflict",
-    reason,
-    fields,
-    serverTask: serverTask ? serializeSyncTask(serverTask) : null
-  };
-}
-
-function metadataConflictResult(
-  mutationId: string,
-  reason: ConflictMutationResult["reason"],
-  fields: string[],
-  serverTask: SyncTask | null
-): ConflictMutationResult {
-  return {
-    mutationId,
-    status: "conflict",
-    reason,
-    fields,
-    serverTask
-  };
-}
-
 function receiptValues(
   ownerId: string,
   mutation: SyncMutation,
@@ -562,7 +323,7 @@ function receiptValues(
     clientId: mutation.clientId,
     clientSequence: BigInt(mutation.clientSequence),
     taskId: mutation.taskId,
-    mutationKind: LEGACY_RECEIPT_MUTATION_KIND[mutation.kind],
+    mutationKind: legacyReceiptMutationKind(mutation.kind),
     protocolMutationKind: mutation.kind,
     // A rollback-compatible server compares the legacy hash.
     requestHash: hashes.legacy ?? hashes.canonical,
@@ -853,341 +614,21 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           return null;
         };
 
-        if (mutation.kind === "create") {
-          if (mutation.task.id !== mutation.taskId) {
-            return storeResult(rejectedResult(mutation.mutationId, "invalid"));
-          }
-          const canonicalInput = canonicalSyncCreateInput(mutation);
-          if (!canonicalInput) {
-            return storeResult(rejectedResult(mutation.mutationId, "invalid"));
-          }
-
-          const current = await loadTask(true);
-          if (current || (await latestTaskChange())?.changeKind === "delete") {
-            return storeResult(conflictResult(mutation.mutationId, "already-exists", [], current));
-          }
-
-          try {
-            await canonical.application.create(canonical.principal, canonicalInput);
-          } catch (error) {
-            if (error instanceof TaskConflictError || error instanceof ApplicationError) {
-              if (error instanceof ApplicationError && error.code !== "CONFLICT") {
-                if (error.code === "INVALID_INPUT") {
-                  return storeResult(rejectedResult(mutation.mutationId, "invalid"));
-                }
-                if (error.code !== "NOT_FOUND") throw error;
-              }
-              return storeResult(conflictResult(mutation.mutationId, "already-exists", [], null));
-            }
-            throw error;
-          }
-          const created = await currentTaskView();
-          if (!created || created.revision === null) {
-            throw new Error("Canonical task creation did not allocate a sync revision.");
-          }
-          const sortKey = legacySortKey(mutation.task.positionKey);
-          if (created.positionKey !== mutation.task.positionKey || created.sortKey !== sortKey) {
-            await transaction
-              .update(tasks)
-              .set({ positionKey: mutation.task.positionKey, sortKey })
-              .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, created.id)));
-          }
-          return storeResult(appliedResult(mutation.mutationId, created.revision));
-        }
-
-        if (mutation.baseRevision === null) {
-          return storeResult(rejectedResult(mutation.mutationId, "invalid"));
-        }
-
-        const current = await loadTask(true);
-        if (!current) {
-          const deletion = await latestTaskChange();
-          if (mutation.kind === "delete" && deletion?.changeKind === "delete") {
-            return storeResult(appliedResult(mutation.mutationId, deletion.revision));
-          }
-          return storeResult(
-            deletion?.changeKind === "delete"
-              ? conflictResult(mutation.mutationId, "deleted", [], null)
-              : rejectedResult(mutation.mutationId, "not-found")
-          );
-        }
-
-        if (!mutationBaseIsValid(mutation, current)) {
-          return storeResult(rejectedResult(mutation.mutationId, "invalid"));
-        }
-
-        if (mutation.kind === "assign-list") {
-          const currentView = await currentSyncTask();
-          if (!currentView) return storeResult(rejectedResult(mutation.mutationId, "not-found"));
-          if (currentView.listId === mutation.listId) {
-            return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
-          }
-          if (currentView.listId !== mutation.previousListId) {
-            return storeResult(
-              metadataConflictResult(mutation.mutationId, "changed-field", ["listId"], currentView)
-            );
-          }
-          try {
-            await canonical.application.assignOrganization(canonical.principal, {
-              mutationId: mutation.mutationId,
-              taskIds: [mutation.taskId],
-              organization:
-                mutation.listId === null
-                  ? { kind: "braindump" }
-                  : { kind: "list", listId: mutation.listId },
-              expectedVersions: { [mutation.taskId]: current.version ?? 0 },
-              ...(mutation.listId === null
-                ? {}
-                : { expectedListVersion: mutation.expectedListVersion })
-            });
-          } catch (error) {
-            const result = await canonicalConflict(error, ["listId"], true);
-            if (result) return result;
-            throw error;
-          }
-          const updated = await currentTaskView();
-          if (!updated) throw new Error("The task disappeared during synchronization.");
-          return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(updated)));
-        }
-
-        if (mutation.kind === "set-labels") {
-          const currentView = await currentSyncTask();
-          if (!currentView) return storeResult(rejectedResult(mutation.mutationId, "not-found"));
-          const currentLabelIds = currentView.labels.map(({ id }) => id).sort();
-          const previousLabelIds = [...mutation.previousLabelIds].sort();
-          const nextLabelIds = mutation.labels.map(({ id }) => id).sort();
-          if (JSON.stringify(currentLabelIds) === JSON.stringify(nextLabelIds)) {
-            return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
-          }
-          if (JSON.stringify(currentLabelIds) !== JSON.stringify(previousLabelIds)) {
-            return storeResult(
-              metadataConflictResult(mutation.mutationId, "changed-field", ["labels"], currentView)
-            );
-          }
-          try {
-            await advanced.application.assignLabels(advanced.principal, {
-              idempotencyKey: mutation.mutationId,
-              taskId: mutation.taskId,
-              expectedTaskVersion: current.version ?? 0,
-              labelIds: mutation.labels.map(({ id }) => id)
-            });
-          } catch (error) {
-            const result = await canonicalConflict(error, ["labels"], true);
-            if (result) return result;
-            throw error;
-          }
-          const updated = await currentTaskView();
-          if (!updated) throw new Error("The task disappeared during synchronization.");
-          return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(updated)));
-        }
-
-        if (mutation.kind === "patch") {
-          const currentView =
-            mutation.values.dueDate === undefined ? null : await currentSyncTask();
-          const fields =
-            mutation.values.dueDate === undefined
-              ? conflictingPatchFields(current, mutation)
-              : currentView &&
-                  (currentView.dueDate !== mutation.expected.dueDate ||
-                    currentView.dueTime !== mutation.expected.dueTime) &&
-                  (currentView.dueDate !== mutation.values.dueDate ||
-                    currentView.dueTime !== mutation.values.dueTime)
-                ? ["dueDate", "dueTime"]
-                : [];
-          if (fields.length > 0) {
-            return storeResult(
-              currentView
-                ? metadataConflictResult(mutation.mutationId, "changed-field", fields, currentView)
-                : conflictResult(mutation.mutationId, "changed-field", fields, current)
-            );
-          }
-
-          const alreadyApplied =
-            mutation.values.dueDate === undefined
-              ? PATCH_FIELDS.every(
-                  (field) =>
-                    !Object.prototype.hasOwnProperty.call(mutation.values, field) ||
-                    current[field] === mutation.values[field]
-                )
-              : currentView?.dueDate === mutation.values.dueDate &&
-                currentView.dueTime === mutation.values.dueTime;
-          if (alreadyApplied) {
-            return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
-          }
-
-          try {
-            if (mutation.values.dueDate !== undefined) {
-              if (mutation.values.dueDate === null) {
-                await canonical.application.clearDue(canonical.principal, {
-                  mutationId: mutation.mutationId,
-                  taskId: mutation.taskId,
-                  expectedVersion: current.version ?? 0
-                });
-              } else {
-                await canonical.application.setDue(
-                  canonical.principal,
-                  canonicalSyncSetDueInput({
-                    mutationId: mutation.mutationId,
-                    taskId: mutation.taskId,
-                    expectedVersion: current.version ?? 0,
-                    dueDate: mutation.values.dueDate,
-                    dueTime: mutation.values.dueTime ?? null
-                  })
-                );
-              }
-            } else if (mutation.values.plannedStartMinutes !== undefined) {
-              await canonical.application.setTimeline(canonical.principal, {
-                mutationId: mutation.mutationId,
-                taskId: mutation.taskId,
-                expectedVersion: current.version ?? 0,
-                plannedStartMinutes: mutation.values.plannedStartMinutes
-              });
-            } else {
-              const { dueDate: _dueDate, dueTime: _dueTime, ...updateValues } = mutation.values;
-              await canonical.application.update(canonical.principal, {
-                mutationId: mutation.mutationId,
-                taskId: mutation.taskId,
-                expectedVersion: current.version ?? 0,
-                changes: updateValues
-              });
-            }
-          } catch (error) {
-            const result = await canonicalConflict(
-              error,
-              fields.length > 0 ? fields : ["task"],
-              mutation.values.dueDate !== undefined
-            );
-            if (result) return result;
-            throw error;
-          }
-          const updated = await currentTaskView();
-          if (!updated) throw new Error("The task disappeared during synchronization.");
-          return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(updated)));
-        }
-
-        if (mutation.kind === "set-completion") {
-          const currentCompleted = current.completedAt !== null;
-          if (currentCompleted === mutation.completed) {
-            return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
-          }
-
-          try {
-            await canonical.application.setCompleted(canonical.principal, {
-              mutationId: mutation.mutationId,
-              taskId: mutation.taskId,
-              expectedVersion: current.version ?? 0,
-              completed: mutation.completed
-            });
-          } catch (error) {
-            const result = await canonicalConflict(error, ["completion"]);
-            if (result) return result;
-            throw error;
-          }
-          const updated = await currentTaskView();
-          if (!updated) throw new Error("The task disappeared during synchronization.");
-          return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(updated)));
-        }
-
-        if (mutation.kind === "correct-completed-timeline") {
-          const currentCompletedAt = current.completedAt?.toISOString() ?? null;
-          const alreadyApplied =
-            current.plannedStartMinutes === mutation.plannedStartMinutes &&
-            current.plannedMinutes === mutation.plannedMinutes &&
-            currentCompletedAt === mutation.completedAt;
-          if (alreadyApplied) {
-            return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
-          }
-          const changedFields = [
-            current.plannedStartMinutes !== mutation.previousPlannedStartMinutes
-              ? "plannedStartMinutes"
-              : null,
-            current.plannedMinutes !== mutation.previousPlannedMinutes ? "plannedMinutes" : null,
-            currentCompletedAt !== mutation.previousCompletedAt ? "completion" : null
-          ].filter((field): field is string => field !== null);
-          if (changedFields.length > 0) {
-            return storeResult(
-              conflictResult(mutation.mutationId, "changed-field", changedFields, current)
-            );
-          }
-
-          try {
-            await canonical.application.correctCompletedTimeline(canonical.principal, {
-              mutationId: mutation.mutationId,
-              taskId: mutation.taskId,
-              expectedVersion: current.version ?? 0,
-              plannedStartMinutes: mutation.plannedStartMinutes,
-              plannedMinutes: mutation.plannedMinutes
-            });
-          } catch (error) {
-            const result = await canonicalConflict(error, [
-              "plannedStartMinutes",
-              "plannedMinutes",
-              "completion"
-            ]);
-            if (result) return result;
-            throw error;
-          }
-          const updated = await currentTaskView();
-          if (!updated) throw new Error("The task disappeared during synchronization.");
-          return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(updated)));
-        }
-
-        if (mutation.kind === "place") {
-          if (
-            current.plannedDate === mutation.plannedDate &&
-            current.backlogWeekStart === mutation.backlogWeekStart &&
-            current.positionKey === mutation.positionKey
-          ) {
-            return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
-          }
-
-          const placement =
-            mutation.plannedDate !== null
-              ? { kind: "planned_day" as const, date: mutation.plannedDate }
-              : mutation.backlogWeekStart !== null
-                ? {
-                    kind: "weekly_backlog" as const,
-                    weekStart: mutation.backlogWeekStart
-                  }
-                : { kind: "none" as const };
-          try {
-            await canonical.application.move(canonical.principal, {
-              mutationId: mutation.mutationId,
-              taskId: mutation.taskId,
-              expectedVersion: current.version ?? 0,
-              placement
-            });
-          } catch (error) {
-            const result = await canonicalConflict(error, ["placement"]);
-            if (result) return result;
-            throw error;
-          }
-          const moved = await currentTaskView();
-          if (!moved) throw new Error("The task disappeared during synchronization.");
-          const sortKey = legacySortKey(mutation.positionKey);
-          if (moved.positionKey !== mutation.positionKey || moved.sortKey !== sortKey) {
-            await transaction
-              .update(tasks)
-              .set({ positionKey: mutation.positionKey, sortKey })
-              .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, mutation.taskId)));
-          }
-          return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(moved)));
-        }
-
-        try {
-          await canonical.application.trash(canonical.principal, {
-            mutationId: mutation.mutationId,
-            taskId: mutation.taskId,
-            expectedVersion: current.version ?? 0
-          });
-        } catch (error) {
-          const result = await canonicalConflict(error, ["lifecycle"]);
-          if (result) return result;
-          throw error;
-        }
-        const deleted = await currentTaskView(true);
-        if (!deleted) throw new Error("The task disappeared during synchronization.");
-        return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(deleted)));
+        return dispatchSyncMutation(
+          {
+            transaction,
+            ownerId,
+            canonical,
+            advanced,
+            loadTask,
+            latestTaskChange,
+            currentTaskView,
+            currentSyncTask,
+            canonicalConflict,
+            storeResult
+          },
+          mutation
+        );
       },
       {
         isolationLevel: "read committed",
@@ -1252,7 +693,7 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           clientId: identity.data.clientId,
           clientSequence: BigInt(identity.data.clientSequence),
           taskId: identity.data.taskId,
-          mutationKind: knownKind ? LEGACY_RECEIPT_MUTATION_KIND[knownKind] : "patch",
+          mutationKind: knownKind ? legacyReceiptMutationKind(knownKind) : "patch",
           protocolMutationKind:
             typeof kind === "string" && RECEIPT_KIND_TOKEN.test(kind) ? kind : null,
           requestHash: canonical,

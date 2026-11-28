@@ -35,10 +35,14 @@ const CHANGE_LOG_WRITERS = ["recordOwnerTaskChanges", "bumpOwnedTaskVersion"];
  * observed. Each entry fixes the count, so a new unrecorded write still fails.
  */
 const SAME_REVISION_ADJUSTMENTS: Record<string, { count: number; reason: string }> = {
-  "apps/app/src/lib/planner-sync-server.ts": {
-    count: 2,
+  "apps/app/src/lib/planner-sync-server/capture.ts": {
+    count: 1,
     reason:
-      "create and place copy the client's position key onto the task the canonical write just recorded."
+      "create copies the client's position key onto the task the canonical write just recorded."
+  },
+  "apps/app/src/lib/planner-sync-server/placement.ts": {
+    count: 1,
+    reason: "place copies the client's position key onto the task the canonical move just recorded."
   }
 };
 /** File-local wrappers that delegate to a change-log writer. Each needs a reason. */
@@ -222,7 +226,8 @@ describe("task change-log contract", () => {
         "packages/db/src/repositories/task-lists.ts",
         "packages/db/src/task-sync.ts",
         "apps/app/src/lib/advanced-task-persistence.ts",
-        "apps/app/src/lib/planner-sync-server.ts"
+        "apps/app/src/lib/planner-sync-server/capture.ts",
+        "apps/app/src/lib/planner-sync-server/placement.ts"
       ])
     );
     // Trashing and restoring write task_trash; both writes are guarded too.
