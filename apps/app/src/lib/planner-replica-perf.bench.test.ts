@@ -334,6 +334,38 @@ describe.runIf(enabled)("planner replica cost with 5,000 tasks", () => {
       });
       createAfterPeerTimes.push(performance.now() - started);
     }
+    // Once another tab's change message has arrived, the projection is current again (builds
+    // after LF-29), so a create reads no other row.
+    const createAfterPeerSeenTimes: number[] = [];
+    for (let sample = 0; sample < SAMPLES; sample += 1) {
+      const title = `Peer seen ${sample}`;
+      const seen = new Promise<void>((resolve) => {
+        const stop = replica.subscribe(() => {
+          if (replica.getSnapshot().tasks.some((item) => item.title === title)) {
+            stop();
+            resolve();
+          }
+        });
+      });
+      await peer.patch(todayTasks[sample]!.id, { title });
+      await seen;
+      // Without a leader here, both tabs sync after the edit; let those syncs and their change
+      // messages land first.
+      await vi.waitFor(() => {
+        for (const tab of [peer, replica]) {
+          expect(tab.getSnapshot()).toMatchObject({ phase: "idle", pendingCount: 0 });
+        }
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      started = performance.now();
+      await replica.create({
+        id: `00000000-0000-4000-d000-${String(sample).padStart(12, "0")}`,
+        title: `After seen peer ${sample}`,
+        plannedDate: addDays(TODAY, 4),
+        backlogWeekStart: null
+      });
+      createAfterPeerSeenTimes.push(performance.now() - started);
+    }
     unsubscribe();
     peer.close();
     replica.close();
@@ -356,7 +388,8 @@ describe.runIf(enabled)("planner replica cost with 5,000 tasks", () => {
       syncPull100Ms: stats(pullTimes),
       syncContinuation3x100Ms: stats(continuationTimes),
       peerTabSeesChangeMs: stats(peerTimes),
-      createAfterAnotherTabWroteMs: stats(createAfterPeerTimes)
+      createAfterAnotherTabWroteMs: stats(createAfterPeerTimes),
+      createAfterAnotherTabsChangeArrivedMs: stats(createAfterPeerSeenTimes)
     });
   }, 600_000);
 

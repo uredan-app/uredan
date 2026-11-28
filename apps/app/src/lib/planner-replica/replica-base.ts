@@ -55,6 +55,7 @@ import {
   type ReplicaSessionBroadcastMessage,
   type ReplicaTaskRecord,
   type ReplicaTransactionTables,
+  taskRowsKey,
   transactionTables
 } from "./storage";
 import { ReplicaTaskProjection } from "./projection";
@@ -88,6 +89,27 @@ export type ReplicaCommittedWrite = {
   allRows?: readonly ReplicaTaskRecord[];
 };
 
+/** One transaction's change of the owner's task-row state (`taskRowsKey`), for peers. */
+export type ReplicaTaskRowsStep = { before: string; after: string };
+
+/** The task-row step a committed write made, when it knows what it read. */
+export function committedTaskRowsStep(
+  write: ReplicaCommittedWrite
+): ReplicaTaskRowsStep | undefined {
+  return write.metaBefore
+    ? { before: taskRowsKey(write.metaBefore), after: taskRowsKey(write.meta) }
+    : undefined;
+}
+
+function parseTaskRowsStep(value: unknown): ReplicaTaskRowsStep | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { before, after } = value as Record<string, unknown>;
+  return typeof before === "string" && typeof after === "string" ? { before, after } : null;
+}
+
+/** Task-row steps a tab keeps while they do not yet lead to the stored state. */
+const KNOWN_TASK_ROWS_STEPS_LIMIT = 64;
+
 /** A full reload on visibility regain heals a missed `changed` message at most this often. */
 export const PROJECTION_VERIFY_INTERVAL_MS = 60_000;
 
@@ -115,11 +137,16 @@ export abstract class PlannerReplicaBase {
   /** In-memory projection of every task row, kept current without rereading IndexedDB. */
   protected readonly projection = new ReplicaTaskProjection();
   /**
-   * The metadata record the projection is known to match. Every local command and every sync
-   * rewrites the owner's metadata, so a write that finds a different record knows another tab or
+   * The task-row state (`taskRowsKey`) the projection is known to match. Every transaction that
+   * writes task rows changes it, so a write that finds a different state knows another tab or
    * build wrote rows this tab may not have applied yet, and reads them from IndexedDB.
    */
-  protected freshMeta: ReplicaMetaRecord | null = null;
+  protected freshRows: string | null = null;
+  /**
+   * Steps whose rows the projection already holds (a peer's named rows reread, or this tab's
+   * own write), kept until they lead from `freshRows` to the stored state.
+   */
+  private knownRowsSteps: ReplicaTaskRowsStep[] = [];
   private lastFullReloadAt = Number.NEGATIVE_INFINITY;
   /** The owner's queued mutations, by mutation ID. */
   protected readonly outboxRecords = new Map<string, ReplicaOutboxRecord>();
@@ -135,6 +162,8 @@ export abstract class PlannerReplicaBase {
   /** Projection updates queued or running. */
   private projectionUpdates = 0;
   private pendingPeerRows: Set<string> | "all" | null = null;
+  /** The task-row steps of the peer changes in `pendingPeerRows`. */
+  private pendingPeerSteps: ReplicaTaskRowsStep[] = [];
   private peerReload: Promise<void> | null = null;
   protected initialized = false;
   /** A bootstrap adopted after construction, by a tab that shares this replica. */
@@ -317,7 +346,8 @@ export abstract class PlannerReplicaBase {
     const rows =
       Array.isArray(taskIds) && taskIds.every((id) => typeof id === "string") ? taskIds : null;
     const requestSync = event.data.requestSync;
-    void this.reloadAfterPeerChange(rows)
+    const step = rows ? parseTaskRowsStep((event.data as ReplicaBroadcastMessage).taskRows) : null;
+    void this.reloadAfterPeerChange(rows, step)
       .then(() => (requestSync ? this.handlePeerSyncRequest() : undefined))
       .catch(() => undefined);
   };
@@ -331,19 +361,25 @@ export abstract class PlannerReplicaBase {
    * Coalesces peer change messages that arrive while a reload is queued into one keyed read, or
    * one complete reload when a message did not name its tasks.
    */
-  private reloadAfterPeerChange(taskIds: readonly string[] | null): Promise<void> {
+  private reloadAfterPeerChange(
+    taskIds: readonly string[] | null,
+    step: ReplicaTaskRowsStep | null
+  ): Promise<void> {
     if (taskIds === null || this.pendingPeerRows === "all") this.pendingPeerRows = "all";
     else {
       this.pendingPeerRows ??= new Set<string>();
       for (const id of taskIds) this.pendingPeerRows.add(id);
+      if (step) this.pendingPeerSteps.push(step);
     }
     if (this.peerReload) return this.peerReload;
     const reload = Promise.resolve().then(async () => {
       const rows = this.pendingPeerRows;
+      const steps = this.pendingPeerSteps;
       this.pendingPeerRows = null;
+      this.pendingPeerSteps = [];
       this.peerReload = null;
       if (rows === "all" || rows === null || !this.projection.loaded) await this.reloadAll();
-      else await this.reloadRows([...rows]);
+      else await this.reloadRows([...rows], steps);
     });
     this.peerReload = reload;
     return reload;
@@ -375,7 +411,8 @@ export abstract class PlannerReplicaBase {
 
   private clearInMemoryState() {
     this.projection.clear();
-    this.freshMeta = null;
+    this.freshRows = null;
+    this.knownRowsSteps = [];
     this.outboxRecords.clear();
     this.conflictRecords = [];
     this.currentMeta = null;
@@ -386,19 +423,28 @@ export abstract class PlannerReplicaBase {
     this.channel?.postMessage(message);
   }
 
-  /** Tells other tabs which rows changed, so they reread only those. */
-  protected notifyChanged(taskIds: Iterable<string> | null, requestSync = false) {
+  /**
+   * Tells other tabs which rows changed, so they reread only those. `taskRows` is the write's
+   * task-row step when `taskIds` names every row it wrote.
+   */
+  protected notifyChanged(
+    taskIds: Iterable<string> | null,
+    requestSync = false,
+    taskRows?: ReplicaTaskRowsStep
+  ) {
     const ids = taskIds === null ? null : [...new Set(taskIds)];
     this.notifyPeers({
       kind: "changed",
       requestSync,
-      ...(ids && ids.length <= CHANGED_TASK_IDS_LIMIT ? { taskIds: ids } : {})
+      ...(ids && ids.length <= CHANGED_TASK_IDS_LIMIT
+        ? { taskIds: ids, ...(taskRows ? { taskRows } : {}) }
+        : {})
     });
   }
 
   /** After a local command, tells peers which rows changed (and, without a leader, to sync). */
-  protected announceLocalChange(taskIds: Iterable<string> | null) {
-    this.notifyChanged(taskIds, this.options.mode === "live");
+  protected announceLocalChange(taskIds: Iterable<string> | null, taskRows?: ReplicaTaskRowsStep) {
+    this.notifyChanged(taskIds, this.options.mode === "live", taskRows);
   }
 
   /** Posts a coordination message on the owner's replica channel. */
@@ -1131,7 +1177,8 @@ export abstract class PlannerReplicaBase {
       this.serverTitles.clear();
       this.rememberServerTitles(records);
       this.projection.reset(records.flatMap(({ task }) => (task ? [task] : [])));
-      this.freshMeta = meta;
+      this.freshRows = taskRowsKey(meta);
+      this.knownRowsSteps = [];
       this.lastFullReloadAt = Date.now();
       return await this.publish(meta);
     });
@@ -1140,8 +1187,36 @@ export abstract class PlannerReplicaBase {
   /** Whether the projection matches IndexedDB as of this metadata record. */
   protected projectionMatches(meta: ReplicaMetaRecord): boolean {
     return (
-      this.projection.loaded && this.freshMeta !== null && syncTasksEqual(meta, this.freshMeta)
+      this.projection.loaded && this.freshRows !== null && this.freshRows === taskRowsKey(meta)
     );
+  }
+
+  /**
+   * Records steps whose rows the projection now holds. The projection matches IndexedDB again
+   * once known steps lead from the state it matched to the stored one: every row written in
+   * between is in the projection. A step this tab never received (or an older tab's write)
+   * breaks the chain, and the next write that needs every row reads them all.
+   */
+  private advanceFreshRows(meta: ReplicaMetaRecord, steps: readonly ReplicaTaskRowsStep[]) {
+    if (!this.projection.loaded || this.freshRows === null) return;
+    const target = taskRowsKey(meta);
+    if (this.freshRows === target) {
+      this.knownRowsSteps = [];
+      return;
+    }
+    this.knownRowsSteps.push(...steps);
+    if (this.knownRowsSteps.length > KNOWN_TASK_ROWS_STEPS_LIMIT) {
+      this.knownRowsSteps.splice(0, this.knownRowsSteps.length - KNOWN_TASK_ROWS_STEPS_LIMIT);
+    }
+    const after = new Map(this.knownRowsSteps.map(({ before, after }) => [before, after]));
+    let state: string | undefined = this.freshRows;
+    for (let hops = 0; state !== undefined && state !== target; hops += 1) {
+      if (hops > this.knownRowsSteps.length) return;
+      state = after.get(state);
+    }
+    if (state !== target) return;
+    this.freshRows = target;
+    this.knownRowsSteps = [];
   }
 
   /**
@@ -1158,7 +1233,10 @@ export abstract class PlannerReplicaBase {
   };
 
   /** Rereads the named rows, plus the queue and metadata. */
-  protected reloadRows(taskIds: readonly string[]): Promise<PlannerReplicaSnapshot> {
+  protected reloadRows(
+    taskIds: readonly string[],
+    steps: readonly ReplicaTaskRowsStep[] = []
+  ): Promise<PlannerReplicaSnapshot> {
     return this.enqueueProjection(async () => {
       if (!this.initialized) return this.snapshot;
       const ownerId = this.options.ownerId;
@@ -1192,6 +1270,7 @@ export abstract class PlannerReplicaBase {
         if (record) this.rememberServerTitles([record]);
       }
       this.projection.apply(changes);
+      this.advanceFreshRows(meta, steps);
       return await this.publish(meta);
     });
   }
@@ -1249,7 +1328,8 @@ export abstract class PlannerReplicaBase {
       this.serverTitles.clear();
       this.rememberServerTitles(write.allRows);
       this.projection.reset(write.allRows.flatMap(({ task }) => (task ? [task] : [])));
-      this.freshMeta = write.meta;
+      this.freshRows = taskRowsKey(write.meta);
+      this.knownRowsSteps = [];
     } else {
       const changes = new Map<string, SyncTask | null>();
       for (const [id, record] of write.rows) {
@@ -1260,8 +1340,12 @@ export abstract class PlannerReplicaBase {
       const wasFresh = write.metaBefore !== undefined && this.projectionMatches(write.metaBefore);
       this.projection.apply(changes);
       // Another tab's rows may still be missing; only a write made against a matching
-      // projection keeps it matching.
-      if (wasFresh) this.freshMeta = write.meta;
+      // projection keeps it matching, or one whose missing rows were reread since.
+      const step = committedTaskRowsStep(write);
+      if (wasFresh) {
+        this.freshRows = taskRowsKey(write.meta);
+        this.knownRowsSteps = [];
+      } else if (step) this.advanceFreshRows(write.meta, [step]);
     }
     void this.publish(write.meta, { probeRecovery: false });
   }

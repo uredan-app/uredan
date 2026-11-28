@@ -181,13 +181,26 @@ describe("planner sync leader (LF-30)", () => {
     const [leader, follower] = await openTabs(2, `leader-late-edit-${crypto.randomUUID()}`);
     await leader!.replica.attemptSync();
     leader!.fetch.mockClear();
-    // The follower commits its edit while the leader finishes a sync whose outbox read is done.
-    const internals = leader!.replica as unknown as { refresh: () => Promise<unknown> };
+    // The follower commits its edit while the leader finishes a sync whose outbox read is done,
+    // and that sync holds until the follower's request has joined it.
+    const internals = leader!.replica as unknown as {
+      refresh: () => Promise<unknown>;
+      runLeaderSync: (request: unknown) => Promise<unknown>;
+    };
     const refresh = internals.refresh.bind(internals);
+    const runLeaderSync = internals.runLeaderSync.bind(internals);
+    let forwarded = 0;
+    internals.runLeaderSync = (request) => {
+      forwarded += 1;
+      return runLeaderSync(request);
+    };
     let calls = 0;
     internals.refresh = async () => {
       calls += 1;
-      if (calls === 2) await follower!.replica.patch(task().id, { title: "Late edit" });
+      if (calls === 2) {
+        await follower!.replica.patch(task().id, { title: "Late edit" });
+        await vi.waitFor(() => expect(forwarded).toBe(1));
+      }
       return refresh();
     };
 

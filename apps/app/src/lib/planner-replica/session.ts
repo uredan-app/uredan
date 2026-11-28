@@ -470,16 +470,17 @@ async function activateVerifiedPlannerReplicaSession(
     const retryable = isRetryablePlannerReplicaActivationError(error);
     if (ownsAttempt || !retryable) {
       await database
-        .transaction("rw", database.meta, async () => {
-          const attempt = await database.meta.get(SESSION_ACTIVATION_META_KEY);
+        .transaction("rw", database.meta, async (transaction) => {
+          const { meta } = transactionTables(transaction);
+          const attempt = await meta.get(SESSION_ACTIVATION_META_KEY);
           if (attempt?.activationAttemptId !== activationAttemptId) return;
           if (ownsAttempt && retryable && !quarantined) {
             if (attempt.activationState !== "pending") return;
-            if (previousAttempt) await database.meta.put(previousAttempt);
-            else await database.meta.delete(SESSION_ACTIVATION_META_KEY);
+            if (previousAttempt) await meta.put(previousAttempt);
+            else await meta.delete(SESSION_ACTIVATION_META_KEY);
             return;
           }
-          await database.meta.put(
+          await meta.put(
             sessionActivationMeta(activationAttemptId, "failed", ownerId, sessionBinding)
           );
         })

@@ -196,12 +196,13 @@ namespace migration lock: uredan-planner:namespace-migration:v1
 projection probe kinds:   projection-probe, projection-present (replica channel)
 sync leader kinds:        sync-leader, sync-request, sync-ack, sync-result, sync-state
                           (replica channel)
-changed message:          { kind: "changed", requestSync, taskIds? }
+changed message:          { kind: "changed", requestSync, taskIds?, taskRows? }
 ```
 
 The session key is the first 96 bits of SHA-256 over a fixed prefix and the session binding;
 lock names and messages never carry the binding itself. Tabs from before LF-30 ignore the leader
-kinds and the optional `taskIds`, because they validate `kind` and `requestSync` only.
+kinds and the optional `taskIds` and `taskRows`, because they validate `kind` and `requestSync`
+only.
 
 Version 3 cleared calendar ranges that predate the projection epoch. Version 4 added the
 `attachmentThumbnails` store without changing any existing store or record.
@@ -243,9 +244,11 @@ Tests are split by the responsibility they protect and share deterministic fixtu
 - `planner-replica-incremental.test.ts`: projection equivalence with `syncTasksToPlannerTasks`,
   object and group identity, checklist parents, keyed peer reloads (and the full reload an older
   tab's message needs), rebase writing only changed rows, consistency after concurrent commands,
-  two tabs creating in the same day, placing next to another tab's unseen create, healing a
-  missed message on visibility regain, a failed first load, both atomic-write shapes, and
-  canonical write-through and value merges with their version guards.
+  two tabs creating in the same day, placing next to another tab's unseen create, creating above
+  another tab's unseen canonical result, staying current through peers' named writes without a
+  full read, healing a missed message on visibility regain, a failed first load, both
+  atomic-write shapes, and canonical write-through and value merges with their version guards
+  (a value merge keeps every field it does not change).
 - `planner-replica-leader.test.ts`: election, forwarding through the leader, failure reporting,
   failover with a resent request and the phase afterwards, taking over from a leader closed
   mid-sync, an edit committed after the leader's last outbox read, an edit arriving during an
@@ -326,20 +329,28 @@ implemented with today's fixed 30-second cadence.
   task object (plus the tasks whose group index shifted), not all of them. `getGroupTasks`,
   `getListTasks`, and `getTask` return arrays and objects that stay identical until they change.
 - **Local commands** read their task, and the members of a destination group, by key inside the
-  write transaction. The tab records the metadata record its projection is known to match: every
-  local command and every sync, in any tab or build, rewrites the owner's metadata. While the
-  record a write reads is that one, group members come from the projection and each is reread by
-  key, so a command never scans every task. When it differs, another tab or build wrote rows this
-  tab may not have applied yet, so the write reads every owner row once, as before LF-29; a
-  concurrent create in the same day is never missed, and the projection is resynchronized from
-  those rows. Canonical results, queue review, and discarded captures do not rewrite the
-  metadata; a peer reads their rows through its `changed` message.
+  write transaction. Every transaction that writes task rows (local commands, rebases, canonical
+  results, queue review, and discarded captures) also replaces the owner metadata's optional
+  `taskRowsStamp`. With the client sequence, cursor, and last sync time, which an older build's
+  commands and syncs change, it identifies the task-row state (`taskRowsKey`). The tab records
+  the state its projection is known to match. While a write reads that state, group members come
+  from the projection and each is reread by key, so a command never scans every task. When it
+  differs, another tab or build wrote rows this tab may not have applied yet, so the write reads
+  every owner row once, as before LF-29; a concurrent create in the same day is never missed, and
+  the projection is resynchronized from those rows. The stamp is an optional field of the
+  existing metadata record: no index, Dexie schema, or projection version changes.
 - **Rebase** reads the outbox (unsynced work only), rereads by key the rows the response or its
   settled mutations touch, replays the remaining outbox over them, and writes only those rows.
   Completing an initial snapshot still visits every row once, to drop tasks the server no longer
   has, and peers then reload every row.
 - **Peers.** A `changed` message names its rows (up to 512); peers reread only those, plus the
-  queue and metadata. Messages that arrive while a reload is queued are merged. A message without
+  queue and metadata. Messages that arrive while a reload is queued are merged. A message that
+  names every row its write changed also carries the write's step (`taskRows`: the task-row state
+  before and after). A tab keeps the steps whose rows it holds, from peers' rows it reread and
+  from its own writes; once they lead from the state its projection matched to the stored one,
+  the projection matches again without a full read, so a follower stays current through the
+  leader's syncs. A step it never received, or an older build's write, leaves it behind until
+  the next write that needs every row. A message without
   `taskIds`, from an older tab or a very large change, reloads every row. Without a
   BroadcastChannel, every refresh rereads every row, as before. As a safety net for a missed
   message, a tab rereads every row when it becomes visible again (at most once a minute) and when
@@ -361,6 +372,10 @@ implemented with today's fixed 30-second cadence.
   operation would then run outside the transaction and commit on its own. Bound tables fail
   instead, and nothing partial commits. Tests that inject storage failures use `stubTableMethod`,
   which also reaches the bound tables.
+- **New task-row writers.** Code that writes task rows outside `write()` and the rebase runs its
+  transaction in the projection queue with bound tables, writes `withTaskRowsStamp(meta)` in the
+  same transaction, applies the rows it wrote (or reloads them), and posts
+  `notifyChanged(ids, false, committedTaskRowsStep(write))`, as `commitCanonical` does.
 
 ### Atomic multi-mutation write (Wave 2)
 
@@ -438,7 +453,9 @@ and GitHub capture, and conflicts) are written into the replica with `applyCanon
 server state: nothing becomes pending, queued local changes replay on top, and the next pull
 replaces the rows with their revisioned records. Partial metadata results (recurrence, reminder,
 checklist progress, and the like) go through `applyCanonicalTaskValues`, which merges them onto
-the stored server row, never onto queued local edits. A canonical result is stored only when its
+the stored server row, never onto queued local edits; only the fields the values change are
+replaced, because the round trip through `PlannerTask` would turn a missing List order into a
+group index. A canonical result is stored only when its
 task version is newer than the stored server row's. The endpoints return a task version but no
 revision, so the stored revision stays the last pulled one, and a forward pull carrying an older
 task version for the same task is ignored; a snapshot always replaces. A checklist card's own
@@ -454,7 +471,10 @@ tasks of history. It runs on fake-indexeddb under Node 22, so absolute times are
 times. Each column is the mean of two medians from paired runs, `main` at `4418848c` and this
 change back to back on the same machine under the same load (one run for the row about another
 tab's write). That row is the slower path: the projection may be behind, so the write reads every
-row, as every placement write did before.
+row, as every placement write did before. The next row is the usual one for a tab that is not the
+sync leader: the other tab's change message has arrived, so the write reads no other row. It was
+measured on this change only (one run; 32.5 ms without the step chaining), because on `main`
+every `create` read every row.
 
 | Measure (median)                         | Before  | After   |
 | ---------------------------------------- | ------- | ------- |
@@ -463,6 +483,7 @@ row, as every placement write did before.
 | `create` command                         | 56.4 ms | 1.8 ms  |
 | `place` command                          | 56.5 ms | 1.7 ms  |
 | `create` right after another tab wrote   | 92 ms   | 33 ms   |
+| `create` after that change arrived       | —       | 3.7 ms  |
 | Task objects replaced per `patch`        | 5,007   | 1       |
 | Task objects replaced per `place`        | 5,008   | 31      |
 | Snapshots published per command          | 1       | 1       |

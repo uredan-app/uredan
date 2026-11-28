@@ -24,6 +24,12 @@ export type ReplicaBroadcastMessage = {
    * older tabs and from very large changes, which make peers reread every row.
    */
   taskIds?: string[];
+  /**
+   * For `changed` with `taskIds`: the owner's task-row state before and after the write (see
+   * `taskRowsKey`). A peer whose projection matched `before` matches the stored rows again once
+   * it rereads `taskIds`, without rereading every row.
+   */
+  taskRows?: { before: string; after: string };
 };
 /**
  * Cross-tab probe for tabs running different `TASK_PROJECTION_VERSION`s. A tab
@@ -152,7 +158,32 @@ export type ReplicaMetaRecord = {
   taskProjectionVersion?: number;
   taskProjectionRefreshPending?: boolean;
   taskMetadataCatalog?: PlannerReplicaTaskMetadataCatalog;
+  /**
+   * Replaced in every transaction that writes this owner's task rows, so a tab can tell whether
+   * its in-memory projection still matches IndexedDB without rereading every row (LF-29).
+   */
+  taskRowsStamp?: string;
 };
+
+/** The metadata record to write in a transaction that also writes task rows. */
+export function withTaskRowsStamp<T extends ReplicaMetaRecord>(meta: T): T {
+  // Never the injected `randomUUID`, so stamps do not change the ids a test expects.
+  return { ...meta, taskRowsStamp: crypto.randomUUID() };
+}
+
+/**
+ * The owner's task-row state as of a metadata record: equal keys mean no task row was written in
+ * between. Every write in this build replaces `taskRowsStamp`; the other fields also change when
+ * a tab running an older build writes rows for a local command or a sync.
+ */
+export function taskRowsKey(meta: ReplicaMetaRecord): string {
+  return JSON.stringify([
+    meta.taskRowsStamp ?? null,
+    meta.clientSequence,
+    meta.cursor,
+    meta.lastSyncedAt
+  ]);
+}
 
 export type PlannerReplicaTaskMetadataList = {
   id: string;

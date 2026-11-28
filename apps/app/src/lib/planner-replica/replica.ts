@@ -23,7 +23,11 @@ import { reportPlannerSyncUpdate, settlePlannerSyncUpdateRequired } from "../pla
 import type { PlannerTask } from "../planner";
 import { PlannerReplicaTaskOperations } from "./task-operations";
 import { PlannerQueueRecoveryError } from "../planner-queue-recovery-error";
-import type { ReplicaCommittedWrite } from "./replica-base";
+import {
+  committedTaskRowsStep,
+  type ReplicaCommittedWrite,
+  type ReplicaTaskRowsStep
+} from "./replica-base";
 import {
   ACTIVE_REPLICA_META_KEY,
   syncLockName,
@@ -35,7 +39,8 @@ import {
   type ReplicaMetaRecord,
   type ReplicaOutboxRecord,
   type ReplicaTaskRecord,
-  transactionTables
+  transactionTables,
+  withTaskRowsStamp
 } from "./storage";
 import {
   plannerIntervalSyncDue,
@@ -64,6 +69,7 @@ import {
   plannerTaskFromSyncTask,
   mutationFields,
   mutationRowIds,
+  syncTasksEqual,
   taskKey
 } from "./task-materialization";
 
@@ -386,11 +392,20 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       if (!server || values.version === undefined || values.version <= server.version) {
         return null;
       }
-      return canonicalSyncTask(
-        { ...plannerTaskFromSyncTask(server, 0), ...values, id: server.id },
+      // The round trip through PlannerTask is lossy (a missing organization order becomes a
+      // group index), so only the fields these values change replace the stored ones.
+      const current = plannerTaskFromSyncTask(server, 0);
+      const unchanged = canonicalSyncTask(current, server, at) as Record<string, unknown>;
+      const changed = canonicalSyncTask(
+        { ...current, ...values, id: server.id },
         server,
         at
-      );
+      ) as Record<string, unknown>;
+      const next: Record<string, unknown> = { ...server, updatedAt: at };
+      for (const key of Object.keys(changed)) {
+        if (!syncTasksEqual(changed[key], unchanged[key])) next[key] = changed[key];
+      }
+      return next as SyncTask;
     });
   }
 
@@ -443,7 +458,9 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             await tables.tasks.bulkPut(
               [...rows.values()].filter((row): row is ReplicaTaskRecord => row !== null)
             );
-            committed = { rows, meta, metaBefore: meta };
+            const nextMeta = withTaskRowsStamp(meta);
+            await tables.meta.put(nextMeta);
+            committed = { rows, meta: nextMeta, metaBefore: meta };
           }
         );
       } catch (error) {
@@ -453,7 +470,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       if (applied) this.applyCommittedWriteNow(applied);
       return applied;
     });
-    if (write) this.notifyChanged(write.rows.keys());
+    if (write) this.notifyChanged(write.rows.keys(), false, committedTaskRowsStep(write));
   }
 
   /** Wall-clock milliseconds, only for parsing an HTTP-date `Retry-After`. */
@@ -743,7 +760,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           }
           if (written.length > 0) await tables.tasks.bulkPut(written);
           const nextMeta: SyncMetaRecord = {
-            ...meta,
+            ...(written.length > 0 ? withTaskRowsStamp(meta) : meta),
             cursor: response.cursor,
             cursorAnchor: cursorAnchor ? { cursor: response.cursor, anchor: cursorAnchor } : null,
             continuation: response.continuation,
@@ -787,7 +804,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       this.notifyChanged(null);
       return;
     }
-    this.notifyChanged(write.rows.keys());
+    this.notifyChanged(write.rows.keys(), false, committedTaskRowsStep(write));
   }
 
   private toConflict(
@@ -1415,7 +1432,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
               });
               await tables.outbox.delete(taskKey(ownerId, pending.mutationId));
             }
-            if (record) await tables.tasks.put({ ...record, task: record.serverTask });
+            if (record) {
+              await tables.tasks.put({ ...record, task: record.serverTask });
+              await tables.meta.put(withTaskRowsStamp(meta));
+            }
           }
         )
       );
@@ -1492,6 +1512,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
               await tables.conflicts.delete(taskKey(ownerId, item.mutationId));
             }
             await tables.tasks.put(restored);
+            await tables.meta.put(withTaskRowsStamp(meta));
           }
         )
       );
@@ -1569,12 +1590,15 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
    * After a local command: with a sync leader, peers only reread the rows and the leader is
    * asked to sync; without one, every peer syncs as before LF-30.
    */
-  protected override announceLocalChange(taskIds: Iterable<string> | null) {
+  protected override announceLocalChange(
+    taskIds: Iterable<string> | null,
+    taskRows?: ReplicaTaskRowsStep
+  ) {
     if (!this.leadership) {
-      super.announceLocalChange(taskIds);
+      super.announceLocalChange(taskIds, taskRows);
       return;
     }
-    this.notifyChanged(taskIds, false);
+    this.notifyChanged(taskIds, false, taskRows);
     if (this.options.mode === "live") this.requestSync();
   }
 }

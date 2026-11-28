@@ -6,7 +6,11 @@ import {
   type SyncTask
 } from "../planner-sync-protocol";
 
-import { PlannerReplicaBase } from "./replica-base";
+import {
+  committedTaskRowsStep,
+  PlannerReplicaBase,
+  type ReplicaCommittedWrite
+} from "./replica-base";
 import {
   ACTIVE_REPLICA_META_KEY,
   COMPACTION_SORT_KEY_STEP,
@@ -20,7 +24,8 @@ import {
   type ReplicaOutboxRecord,
   type ReplicaTaskRecord,
   type ReplicaTransactionTables,
-  transactionTables
+  transactionTables,
+  withTaskRowsStamp
 } from "./storage";
 import {
   applyMutationToRow,
@@ -83,6 +88,8 @@ class ReplicaWriteTransaction implements PlannerReplicaWrite {
 
   /** Every owner row, read once when the in-memory projection may be behind IndexedDB. */
   allRows: ReplicaTaskRecord[] | null = null;
+  /** The metadata record the transaction wrote, once it committed rows. */
+  nextMeta: ReplicaMetaRecord | null = null;
 
   constructor(
     private readonly operations: PlannerReplicaTaskOperations,
@@ -466,7 +473,12 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
               await tables.tasks.bulkDelete(removed.map(({ id }) => taskKey(ownerId, id)));
             }
             for (const record of write.outbox) await tables.outbox.put(record);
-            await tables.meta.put({ ...meta, clientSequence: write.sequence, lastError: null });
+            write.nextMeta = withTaskRowsStamp({
+              ...meta,
+              clientSequence: write.sequence,
+              lastError: null
+            });
+            await tables.meta.put(write.nextMeta);
           }
         );
       } catch (error) {
@@ -480,11 +492,10 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
         const record = write.rows.get(id)!;
         rows.set(id, record.task || record.serverTask ? record : null);
       }
-      const nextMeta = { ...write.meta, clientSequence: write.sequence, lastError: null };
-      this.applyCommittedWriteNow({
+      const applied: ReplicaCommittedWrite = {
         rows,
         outboxPut: write.outbox,
-        meta: nextMeta,
+        meta: write.nextMeta!,
         metaBefore: write.meta,
         // Rows read in full resynchronize the projection with what this write committed.
         ...(write.allRows
@@ -495,14 +506,15 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
               ]
             }
           : {})
-      });
-      return { result: value, written: write };
+      };
+      this.applyCommittedWriteNow(applied);
+      return { result: value, written: { write, step: committedTaskRowsStep(applied) } };
     });
     const tasks = new Map<string, PlannerTask | null>();
     if (!written) return { result, tasks };
-    this.announceLocalChange(written.written);
-    for (const id of written.written) {
-      const projected = written.rows.get(id)?.task ?? null;
+    this.announceLocalChange(written.write.written, written.step);
+    for (const id of written.write.written) {
+      const projected = written.write.rows.get(id)?.task ?? null;
       tasks.set(id, projected ? (this.projection.task(id) ?? toPlannerTask(projected)) : null);
     }
     return { result, tasks };
@@ -563,12 +575,14 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
   }
 
   async discardPendingCreate(taskId: string): Promise<PlannerReplicaCreateInput | null> {
+    let step: ReturnType<typeof committedTaskRowsStep>;
     const discard = () =>
       this.enqueueProjection(async () => {
         const ownerId = this.options.ownerId;
         let discarded: PlannerReplicaCreateInput | null = null;
         let removedMutationIds: string[] = [];
         let meta: ReplicaMetaRecord | null = null;
+        let nextMeta: ReplicaMetaRecord | null = null;
         try {
           await this.db.transaction(
             "rw",
@@ -600,19 +614,23 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
               removedMutationIds = mutations.map(({ mutationId }) => mutationId);
               await tables.outbox.where("[ownerId+taskId]").equals([ownerId, taskId]).delete();
               await tables.tasks.delete(taskKey(ownerId, taskId));
+              nextMeta = withTaskRowsStamp(stored);
+              await tables.meta.put(nextMeta);
             }
           );
         } catch (error) {
           throw this.recordStorageWriteFailure(error);
         }
         this.recordStorageWriteSuccess();
-        if (!discarded || !meta) return null;
-        this.applyCommittedWriteNow({
+        if (!discarded || !meta || !nextMeta) return null;
+        const applied: ReplicaCommittedWrite = {
           rows: new Map([[taskId, null]]),
           outboxDeleted: removedMutationIds,
-          meta,
+          meta: nextMeta,
           metaBefore: meta
-        });
+        };
+        this.applyCommittedWriteNow(applied);
+        step = committedTaskRowsStep(applied);
         return discarded as PlannerReplicaCreateInput | null;
       });
     const lockManager =
@@ -624,7 +642,7 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
       ? await lockManager.request(syncLockName(this.coordinationKey), async () => await discard())
       : await discard();
     if (!discarded) return null;
-    this.notifyChanged([taskId]);
+    this.notifyChanged([taskId], false, step);
     return discarded;
   }
 }

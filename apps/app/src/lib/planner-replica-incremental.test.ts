@@ -174,16 +174,14 @@ describe("replica reads and writes by key (LF-29)", () => {
     const before = replica.getSnapshot();
     const listener = vi.fn();
     replica.subscribe(listener);
-    const scan = vi.spyOn(
-      (replica as unknown as { db: { tasks: { where(index: string): unknown } } }).db.tasks,
-      "where"
-    );
+    const scan = spyOnTableMethod((replica as unknown as { db: object }).db, "tasks", "where");
 
     await replica.patch(id(2), { title: "Only this one" });
 
+    scan.restore();
     const after = replica.getSnapshot();
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(scan).not.toHaveBeenCalled();
+    expect(scan.calls).toEqual([]);
     const changed = after.tasks.filter(
       (item) => before.tasks.find(({ id: other }) => other === item.id) !== item
     );
@@ -200,16 +198,14 @@ describe("replica reads and writes by key (LF-29)", () => {
     const databaseName = `incremental-peer-${crypto.randomUUID()}`;
     const writer = await openLive(databaseName, factory);
     const reader = await openLive(databaseName, factory);
-    const scan = vi.spyOn(
-      (reader as unknown as { db: { tasks: { where(index: string): unknown } } }).db.tasks,
-      "where"
-    );
+    const scan = spyOnTableMethod((reader as unknown as { db: object }).db, "tasks", "where");
     const untouched = reader.getTask(id(3));
 
     await writer.patch(id(1), { title: "Seen by the other tab" });
 
     await vi.waitFor(() => expect(reader.getTask(id(1))?.title).toBe("Seen by the other tab"));
-    expect(scan).not.toHaveBeenCalled();
+    scan.restore();
+    expect(scan.calls).toEqual([]);
     expect(reader.getTask(id(3))).toBe(untouched);
     writer.close();
     reader.close();
@@ -272,7 +268,8 @@ describe("replica reads and writes by key (LF-29)", () => {
         IDBKeyRange,
         initialTasks: many,
         cursor: "50",
-        fetch: fetcher as typeof fetch
+        fetch: fetcher as typeof fetch,
+        sessionVerificationFetch: networkSessionVerification("owner-one")
       }),
       syncLeadership: false
     });
@@ -391,6 +388,65 @@ describe("writes that another tab raced", () => {
     placer.close();
   });
 
+  it("sees another tab's canonical result when it creates at the top of that day", async () => {
+    installTabCoordination(new TestLockManager());
+    const factory = new IDBFactory();
+    const databaseName = `incremental-race-canonical-${crypto.randomUUID()}`;
+    const creator = await openLive(databaseName, factory);
+    const writer = await openLive(databaseName, factory);
+    // The creator has not heard about the canonical write yet.
+    (creator as unknown as { channel: TestBroadcastChannel }).channel.listeners.clear();
+    const [half] = syncTasksToPlannerTasks([
+      dayTask(41, { title: "Split half", positionKey: positionKeyFromLegacySortKey(512) })
+    ]);
+    await writer.applyCanonicalTasks([{ ...half!, sortKey: 512, version: 1 }]);
+
+    await creator.create({ id: id(52), title: "Top", plannedDate: DAY, backlogWeekStart: null });
+
+    const day = creator.getGroupTasks({ plannedDate: DAY, backlogWeekStart: null });
+    expect(day.map(({ id }) => id)).toEqual([id(52), id(41), id(1), id(2)]);
+    const keys = creator
+      .getSnapshot()
+      .syncTasks.filter((row) => row.plannedDate === DAY)
+      .map(({ positionKey }) => positionKey);
+    expect(new Set(keys).size).toBe(keys.length);
+    creator.close();
+    writer.close();
+  });
+
+  it("stays current through other tabs' named writes, so a create reads no other row", async () => {
+    installTabCoordination(new TestLockManager());
+    const factory = new IDBFactory();
+    const databaseName = `incremental-peer-fresh-${crypto.randomUUID()}`;
+    const reader = await openLive(databaseName, factory);
+    const writer = await openLive(databaseName, factory);
+    const [half] = syncTasksToPlannerTasks([
+      dayTask(41, { title: "Split half", positionKey: positionKeyFromLegacySortKey(512) })
+    ]);
+
+    await writer.patch(id(1), { title: "Renamed elsewhere" });
+    await writer.applyCanonicalTasks([{ ...half!, sortKey: 512, version: 1 }]);
+    await writer.create({
+      id: id(53),
+      title: "Next day",
+      plannedDate: NEXT_DAY,
+      backlogWeekStart: null
+    });
+    await vi.waitFor(() => expect(reader.getTask(id(53))).toBeDefined());
+    await vi.waitFor(() => expect(reader.getTask(id(41))).toBeDefined());
+
+    const scan = spyOnTableMethod((reader as unknown as { db: object }).db, "tasks", "where");
+    await reader.create({ id: id(52), title: "Top", plannedDate: DAY, backlogWeekStart: null });
+    scan.restore();
+
+    expect(scan.calls).toEqual([]);
+    expect(
+      reader.getGroupTasks({ plannedDate: DAY, backlogWeekStart: null }).map(({ id }) => id)
+    ).toEqual([id(52), id(41), id(1), id(2)]);
+    reader.close();
+    writer.close();
+  });
+
   it("rereads every row on visibility regain after missing a change message", async () => {
     installTabCoordination(new TestLockManager());
     const page = Object.assign(new EventTarget(), { visibilityState: "visible" });
@@ -497,7 +553,14 @@ describe("atomic multi-mutation replica write (Wave 2)", () => {
     expect(tasks.get(id(20))).toMatchObject({ listId: id(90), labelIds: [id(91)] });
     expect(listener).toHaveBeenCalledTimes(1);
     await vi.waitFor(() =>
-      expect(messages).toEqual([{ kind: "changed", requestSync: true, taskIds: [id(20)] }])
+      expect(messages).toEqual([
+        {
+          kind: "changed",
+          requestSync: true,
+          taskIds: [id(20)],
+          taskRows: { before: expect.any(String), after: expect.any(String) }
+        }
+      ])
     );
     const queued = replica.getSnapshot().queuedChanges.filter(({ taskId }) => taskId === id(20));
     expect(queued.map(({ mutation }) => mutation.kind)).toEqual([
@@ -581,7 +644,8 @@ describe("atomic multi-mutation replica write (Wave 2)", () => {
         IDBKeyRange,
         initialTasks: seed(),
         cursor: "10",
-        fetch: fetcher as typeof fetch
+        fetch: fetcher as typeof fetch,
+        sessionVerificationFetch: networkSessionVerification("owner-one")
       }),
       syncLeadership: false
     });
@@ -656,6 +720,15 @@ describe("canonical online results in the replica (LF-37)", () => {
     installTabCoordination(new TestLockManager());
     const replica = await openLive(`canonical-values-${crypto.randomUUID()}`, new IDBFactory());
     await replica.patch(id(2), { title: "Unsynced rename" });
+    const database = (
+      replica as unknown as {
+        db: {
+          tasks: { get(key: [string, string]): Promise<{ serverTask: SyncTask; task: SyncTask }> };
+        };
+      }
+    ).db;
+    const stored = (await database.tasks.get(["owner-one", id(2)])).serverTask;
+    expect(stored.organizationSortKey).toBeNull();
 
     // A result with no newer version is not server state worth storing.
     await replica.applyCanonicalTaskValues(id(2), { version: 1, reminder: null });
@@ -664,18 +737,13 @@ describe("canonical online results in the replica (LF-37)", () => {
       recurrenceStatus: "active"
     });
 
-    const database = (
-      replica as unknown as {
-        db: {
-          tasks: { get(key: [string, string]): Promise<{ serverTask: SyncTask; task: SyncTask }> };
-        };
-      }
-    ).db;
     const row = await database.tasks.get(["owner-one", id(2)]);
-    expect(row.serverTask).toMatchObject({
-      title: "Task 2",
+    // Every field the values leave alone keeps its stored value, such as a missing List order.
+    expect(row.serverTask).toEqual({
+      ...stored,
       version: 2,
-      recurrenceStatus: "active"
+      recurrenceStatus: "active",
+      updatedAt: expect.any(String)
     });
     expect(row.task).toMatchObject({ title: "Unsynced rename", recurrenceStatus: "active" });
     expect(replica.getSnapshot().pendingCount).toBe(1);
@@ -720,7 +788,8 @@ describe("canonical online results in the replica (LF-37)", () => {
         IDBKeyRange,
         initialTasks: seed(),
         cursor: "10",
-        fetch: fetcher as typeof fetch
+        fetch: fetcher as typeof fetch,
+        sessionVerificationFetch: networkSessionVerification("owner-one")
       }),
       syncLeadership: false
     });
