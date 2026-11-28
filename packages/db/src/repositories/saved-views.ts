@@ -17,6 +17,7 @@ import {
   AdvancedEntityVersionConflictError,
   normalizeAdvancedName
 } from "./advanced-task-helpers";
+import { recordOwnerEntityWrite } from "../task-sync";
 import { lockTaskOwner, runTaskTransaction, type TaskRepositoryDatabase } from "./task-helpers";
 
 const createSavedViewInputSchema = z
@@ -156,6 +157,9 @@ export function createTaskSavedViewRepository<
         if (!created) {
           throw new AdvancedEntityConflictError("The saved view could not be created.");
         }
+        await recordOwnerEntityWrite(transaction, ownerId, [
+          { entityKind: "saved-view", entityId: created.id, changeKind: "upsert" }
+        ]);
         return created;
       });
     },
@@ -209,6 +213,9 @@ export function createTaskSavedViewRepository<
         if (!updated) {
           throw new AdvancedEntityConflictError("The saved view changed while being saved.");
         }
+        await recordOwnerEntityWrite(transaction, ownerId, [
+          { entityKind: "saved-view", entityId: updated.id, changeKind: "upsert" }
+        ]);
         return updated;
       });
     },
@@ -258,6 +265,9 @@ export function createTaskSavedViewRepository<
         if (!updated) {
           throw new AdvancedEntityConflictError("The saved-view lifecycle changed.");
         }
+        await recordOwnerEntityWrite(transaction, ownerId, [
+          { entityKind: "saved-view", entityId: updated.id, changeKind: "upsert" }
+        ]);
         return updated;
       });
     },
@@ -307,6 +317,12 @@ export function createTaskSavedViewRepository<
               )
             );
         }
+        // Every sibling's sort key moved, so each one changed.
+        await recordOwnerEntityWrite(
+          transaction,
+          ownerId,
+          views.map(({ id }) => ({ entityKind: "saved-view", entityId: id, changeKind: "upsert" }))
+        );
         return list(transaction, ownerId, {
           archived: current.archivedAt !== null
         });

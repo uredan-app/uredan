@@ -349,3 +349,68 @@ are unchanged, the replica included.
     a parse corpus;
   - `sync-dispatch-characterization.integration.test.ts` drives every kind's
     outcomes through PostgreSQL.
+
+## Entity changes, snapshots, and switches (ADR 0055 Release B)
+
+Release B is the server half of step A3 of the
+[offline coverage plan](./local-first-offline-coverage-plan.md). It must be
+deployed only after Release A (the union allocator, head, anchor, and pull)
+is in production. From this release on, catalog, preference, and Trash writers
+add rows to `owner_entity_changes`. A rollback to a build that predates
+Release A could then reuse a revision, so it is unsupported. A rollback to
+Release A stays safe.
+
+- **Entity kinds.** `list`, `label`, `saved-view`, `planner-preferences`
+  (one row per owner, entity ID the nil UUID), and `trashed-task`. Their wire
+  payloads live in `planner-sync-protocol/entity-sync.ts`, and the headers in
+  `planner-sync-protocol/entity-headers.ts`. Track B owns `entities.ts` on both
+  sides for the entity mutation kinds.
+- **Writers.** Every writer of `task_lists`, `task_labels`,
+  `task_saved_views`, the four planning-preference columns of `profiles`, or
+  `task_trash` calls `recordOwnerEntityWrite` in its READ COMMITTED,
+  owner-locked transaction.
+  - A write allocates one revision for all of its entity rows.
+  - Trash, restore, and permanent delete record their `trashed-task` change at
+    the revision of their task change.
+  - A List removal records the List delete, its promoted children, and its
+    deleted List labels in one revision.
+  - `task-change-log-contract.test.ts` enforces this for every workspace
+    source.
+- **Negotiation.**
+  - A revision-3 client lists the kinds it applies in
+    `x-uredan-sync-entities`, and the kinds it still needs to bootstrap in
+    `x-uredan-sync-entity-snapshot`.
+  - The server serves a kind only when the client lists it and the deployment
+    switches it on. `UREDAN_SYNC_ENTITY_KINDS` holds the switched-on kinds, and
+    is empty by default.
+  - Every response to a revision-3 client advertises the kinds in
+    `x-uredan-sync-features`: `v1`, then `entity:<kind>` and `mutation:<kind>`
+    items. This includes error responses.
+  - Revision-1 and revision-2 requests receive neither entity data nor the
+    advertisement, and their pulls run unchanged.
+  - The server keeps announcing `x-uredan-sync-server: 2` until Release C ships
+    browsers that send revision 3. It accepts revision 3 through
+    `PLANNER_SYNC_SERVER_ACCEPTED_REVISION`.
+- **Entity changes.** `entity-upsert` carries the entity's current payload,
+  and `entity-delete` carries its kind and ID. Within a revision group they
+  follow the task changes, ordered by kind in byte order and then by ID, and
+  the `afterEntity` continuation pages them.
+- **Snapshots.** `entitySnapshots` pages hold at most the change limit of
+  entities per response, in request order. A kind's first page takes the
+  current head as its `revision`, which becomes the kind's floor once every
+  page is applied.
+  - `next` is the item to send back. Its form is `kind@revision:afterEntityId`.
+  - A position above the head restarts the kind at the head. The client
+    discards what it staged when a page's revision changes.
+  - Each entity carries its latest recorded change revision, or `0` if it
+    predates the entity log. Applying a staged entity therefore never replaces
+    a newer row that a pull delivered in the meantime.
+  - A row missing from a completed snapshot is removed only when its stored
+    revision is at or below the floor.
+  - While pages remain, `hasMore` stays true.
+- **Switched-off kinds.**
+  - An entity-addressed mutation whose kind is switched off stays unsettled,
+    with no receipt, and so do the later mutations of the same entity.
+  - An enabled kind that has no registered mutation kind yet is settled as
+    `rejected/invalid`. Its receipt is stored under its entity ID, with
+    `entity_kind` set.

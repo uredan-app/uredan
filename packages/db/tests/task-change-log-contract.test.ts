@@ -18,11 +18,10 @@ import { describe, expect, it } from "vitest";
  * to record its own write would now leave replicas behind.
  *
  * ADR 0055 adds `owner_entity_changes` under the same owner revision
- * sequence. The entity rules below guard Release A: every head and allocation
- * reads both logs, only the sync helpers write the entity log, and no writer
- * records an entity change yet, so a rollback to a build that allocates from
- * `task_changes` alone cannot reuse a revision. Release B replaces the last
- * rule with "every catalog, preference, and Trash writer records a change".
+ * sequence. The entity rules below: every head and allocation reads both
+ * logs, only the sync helpers write the entity log, and (Release B) every
+ * writer of a replicated entity records an entity change through
+ * `recordOwnerEntityWrite` in the same function, as task writers do.
  */
 const repositoryRoot = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -175,6 +174,75 @@ function scannedFiles(): { file: string; source: string }[] {
   );
 }
 
+/**
+ * Replicated entity tables (ADR 0055, "Every writer records a change"), by
+ * Drizzle name and SQL name. Trash is both a task change and a
+ * `trashed-task` entity change.
+ */
+const ENTITY_TABLES = [
+  { drizzle: "taskLists", sql: "task_lists" },
+  { drizzle: "taskLabels", sql: "task_labels" },
+  { drizzle: "taskSavedViews", sql: "task_saved_views" },
+  { drizzle: "taskTrash", sql: "task_trash" }
+];
+const ENTITY_WRITE_RECORDER = /\brecordOwnerEntityWrite\(/;
+/** The planning-preference columns of `profiles` that the `planner-preferences` entity replicates. */
+const PLANNING_PREFERENCE_COLUMN =
+  /\b(?:dailyCapacityMinutes|workingHoursStartMinutes|workingHoursEndMinutes|planningIncrementMinutes|daily_capacity_minutes|working_hours_start_minutes|working_hours_end_minutes|planning_increment_minutes)\b/;
+
+type EntityWrite = { file: string; line: number; scope: string; recorded: boolean };
+
+/** Entity-table writes, and profile writes in a function that sets a planning preference. */
+export function findEntityWrites(file: string, source: string): EntityWrite[] {
+  const lines = source.split("\n");
+  const aliases = ENTITY_TABLES.flatMap(({ drizzle }) =>
+    [...source.matchAll(new RegExp(`\\b${drizzle}\\s+as\\s+([A-Za-z_$][\\w$]*)`, "g"))].map(
+      (match) => match[1]!
+    )
+  );
+  const drizzleNames = [
+    ...ENTITY_TABLES.flatMap(({ drizzle }) => [drizzle, `schema.${drizzle}`]),
+    ...aliases
+  ]
+    .map(escapeRegExp)
+    .join("|");
+  const sqlNames = ENTITY_TABLES.map(({ sql }) => sql).join("|");
+  const tableWrites = [
+    new RegExp(`\\.(?:update|insert|delete)\\(\\s*(?:${drizzleNames})\\s*\\)`),
+    new RegExp(
+      `\\b(?:update|insert\\s+into|delete\\s+from)\\s+\\$\\{\\s*(?:${drizzleNames})\\s*\\}`,
+      "i"
+    ),
+    new RegExp(
+      `\\b(?:update|insert\\s+into|delete\\s+from)\\s+(?:"?public"?\\.)?"?(?:${sqlNames})"?(?=[\\s(\`;]|$)`,
+      "i"
+    )
+  ];
+  const profileWrite = [
+    /\.(?:update|insert)\(\s*(?:schema\.)?profiles\s*\)/,
+    /\b(?:update|insert\s+into)\s+(?:\$\{\s*(?:schema\.)?profiles\s*\}|(?:"?public"?\.)?"?profiles"?(?=[\s(`;]|$))/i
+  ];
+  return lines.flatMap((line, index) => {
+    const code = line.trimStart();
+    if (code.startsWith("//") || code.startsWith("*") || code.startsWith("/*")) return [];
+    const writesTable = tableWrites.some((pattern) => pattern.test(line));
+    const writesProfile = profileWrite.some((pattern) => pattern.test(line));
+    if (!writesTable && !writesProfile) return [];
+    const scope = enclosingFunction(lines, index);
+    const body = scope ? lines.slice(scope.start, scope.end + 1).join("\n") : "";
+    // A profile write is an entity write only where it sets a planning preference.
+    if (!writesTable && !PLANNING_PREFERENCE_COLUMN.test(body)) return [];
+    return [
+      {
+        file,
+        line: index + 1,
+        scope: scope ? lines[scope.start]!.trim() : "<module>",
+        recorded: ENTITY_WRITE_RECORDER.test(body)
+      }
+    ];
+  });
+}
+
 /** Writes to the entity log: Drizzle on `ownerEntityChanges`, or raw SQL on `owner_entity_changes`. */
 const ENTITY_LOG_WRITE = [
   /\.(?:update|insert|delete)\(\s*(?:schema\.)?ownerEntityChanges\s*\)/,
@@ -278,16 +346,69 @@ describe("task change-log contract", () => {
     );
   });
 
-  it("records no entity change before Release B (ADR 0055 rollout)", () => {
+  it("records an entity change wherever any workspace source writes a replicated entity", () => {
+    const writes = scannedFiles().flatMap(({ file, source }) => findEntityWrites(file, source));
+
+    // The scan must keep seeing the known writers, or it has stopped guarding
+    // them. A permanent delete removes the Trash row through the task's
+    // foreign key, so tasks.ts records that `trashed-task` delete by hand.
+    expect(writes.length).toBeGreaterThanOrEqual(24);
+    expect([...new Set(writes.map(({ file }) => file))].sort()).toEqual(
+      expect.arrayContaining([
+        "packages/db/src/repositories/labels.ts",
+        "packages/db/src/repositories/profiles.ts",
+        "packages/db/src/repositories/saved-views.ts",
+        "packages/db/src/repositories/task-lists.ts",
+        "packages/db/src/repositories/tasks.ts"
+      ])
+    );
+    expect(writes.filter(({ recorded }) => !recorded)).toEqual([]);
+  });
+
+  it("records entity changes only through recordOwnerEntityWrite", () => {
+    // The recorder deduplicates one write's changes and validates each kind;
+    // only task-sync.ts calls the lower-level insert behind it.
     const callers = scannedFiles()
       .filter(({ source }) =>
-        codeLines(source).some(({ line }) => /\brecordOwnerEntityChanges\(/.test(line))
+        codeLines(source).some(({ line }) =>
+          /\brecordOwnerEntityChanges\(/.test(line.replace(/function recordOwnerEntityChanges/, ""))
+        )
       )
       .map(({ file }) => file);
+    expect(callers).toEqual(["packages/db/src/task-sync.ts"]);
+  });
 
-    // task-sync.ts declares the recorder (a generic declaration is not a
-    // call here); no source calls it yet, task-sync.ts included.
-    expect(callers).toEqual([]);
+  it("flags an entity write whose function never records a change", () => {
+    const source = [
+      "export function createRepository(database) {",
+      "  return {",
+      "    async rename(ownerId, listId) {",
+      "      await database.update(taskLists).set({ name: 'x' });",
+      "    },",
+      "    async recolor(ownerId, labelId) {",
+      "      await database.update(taskLabels).set({ colorToken: 'stone' });",
+      "      await recordOwnerEntityWrite(database, ownerId, []);",
+      "    },",
+      "    async setLocale(userId) {",
+      "      await database.update(profiles).set({ locale: 'en' });",
+      "    },",
+      "    async setCapacity(userId) {",
+      "      await database.update(profiles).set({ dailyCapacityMinutes: 60 });",
+      "    },",
+      "    async purge(ownerId) {",
+      "      await database.execute(sql`delete from task_trash where owner_id = ${ownerId}`);",
+      "    }",
+      "  };",
+      "}"
+    ].join("\n");
+    expect(
+      findEntityWrites("fixture.ts", source).map(({ line, recorded }) => ({ line, recorded }))
+    ).toEqual([
+      { line: 4, recorded: false },
+      { line: 7, recorded: true },
+      { line: 14, recorded: false },
+      { line: 17, recorded: false }
+    ]);
   });
 
   it("reads the owner head from both change logs everywhere", () => {

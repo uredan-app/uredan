@@ -13,7 +13,13 @@ import {
   tasks,
   type Profile
 } from "../schema";
-import { allocateOwnerTaskRevision, lockTaskSyncOwner, recordOwnerTaskChanges } from "../task-sync";
+import {
+  allocateOwnerTaskRevision,
+  lockTaskSyncOwner,
+  PLANNER_PREFERENCES_ENTITY_ID,
+  recordOwnerEntityWrite,
+  recordOwnerTaskChanges
+} from "../task-sync";
 import { backlogWeekStartSchema } from "../task-inputs";
 import { ianaTimezoneSchema } from "../timezone";
 import { bumpOwnedTaskVersion } from "./advanced-task-helpers";
@@ -254,34 +260,61 @@ export function createProfileRepository(database: Database = getDb()) {
         return current;
       }
 
-      const [profile] = await database
-        .update(profiles)
-        .set({
-          ...(timezone === undefined ? {} : { timezone }),
-          ...(preferences.locale ? { locale: preferences.locale } : {}),
-          ...(preferences.colorMode === undefined ? {} : { colorMode: preferences.colorMode }),
-          ...(preferences.visualTheme === undefined
-            ? {}
-            : { visualTheme: preferences.visualTheme }),
-          ...(preferences.workingHoursStartMinutes === undefined
-            ? {}
-            : { workingHoursStartMinutes: preferences.workingHoursStartMinutes }),
-          ...(preferences.workingHoursEndMinutes === undefined
-            ? {}
-            : { workingHoursEndMinutes: preferences.workingHoursEndMinutes }),
-          ...(preferences.planningIncrementMinutes === undefined
-            ? {}
-            : { planningIncrementMinutes: preferences.planningIncrementMinutes }),
-          ...(preferences.dailyCapacityMinutes === undefined
-            ? {}
-            : { dailyCapacityMinutes: preferences.dailyCapacityMinutes }),
-          ...(preferences.automaticDurationEnabled === undefined
-            ? {}
-            : { automaticDurationEnabled: preferences.automaticDurationEnabled }),
-          updatedAt: new Date()
-        })
-        .where(eq(profiles.userId, userId))
-        .returning();
+      const planningPreferenceChanged =
+        preferences.workingHoursStartMinutes !== undefined ||
+        preferences.workingHoursEndMinutes !== undefined ||
+        preferences.planningIncrementMinutes !== undefined ||
+        preferences.dailyCapacityMinutes !== undefined;
+      const writeProfile = (writer: Database) =>
+        writer
+          .update(profiles)
+          .set({
+            ...(timezone === undefined ? {} : { timezone }),
+            ...(preferences.locale ? { locale: preferences.locale } : {}),
+            ...(preferences.colorMode === undefined ? {} : { colorMode: preferences.colorMode }),
+            ...(preferences.visualTheme === undefined
+              ? {}
+              : { visualTheme: preferences.visualTheme }),
+            ...(preferences.workingHoursStartMinutes === undefined
+              ? {}
+              : { workingHoursStartMinutes: preferences.workingHoursStartMinutes }),
+            ...(preferences.workingHoursEndMinutes === undefined
+              ? {}
+              : { workingHoursEndMinutes: preferences.workingHoursEndMinutes }),
+            ...(preferences.planningIncrementMinutes === undefined
+              ? {}
+              : { planningIncrementMinutes: preferences.planningIncrementMinutes }),
+            ...(preferences.dailyCapacityMinutes === undefined
+              ? {}
+              : { dailyCapacityMinutes: preferences.dailyCapacityMinutes }),
+            ...(preferences.automaticDurationEnabled === undefined
+              ? {}
+              : { automaticDurationEnabled: preferences.automaticDurationEnabled }),
+            updatedAt: new Date()
+          })
+          .where(eq(profiles.userId, userId))
+          .returning();
+      // Planning preferences are a replicated entity (ADR 0055, decision D4):
+      // changing one records an owner revision under the owner lock.
+      const [profile] = planningPreferenceChanged
+        ? await database.transaction(
+            async (transaction) => {
+              await lockTaskSyncOwner(transaction, userId);
+              const updated = await writeProfile(transaction as unknown as Database);
+              if (updated.length > 0) {
+                await recordOwnerEntityWrite(transaction, userId, [
+                  {
+                    entityKind: "planner-preferences",
+                    entityId: PLANNER_PREFERENCES_ENTITY_ID,
+                    changeKind: "upsert"
+                  }
+                ]);
+              }
+              return updated;
+            },
+            { isolationLevel: "read committed", accessMode: "read write" }
+          )
+        : await writeProfile(database);
 
       if (!profile) {
         throw new Error(`Profile ${userId} was not found.`);

@@ -22,6 +22,10 @@ import { POST } from "./route";
  * reaches every mutation kind and its applied, no-op, conflict, rejection,
  * duplicate, and replay outcomes, and records the results, the pulled changes,
  * the receipts, and the change log.
+ *
+ * ADR 0055 Release B re-recorded it once, deliberately: the Lists and label
+ * each history creates first now take owner revisions, so every later
+ * revision moved by that count (3 and 1) and nothing else changed.
  */
 const integrationEnabled = process.env.UREDAN_RUN_DB_INTEGRATION === "1";
 const describePostgres = integrationEnabled ? describe.sequential : describe.skip;

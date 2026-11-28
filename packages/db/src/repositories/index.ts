@@ -30,6 +30,7 @@ export * from "./reminder-push-deliveries";
 export * from "./reminders";
 export * from "./saved-views";
 export * from "./statuses";
+export * from "./sync-entities";
 export * from "./task-lists";
 export * from "./task-sync-retention";
 export * from "./tasks";

@@ -40,6 +40,7 @@ import {
   ListHierarchyError,
   type ListHierarchyNode
 } from "../list-hierarchy";
+import { recordOwnerEntityWrite } from "../task-sync";
 import { bumpOwnedTaskVersion } from "./advanced-task-helpers";
 import {
   activeTaskCondition,
@@ -473,6 +474,9 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
           )
           .returning({ version: taskLists.version });
         if (!updatedList) throw new TaskListConflictError();
+        await recordOwnerEntityWrite(transaction, ownerId, [
+          { entityKind: "list", entityId: listId, changeKind: "upsert" }
+        ]);
         return { listVersion: updatedList.version, icon: storedIcon };
       });
     },
@@ -528,6 +532,9 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
           }
         }
         if (!created) throw new TaskListConflictError("The List could not be created.");
+        await recordOwnerEntityWrite(taskDatabase, ownerId, [
+          { entityKind: "list", entityId: created.id, changeKind: "upsert" }
+        ]);
         return created;
       });
     },
@@ -594,6 +601,9 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
           )
           .returning();
         if (!updated) throw new TaskListConflictError();
+        await recordOwnerEntityWrite(taskDatabase, ownerId, [
+          { entityKind: "list", entityId: updated.id, changeKind: "upsert" }
+        ]);
         return updated;
       });
     },
@@ -629,6 +639,9 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
           )
           .returning();
         if (!updated) throw new TaskListConflictError();
+        await recordOwnerEntityWrite(taskDatabase, ownerId, [
+          { entityKind: "list", entityId: updated.id, changeKind: "upsert" }
+        ]);
         return updated;
       });
     },
@@ -664,6 +677,9 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
           )
           .returning();
         if (!updated) throw new TaskListConflictError();
+        await recordOwnerEntityWrite(taskDatabase, ownerId, [
+          { entityKind: "list", entityId: updated.id, changeKind: "upsert" }
+        ]);
         return updated;
       });
     },
@@ -746,6 +762,11 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
             if (!list) throw new TaskListConflictError();
             updated.push(list);
           }
+          await recordOwnerEntityWrite(
+            taskDatabase,
+            ownerId,
+            updated.map(({ id }) => ({ entityKind: "list", entityId: id, changeKind: "upsert" }))
+          );
           return updated;
         },
         () => new TaskListConflictError("The active Lists changed during reorder.")
@@ -846,6 +867,7 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
         });
         requireListVersion(list, parsed.expectedVersion);
 
+        const movedListIds: string[] = [];
         const children = await taskDatabase
           .select()
           .from(taskLists)
@@ -887,6 +909,7 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
                 updatedAt: now
               })
               .where(and(eq(taskLists.id, sibling.id), eq(taskLists.ownerId, ownerId)));
+            movedListIds.push(sibling.id);
           }
         }
 
@@ -1002,6 +1025,20 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
           )
           .returning({ id: taskLists.id });
         if (!removed) throw new TaskListConflictError();
+        // The removal, its promoted children, and its List labels are one revision group.
+        await recordOwnerEntityWrite(taskDatabase, ownerId, [
+          ...movedListIds.map((id) => ({
+            entityKind: "list" as const,
+            entityId: id,
+            changeKind: "upsert" as const
+          })),
+          ...scopedLabels.map(({ id }) => ({
+            entityKind: "label" as const,
+            entityId: id,
+            changeKind: "delete" as const
+          })),
+          { entityKind: "list", entityId: listId, changeKind: "delete" }
+        ]);
         return { unassignedTaskCount: memberships.length };
       });
     }

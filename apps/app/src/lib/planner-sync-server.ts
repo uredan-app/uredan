@@ -35,23 +35,36 @@ import {
 import { and, desc, eq, sql } from "drizzle-orm";
 
 import {
+  isSyncEntityKind,
   PLANNER_SYNC_CHANGE_LIMIT,
-  PLANNER_SYNC_CLIENT_REVISION,
   PLANNER_SYNC_ENTITY_CLIENT_REVISION,
   PLANNER_SYNC_SCHEMA_VERSION,
+  PLANNER_SYNC_SERVER_ACCEPTED_REVISION,
+  plannerSyncEntityResponseSchema,
   plannerSyncResponseSchema,
   SYNC_CONTINUATION_ENTITY_TASK_ID,
   SYNC_MUTATION_KINDS,
+  syncEntityMutationReceiptIdentitySchema,
   syncMutationReceiptIdentitySchema,
   syncMutationResultSchema,
   syncMutationSchema,
+  type PlannerSyncEntityResponse,
   type PlannerSyncRequestEnvelope,
   type PlannerSyncResponse,
   type SyncChange,
   type SyncContinuation,
+  type SyncEntityChange,
+  type SyncEntityKind,
+  type SyncEntitySnapshotPage,
+  type SyncEntitySnapshotRequest,
   type SyncMutation,
   type SyncMutationResult
 } from "./planner-sync-protocol";
+import {
+  readEntitySnapshotPages,
+  serializeEntityChanges,
+  type StoredEntityChange
+} from "./planner-sync-server/entity-reads";
 import {
   createCanonicalAdvancedSyncApplication,
   createCanonicalSyncApplication
@@ -122,18 +135,36 @@ export interface PlannerSyncPersistence {
      * only costly pulls count against a limit. A rejection propagates as is.
      */
     admitCostlyPull?: () => Promise<void>;
+    /**
+     * Entity kinds whose changes this pull serves (ADR 0055, Release B); empty
+     * for every client below revision 3, whose pulls stay task-only.
+     */
+    entityKinds?: readonly SyncEntityKind[];
   }): Promise<{
-    changes: SyncChange[];
+    changes: PlannerSyncChange[];
     cursor: string;
     /** Anchor of the returned cursor, or null at revision zero. */
     cursorAnchor?: string | null;
     continuation: SyncContinuation | null;
     hasMore: boolean;
   }>;
+  /**
+   * Snapshot pages for the entity kinds a revision-3 client still needs to
+   * bootstrap, read in their own transaction after the pull. `complete` is
+   * false while any requested kind has pages left.
+   */
+  readEntitySnapshots?(input: {
+    ownerId: string;
+    requests: readonly SyncEntitySnapshotRequest[];
+    recurrencePreviewToday: string;
+  }): Promise<{ pages: SyncEntitySnapshotPage[]; complete: boolean }>;
 }
 
+/** A task change, or an entity change for a revision-3 client that listed its kind. */
+export type PlannerSyncChange = SyncChange | SyncEntityChange;
+
 export type PlannerSyncOutcome = {
-  response: PlannerSyncResponse;
+  response: PlannerSyncResponse | PlannerSyncEntityResponse;
   /** Sent as a header so that strict revision-1 response parsers never see it. */
   cursorAnchor: string | null;
 };
@@ -168,6 +199,16 @@ export interface PlannerSyncContext {
   clientRevision?: number;
   /** Admission check for a pull that is not an up-to-date poll, such as a rate limit. */
   admitCostlyPull?: () => Promise<void>;
+  /**
+   * Entity kinds switched on for this deployment (ADR 0055, Release B). A
+   * mutation for any other entity kind stays unsettled, so switching its
+   * kind back on applies it.
+   */
+  enabledEntityKinds?: readonly SyncEntityKind[];
+  /** Entity kinds this request receives: listed by a revision-3 client and switched on. */
+  entityKinds?: readonly SyncEntityKind[];
+  /** Entity snapshots a revision-3 client asked for, limited to `entityKinds`. */
+  entitySnapshots?: readonly SyncEntitySnapshotRequest[];
 }
 
 /** Wraps an admission rejection so the route sees the original error, not a pull failure. */
@@ -285,12 +326,10 @@ export function plannerSyncCursorAnchor(change: OwnerRevisionAnchorChange): stri
   ).slice(0, 32);
 }
 
-/**
- * Entity kinds this release serves to clients that ask for them. Release A of
- * ADR 0055 reads the union change log but serves no entity rows, so every
- * pull reads task rows only.
- */
-const SERVED_ENTITY_KINDS: readonly string[] = [];
+/** Byte order, the `collate "C"` order the change-log page uses for entity kinds. */
+function byteOrder(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
 
 function continuationPosition(continuation: SyncContinuation): OwnerChangePosition {
   const revision = BigInt(continuation.revision);
@@ -440,6 +479,32 @@ async function forgetUnreceivedSequence(
         eq(syncClientReceiptHorizons.clientId, clientId),
         sql`${clientSequence}::bigint = any(${syncClientReceiptHorizons.unreceivedSequences})`
       )
+    );
+}
+
+/** Serializes tasks for a pull or snapshot page inside its transaction. */
+function pullTaskSerializer(
+  transaction: TaskRepositoryDatabase,
+  ownerId: string,
+  recurrencePreviewToday: string
+) {
+  const statusRepository = createTaskStatusRepository(transaction);
+  return (currentTasks: TaskView[]) =>
+    serializeSyncTasksWithMetadata(
+      ownerId,
+      currentTasks,
+      {
+        checklist: createTaskChecklistRepository(transaction),
+        labels: createTaskLabelRepository(transaction),
+        recurrence: createTaskRecurrenceRepository(transaction),
+        reminders: createTaskReminderRepository(transaction),
+        attachments: createTaskAttachmentRepository(transaction),
+        // A pull holds no owner lock; read statuses without one too, and
+        // tolerate a task hard-deleted since its row was read.
+        statuses: { getForTasks: statusRepository.readForTasks },
+        workSessions: createTaskWorkSessionRepository(transaction)
+      },
+      { recurrencePreviewToday }
     );
 }
 
@@ -650,7 +715,26 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
   }): Promise<SyncMutationResult | null> {
     const mutationId = rawMutation.mutationId;
     const canonical = canonicalMutationRequestHash(rawMutation);
-    const identity = syncMutationReceiptIdentitySchema.safeParse(rawMutation);
+    const taskIdentity = syncMutationReceiptIdentitySchema.safeParse(rawMutation);
+    // An entity-addressed mutation (ADR 0055) is receipted under its entity ID.
+    const entityIdentity = taskIdentity.success
+      ? null
+      : syncEntityMutationReceiptIdentitySchema.safeParse(rawMutation);
+    const identity = taskIdentity.success
+      ? {
+          clientId: taskIdentity.data.clientId,
+          clientSequence: taskIdentity.data.clientSequence,
+          taskId: taskIdentity.data.taskId,
+          entityKind: null
+        }
+      : entityIdentity?.success
+        ? {
+            clientId: entityIdentity.data.clientId,
+            clientSequence: entityIdentity.data.clientSequence,
+            taskId: entityIdentity.data.entityId,
+            entityKind: entityIdentity.data.entityKind
+          }
+        : null;
     const kind = (rawMutation as { kind?: unknown }).kind;
     return database.transaction(
       async (transaction) => {
@@ -685,14 +769,15 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
         if (deferWithoutReceipt) return null;
         const result = rejectedResult(mutationId, "invalid");
         // Without receipt identity the outcome is still returned, just not stored.
-        if (!identity.success) return result;
+        if (identity === null) return result;
         const knownKind = knownMutationKind(kind);
         await transaction.insert(syncMutationReceipts).values({
           ownerId,
           mutationId,
-          clientId: identity.data.clientId,
-          clientSequence: BigInt(identity.data.clientSequence),
-          taskId: identity.data.taskId,
+          clientId: identity.clientId,
+          clientSequence: BigInt(identity.clientSequence),
+          taskId: identity.taskId,
+          entityKind: identity.entityKind,
           mutationKind: knownKind ? legacyReceiptMutationKind(knownKind) : "patch",
           protocolMutationKind:
             typeof kind === "string" && RECEIPT_KIND_TOKEN.test(kind) ? kind : null,
@@ -707,8 +792,8 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
         await forgetUnreceivedSequence(
           transaction,
           ownerId,
-          identity.data.clientId,
-          identity.data.clientSequence
+          identity.clientId,
+          identity.clientSequence
         );
         return result;
       },
@@ -744,13 +829,35 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
       return withTransactionRetry(() => settleInvalidMutationOnce(input));
     },
 
+    async readEntitySnapshots({ ownerId, requests, recurrencePreviewToday }) {
+      return database.transaction(
+        async (transaction) => {
+          const position = await readOwnerTaskSyncPosition(transaction, ownerId);
+          if (!position) {
+            throw new Error("The authenticated planner profile was not found.");
+          }
+          return readEntitySnapshotPages({
+            database: transaction,
+            ownerId,
+            headRevision: position.headRevision,
+            requests,
+            limit: PLANNER_SYNC_CHANGE_LIMIT,
+            serializeTasks: pullTaskSerializer(transaction, ownerId, recurrencePreviewToday)
+          });
+        },
+        // Like the pull: no owner lock, and task status metadata reads stay read-write.
+        { isolationLevel: "read committed", accessMode: "read write" }
+      );
+    },
+
     async pullChanges({
       ownerId,
       cursor,
       cursorAnchor = null,
       continuation,
       recurrencePreviewToday,
-      admitCostlyPull
+      admitCostlyPull,
+      entityKinds = []
     }) {
       const afterRevision = BigInt(cursor ?? "0");
       const continuationRevision = continuation ? BigInt(continuation.revision) : null;
@@ -807,24 +914,7 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           }
 
           const taskRepository = createTaskRepository(transaction);
-          const statusRepository = createTaskStatusRepository(transaction);
-          const serialize = (currentTasks: TaskView[]) =>
-            serializeSyncTasksWithMetadata(
-              ownerId,
-              currentTasks,
-              {
-                checklist: createTaskChecklistRepository(transaction),
-                labels: createTaskLabelRepository(transaction),
-                recurrence: createTaskRecurrenceRepository(transaction),
-                reminders: createTaskReminderRepository(transaction),
-                attachments: createTaskAttachmentRepository(transaction),
-                // The pull holds no owner lock; read statuses without one too, and
-                // tolerate a task hard-deleted since its row was read.
-                statuses: { getForTasks: statusRepository.readForTasks },
-                workSessions: createTaskWorkSessionRepository(transaction)
-              },
-              { recurrencePreviewToday }
-            );
+          const serialize = pullTaskSerializer(transaction, ownerId, recurrencePreviewToday);
           const anchorAt = async (revision: bigint): Promise<string | null> => {
             const change = await readOwnerRevisionAnchorChange(transaction, ownerId, revision);
             return change ? plannerSyncCursorAnchor(change) : null;
@@ -942,7 +1032,7 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
             ownerId,
             afterRevision,
             position: groupPosition,
-            entityKinds: SERVED_ENTITY_KINDS,
+            entityKinds,
             limit: PLANNER_SYNC_CHANGE_LIMIT + 1
           });
 
@@ -977,12 +1067,22 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
               ? ownerHeadRevision
               : pageRevision;
           const latestByTask = new Map<string, StoredOwnerTaskChange>();
+          const entityChanges: StoredEntityChange[] = [];
           for (const change of page) {
-            if (change.source !== "task") {
-              // Release A serves no entity kinds, so the page cannot hold one.
-              throw new Error("This release does not serve entity changes.");
+            if (change.source === "task") {
+              latestByTask.set(change.taskId, change);
+              continue;
             }
-            latestByTask.set(change.taskId, change);
+            // The page reads only the kinds this client receives.
+            if (!isSyncEntityKind(change.entityKind) || !entityKinds.includes(change.entityKind)) {
+              throw new Error("A pull page held an entity kind this client does not receive.");
+            }
+            entityChanges.push({
+              revision: change.revision,
+              entityKind: change.entityKind,
+              entityId: change.entityId,
+              changeKind: change.changeKind
+            });
           }
 
           const upsertTaskIds = [...latestByTask.values()]
@@ -993,7 +1093,7 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           const currentById = new Map(currentTasks.map((task) => [task.id, task]));
           const serializedById = new Map(serializedTasks.map((task) => [task.id, task]));
 
-          const changes: SyncChange[] = [];
+          const changes: PlannerSyncChange[] = [];
           for (const change of latestByTask.values()) {
             if (change.changeKind === "delete") {
               changes.push({
@@ -1016,6 +1116,18 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
               task: serialized
             });
           }
+          if (entityChanges.length > 0) {
+            changes.push(
+              ...(await serializeEntityChanges({
+                database: transaction,
+                ownerId,
+                changes: entityChanges,
+                serializeTasks: serialize
+              }))
+            );
+          }
+          // Pull order: revision, then the group's task changes by task ID,
+          // then its entity changes by kind and ID, as the page was read.
           changes.sort((left, right) => {
             const revisionOrder =
               BigInt(left.revision) < BigInt(right.revision)
@@ -1025,8 +1137,22 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
                   : 0;
             if (revisionOrder !== 0) return revisionOrder;
 
-            const leftTaskId = left.kind === "upsert" ? left.task.id : left.taskId;
-            const rightTaskId = right.kind === "upsert" ? right.task.id : right.taskId;
+            const leftEntity = left.kind === "entity-upsert" || left.kind === "entity-delete";
+            const rightEntity = right.kind === "entity-upsert" || right.kind === "entity-delete";
+            if (leftEntity !== rightEntity) return leftEntity ? 1 : -1;
+            if (leftEntity && rightEntity) {
+              return left.entityKind === right.entityKind
+                ? byteOrder(left.entityId, right.entityId)
+                : byteOrder(left.entityKind, right.entityKind);
+            }
+            const leftTaskId =
+              left.kind === "upsert"
+                ? left.task.id
+                : (left as SyncChange & { kind: "delete" }).taskId;
+            const rightTaskId =
+              right.kind === "upsert"
+                ? right.task.id
+                : (right as SyncChange & { kind: "delete" }).taskId;
             return leftTaskId.localeCompare(rightTaskId);
           });
 
@@ -1048,6 +1174,19 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
       );
     }
   };
+}
+
+/**
+ * An entity-addressed mutation (ADR 0055) whose entity kind is not switched on
+ * here. It stays unsettled without a receipt, like a newer client's mutation.
+ */
+function entityKindSwitchedOff(
+  rawMutation: Record<string, unknown>,
+  enabledEntityKinds: ReadonlySet<string>
+): boolean {
+  return (
+    typeof rawMutation.entityKind === "string" && !enabledEntityKinds.has(rawMutation.entityKind)
+  );
 }
 
 /**
@@ -1077,11 +1216,18 @@ export async function syncPlanner(
   persistence: PlannerSyncPersistence = createPostgresSyncPersistence()
 ): Promise<PlannerSyncOutcome> {
   const results: SyncMutationResult[] = [];
+  const clientRevision = context.clientRevision ?? 1;
   // A client newer than this server (for example during a rollback) may send
   // mutations this build cannot read yet. They stay unsettled without a
   // receipt, and so does each later mutation of the same task, keeping that
   // task's queue in order until a server that understands them answers.
-  const clientIsNewer = (context.clientRevision ?? 1) > PLANNER_SYNC_CLIENT_REVISION;
+  const clientIsNewer = clientRevision > PLANNER_SYNC_SERVER_ACCEPTED_REVISION;
+  // An entity mutation whose kind is switched off waits the same way, so
+  // switching the kind back on applies it (ADR 0055, "Rollback").
+  const enabledEntityKinds = new Set<string>(context.enabledEntityKinds ?? []);
+  // Only a client that parses entity changes receives them.
+  const entityKinds =
+    clientRevision >= PLANNER_SYNC_ENTITY_CLIENT_REVISION ? [...(context.entityKinds ?? [])] : [];
   // Keyed by `entityKind:entityId`, with `task:<id>` for tasks (ADR 0055).
   const deferredEntityKeys = new Set<string>();
   for (const [mutationIndex, rawMutation] of request.mutations.entries()) {
@@ -1112,7 +1258,8 @@ export async function syncPlanner(
             ownerId: context.ownerId,
             rawMutation,
             now: context.now,
-            deferWithoutReceipt: clientIsNewer
+            deferWithoutReceipt:
+              clientIsNewer || entityKindSwitchedOff(rawMutation, enabledEntityKinds)
           });
       if (result === null) {
         if (entityKey !== null) deferredEntityKeys.add(entityKey);
@@ -1129,24 +1276,32 @@ export async function syncPlanner(
     }
   }
 
+  // A request is admitted at most once, whether its pull or its entity
+  // snapshot does the costly work first.
+  const admit = context.admitCostlyPull;
+  let admission: Promise<void> | null = null;
+  const admitCostlyPull = admit
+    ? () =>
+        (admission ??= (async () => {
+          try {
+            await admit();
+          } catch (error) {
+            throw new PlannerSyncAdmissionError(error);
+          }
+        })())
+    : undefined;
+
   let pull: Awaited<ReturnType<PlannerSyncPersistence["pullChanges"]>>;
   try {
-    const admit = context.admitCostlyPull;
     pull = await persistence.pullChanges({
       ownerId: context.ownerId,
       cursor: request.cursor,
       cursorAnchor: request.cursor === null ? null : (context.cursorAnchor ?? null),
       continuation: request.continuation,
       recurrencePreviewToday: context.localToday,
-      admitCostlyPull: admit
-        ? async () => {
-            try {
-              await admit();
-            } catch (error) {
-              throw new PlannerSyncAdmissionError(error);
-            }
-          }
-        : undefined
+      admitCostlyPull,
+      // Only a revision-3 request that receives entity kinds passes any.
+      ...(entityKinds.length > 0 ? { entityKinds } : {})
     });
   } catch (cause) {
     if (cause instanceof PlannerSyncCursorError) throw cause;
@@ -1154,25 +1309,54 @@ export async function syncPlanner(
     throw new PlannerSyncExecutionError({ cause, phase: "pull" });
   }
 
+  // Entity snapshots (ADR 0055) are read after the pull, at the head they
+  // see. Each page's revision becomes the kind's floor on the client.
+  const snapshotRequests = (context.entitySnapshots ?? []).filter(({ entityKind }) =>
+    entityKinds.includes(entityKind)
+  );
+  let snapshots: { pages: SyncEntitySnapshotPage[]; complete: boolean } | null = null;
+  if (snapshotRequests.length > 0 && persistence.readEntitySnapshots) {
+    try {
+      await admitCostlyPull?.();
+      snapshots = await persistence.readEntitySnapshots({
+        ownerId: context.ownerId,
+        requests: snapshotRequests,
+        recurrencePreviewToday: context.localToday
+      });
+    } catch (cause) {
+      if (cause instanceof PlannerSyncAdmissionError) throw cause.cause;
+      throw new PlannerSyncExecutionError({ cause, phase: "pull" });
+    }
+  }
+
   try {
-    if (
-      pull.continuation?.afterEntity !== undefined &&
-      (context.clientRevision ?? 1) < PLANNER_SYNC_ENTITY_CLIENT_REVISION
-    ) {
+    const fields = {
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      results,
+      changes: pull.changes,
+      cursor: pull.cursor,
+      continuation: pull.continuation,
+      // A kind with snapshot pages left keeps the client pulling.
+      hasMore: pull.hasMore || (snapshots !== null && !snapshots.complete),
+      serverNow: context.now.toISOString(),
+      entitlement: context.entitlement
+    };
+    if (clientRevision >= PLANNER_SYNC_ENTITY_CLIENT_REVISION) {
+      return {
+        response: plannerSyncEntityResponseSchema.parse({
+          ...fields,
+          ...(snapshots ? { entitySnapshots: snapshots.pages } : {})
+        }),
+        cursorAnchor: pull.cursorAnchor ?? null
+      };
+    }
+    if (pull.continuation?.afterEntity !== undefined) {
       // Earlier browsers parse the continuation strictly and would refuse the page.
       throw new Error("An entity continuation was addressed to a client that cannot parse it.");
     }
+    // The strict schema also refuses an entity change addressed to such a client.
     return {
-      response: plannerSyncResponseSchema.parse({
-        schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
-        results,
-        changes: pull.changes,
-        cursor: pull.cursor,
-        continuation: pull.continuation,
-        hasMore: pull.hasMore,
-        serverNow: context.now.toISOString(),
-        entitlement: context.entitlement
-      }),
+      response: plannerSyncResponseSchema.parse(fields),
       cursorAnchor: pull.cursorAnchor ?? null
     };
   } catch (cause) {

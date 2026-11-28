@@ -5,28 +5,13 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
   "changeLog": [
     {
       "changeKind": "upsert",
-      "revision": 1,
-      "taskId": "<task-1>",
-    },
-    {
-      "changeKind": "upsert",
-      "revision": 2,
-      "taskId": "<task-2>",
-    },
-    {
-      "changeKind": "upsert",
-      "revision": 3,
-      "taskId": "<task-1>",
-    },
-    {
-      "changeKind": "upsert",
       "revision": 4,
-      "taskId": "<task-2>",
+      "taskId": "<task-1>",
     },
     {
       "changeKind": "upsert",
       "revision": 5,
-      "taskId": "<task-1>",
+      "taskId": "<task-2>",
     },
     {
       "changeKind": "upsert",
@@ -46,12 +31,12 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
     {
       "changeKind": "upsert",
       "revision": 9,
-      "taskId": "<task-2>",
+      "taskId": "<task-1>",
     },
     {
       "changeKind": "upsert",
       "revision": 10,
-      "taskId": "<task-1>",
+      "taskId": "<task-2>",
     },
     {
       "changeKind": "upsert",
@@ -59,8 +44,23 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       "taskId": "<task-1>",
     },
     {
-      "changeKind": "delete",
+      "changeKind": "upsert",
       "revision": 12,
+      "taskId": "<task-2>",
+    },
+    {
+      "changeKind": "upsert",
+      "revision": 13,
+      "taskId": "<task-1>",
+    },
+    {
+      "changeKind": "upsert",
+      "revision": 14,
+      "taskId": "<task-1>",
+    },
+    {
+      "changeKind": "delete",
+      "revision": 15,
       "taskId": "<task-2>",
     },
   ],
@@ -68,7 +68,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
     "changes": [
       {
         "kind": "upsert",
-        "revision": "8",
+        "revision": "11",
         "task": {
           "attachmentPreview": null,
           "backlogWeekStart": null,
@@ -94,7 +94,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
           "recurrenceFutureDates": [],
           "recurrenceStatus": null,
           "reminder": null,
-          "revision": "8",
+          "revision": "11",
           "rolloverCount": 0,
           "title": "Renamed",
           "updatedAt": "<instant>",
@@ -104,7 +104,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       },
       {
         "kind": "upsert",
-        "revision": "9",
+        "revision": "12",
         "task": {
           "attachmentPreview": null,
           "backlogWeekStart": null,
@@ -135,7 +135,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
           "recurrenceFutureDates": [],
           "recurrenceStatus": null,
           "reminder": null,
-          "revision": "9",
+          "revision": "12",
           "rolloverCount": 0,
           "title": "Task two",
           "updatedAt": "<instant>",
@@ -145,7 +145,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       },
     ],
     "continuation": null,
-    "cursor": "9",
+    "cursor": "12",
     "entitlement": {
       "canWrite": true,
       "state": "active",
@@ -155,12 +155,12 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
     "results": [
       {
         "mutationId": "<uuid-1>",
-        "revision": "1",
+        "revision": "4",
         "status": "applied",
       },
       {
         "mutationId": "<uuid-2>",
-        "revision": "2",
+        "revision": "5",
         "status": "applied",
       },
       {
@@ -191,7 +191,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
           "priority": "none",
           "recurrenceStatus": null,
           "reminder": null,
-          "revision": "1",
+          "revision": "4",
           "rolloverCount": 0,
           "title": "Task one",
           "updatedAt": "<instant>",
@@ -207,7 +207,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       },
       {
         "mutationId": "<uuid-5>",
-        "revision": "3",
+        "revision": "6",
         "status": "applied",
       },
       {
@@ -240,7 +240,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
           "priority": "none",
           "recurrenceStatus": null,
           "reminder": null,
-          "revision": "3",
+          "revision": "6",
           "rolloverCount": 0,
           "title": "Renamed",
           "updatedAt": "<instant>",
@@ -251,12 +251,12 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       },
       {
         "mutationId": "<uuid-7>",
-        "revision": "3",
+        "revision": "6",
         "status": "applied",
       },
       {
         "mutationId": "<uuid-8>",
-        "revision": "4",
+        "revision": "7",
         "status": "applied",
       },
       {
@@ -290,7 +290,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
           "priority": "none",
           "recurrenceStatus": null,
           "reminder": null,
-          "revision": "4",
+          "revision": "7",
           "rolloverCount": 0,
           "title": "Task two",
           "updatedAt": "<instant>",
@@ -301,17 +301,17 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       },
       {
         "mutationId": "<uuid-10>",
-        "revision": "5",
+        "revision": "8",
         "status": "applied",
       },
       {
         "mutationId": "<uuid-11>",
-        "revision": "6",
+        "revision": "9",
         "status": "applied",
       },
       {
         "mutationId": "<uuid-12>",
-        "revision": "6",
+        "revision": "9",
         "status": "applied",
       },
       {
@@ -345,7 +345,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
           "priority": "none",
           "recurrenceStatus": null,
           "reminder": null,
-          "revision": "6",
+          "revision": "9",
           "rolloverCount": 0,
           "title": "Renamed",
           "updatedAt": "<instant>",
@@ -356,22 +356,22 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       },
       {
         "mutationId": "<uuid-14>",
-        "revision": "7",
+        "revision": "10",
         "status": "applied",
       },
       {
         "mutationId": "<uuid-15>",
-        "revision": "7",
+        "revision": "10",
         "status": "applied",
       },
       {
         "mutationId": "<uuid-16>",
-        "revision": "8",
+        "revision": "11",
         "status": "applied",
       },
       {
         "mutationId": "<uuid-17>",
-        "revision": "8",
+        "revision": "11",
         "status": "applied",
       },
       {
@@ -404,7 +404,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
           "priority": "none",
           "recurrenceStatus": null,
           "reminder": null,
-          "revision": "8",
+          "revision": "11",
           "rolloverCount": 0,
           "title": "Renamed",
           "updatedAt": "<instant>",
@@ -415,12 +415,12 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       },
       {
         "mutationId": "<uuid-19>",
-        "revision": "9",
+        "revision": "12",
         "status": "applied",
       },
       {
         "mutationId": "<uuid-20>",
-        "revision": "9",
+        "revision": "12",
         "status": "applied",
       },
       {
@@ -458,7 +458,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
           "priority": "none",
           "recurrenceStatus": null,
           "reminder": null,
-          "revision": "9",
+          "revision": "12",
           "rolloverCount": 0,
           "title": "Task two",
           "updatedAt": "<instant>",
@@ -493,7 +493,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
   },
   "receipts": [
     {
-      "appliedRevision": "3",
+      "appliedRevision": "6",
       "clientSequence": 1,
       "conflictFields": [],
       "entityKind": null,
@@ -528,7 +528,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       "taskId": "<task-1>",
     },
     {
-      "appliedRevision": "1",
+      "appliedRevision": "4",
       "clientSequence": 4,
       "conflictFields": [],
       "entityKind": null,
@@ -539,7 +539,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       "taskId": "<task-1>",
     },
     {
-      "appliedRevision": "2",
+      "appliedRevision": "5",
       "clientSequence": 5,
       "conflictFields": [],
       "entityKind": null,
@@ -572,7 +572,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       "taskId": "<task-4>",
     },
     {
-      "appliedRevision": "3",
+      "appliedRevision": "6",
       "clientSequence": 8,
       "conflictFields": [],
       "entityKind": null,
@@ -583,7 +583,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       "taskId": "<task-1>",
     },
     {
-      "appliedRevision": "4",
+      "appliedRevision": "7",
       "clientSequence": 9,
       "conflictFields": [],
       "entityKind": null,
@@ -608,7 +608,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       "taskId": "<task-2>",
     },
     {
-      "appliedRevision": "5",
+      "appliedRevision": "8",
       "clientSequence": 11,
       "conflictFields": [],
       "entityKind": null,
@@ -619,7 +619,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       "taskId": "<task-1>",
     },
     {
-      "appliedRevision": "6",
+      "appliedRevision": "9",
       "clientSequence": 12,
       "conflictFields": [],
       "entityKind": null,
@@ -630,7 +630,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       "taskId": "<task-1>",
     },
     {
-      "appliedRevision": "6",
+      "appliedRevision": "9",
       "clientSequence": 13,
       "conflictFields": [],
       "entityKind": null,
@@ -655,7 +655,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       "taskId": "<task-1>",
     },
     {
-      "appliedRevision": "7",
+      "appliedRevision": "10",
       "clientSequence": 15,
       "conflictFields": [],
       "entityKind": null,
@@ -666,7 +666,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       "taskId": "<task-2>",
     },
     {
-      "appliedRevision": "7",
+      "appliedRevision": "10",
       "clientSequence": 16,
       "conflictFields": [],
       "entityKind": null,
@@ -677,7 +677,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       "taskId": "<task-2>",
     },
     {
-      "appliedRevision": "8",
+      "appliedRevision": "11",
       "clientSequence": 17,
       "conflictFields": [],
       "entityKind": null,
@@ -688,7 +688,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       "taskId": "<task-1>",
     },
     {
-      "appliedRevision": "8",
+      "appliedRevision": "11",
       "clientSequence": 18,
       "conflictFields": [],
       "entityKind": null,
@@ -712,7 +712,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       "taskId": "<task-1>",
     },
     {
-      "appliedRevision": "9",
+      "appliedRevision": "12",
       "clientSequence": 20,
       "conflictFields": [],
       "entityKind": null,
@@ -723,7 +723,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       "taskId": "<task-2>",
     },
     {
-      "appliedRevision": "9",
+      "appliedRevision": "12",
       "clientSequence": 21,
       "conflictFields": [],
       "entityKind": null,
@@ -780,7 +780,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       "taskId": "<task-1>",
     },
     {
-      "appliedRevision": "10",
+      "appliedRevision": "13",
       "clientSequence": 26,
       "conflictFields": [],
       "entityKind": null,
@@ -791,7 +791,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       "taskId": "<task-1>",
     },
     {
-      "appliedRevision": "11",
+      "appliedRevision": "14",
       "clientSequence": 27,
       "conflictFields": [],
       "entityKind": null,
@@ -802,7 +802,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       "taskId": "<task-1>",
     },
     {
-      "appliedRevision": "12",
+      "appliedRevision": "15",
       "clientSequence": 28,
       "conflictFields": [],
       "entityKind": null,
@@ -813,7 +813,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       "taskId": "<task-2>",
     },
     {
-      "appliedRevision": "12",
+      "appliedRevision": "15",
       "clientSequence": 29,
       "conflictFields": [],
       "entityKind": null,
@@ -850,7 +850,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
     "changes": [
       {
         "kind": "upsert",
-        "revision": "11",
+        "revision": "14",
         "task": {
           "attachmentPreview": null,
           "backlogWeekStart": null,
@@ -876,7 +876,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
           "recurrenceFutureDates": [],
           "recurrenceStatus": null,
           "reminder": null,
-          "revision": "11",
+          "revision": "14",
           "rolloverCount": 0,
           "title": "Renamed",
           "updatedAt": "<instant>",
@@ -886,12 +886,12 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       },
       {
         "kind": "delete",
-        "revision": "12",
+        "revision": "15",
         "taskId": "<task-2>",
       },
     ],
     "continuation": null,
-    "cursor": "12",
+    "cursor": "15",
     "entitlement": {
       "canWrite": true,
       "state": "active",
@@ -901,22 +901,22 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
     "results": [
       {
         "mutationId": "<uuid-26>",
-        "revision": "10",
+        "revision": "13",
         "status": "applied",
       },
       {
         "mutationId": "<uuid-27>",
-        "revision": "11",
+        "revision": "14",
         "status": "applied",
       },
       {
         "mutationId": "<uuid-28>",
-        "revision": "12",
+        "revision": "15",
         "status": "applied",
       },
       {
         "mutationId": "<uuid-29>",
-        "revision": "12",
+        "revision": "15",
         "status": "applied",
       },
       {
@@ -935,7 +935,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       },
       {
         "mutationId": "<uuid-5>",
-        "revision": "3",
+        "revision": "6",
         "status": "duplicate",
       },
       {
@@ -973,7 +973,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
           "priority": "none",
           "recurrenceStatus": null,
           "reminder": null,
-          "revision": "11",
+          "revision": "14",
           "rolloverCount": 0,
           "title": "Renamed",
           "updatedAt": "<instant>",
@@ -995,7 +995,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
     "changes": [
       {
         "kind": "upsert",
-        "revision": "11",
+        "revision": "14",
         "task": {
           "attachmentPreview": null,
           "backlogWeekStart": null,
@@ -1021,7 +1021,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
           "recurrenceFutureDates": [],
           "recurrenceStatus": null,
           "reminder": null,
-          "revision": "11",
+          "revision": "14",
           "rolloverCount": 0,
           "title": "Renamed",
           "updatedAt": "<instant>",
@@ -1031,7 +1031,7 @@ exports[`sync mutation dispatch characterization > dispatches every mutation kin
       },
     ],
     "continuation": null,
-    "cursor": "12",
+    "cursor": "15",
     "entitlement": {
       "canWrite": true,
       "state": "active",
@@ -1050,23 +1050,18 @@ exports[`sync mutation dispatch characterization > maps canonical application er
   "changeLog": [
     {
       "changeKind": "upsert",
-      "revision": 1,
-      "taskId": "<task-1>",
-    },
-    {
-      "changeKind": "upsert",
       "revision": 2,
-      "taskId": "<task-2>",
+      "taskId": "<task-1>",
     },
     {
       "changeKind": "upsert",
       "revision": 3,
-      "taskId": "<task-3>",
+      "taskId": "<task-2>",
     },
     {
       "changeKind": "upsert",
       "revision": 4,
-      "taskId": "<task-1>",
+      "taskId": "<task-3>",
     },
     {
       "changeKind": "upsert",
@@ -1091,6 +1086,11 @@ exports[`sync mutation dispatch characterization > maps canonical application er
     {
       "changeKind": "upsert",
       "revision": 9,
+      "taskId": "<task-1>",
+    },
+    {
+      "changeKind": "upsert",
+      "revision": 10,
       "taskId": "<task-2>",
     },
   ],
@@ -1098,7 +1098,7 @@ exports[`sync mutation dispatch characterization > maps canonical application er
     "changes": [
       {
         "kind": "upsert",
-        "revision": "8",
+        "revision": "9",
         "task": {
           "attachmentPreview": null,
           "backlogWeekStart": null,
@@ -1124,7 +1124,7 @@ exports[`sync mutation dispatch characterization > maps canonical application er
           "recurrenceFutureDates": [],
           "recurrenceStatus": null,
           "reminder": null,
-          "revision": "8",
+          "revision": "9",
           "rolloverCount": 0,
           "title": "Planned task",
           "updatedAt": "<instant>",
@@ -1134,7 +1134,7 @@ exports[`sync mutation dispatch characterization > maps canonical application er
       },
       {
         "kind": "upsert",
-        "revision": "9",
+        "revision": "10",
         "task": {
           "attachmentPreview": null,
           "backlogWeekStart": "2026-11-23",
@@ -1160,7 +1160,7 @@ exports[`sync mutation dispatch characterization > maps canonical application er
           "recurrenceFutureDates": [],
           "recurrenceStatus": null,
           "reminder": null,
-          "revision": "9",
+          "revision": "10",
           "rolloverCount": 0,
           "title": "Backlog task",
           "updatedAt": "<instant>",
@@ -1170,7 +1170,7 @@ exports[`sync mutation dispatch characterization > maps canonical application er
       },
       {
         "kind": "upsert",
-        "revision": "3",
+        "revision": "4",
         "task": {
           "attachmentPreview": null,
           "backlogWeekStart": null,
@@ -1196,7 +1196,7 @@ exports[`sync mutation dispatch characterization > maps canonical application er
           "recurrenceFutureDates": [],
           "recurrenceStatus": null,
           "reminder": null,
-          "revision": "3",
+          "revision": "4",
           "rolloverCount": 0,
           "title": "Late task",
           "updatedAt": "<instant>",
@@ -1206,7 +1206,7 @@ exports[`sync mutation dispatch characterization > maps canonical application er
       },
     ],
     "continuation": null,
-    "cursor": "9",
+    "cursor": "10",
     "entitlement": {
       "canWrite": true,
       "state": "active",
@@ -1216,17 +1216,17 @@ exports[`sync mutation dispatch characterization > maps canonical application er
     "results": [
       {
         "mutationId": "<uuid-1>",
-        "revision": "1",
-        "status": "applied",
-      },
-      {
-        "mutationId": "<uuid-2>",
         "revision": "2",
         "status": "applied",
       },
       {
-        "mutationId": "<uuid-3>",
+        "mutationId": "<uuid-2>",
         "revision": "3",
+        "status": "applied",
+      },
+      {
+        "mutationId": "<uuid-3>",
+        "revision": "4",
         "status": "applied",
       },
       {
@@ -1259,7 +1259,7 @@ exports[`sync mutation dispatch characterization > maps canonical application er
           "priority": "none",
           "recurrenceStatus": null,
           "reminder": null,
-          "revision": "1",
+          "revision": "2",
           "rolloverCount": 0,
           "title": "Planned task",
           "updatedAt": "<instant>",
@@ -1270,22 +1270,22 @@ exports[`sync mutation dispatch characterization > maps canonical application er
       },
       {
         "mutationId": "<uuid-5>",
-        "revision": "4",
-        "status": "applied",
-      },
-      {
-        "mutationId": "<uuid-6>",
         "revision": "5",
         "status": "applied",
       },
       {
-        "mutationId": "<uuid-7>",
+        "mutationId": "<uuid-6>",
         "revision": "6",
         "status": "applied",
       },
       {
-        "mutationId": "<uuid-8>",
+        "mutationId": "<uuid-7>",
         "revision": "7",
+        "status": "applied",
+      },
+      {
+        "mutationId": "<uuid-8>",
+        "revision": "8",
         "status": "applied",
       },
       {
@@ -1318,7 +1318,7 @@ exports[`sync mutation dispatch characterization > maps canonical application er
           "priority": "none",
           "recurrenceStatus": null,
           "reminder": null,
-          "revision": "2",
+          "revision": "3",
           "rolloverCount": 0,
           "title": "Backlog task",
           "updatedAt": "<instant>",
@@ -1329,12 +1329,12 @@ exports[`sync mutation dispatch characterization > maps canonical application er
       },
       {
         "mutationId": "<uuid-10>",
-        "revision": "8",
+        "revision": "9",
         "status": "applied",
       },
       {
         "mutationId": "<uuid-11>",
-        "revision": "9",
+        "revision": "10",
         "status": "applied",
       },
     ],
@@ -1365,7 +1365,7 @@ exports[`sync mutation dispatch characterization > maps canonical application er
   },
   "receipts": [
     {
-      "appliedRevision": "1",
+      "appliedRevision": "2",
       "clientSequence": 1,
       "conflictFields": [],
       "entityKind": null,
@@ -1376,7 +1376,7 @@ exports[`sync mutation dispatch characterization > maps canonical application er
       "taskId": "<task-1>",
     },
     {
-      "appliedRevision": "2",
+      "appliedRevision": "3",
       "clientSequence": 2,
       "conflictFields": [],
       "entityKind": null,
@@ -1387,7 +1387,7 @@ exports[`sync mutation dispatch characterization > maps canonical application er
       "taskId": "<task-2>",
     },
     {
-      "appliedRevision": "3",
+      "appliedRevision": "4",
       "clientSequence": 3,
       "conflictFields": [],
       "entityKind": null,
@@ -1411,7 +1411,7 @@ exports[`sync mutation dispatch characterization > maps canonical application er
       "taskId": "<task-1>",
     },
     {
-      "appliedRevision": "4",
+      "appliedRevision": "5",
       "clientSequence": 5,
       "conflictFields": [],
       "entityKind": null,
@@ -1422,7 +1422,7 @@ exports[`sync mutation dispatch characterization > maps canonical application er
       "taskId": "<task-1>",
     },
     {
-      "appliedRevision": "5",
+      "appliedRevision": "6",
       "clientSequence": 6,
       "conflictFields": [],
       "entityKind": null,
@@ -1433,7 +1433,7 @@ exports[`sync mutation dispatch characterization > maps canonical application er
       "taskId": "<task-1>",
     },
     {
-      "appliedRevision": "6",
+      "appliedRevision": "7",
       "clientSequence": 7,
       "conflictFields": [],
       "entityKind": null,
@@ -1444,7 +1444,7 @@ exports[`sync mutation dispatch characterization > maps canonical application er
       "taskId": "<task-1>",
     },
     {
-      "appliedRevision": "7",
+      "appliedRevision": "8",
       "clientSequence": 8,
       "conflictFields": [],
       "entityKind": null,
@@ -1468,7 +1468,7 @@ exports[`sync mutation dispatch characterization > maps canonical application er
       "taskId": "<task-2>",
     },
     {
-      "appliedRevision": "8",
+      "appliedRevision": "9",
       "clientSequence": 10,
       "conflictFields": [],
       "entityKind": null,
@@ -1479,7 +1479,7 @@ exports[`sync mutation dispatch characterization > maps canonical application er
       "taskId": "<task-1>",
     },
     {
-      "appliedRevision": "9",
+      "appliedRevision": "10",
       "clientSequence": 11,
       "conflictFields": [],
       "entityKind": null,
@@ -1508,7 +1508,7 @@ exports[`sync mutation dispatch characterization > maps canonical application er
   "second": {
     "changes": [],
     "continuation": null,
-    "cursor": "9",
+    "cursor": "10",
     "entitlement": {
       "canWrite": true,
       "state": "active",
@@ -1548,7 +1548,7 @@ exports[`sync mutation dispatch characterization > maps canonical application er
           "priority": "none",
           "recurrenceStatus": null,
           "reminder": null,
-          "revision": "9",
+          "revision": "10",
           "rolloverCount": 0,
           "title": "Backlog task",
           "updatedAt": "<instant>",

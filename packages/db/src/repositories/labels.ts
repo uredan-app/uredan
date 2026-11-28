@@ -31,6 +31,7 @@ import {
   normalizeAdvancedName,
   requireOwnedTask
 } from "./advanced-task-helpers";
+import { recordOwnerEntityWrite } from "../task-sync";
 import { lockTaskOwner, runTaskTransaction, type TaskRepositoryDatabase } from "./task-helpers";
 
 const createLabelInputSchema = z
@@ -251,6 +252,9 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
         if (!updated) {
           throw new AdvancedEntityConflictError("The label changed while its icon was saved.");
         }
+        await recordOwnerEntityWrite(transaction, ownerId, [
+          { entityKind: "label", entityId: labelId, changeKind: "upsert" }
+        ]);
         return { labelVersion: updated.version, icon: storedIcon };
       });
     },
@@ -501,6 +505,9 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           })
           .returning();
         if (!created) throw new AdvancedEntityConflictError("The label could not be created.");
+        await recordOwnerEntityWrite(transaction, ownerId, [
+          { entityKind: "label", entityId: created.id, changeKind: "upsert" }
+        ]);
         return created;
       });
     },
@@ -567,6 +574,11 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           }
           reordered.push(updated);
         }
+        await recordOwnerEntityWrite(
+          transaction,
+          ownerId,
+          reordered.map(({ id }) => ({ entityKind: "label", entityId: id, changeKind: "upsert" }))
+        );
         return reordered;
       });
     },
@@ -628,6 +640,9 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
             activeOnly: false
           });
         }
+        await recordOwnerEntityWrite(transaction, ownerId, [
+          { entityKind: "label", entityId: updated.id, changeKind: "upsert" }
+        ]);
         return updated;
       });
     },
@@ -680,6 +695,9 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
             activeOnly: false
           });
         }
+        await recordOwnerEntityWrite(transaction, ownerId, [
+          { entityKind: "label", entityId: updated.id, changeKind: "upsert" }
+        ]);
         return updated;
       });
     },
@@ -732,6 +750,9 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
             activeOnly: false
           });
         }
+        await recordOwnerEntityWrite(transaction, ownerId, [
+          { entityKind: "label", entityId: updated.id, changeKind: "upsert" }
+        ]);
         return updated;
       });
     },
@@ -771,6 +792,9 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           )
           .returning();
         if (!updated) throw new AdvancedEntityConflictError("The label lifecycle changed.");
+        await recordOwnerEntityWrite(transaction, ownerId, [
+          { entityKind: "label", entityId: updated.id, changeKind: "upsert" }
+        ]);
         return updated;
       });
     },
@@ -864,6 +888,9 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           )
           .returning({ id: taskLabels.id });
         if (!removed) throw new AdvancedEntityConflictError("The label changed during deletion.");
+        await recordOwnerEntityWrite(transaction, ownerId, [
+          { entityKind: "label", entityId: removed.id, changeKind: "delete" }
+        ]);
         return {
           labelId: removed.id,
           version: current.version,
