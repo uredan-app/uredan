@@ -1,8 +1,8 @@
 # Sync freshness and background drain UX impact
 
 Status: design gate for
-[ADR 0057](../adr/0057-sync-change-notification-and-background-drain.md)
-(Proposed)
+[ADR 0057](../adr/0057-sync-change-notification-and-background-drain.md),
+accepted 2026-11-28
 
 Reviewed: 2026-11-08
 

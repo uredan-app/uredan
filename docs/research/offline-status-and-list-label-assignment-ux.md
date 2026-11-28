@@ -1,6 +1,6 @@
 # Offline status and List label assignment UX impact
 
-Status: design gate for the 2026-11-08 Proposed amendments to
+Status: design gate for the 2026-11-08 amendments, accepted 2026-11-28, to
 [ADR 0032](../adr/0032-task-status-workflows.md) and
 [ADR 0026](../adr/0026-list-scoped-task-labels.md)
 
