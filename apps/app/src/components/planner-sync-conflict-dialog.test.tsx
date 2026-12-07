@@ -136,6 +136,44 @@ describe("PlannerSyncConflictDialog", () => {
     expect(document.activeElement?.textContent).toContain("Changes set aside");
   });
 
+  it("says when a queued change waits for a List or label create that needs attention", async () => {
+    await act(async () =>
+      root.render(
+        <PlannerSyncConflictDialog
+          open
+          conflicts={[]}
+          queuedChanges={[
+            {
+              mutationId: conflict.mutationId,
+              taskId: conflict.taskId,
+              taskTitle: conflict.taskTitle,
+              mutation: conflict.mutation,
+              failed: false,
+              heldBy: "55555555-5555-4555-8555-555555555555"
+            },
+            {
+              mutationId: "second",
+              taskId: conflict.taskId,
+              taskTitle: conflict.taskTitle,
+              mutation: conflict.mutation,
+              failed: false
+            }
+          ]}
+          onOpenChange={vi.fn()}
+          onSetAside={vi.fn()}
+          onDiscard={vi.fn()}
+          onRetry={vi.fn()}
+          canRetryReadOnly
+        />
+      )
+    );
+    const statuses = [...document.querySelectorAll("li > span")].map((item) => item.textContent);
+    expect(statuses).toEqual([
+      "Waiting for a List or label that needs attention",
+      "Waiting to sync"
+    ]);
+  });
+
   it("explains unknown failures and keeps offline and read-only decisions disabled", async () => {
     await act(async () =>
       root.render(

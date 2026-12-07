@@ -65,9 +65,11 @@ export const PLANNER_SYNC_MAX_REQUEST_BYTES = 384 * 1024;
  * Additive protocol revision inside schema version 1. Revision 1 is every
  * browser that predates this header: it parses responses strictly and treats
  * any non-2xx answer as fatal. Revision 2 parses responses tolerantly, settles
- * per-mutation validation results, and understands typed recovery codes.
+ * per-mutation validation results, and understands typed recovery codes. Revision 3
+ * (ADR 0055, Release C) negotiates entity kinds in headers, applies entity changes and
+ * snapshots, and follows the feature advertisement.
  */
-export const PLANNER_SYNC_CLIENT_REVISION = 2;
+export const PLANNER_SYNC_CLIENT_REVISION = 3;
 /**
  * The first client revision that can receive entity changes and continuations
  * that page inside a revision group's entity rows (ADR 0055). A server sends
@@ -76,11 +78,10 @@ export const PLANNER_SYNC_CLIENT_REVISION = 2;
  */
 export const PLANNER_SYNC_ENTITY_CLIENT_REVISION = 3;
 /**
- * The newest client revision this server understands. Release B of ADR 0055
- * accepts revision 3 while this build's browser still sends, and the server
- * still announces in `x-uredan-sync-server`, `PLANNER_SYNC_CLIENT_REVISION`:
- * announcing a revision the shipped browser does not send would ask every open
- * tab to update. Only a client above this revision is treated as newer.
+ * The newest client revision this server understands; only a client above it is
+ * treated as newer. The server announces `PLANNER_SYNC_CLIENT_REVISION`, the
+ * revision this build's browser sends, in `x-uredan-sync-server`, so the two stay
+ * separate constants: a server may accept a revision before its browser sends it.
  */
 export const PLANNER_SYNC_SERVER_ACCEPTED_REVISION = 3;
 /** The oldest client revision this server still serves. Raise only with a reload path. */

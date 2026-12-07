@@ -23,8 +23,35 @@ import {
   type ReplicaBroadcastMessage,
   type ReplicaEntitlement,
   type ReplicaMetaRecord,
+  type ReplicaTransactionTables,
   transactionTables
 } from "./storage";
+
+/** The entity stores (ADR 0055) that sign-out and session fences clear with tasks. */
+function entityStoreTables(database: ReplicaDatabase) {
+  return [
+    database.lists,
+    database.labels,
+    database.savedViews,
+    database.plannerPreferences,
+    database.trashedTasks,
+    database.entityStages
+  ];
+}
+
+async function deleteOwnerEntityRows(
+  tables: ReplicaTransactionTables,
+  ownerId: string
+): Promise<void> {
+  await Promise.all([
+    tables.lists.where("ownerId").equals(ownerId).delete(),
+    tables.labels.where("ownerId").equals(ownerId).delete(),
+    tables.savedViews.where("ownerId").equals(ownerId).delete(),
+    tables.plannerPreferences.where("ownerId").equals(ownerId).delete(),
+    tables.trashedTasks.where("ownerId").equals(ownerId).delete(),
+    tables.entityStages.where("ownerId").equals(ownerId).delete()
+  ]);
+}
 
 export function hasValidBootstrap(
   meta: ReplicaMetaRecord
@@ -79,7 +106,8 @@ export async function clearReplicaForSessionEnd(
       database.meta,
       database.conflicts,
       database.calendarEventRanges,
-      database.attachmentThumbnails
+      database.attachmentThumbnails,
+      ...entityStoreTables(database)
     ],
     async (transaction) => {
       const tables = transactionTables(transaction);
@@ -111,6 +139,7 @@ export async function clearReplicaForSessionEnd(
         tables.conflicts.where("ownerId").equals(ownerId).delete(),
         tables.calendarEventRanges.where("ownerId").equals(ownerId).delete(),
         tables.attachmentThumbnails.where("ownerId").equals(ownerId).delete(),
+        deleteOwnerEntityRows(tables, ownerId),
         fenceBinding
           ? tables.meta.put(sessionEndingMeta(ownerId, fenceBinding))
           : tables.meta.delete(ownerId),
@@ -424,7 +453,8 @@ async function activateVerifiedPlannerReplicaSession(
         database.meta,
         database.conflicts,
         database.calendarEventRanges,
-        database.attachmentThumbnails
+        database.attachmentThumbnails,
+        ...entityStoreTables(database)
       ],
       async (transaction) => {
         const tables = transactionTables(transaction);
@@ -451,6 +481,7 @@ async function activateVerifiedPlannerReplicaSession(
             tables.conflicts.where("ownerId").equals(ownerId).delete(),
             tables.calendarEventRanges.where("ownerId").equals(ownerId).delete(),
             tables.attachmentThumbnails.where("ownerId").equals(ownerId).delete(),
+            deleteOwnerEntityRows(tables, ownerId),
             tables.meta.delete(ownerId)
           ]);
         }

@@ -8,13 +8,20 @@ import {
   PLANNER_SYNC_SCHEMA_VERSION,
   PLANNER_SYNC_SERVER_REVISION_HEADER,
   parsePlannerSyncCursorAnchor,
+  parsePlannerSyncEntityResponse,
   parsePlannerSyncProtocolRevision,
-  parsePlannerSyncResponse,
+  parseSyncFeaturesHeader,
+  PLANNER_SYNC_ENTITIES_HEADER,
+  PLANNER_SYNC_ENTITY_SNAPSHOT_HEADER,
+  PLANNER_SYNC_FEATURES_HEADER,
   plannerSyncErrorBodySchema,
   plannerSyncFailureSchema,
   syncMutationSchema,
+  type PlannerSyncEntityResponse,
   type PlannerSyncRequest,
-  type PlannerSyncResponse,
+  type SyncChange,
+  type SyncEntityChange,
+  type SyncFeatures,
   type SyncMutation,
   type SyncTask
 } from "../planner-sync-protocol";
@@ -22,6 +29,15 @@ import { reportPlannerSyncUpdate, settlePlannerSyncUpdateRequired } from "../pla
 
 import type { PlannerTask } from "../planner";
 import { PlannerReplicaTaskOperations } from "./task-operations";
+import {
+  applyEntityChanges,
+  clearEntityStages,
+  entityFeatureState,
+  entitySnapshotHeader,
+  REPLICA_ENTITY_KINDS,
+  stageEntitySnapshotPages
+} from "./entities";
+import { heldOutboxRecords, isEntityCreate } from "./entity-dependencies";
 import { PlannerQueueRecoveryError } from "../planner-queue-recovery-error";
 import {
   committedTaskRowsStep,
@@ -30,6 +46,7 @@ import {
 } from "./replica-base";
 import {
   ACTIVE_REPLICA_META_KEY,
+  outboxEntityKey,
   syncLockName,
   type FailedMutationResult,
   type PlannerReplicaBootstrap,
@@ -92,9 +109,15 @@ type StoredCursorAnchor = { cursor: string; anchor: string };
 type SyncMetaRecord = ReplicaMetaRecord & { cursorAnchor?: StoredCursorAnchor | null };
 
 type PlannerSyncExchange = {
-  response: PlannerSyncResponse;
+  response: PlannerSyncEntityResponse;
   cursorAnchor: string | null;
+  /** The `x-uredan-sync-features` advertisement; null when the response had none. */
+  features: SyncFeatures | null;
 };
+
+function isEntityChange(change: SyncChange | SyncEntityChange): change is SyncEntityChange {
+  return change.kind === "entity-upsert" || change.kind === "entity-delete";
+}
 
 export type PlannerReplicaSyncOptions = PlannerReplicaOptions & {
   /** Uniform random source in [0, 1) for retry jitter. */
@@ -565,9 +588,13 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     super.close();
   }
 
-  private async rebase(response: PlannerSyncResponse, cursorAnchor: string | null = null) {
+  private async rebase(
+    response: PlannerSyncEntityResponse,
+    cursorAnchor: string | null = null,
+    features: SyncFeatures | null = null
+  ) {
     try {
-      await this.commitRebase(response, cursorAnchor);
+      await this.commitRebase(response, cursorAnchor, features);
     } catch (error) {
       // QuotaExceededError and other IndexedDB write failures commit nothing and
       // surface through the unsafe-storage state; other errors pass through.
@@ -581,16 +608,28 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
    * and writes only the records that changed (LF-29). Completing an initial snapshot still visits
    * every row once, to drop tasks the server no longer has.
    */
-  private async commitRebase(response: PlannerSyncResponse, cursorAnchor: string | null) {
+  private async commitRebase(
+    response: PlannerSyncEntityResponse,
+    cursorAnchor: string | null,
+    features: SyncFeatures | null
+  ) {
     let reloadEverything = false;
     const write = await this.enqueueProjection(async () => {
       let committed: ReplicaCommittedWrite | null = null;
       await this.db.transaction(
         "rw",
-        this.db.tasks,
-        this.db.outbox,
-        this.db.meta,
-        this.db.conflicts,
+        [
+          this.db.tasks,
+          this.db.outbox,
+          this.db.meta,
+          this.db.conflicts,
+          this.db.lists,
+          this.db.labels,
+          this.db.savedViews,
+          this.db.plannerPreferences,
+          this.db.trashedTasks,
+          this.db.entityStages
+        ],
         async (transaction) => {
           const tables = transactionTables(transaction);
           const ownerId = this.options.ownerId;
@@ -599,6 +638,13 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
           this.assertActiveSession(meta, active);
           const stagedChanges = meta.stagedChanges ?? [];
+          const stagedEntityChanges = meta.stagedEntityChanges ?? [];
+          // Entity changes (ADR 0055) share the page with task changes; a revision group's
+          // entity rows follow its task rows, so both apply with the group's final page.
+          const responseTaskChanges = response.changes.filter(
+            (change): change is SyncChange => !isEntityChange(change)
+          );
+          const responseEntityChanges = response.changes.filter(isEntityChange);
           const startsInitialSnapshot =
             this.options.mode === "live" &&
             (!meta.fullySynced || meta.taskProjectionRefreshPending === true) &&
@@ -610,14 +656,14 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             ? new Set(meta.initialSnapshotTaskIds ?? [])
             : null;
           if (initialSnapshotTaskIds) {
-            for (const change of response.changes) {
+            for (const change of responseTaskChanges) {
               if (change.kind === "upsert") initialSnapshotTaskIds.add(change.task.id);
             }
           }
           const completesInitialSnapshot =
             initialSnapshotTaskIds !== null && response.continuation === null && !response.hasMore;
           const changesToApply =
-            response.continuation === null ? [...stagedChanges, ...response.changes] : [];
+            response.continuation === null ? [...stagedChanges, ...responseTaskChanges] : [];
           const resultById = new Map(response.results.map((result) => [result.mutationId, result]));
           const outbox = (await tables.outbox.where("ownerId").equals(ownerId).toArray()).sort(
             (left, right) => left.sequenceKey.localeCompare(right.sequenceKey)
@@ -759,13 +805,41 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             rows.set(id, record);
           }
           if (written.length > 0) await tables.tasks.bulkPut(written);
+
+          // Entities (ADR 0055): the advertisement first, then snapshot pages, then the changes
+          // of completed revision groups, so a change newer than a completed snapshot applies.
+          const featureState = entityFeatureState(meta, features);
+          if (featureState.clearStages.length > 0) {
+            await clearEntityStages(tables, ownerId, featureState.clearStages);
+          }
+          const snapshotState = await stageEntitySnapshotPages(
+            tables,
+            ownerId,
+            featureState.fields,
+            response.entitySnapshots ?? []
+          );
+          const entityWrites =
+            snapshotState.written +
+            (response.continuation === null
+              ? await applyEntityChanges(tables, ownerId, snapshotState, [
+                  ...stagedEntityChanges,
+                  ...responseEntityChanges
+                ])
+              : 0);
           const nextMeta: SyncMetaRecord = {
-            ...(written.length > 0 ? withTaskRowsStamp(meta) : meta),
+            ...(written.length > 0 || entityWrites > 0 ? withTaskRowsStamp(meta) : meta),
+            ...featureState.fields,
+            entityFloors: snapshotState.entityFloors,
+            entitySnapshots: snapshotState.entitySnapshots,
+            stagedEntityChanges:
+              response.continuation === null
+                ? []
+                : [...stagedEntityChanges, ...responseEntityChanges],
             cursor: response.cursor,
             cursorAnchor: cursorAnchor ? { cursor: response.cursor, anchor: cursorAnchor } : null,
             continuation: response.continuation,
             stagedChanges:
-              response.continuation === null ? [] : [...stagedChanges, ...response.changes],
+              response.continuation === null ? [] : [...stagedChanges, ...responseTaskChanges],
             initialSnapshotTaskIds: completesInitialSnapshot
               ? undefined
               : initialSnapshotTaskIds
@@ -817,6 +891,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       ownerId: pending.ownerId,
       mutationId: pending.mutationId,
       taskId: pending.taskId,
+      entityKey: outboxEntityKey(pending),
       mutation: pending.mutation,
       status: result.status,
       reason: result.reason,
@@ -948,8 +1023,20 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     return { status: "synced", snapshot: await this.coordinatedSync() };
   }
 
+  /** Queued records this sync may upload: every record except those held for an entity create. */
+  private async uploadableOutboxCount(): Promise<number> {
+    const queued = await this.db.outbox.where("ownerId").equals(this.options.ownerId).toArray();
+    if (queued.length === 0) return 0;
+    const held = heldOutboxRecords(queued, await this.storedConflicts());
+    return queued.length - held.size;
+  }
+
+  private storedConflicts(): Promise<PlannerReplicaConflict[]> {
+    return this.db.conflicts.where("ownerId").equals(this.options.ownerId).toArray();
+  }
+
   private async outboxHasRecords(): Promise<boolean> {
-    return (await this.db.outbox.where("ownerId").equals(this.options.ownerId).count()) > 0;
+    return (await this.uploadableOutboxCount()) > 0;
   }
 
   private coordinatedSync(): Promise<PlannerReplicaSnapshot> {
@@ -1007,11 +1094,16 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           cursor: meta.cursor,
           continuation: meta.continuation ?? null
         } satisfies Omit<PlannerSyncRequest, "mutations">;
-        const candidates = meta.continuation
+        // A record that waits for an entity create needing attention is not uploaded (ADR 0055).
+        const queued = meta.continuation
           ? []
-          : (await this.db.outbox.where("ownerId").equals(this.options.ownerId).toArray())
-              .sort((left, right) => left.sequenceKey.localeCompare(right.sequenceKey))
-              .slice(0, batchLimit);
+          : (await this.db.outbox.where("ownerId").equals(this.options.ownerId).toArray()).sort(
+              (left, right) => left.sequenceKey.localeCompare(right.sequenceKey)
+            );
+        const held = heldOutboxRecords(queued, await this.storedConflicts());
+        const candidates = queued
+          .filter(({ mutationId }) => !held.has(mutationId))
+          .slice(0, batchLimit);
         const pending: ReplicaOutboxRecord[] = [];
         for (const candidate of candidates) {
           // The server validates each item, so a mutation this build no longer
@@ -1040,7 +1132,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
               ...requestBase,
               mutations: pending.map(({ mutation }) => uploadedMutation(mutation))
             },
-            this.cursorAnchorFor(meta)
+            this.cursorAnchorFor(meta),
+            entitySnapshotHeader(meta)
           );
         } catch (error) {
           if (error instanceof PlannerSyncCursorResetError && cursorResets === 0) {
@@ -1070,7 +1163,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           unsettledUploads.set(mutationId, attempts);
           return attempts > 1;
         });
-        await this.rebase(response, exchange.cursorAnchor);
+        await this.rebase(response, exchange.cursorAnchor, exchange.features);
         acknowledged += response.results.filter(
           (result) => result.status === "applied" || result.status === "duplicate"
         ).length;
@@ -1087,9 +1180,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             mutationId: deferred[0]!.mutationId
           });
         }
-        const pullAgain =
-          response.hasMore ||
-          (await this.db.outbox.where("ownerId").equals(this.options.ownerId).count()) > 0;
+        const pullAgain = response.hasMore || (await this.uploadableOutboxCount()) > 0;
         if (!pullAgain) {
           this.recordSyncSuccess();
           const snapshot = await this.refresh();
@@ -1127,30 +1218,39 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
    */
   private async resetCursor(): Promise<void> {
     await this.enqueueProjection(() =>
-      this.db.transaction("rw", this.db.tasks, this.db.meta, async (transaction) => {
-        const tables = transactionTables(transaction);
-        const ownerId = this.options.ownerId;
-        const meta = await this.boundMeta(tables);
-        this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
-        const records = await tables.tasks.where("ownerId").equals(ownerId).toArray();
-        // Tasks absent from the fresh snapshot leave the server-side view.
-        if (records.length > 0) {
-          await tables.tasks.bulkPut(
-            records.map((record) => ({ ...record, seededFromInitial: true }))
-          );
+      this.db.transaction(
+        "rw",
+        [this.db.tasks, this.db.meta, this.db.entityStages],
+        async (transaction) => {
+          const tables = transactionTables(transaction);
+          const ownerId = this.options.ownerId;
+          const meta = await this.boundMeta(tables);
+          this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+          // Another history: every entity kind needs a fresh snapshot too (ADR 0055).
+          await clearEntityStages(tables, ownerId, REPLICA_ENTITY_KINDS);
+          const records = await tables.tasks.where("ownerId").equals(ownerId).toArray();
+          // Tasks absent from the fresh snapshot leave the server-side view.
+          if (records.length > 0) {
+            await tables.tasks.bulkPut(
+              records.map((record) => ({ ...record, seededFromInitial: true }))
+            );
+          }
+          const reset: SyncMetaRecord = {
+            ...meta,
+            cursor: null,
+            cursorAnchor: null,
+            continuation: null,
+            stagedChanges: [],
+            initialSnapshotTaskIds: [],
+            taskProjectionRefreshPending: true,
+            entityFloors: {},
+            entitySnapshots: {},
+            stagedEntityChanges: [],
+            lastError: null
+          };
+          await tables.meta.put(reset);
         }
-        const reset: SyncMetaRecord = {
-          ...meta,
-          cursor: null,
-          cursorAnchor: null,
-          continuation: null,
-          stagedChanges: [],
-          initialSnapshotTaskIds: [],
-          taskProjectionRefreshPending: true,
-          lastError: null
-        };
-        await tables.meta.put(reset);
-      })
+      )
     );
   }
 
@@ -1199,7 +1299,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     }
   }
 
-  private async readResponse(response: Response): Promise<PlannerSyncResponse> {
+  private async readResponse(response: Response): Promise<PlannerSyncEntityResponse> {
     let body: unknown;
     try {
       body = await response.json();
@@ -1210,7 +1310,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
         status: response.status
       });
     }
-    const parsed = parsePlannerSyncResponse(body);
+    const parsed = parsePlannerSyncEntityResponse(body);
     if (parsed.status === "incompatible") {
       reportPlannerSyncUpdate("required");
       throw new PlannerSyncUpdateRequiredError();
@@ -1254,7 +1354,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
 
   private async post(
     body: PlannerSyncRequest,
-    cursorAnchor: string | null = null
+    cursorAnchor: string | null = null,
+    entitySnapshot: string | null = null
   ): Promise<PlannerSyncExchange> {
     const fetcher = this.options.fetch ?? globalThis.fetch;
     if (!fetcher) throw new Error("Fetch is unavailable.");
@@ -1272,6 +1373,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           headers: {
             "content-type": "application/json",
             [PLANNER_SYNC_CLIENT_REVISION_HEADER]: String(PLANNER_SYNC_CLIENT_REVISION),
+            [PLANNER_SYNC_ENTITIES_HEADER]: REPLICA_ENTITY_KINDS.join(", "),
+            ...(entitySnapshot ? { [PLANNER_SYNC_ENTITY_SNAPSHOT_HEADER]: entitySnapshot } : {}),
             ...(cursorAnchor ? { [PLANNER_SYNC_CURSOR_ANCHOR_HEADER]: cursorAnchor } : {})
           },
           body: JSON.stringify(body)
@@ -1290,7 +1393,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             response: await this.readResponse(response),
             cursorAnchor: parsePlannerSyncCursorAnchor(
               response.headers.get(PLANNER_SYNC_CURSOR_ANCHOR_HEADER)
-            )
+            ),
+            features: parseSyncFeaturesHeader(response.headers.get(PLANNER_SYNC_FEATURES_HEADER))
           };
         } catch (error) {
           if (!(error instanceof PlannerSyncTransientError)) throw error;
@@ -1350,7 +1454,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             continuation: meta.continuation ?? null,
             mutations: []
           },
-          this.cursorAnchorFor(meta)
+          this.cursorAnchorFor(meta),
+          entitySnapshotHeader(meta)
         );
       } catch (error) {
         if (error instanceof PlannerSyncCursorResetError && cursorResets === 0) {
@@ -1364,7 +1469,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       // A read-only check must never acknowledge or remove queued intent.
       if (response.results.length > 0)
         throw new PlannerQueueRecoveryError("The synced version could not be checked.");
-      await this.rebase(response, exchange.cursorAnchor);
+      await this.rebase(response, exchange.cursorAnchor, exchange.features);
       if (!response.hasMore && response.continuation === null) return;
     }
     throw new PlannerQueueRecoveryError("The synced version could not be checked.");
@@ -1502,7 +1607,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             for (const item of retained) {
               const pending = item.queuedRecord!;
               syncMutationSchema.parse(pending.mutation);
-              await tables.outbox.add(pending);
+              await tables.outbox.add({ ...pending, entityKey: outboxEntityKey(pending) });
               restored.task = applyMutationToRow(
                 restored.task,
                 pending.mutation,
@@ -1523,6 +1628,15 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     const conflict = await this.db.conflicts.get(taskKey(this.options.ownerId, mutationId));
     if (!conflict) return false;
     if (conflict.status === "paused") return false;
+    const entityCreate = isEntityCreate(conflict.mutation as unknown as { kind: string });
+    if (action === "discard" && entityCreate) {
+      // ADR 0055: removing an entity create from the queue sets its waiting dependents aside,
+      // where they stay restorable, before the create itself is discarded.
+      await this.setAsideEntityDependents(conflict);
+      return true;
+    }
+    // An entity create is retried by its own command (Track B), not from here.
+    if (entityCreate) return false;
     if (action === "discard") {
       await this.db.conflicts.delete(taskKey(this.options.ownerId, mutationId));
       await this.refresh();
@@ -1584,6 +1698,72 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     await this.refresh();
     this.announceLocalChange([conflict.taskId]);
     return true;
+  }
+
+  /**
+   * Discards an entity create that needs attention and moves every queued record waiting for it
+   * to Set aside, like Remove from queue. Each affected task row is rebuilt from its server row
+   * and its remaining queue.
+   */
+  private async setAsideEntityDependents(conflict: PlannerReplicaConflict): Promise<void> {
+    await this.enqueueProjection(() =>
+      this.db.transaction(
+        "rw",
+        this.db.tasks,
+        this.db.outbox,
+        this.db.conflicts,
+        this.db.meta,
+        async (transaction) => {
+          const tables = transactionTables(transaction);
+          const ownerId = this.options.ownerId;
+          const meta = await this.boundMeta(tables);
+          this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+          const outbox = await tables.outbox.where("ownerId").equals(ownerId).toArray();
+          const conflicts = await tables.conflicts.where("ownerId").equals(ownerId).toArray();
+          const held = heldOutboxRecords(outbox, conflicts);
+          const dependents = outbox.filter(
+            ({ mutationId }) => held.get(mutationId) === conflict.mutationId
+          );
+          const taskIds = new Set<string>();
+          for (const pending of dependents) {
+            const record = await tables.tasks.get(taskKey(ownerId, pending.taskId));
+            await tables.conflicts.put({
+              ...this.toConflict(
+                pending,
+                { mutationId: pending.mutationId, status: "rejected", reason: "invalid" },
+                record?.task ?? null,
+                record?.serverTask ?? null
+              ),
+              status: "paused",
+              reason: "set-aside",
+              queuedRecord: pending
+            });
+            await tables.outbox.delete(taskKey(ownerId, pending.mutationId));
+            taskIds.add(pending.taskId);
+          }
+          await tables.conflicts.delete(taskKey(ownerId, conflict.mutationId));
+          if (taskIds.size === 0) return;
+          const remaining = outbox
+            .filter(({ mutationId }) => !dependents.some((item) => item.mutationId === mutationId))
+            .sort((left, right) => left.sequenceKey.localeCompare(right.sequenceKey));
+          for (const taskId of taskIds) {
+            const record = await tables.tasks.get(taskKey(ownerId, taskId));
+            if (!record) continue;
+            let task = record.serverTask;
+            for (const pending of remaining) {
+              if (mutationRowIds(pending.mutation).includes(taskId)) {
+                task = applyMutationToRow(task, pending.mutation, pending.createdAt, taskId);
+              }
+            }
+            await tables.tasks.put({ ...record, task });
+          }
+          await tables.meta.put(withTaskRowsStamp(meta));
+        }
+      )
+    );
+    // The rows changed outside the projection's incremental path.
+    await this.reloadAll();
+    this.notifyChanged(null);
   }
 
   /**

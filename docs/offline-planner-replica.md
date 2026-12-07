@@ -444,9 +444,9 @@ Release A stays safe.
     items. This includes error responses.
   - Revision-1 and revision-2 requests receive neither entity data nor the
     advertisement, and their pulls run unchanged.
-  - The server keeps announcing `x-uredan-sync-server: 2` until Release C ships
-    browsers that send revision 3. It accepts revision 3 through
-    `PLANNER_SYNC_SERVER_ACCEPTED_REVISION`.
+  - The server accepts revision 3 through `PLANNER_SYNC_SERVER_ACCEPTED_REVISION`
+    and announces `PLANNER_SYNC_CLIENT_REVISION`, the revision its own browser sends,
+    in `x-uredan-sync-server`. With Release C (below) both are 3.
 - **Entity changes.** `entity-upsert` carries the entity's current payload,
   and `entity-delete` carries its kind and ID. Within a revision group they
   follow the task changes, ordered by kind in byte order and then by ID, and
@@ -665,3 +665,78 @@ every `create` read every row.
 In Chromium, `sync-leader-tabs.spec.ts` observes one `/api/sync` request for a capture with three
 Planner tabs open. A `create` or `place` replaces the tasks whose position in their group shifted,
 because `sortKey` is their index; the 31 above are the rest of that day.
+
+## Entity stores in the replica (ADR 0055 Release C)
+
+The client half of step A3. Browsers send protocol revision 3 and keep
+Lists, labels, saved views, planner preferences, and Trash in their own
+stores. While the server advertises no kind, which is the default, nothing
+fills those stores and every surface keeps its current reads and online
+paths. Track B moves surfaces to the stores and adds the entity mutation
+kinds.
+
+- **Storage.** Dexie schema 5 adds the following stores, each row holding its
+  payload and the revision of the last change applied:
+  - `lists`, `savedViews`, and `trashedTasks`, keyed `[ownerId+id]`;
+  - `labels`, also indexed `[ownerId+listId]`, with an empty string for a
+    global label;
+  - `plannerPreferences`, one row per owner.
+
+  `entityStages` holds snapshot pages until each kind is complete. The outbox
+  and conflict stores gain an `[ownerId+entityKey]` index (`task:<id>` for task
+  mutations). The upgrade backfills existing records and copies each owner's
+  `taskMetadataCatalog` into provisional `lists` and `labels` rows, which the
+  first snapshot replaces. The blob stays and is still written.
+
+- **Projection version 4.** An older tab is refused writes as superseded while
+  a version-4 tab is open, so it cannot advance the shared cursor without asking
+  for entity changes. The first version-4 tab re-pulls its tasks once.
+- **Requests.**
+  - Every request names all five kinds in `x-uredan-sync-entities`.
+  - It names in `x-uredan-sync-entity-snapshot` each advertised kind that has
+    no floor yet. A kind being staged is sent as its last page's `next`.
+- **Responses.** The rebase applies the following in its one transaction, in
+  the projection queue, on bound tables:
+  1. **The advertisement.** It is stored in metadata (`syncFeatures`) and
+     exposed on the snapshot.
+  2. **Snapshot pages.** They are staged; a kind's last page applies them all
+     and sets its floor.
+  3. **Entity changes.** These are the changes of completed revision groups;
+     a group's entity changes are staged like its task changes until its final
+     page.
+
+  A write that changes entity rows also replaces `taskRowsStamp`.
+
+- **Ordering rules.**
+  - A change at or below its kind's floor is ignored, and a row with a newer
+    revision is never replaced.
+  - A delete that arrives while a snapshot of its kind is staging is staged
+    too, so completing the snapshot cannot bring the entity back.
+  - A page whose revision differs from the staged one restarted the snapshot,
+    and earlier staged rows are dropped.
+  - A completed snapshot removes the stored rows it does not contain, unless a
+    change newer than the snapshot wrote them. Provisional rows always yield.
+- **Rollback and switches.**
+  - A revision-3 response without `x-uredan-sync-features`, after one that
+    had it, means the server rolled back. The stores are kept, but the snapshot
+    reports `entityStoresStale` and every floor is dropped, so snapshots are
+    requested when the header returns.
+  - A kind the server stops advertising loses its floor too.
+  - A cursor reset drops every floor and staged page.
+- **Dependencies in queue review.**
+  - These queued records are held, which means they are not uploaded and do
+    not keep the sync looping:
+    - a record that references an entity whose create needs attention (a
+      conflict, a rejection, or a set-aside create);
+    - every later record of a held record's own entity.
+  - `queuedChanges[].heldBy` names the create, and queue review says the
+    change waits for a List or label.
+  - Discarding the create sets its dependents aside, where **Restore to
+    queue** brings them back.
+  - Until Track B registers entity creates, nothing can be held.
+- **Reads and commands.**
+  - `replica.readEntities(kind)` reads one kind's rows.
+  - `lib/task-commands/` holds the shared command context and
+    `taskCommandRoute`. A newer kind uses the outbox only while advertised.
+    Otherwise it takes the online path, or shows "needs a connection" offline.
+    Each track adds its own command modules there.

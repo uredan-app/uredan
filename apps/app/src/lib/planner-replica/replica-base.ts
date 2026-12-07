@@ -1,7 +1,7 @@
 import { parseCalendarEventsResponse } from "../calendar-events-client";
 import type { PlannerTask } from "../planner";
 import { positionKeyFromLegacySortKey } from "../planner-position";
-import type { SyncTask } from "../planner-sync-protocol";
+import type { SyncEntityKind, SyncTask } from "../planner-sync-protocol";
 import {
   readPersistedStorage,
   readStorageEstimate,
@@ -49,6 +49,7 @@ import {
   type ReplicaCalendarEventRangeRecord,
   type PlannerReplicaConflict,
   type PlannerReplicaQueuedChange,
+  type ReplicaEntityRecord,
   type ReplicaMetaRecord,
   type ReplicaOutboxRecord,
   type ReplicaProjectionBroadcastMessage,
@@ -59,6 +60,8 @@ import {
   transactionTables
 } from "./storage";
 import { ReplicaTaskProjection } from "./projection";
+import { readEntities } from "./entities";
+import { heldOutboxRecords } from "./entity-dependencies";
 import {
   emptySnapshot,
   isSyncTask,
@@ -1438,16 +1441,21 @@ export abstract class PlannerReplicaBase {
         Date.parse(left.createdAt) - Date.parse(right.createdAt) ||
         left.mutationId.localeCompare(right.mutationId)
     );
-    const queuedChanges: PlannerReplicaQueuedChange[] = outbox.map((pending) => ({
-      mutationId: pending.mutationId,
-      taskId: pending.taskId,
-      taskTitle:
-        this.projection.syncTask(pending.taskId)?.title ??
-        this.serverTitles.get(pending.taskId) ??
-        (pending.mutation.kind === "create" ? pending.mutation.task.title : "Task"),
-      mutation: pending.mutation,
-      failed: pending.mutationId === meta.lastFailedMutationId
-    }));
+    const held = heldOutboxRecords(outbox, conflicts);
+    const queuedChanges: PlannerReplicaQueuedChange[] = outbox.map((pending) => {
+      const heldBy = held.get(pending.mutationId);
+      return {
+        mutationId: pending.mutationId,
+        taskId: pending.taskId,
+        taskTitle:
+          this.projection.syncTask(pending.taskId)?.title ??
+          this.serverTitles.get(pending.taskId) ??
+          (pending.mutation.kind === "create" ? pending.mutation.task.title : "Task"),
+        mutation: pending.mutation,
+        failed: pending.mutationId === meta.lastFailedMutationId,
+        ...(heldBy === undefined ? {} : { heldBy })
+      };
+    });
     const pendingTaskIds = [...new Set(outbox.map(({ taskId }) => taskId))].sort();
     const previous = this.snapshot;
     const tasks = this.projection.tasks();
@@ -1472,13 +1480,44 @@ export abstract class PlannerReplicaBase {
       storageError: this.currentStorageError(meta),
       entitlement: meta.entitlement,
       durabilityWarning: this.durabilityWarning(),
-      storageDiagnostics: this.storageDiagnostics
+      storageDiagnostics: this.storageDiagnostics,
+      syncFeatures: meta.syncFeatures ?? null,
+      entityStoresStale: meta.entityStoresStale ?? false
     };
     this.emit();
     if (outbox.length > 0 || meta.fullySynced === true || meta.lastSyncedAt !== null) {
       this.maintainStorageDurability();
     }
     return this.snapshot;
+  }
+
+  /**
+   * Every stored row of one entity kind (ADR 0055), read in one transaction behind the session
+   * fence. Rows exist only for kinds the server advertised and snapshotted, plus the provisional
+   * Lists and labels the schema-5 upgrade copied from the metadata catalog.
+   */
+  async readEntities<Kind extends SyncEntityKind>(
+    kind: Kind
+  ): Promise<ReplicaEntityRecord<Kind>[]> {
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized || this.purged) return [];
+    return await this.db.transaction(
+      "r",
+      [
+        this.db.meta,
+        this.db.lists,
+        this.db.labels,
+        this.db.savedViews,
+        this.db.plannerPreferences,
+        this.db.trashedTasks
+      ],
+      async (transaction) => {
+        const tables = transactionTables(transaction);
+        const meta = await this.boundMeta(tables);
+        this.assertSessionFence(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+        return readEntities(tables, this.options.ownerId, kind);
+      }
+    );
   }
 
   /** Projected task by ID from memory, or undefined before the first load. */

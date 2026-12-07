@@ -9,6 +9,10 @@ import type {
   PlannerSyncResponse,
   SyncChange,
   SyncContinuation,
+  SyncEntityChange,
+  SyncEntityKind,
+  SyncEntityPayloads,
+  SyncFeatures,
   SyncMutation,
   SyncMutationResult,
   SyncTask
@@ -52,7 +56,12 @@ export const COMPACTION_SORT_KEY_STEP = 1024;
 export const CALENDAR_EVENT_RETENTION_MILLISECONDS = 30 * 24 * 60 * 60_000;
 export const TASK_ATTACHMENT_THUMBNAIL_CACHE_LIMIT = 512;
 export const TASK_ATTACHMENT_THUMBNAIL_MAX_DATA_URL_LENGTH = 16_384;
-export const TASK_PROJECTION_VERSION = 3;
+/**
+ * Version 4 (ADR 0055, Release C) adds the entity stores. A tab of an earlier version must not
+ * advance the shared cursor without asking for entity changes, so it is refused writes as
+ * superseded while a version-4 tab is open, and the first version-4 tab re-pulls its tasks.
+ */
+export const TASK_PROJECTION_VERSION = 4;
 export const CALENDAR_PROJECTION_EPOCH_PATTERN =
   /^(0|[1-9][0-9]{0,18}):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -122,6 +131,12 @@ export type ReplicaOutboxRecord = {
   ownerId: string;
   mutationId: string;
   taskId: string;
+  /**
+   * The record the mutation addresses (ADR 0055): `task:<id>` for a task mutation,
+   * `<entityKind>:<entityId>` for an entity mutation. Indexed from Dexie schema 5; records an
+   * older tab wrote are backfilled by the upgrade, and `outboxEntityKey` derives it when absent.
+   */
+  entityKey?: string;
   sequenceKey: string;
   mutation: SyncMutation;
   createdAt: string;
@@ -161,9 +176,71 @@ export type ReplicaMetaRecord = {
   /**
    * Replaced in every transaction that writes this owner's task rows, so a tab can tell whether
    * its in-memory projection still matches IndexedDB without rereading every row (LF-29).
+   * Transactions that write entity rows replace it too.
    */
   taskRowsStamp?: string;
+  /**
+   * The kinds the server last advertised in `x-uredan-sync-features` (ADR 0055). Absent until a
+   * revision-3 response arrives; a command routes through the outbox only for an advertised kind.
+   */
+  syncFeatures?: SyncFeatures | null;
+  /**
+   * The server stopped advertising after it had (a rollback): the entity stores are kept but are
+   * not authoritative, and surfaces use their online catalog fetches until snapshots replace them.
+   */
+  entityStoresStale?: boolean;
+  /**
+   * Per kind, the revision of the last completed snapshot. A later change at or below it is
+   * ignored. A kind without a floor still needs a snapshot.
+   */
+  entityFloors?: Partial<Record<SyncEntityKind, string>>;
+  /** Per kind, the snapshot being staged: its revision and the `next` item to send back. */
+  entitySnapshots?: Partial<Record<SyncEntityKind, { revision: string; next: string }>>;
+  /** Entity changes of a revision group still being paged, applied with its final page. */
+  stagedEntityChanges?: SyncEntityChange[];
 };
+
+/** A replicated entity row (ADR 0055): its payload and the revision of the last change applied. */
+export type ReplicaEntityRecord<Kind extends SyncEntityKind = SyncEntityKind> = {
+  ownerId: string;
+  id: string;
+  entity: SyncEntityPayloads[Kind];
+  /** "0" for a row that predates the entity log or was copied from the metadata catalog. */
+  revision: string;
+  /** Copied from the metadata catalog by the schema-5 upgrade; a snapshot replaces it. */
+  provisional?: true;
+};
+
+/** A label row also stores its List (an empty string for a global label) for the List index. */
+export type ReplicaLabelRecord = ReplicaEntityRecord<"label"> & { listId: string };
+
+/** A snapshot entity staged until every page of its kind arrived; `entity` null is a tombstone. */
+export type ReplicaEntityStageRecord = {
+  ownerId: string;
+  entityKind: SyncEntityKind;
+  id: string;
+  revision: string;
+  entity: SyncEntityPayloads[SyncEntityKind] | null;
+};
+
+/** The store of each entity kind. */
+export const ENTITY_KIND_TABLES = {
+  list: "lists",
+  label: "labels",
+  "saved-view": "savedViews",
+  "planner-preferences": "plannerPreferences",
+  "trashed-task": "trashedTasks"
+} as const satisfies Record<SyncEntityKind, string>;
+export type ReplicaEntityTableName = (typeof ENTITY_KIND_TABLES)[SyncEntityKind];
+
+export function taskEntityKey(taskId: string): string {
+  return `task:${taskId}`;
+}
+
+/** The `entityKey` of a queued record, for records an older tab wrote without one. */
+export function outboxEntityKey(record: Pick<ReplicaOutboxRecord, "entityKey" | "taskId">): string {
+  return record.entityKey ?? taskEntityKey(record.taskId);
+}
 
 /** The metadata record to write in a transaction that also writes task rows. */
 export function withTaskRowsStamp<T extends ReplicaMetaRecord>(meta: T): T {
@@ -225,6 +302,8 @@ export type PlannerReplicaConflict = {
   ownerId: string;
   mutationId: string;
   taskId: string;
+  /** As on `ReplicaOutboxRecord`; indexed from Dexie schema 5. */
+  entityKey?: string;
   mutation: SyncMutation;
   status: "conflict" | "rejected" | "paused";
   /** Original immutable intent, retained for reversible queue recovery. */
@@ -244,6 +323,12 @@ export class ReplicaDatabase extends Dexie {
   conflicts!: Table<PlannerReplicaConflict, [string, string]>;
   calendarEventRanges!: Table<ReplicaCalendarEventRangeRecord, [string, string, string]>;
   attachmentThumbnails!: Table<ReplicaAttachmentThumbnailRecord, [string, string]>;
+  lists!: Table<ReplicaEntityRecord<"list">, [string, string]>;
+  labels!: Table<ReplicaLabelRecord, [string, string]>;
+  savedViews!: Table<ReplicaEntityRecord<"saved-view">, [string, string]>;
+  plannerPreferences!: Table<ReplicaEntityRecord<"planner-preferences">, string>;
+  trashedTasks!: Table<ReplicaEntityRecord<"trashed-task">, [string, string]>;
+  entityStages!: Table<ReplicaEntityStageRecord, [string, string, string]>;
 
   constructor(name: string, indexedDB?: IDBFactory, IDBKeyRangeImpl?: typeof IDBKeyRange) {
     super(
@@ -283,7 +368,103 @@ export class ReplicaDatabase extends Dexie {
       calendarEventRanges: "[ownerId+startDate+endDate], ownerId, [ownerId+startDate]",
       attachmentThumbnails: "[ownerId+attachmentId], ownerId, [ownerId+cachedAt]"
     });
+    // ADR 0055: entity stores, an entity key on queued records, and a staging store for
+    // snapshots. An older tab closes on `versionchange`.
+    this.version(5)
+      .stores({
+        tasks: "[ownerId+id], ownerId",
+        outbox:
+          "[ownerId+mutationId], ownerId, [ownerId+sequenceKey], [ownerId+taskId], [ownerId+entityKey]",
+        meta: "ownerId",
+        conflicts: "[ownerId+mutationId], ownerId, [ownerId+taskId], [ownerId+entityKey]",
+        calendarEventRanges: "[ownerId+startDate+endDate], ownerId, [ownerId+startDate]",
+        attachmentThumbnails: "[ownerId+attachmentId], ownerId, [ownerId+cachedAt]",
+        lists: "[ownerId+id], ownerId",
+        labels: "[ownerId+id], ownerId, [ownerId+listId]",
+        savedViews: "[ownerId+id], ownerId",
+        plannerPreferences: "ownerId",
+        trashedTasks: "[ownerId+id], ownerId",
+        entityStages: "[ownerId+entityKind+id], ownerId, [ownerId+entityKind]"
+      })
+      .upgrade(async (transaction) => {
+        await transaction
+          .table("outbox")
+          .toCollection()
+          .modify((record: ReplicaOutboxRecord) => {
+            record.entityKey ??= taskEntityKey(record.taskId);
+          });
+        await transaction
+          .table("conflicts")
+          .toCollection()
+          .modify((record: PlannerReplicaConflict) => {
+            record.entityKey ??= taskEntityKey(record.taskId);
+          });
+        // Copy each owner's metadata catalog as provisional rows, so Lists and labels keep
+        // rendering; the first snapshot replaces them. The blob stays in metadata.
+        const metas = (await transaction.table("meta").toArray()) as ReplicaMetaRecord[];
+        for (const meta of metas) {
+          const catalog = meta.taskMetadataCatalog;
+          if (!catalog) continue;
+          const rows = provisionalCatalogRows(meta.ownerId, catalog);
+          if (rows.lists.length > 0) await transaction.table("lists").bulkPut(rows.lists);
+          if (rows.labels.length > 0) await transaction.table("labels").bulkPut(rows.labels);
+        }
+      });
   }
+}
+
+/**
+ * The schema-5 upgrade's provisional rows from a metadata catalog. Fields the catalog does not
+ * hold take neutral values; `provisional` rows never act as a floor and a snapshot replaces them.
+ */
+export function provisionalCatalogRows(
+  ownerId: string,
+  catalog: PlannerReplicaTaskMetadataCatalog
+): { lists: ReplicaEntityRecord<"list">[]; labels: ReplicaLabelRecord[] } {
+  const at = catalog.savedAt;
+  const lists = catalog.lists.map((list): ReplicaEntityRecord<"list"> => ({
+    ownerId,
+    id: list.id,
+    revision: "0",
+    provisional: true,
+    entity: {
+      id: list.id,
+      name: list.name,
+      icon: list.icon,
+      colorToken: list.colorToken,
+      parentListId: list.parentListId ?? null,
+      sortKey: list.sortKey ?? 0,
+      archivedAt: list.archivedAt ?? null,
+      hasCustomIcon: list.hasCustomIcon ?? false,
+      version: list.version,
+      createdAt: at,
+      updatedAt: at
+    }
+  }));
+  const labels = [...catalog.globalLabels, ...catalog.listLabels].map(
+    (label): ReplicaLabelRecord => ({
+      ownerId,
+      id: label.id,
+      listId: label.listId ?? "",
+      revision: "0",
+      provisional: true,
+      entity: {
+        id: label.id,
+        listId: label.listId ?? null,
+        name: label.name,
+        normalizedName: label.normalizedName ?? label.name.toLocaleLowerCase(),
+        icon: label.icon ?? null,
+        colorToken: label.colorToken ?? "stone",
+        sortKey: null,
+        archivedAt: label.archived ? at : null,
+        hasCustomIcon: Boolean(label.customIconUrl),
+        version: label.version,
+        createdAt: at,
+        updatedAt: at
+      }
+    })
+  );
+  return { lists, labels };
 }
 
 /**
@@ -298,6 +479,12 @@ export type ReplicaTransactionTables = {
   readonly conflicts: Table<PlannerReplicaConflict, [string, string]>;
   readonly calendarEventRanges: Table<ReplicaCalendarEventRangeRecord, [string, string, string]>;
   readonly attachmentThumbnails: Table<ReplicaAttachmentThumbnailRecord, [string, string]>;
+  readonly lists: Table<ReplicaEntityRecord<"list">, [string, string]>;
+  readonly labels: Table<ReplicaLabelRecord, [string, string]>;
+  readonly savedViews: Table<ReplicaEntityRecord<"saved-view">, [string, string]>;
+  readonly plannerPreferences: Table<ReplicaEntityRecord<"planner-preferences">, string>;
+  readonly trashedTasks: Table<ReplicaEntityRecord<"trashed-task">, [string, string]>;
+  readonly entityStages: Table<ReplicaEntityStageRecord, [string, string, string]>;
 };
 
 export function transactionTables(transaction: Transaction): ReplicaTransactionTables {
@@ -324,6 +511,36 @@ export function transactionTables(transaction: Transaction): ReplicaTransactionT
       return transaction.table("attachmentThumbnails") as Table<
         ReplicaAttachmentThumbnailRecord,
         [string, string]
+      >;
+    },
+    get lists() {
+      return transaction.table("lists") as Table<ReplicaEntityRecord<"list">, [string, string]>;
+    },
+    get labels() {
+      return transaction.table("labels") as Table<ReplicaLabelRecord, [string, string]>;
+    },
+    get savedViews() {
+      return transaction.table("savedViews") as Table<
+        ReplicaEntityRecord<"saved-view">,
+        [string, string]
+      >;
+    },
+    get plannerPreferences() {
+      return transaction.table("plannerPreferences") as Table<
+        ReplicaEntityRecord<"planner-preferences">,
+        string
+      >;
+    },
+    get trashedTasks() {
+      return transaction.table("trashedTasks") as Table<
+        ReplicaEntityRecord<"trashed-task">,
+        [string, string]
+      >;
+    },
+    get entityStages() {
+      return transaction.table("entityStages") as Table<
+        ReplicaEntityStageRecord,
+        [string, string, string]
       >;
     }
   };
@@ -360,6 +577,13 @@ export type PlannerReplicaSnapshot = {
   durabilityWarning?: string | null;
   /** Owner-session-local, in-memory storage diagnostics (ADR 0010). */
   storageDiagnostics?: PlannerReplicaStorageDiagnostics | null;
+  /**
+   * The kinds the server last advertised (ADR 0055), or null before a revision-3 response or
+   * after a rollback. A command uses the outbox only for an advertised kind.
+   */
+  syncFeatures?: SyncFeatures | null;
+  /** The server stopped advertising: entity stores are kept but not authoritative. */
+  entityStoresStale?: boolean;
 };
 
 export type PlannerReplicaStorageDiagnostics = {
@@ -379,6 +603,11 @@ export type PlannerReplicaQueuedChange = {
   taskTitle: string;
   mutation: SyncMutation;
   failed: boolean;
+  /**
+   * The entity create this change waits for (ADR 0055): it references that entity, or an earlier
+   * change of its own record does, and the create needs attention. It is not uploaded meanwhile.
+   */
+  heldBy?: string;
 };
 
 export type PlannerReplicaPendingCreate = {

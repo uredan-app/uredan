@@ -12,6 +12,7 @@ import {
   type ReplicaCommittedWrite
 } from "./replica-base";
 import {
+  taskEntityKey,
   ACTIVE_REPLICA_META_KEY,
   COMPACTION_SORT_KEY_STEP,
   PositionCompactionRequiredError,
@@ -189,6 +190,7 @@ class ReplicaWriteTransaction implements PlannerReplicaWrite {
         ownerId: this.ownerId,
         mutationId: mutation.mutationId,
         taskId: mutation.taskId,
+        entityKey: taskEntityKey(mutation.taskId),
         sequenceKey: sequenceKey(mutation.clientSequence),
         mutation,
         createdAt: this.at,
