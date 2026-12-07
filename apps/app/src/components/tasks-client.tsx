@@ -281,21 +281,16 @@ import {
   replaceTaskInspectorHistory
 } from "./task-client/task-client-inspector-history";
 import {
-  copyDuplicateServerDetails,
-  duplicateFailureDescription,
-  duplicateNeedsServerDetails,
-  duplicateOfflineDescription,
-  duplicateTaskLocally,
-  duplicateTaskProjection,
-  duplicateDetailFailures,
-  partitionDuplicateLabels,
-  type DuplicateMetadataFailure
-} from "./task-client/task-client-duplication";
-import {
   createTaskWithLocalDetails,
+  duplicateDetailFailures,
+  duplicateFailureDescription,
+  duplicateOfflineDescription,
+  duplicateTask as duplicateTaskCommand,
+  duplicateTaskProjection,
   localTaskDetailFailureMessage,
+  type DuplicateMetadataFailure,
   type LocalTaskDetailsResult
-} from "./task-client/task-client-local-details";
+} from "@/lib/task-commands/capture";
 import { afterReplicaSync, partialBulkChangeMessage } from "./task-client/task-client-sync";
 import {
   catalogRefreshFailureNotice,
@@ -7051,24 +7046,19 @@ export function TasksClient({
       }
 
       await quickAddReplica.initialize();
-      const { globalLabels, listLabelIds, unknownLabelIds } = partitionDuplicateLabels(
-        task,
-        quickAddReplica.getSnapshot().tasks.find(({ id }) => id === task.id) ?? null,
-        allLabelsById
+      const duplicate = await duplicateTaskCommand(
+        { replica: quickAddReplica },
+        {
+          source: task,
+          id: createMutationId(),
+          labelsById: allLabelsById,
+          listVersion: (listId) => replicaListVersion(listId)
+        }
       );
-      const {
-        task: duplicated,
-        metadataFailures: localFailures,
-        retryDetails
-      } = await duplicateTaskLocally({
-        source: task,
-        replica: quickAddReplica,
-        id: createMutationId(),
-        globalLabels,
-        listVersion: () => replicaListVersion(task.listId ?? null)
-      });
-      const metadataFailures: DuplicateMetadataFailure[] =
-        unknownLabelIds.length > 0 ? [...localFailures, "labels"] : localFailures;
+      const { task: duplicated, failures: metadataFailures, needsServerDetails } = duplicate;
+      const retryDetails = duplicate.retryList;
+      // Only the List step can be retried on the copy; unknown labels are reported instead.
+      const localFailures: DuplicateMetadataFailure[] = retryDetails ? ["List"] : [];
       const visible = filterMockTasks([duplicated], selectedView, query, today, filters);
       if (visible.length > 0) {
         setTasks((current) => mergeTasksInStableOrder(current, visible, "prepend"));
@@ -7090,7 +7080,7 @@ export function TasksClient({
       if (!offlineQuickAdd.online) {
         if (retryDetails) return;
         if (metadataFailures.length > 0) warn(duplicateFailureDescription(metadataFailures));
-        else if (duplicateNeedsServerDetails(task, listLabelIds)) {
+        else if (needsServerDetails) {
           warn(duplicateOfflineDescription());
         }
         return;
@@ -7099,10 +7089,7 @@ export function TasksClient({
       // create is acknowledged, without blocking the command or the card.
       void drained
         .then(() =>
-          copyDuplicateServerDetails({
-            source: task,
-            listId: metadataFailures.includes("List") ? null : (task.listId ?? null),
-            listLabelIds,
+          duplicate.copyServerDetails({
             prepareDuplicate: () =>
               synchronizeTaskLibraryCanonicalTask(duplicated, quickAddReplica),
             createId: createMutationId
@@ -7110,7 +7097,7 @@ export function TasksClient({
         )
         .then((failures) => {
           const allFailures = [...(retryDetails ? [] : metadataFailures), ...failures];
-          if (duplicateNeedsServerDetails(task, listLabelIds)) {
+          if (needsServerDetails) {
             setRefreshRevision((current) => current + 1);
           }
           if (allFailures.length > 0) warn(duplicateFailureDescription(allFailures));
