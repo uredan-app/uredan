@@ -53,7 +53,11 @@ export type ReconcileReadOnlyReminder = (
 export function createTaskReminderRepository<
   TQueryResult extends PgQueryResultHKT = PgQueryResultHKT
 >(
-  database: TaskRepositoryDatabase<TQueryResult> = getDb() as unknown as TaskRepositoryDatabase<TQueryResult>
+  database: TaskRepositoryDatabase<TQueryResult> = getDb() as unknown as TaskRepositoryDatabase<TQueryResult>,
+  signalScheduled?: (
+    transaction: TaskRepositoryDatabase<TQueryResult>,
+    dueAt: Date
+  ) => Promise<void>
 ) {
   return {
     async getById(ownerId: string, reminderId: string): Promise<TaskReminder | null> {
@@ -155,6 +159,7 @@ export function createTaskReminderRepository<
           .limit(limit)
           .for("update");
         let resumed = 0;
+        let firstResumedAt: Date | undefined;
         let expired = 0;
         for (const reminder of suspended) {
           const past = reminder.resolvedAt <= now;
@@ -225,8 +230,12 @@ export function createTaskReminderRepository<
           await bumpOwnedTaskVersion(transaction, ownerId, reminder.taskId, undefined, {
             activeOnly: false
           });
-          if (past) expired += 1;
-          else resumed += 1;
+          if (past) {
+            expired += 1;
+          } else {
+            resumed += 1;
+            firstResumedAt ??= next.resolvedAt;
+          }
         }
         const [remaining] = await transaction
           .select({ id: taskReminders.id })
@@ -239,6 +248,7 @@ export function createTaskReminderRepository<
             )
           )
           .limit(1);
+        if (firstResumedAt) await signalScheduled?.(transaction, firstResumedAt);
         return { resumed, expired, remaining: remaining !== undefined };
       });
     },
@@ -422,6 +432,8 @@ export function createTaskReminderRepository<
           await bumpOwnedTaskVersion(transaction, ownerId, input.taskId, undefined, {
             activeOnly: false
           });
+          if (created.status === "scheduled")
+            await signalScheduled?.(transaction, created.resolvedAt);
           return reminderView(created);
         }
 
@@ -475,6 +487,8 @@ export function createTaskReminderRepository<
         await bumpOwnedTaskVersion(transaction, ownerId, input.taskId, undefined, {
           activeOnly: false
         });
+        if (updated.status === "scheduled")
+          await signalScheduled?.(transaction, updated.resolvedAt);
         return reminderView(updated);
       });
     },

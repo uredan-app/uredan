@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const routeMocks = vi.hoisted(() => ({
   enforceRateLimit: vi.fn(),
-  getReadablePlannerContext: vi.fn(),
+  getReadablePlannerContextForSession: vi.fn(),
   getViewerSession: vi.fn(),
   syncPlanner: vi.fn()
 }));
@@ -15,7 +15,7 @@ vi.mock("@/lib/planner-server", async (importOriginal) => {
   const original = await importOriginal<typeof PlannerServerModule>();
   return {
     ...original,
-    getReadablePlannerContext: routeMocks.getReadablePlannerContext
+    getReadablePlannerContextForSession: routeMocks.getReadablePlannerContextForSession
   };
 });
 
@@ -128,7 +128,7 @@ describe("planner sync route", () => {
       session: { id: sessionId, expiresAt: null }
     };
     routeMocks.getViewerSession.mockResolvedValue(session);
-    routeMocks.getReadablePlannerContext.mockResolvedValue({
+    routeMocks.getReadablePlannerContextForSession.mockResolvedValue({
       session,
       entitlement: {
         state: "read_only",
@@ -246,7 +246,7 @@ describe("planner sync route", () => {
         policy: expect.objectContaining({ scope: "task-mutation" })
       })
     );
-    expect(routeMocks.getReadablePlannerContext).not.toHaveBeenCalled();
+    expect(routeMocks.getReadablePlannerContextForSession).not.toHaveBeenCalled();
     expect(routeMocks.syncPlanner).not.toHaveBeenCalled();
   });
 
@@ -437,7 +437,7 @@ describe("planner sync route", () => {
 
     expect(response.status).toBe(401);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(routeMocks.getReadablePlannerContext).not.toHaveBeenCalled();
+    expect(routeMocks.getReadablePlannerContextForSession).not.toHaveBeenCalled();
   });
 
   it("rejects a stale page bound to another planner owner", async () => {
@@ -456,7 +456,7 @@ describe("planner sync route", () => {
     expect(response.status).toBe(409);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(routeMocks.enforceRateLimit).not.toHaveBeenCalled();
-    expect(routeMocks.getReadablePlannerContext).not.toHaveBeenCalled();
+    expect(routeMocks.getReadablePlannerContextForSession).not.toHaveBeenCalled();
     expect(routeMocks.syncPlanner).not.toHaveBeenCalled();
   });
 
