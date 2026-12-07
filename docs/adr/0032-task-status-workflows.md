@@ -121,12 +121,12 @@ available to a forward fix.
 - Status definitions use the existing bounded recognition palette; this does
   not authorize arbitrary colors or color-only state.
 
-## 2026-11-08 proposed amendment: offline status assignment
+## 2026-11-08 amendment: offline status assignment
 
-- Status: Proposed. It is not accepted. Until the owner accepts it, the
-  sentence above that keeps task status assignment online-only stays in force.
+- Status: Accepted on 2026-11-28. It replaces the sentence above that keeps
+  task status assignment online-only.
 - Backlog item: LF-13. Framework:
-  [ADR 0055](./0055-multi-entity-offline-replica-and-outbox.md) (Proposed).
+  [ADR 0055](./0055-multi-entity-offline-replica-and-outbox.md).
 - UX brief:
   [Offline status and List label assignment](../research/offline-status-and-list-label-assignment-ux.md).
 
@@ -203,12 +203,15 @@ advertised, the picker keeps today's online behavior and offline state. Turning
 it off leaves queued assignments unsettled until it returns. No schema change
 is needed beyond ADR 0055's change table.
 
-### Decision for acceptance
+### Accepted decision
 
-- **S1 Concurrent catalog change.** Recommended: apply on cosmetic changes
-  (rename, colour, order, default), conflict when the definition, its category,
-  the scope, or the catalog identity changed. Alternative: conflict whenever the
-  catalog version changed since the client's read.
-- **S2 Offline status catalog.** Recommended: a read-only `status-catalog`
-  entity kind, so tasks created offline get a picker. Alternative: offer Status
-  offline only on tasks that already carry `statusOptions`.
+The owner accepted every recommended option on 2026-11-28. Each alternative
+below is recorded as rejected.
+
+- **S1 Concurrent catalog change.** Accepted: apply on cosmetic changes (rename,
+  colour, order, default), conflict when the definition, its category, the
+  scope, or the catalog identity changed. Rejected alternative: conflict
+  whenever the catalog version changed since the client's read.
+- **S2 Offline status catalog.** Accepted: a read-only `status-catalog` entity
+  kind, so tasks created offline get a picker. Rejected alternative: offer
+  Status offline only on tasks that already carry `statusOptions`.

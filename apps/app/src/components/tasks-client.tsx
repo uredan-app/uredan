@@ -32,7 +32,7 @@ import { linearAvailableWorkPanelProps } from "@/lib/linear-available-work-panel
 import { azureDevOpsAvailableWorkPanelProps } from "@/lib/azure-devops-available-work-panel-props";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
-import { useResourceLifetime } from "@/hooks/use-resource-lifetime";
+import { usePlannerTabReplica } from "@/hooks/use-planner-tab-replica";
 import { useTaskCreationDrafts } from "@/hooks/use-task-creation-drafts";
 import {
   resolveBackgroundRefreshFocusTarget,
@@ -75,7 +75,6 @@ import {
   type ScheduledGithubExternalSourceUnlink
 } from "@/lib/github-external-source-client";
 import {
-  createPlannerReplica,
   recoverPlannerReplicaSession,
   type PlannerReplica,
   type PlannerReplicaTaskMetadataCatalog
@@ -293,7 +292,7 @@ import {
   type DuplicateMetadataFailure
 } from "./task-client/task-client-duplication";
 import {
-  applyLocalTaskDetails,
+  createTaskWithLocalDetails,
   localTaskDetailFailureMessage,
   type LocalTaskDetailsResult
 } from "./task-client/task-client-local-details";
@@ -1287,26 +1286,16 @@ export function TasksClient({
     mode === "live" &&
     Boolean(offlineReplicaOwnerId) &&
     (Boolean(offlineReplicaSessionBinding) || offlineRestore);
-  const quickAddReplica = useMemo(
-    () =>
-      createPlannerReplica({
-        ownerId: offlineReplicaOwnerId ?? "offline-quick-add-disabled",
-        mode: offlineCaptureEnabled ? "live" : "mock",
-        initialTasks,
-        entitlement,
-        syncScopeToken: offlineCaptureEnabled ? offlineReplicaSessionBinding : null,
-        // The shell never syncs, so it never records a sync failure that live tabs would read.
-        online: offlineRestore ? () => false : undefined
-      }),
-    [
-      entitlement,
-      initialTasks,
-      offlineCaptureEnabled,
-      offlineReplicaOwnerId,
-      offlineReplicaSessionBinding,
-      offlineRestore
-    ]
-  );
+  // The tab's shared replica (LF-30): Planner and Quick Add in this tab use the same one.
+  const quickAddReplica = usePlannerTabReplica({
+    ownerId: offlineReplicaOwnerId ?? "offline-quick-add-disabled",
+    mode: offlineCaptureEnabled ? "live" : "mock",
+    initialTasks,
+    entitlement,
+    syncScopeToken: offlineCaptureEnabled ? offlineReplicaSessionBinding : null,
+    // The shell never syncs, so it never records a sync failure that live tabs would read.
+    forceOffline: offlineRestore
+  });
   const localReplicaSnapshot = useSyncExternalStore(
     quickAddReplica.subscribe,
     quickAddReplica.getSnapshot,
@@ -1427,7 +1416,7 @@ export function TasksClient({
     setLoading(false);
   }, [filters, localReplicaSnapshot, mode, query, selectedView, taskQueryIdentity, today]);
 
-  useResourceLifetime(quickAddReplica, (replica) => replica.close());
+  // The tab replica registry closes the shared replica once no surface of this tab uses it.
 
   useEffect(() => {
     if (mode !== "live" || !localReplicaSnapshot.initialized) return;
@@ -4402,13 +4391,20 @@ export function TasksClient({
           );
           assignedTasks.push(...payload.tasks.map(taskSystemTaskToPlannerTask));
         }
-        for (const task of selectedTasks) {
-          if (!replicaTaskIds.has(task.id) || (task.listId ?? null) === listId) continue;
-          assignedTasks.push({
-            ...(await quickAddReplica.assignList(task.id, listId, targetList?.version)),
-            status: undefined,
-            statusOptions: undefined
-          });
+        // Every replica task's assignment commits in one write: all of them, or none.
+        const local = await quickAddReplica.write(async (write) => {
+          const assignedIds: string[] = [];
+          for (const task of selectedTasks) {
+            if (!replicaTaskIds.has(task.id) || (task.listId ?? null) === listId) continue;
+            await write.assignList(task.id, listId, targetList?.version);
+            assignedIds.push(task.id);
+          }
+          return assignedIds;
+        });
+        for (const id of local.result) {
+          const assigned = local.tasks.get(id);
+          if (assigned)
+            assignedTasks.push({ ...assigned, status: undefined, statusOptions: undefined });
         }
       }
       for (const assignedTask of assignedTasks) mergeTaskLocally(assignedTask);
@@ -4598,17 +4594,24 @@ export function TasksClient({
         committedLabeled.push(
           ...results.map((result) => (result as PromiseFulfilledResult<PlannerTask>).value)
         );
+        // Every replica task's label change commits in one write: all of them, or none.
+        const local = await quickAddReplica.write(async (write) => {
+          const labeledIds: string[] = [];
+          for (const task of selectedTasks) {
+            const globalLabels = replicaGlobalLabels(replicaTasksById.get(task.id));
+            if (!globalLabels || globalLabels.some(({ id }) => id === labelId)) continue;
+            await write.setLabels(task.id, [...globalLabels, { id: label.id, name: label.name }]);
+            labeledIds.push(task.id);
+          }
+          return labeledIds;
+        });
         for (const task of selectedTasks) {
-          const globalLabels = replicaGlobalLabels(replicaTasksById.get(task.id));
-          if (!globalLabels || globalLabels.some(({ id }) => id === labelId)) continue;
-          const saved = await quickAddReplica.setLabels(task.id, [
-            ...globalLabels,
-            { id: label.id, name: label.name }
-          ]);
+          if (!local.result.includes(task.id)) continue;
+          const saved = local.tasks.get(task.id);
           const projectedIds = [...(task.labelIds ?? []), labelId];
           committedLabeled.push({
             ...task,
-            version: saved.version ?? task.version,
+            version: saved?.version ?? task.version,
             labelIds: projectedIds,
             labels: projectedIds.map(
               (id, index) => allLabelsById.get(id)?.name ?? task.labels?.[index] ?? label.name
@@ -5740,23 +5743,26 @@ export function TasksClient({
       if (value.listId && !activeLists.some(({ id }) => id === value.listId)) {
         throw new Error("The selected List is no longer available.");
       }
-      let created = await quickAddReplica.create({
-        title: value.title,
-        plannedMinutes: value.plannedMinutes,
-        priority: value.priority,
-        plannedDate: placement.plannedDate,
-        backlogWeekStart: placement.backlogWeekStart,
-        dueDate: value.dueDate,
-        dueTime: value.dueTime
-      });
-      // The List and labels are separate replica transactions. One that fails leaves the task in
-      // place, and the follow-up's retry finishes it instead of creating another task.
-      const details = await applyLocalTaskDetails(quickAddReplica, created.id, {
-        listId: value.listId,
-        listVersion: () => replicaListVersion(value.listId),
-        globalLabels: globalLabels.map(({ id, name }) => ({ id, name }))
-      });
-      created = details.task ?? created;
+      // The task, its List, and its global labels commit as one replica write. Only a List
+      // whose version is unknown is left out; the follow-up's retry applies it to this task.
+      const details = await createTaskWithLocalDetails(
+        quickAddReplica,
+        {
+          title: value.title,
+          plannedMinutes: value.plannedMinutes,
+          priority: value.priority,
+          plannedDate: placement.plannedDate,
+          backlogWeekStart: placement.backlogWeekStart,
+          dueDate: value.dueDate,
+          dueTime: value.dueTime
+        },
+        {
+          listId: value.listId,
+          listVersion: () => replicaListVersion(value.listId),
+          globalLabels: globalLabels.map(({ id, name }) => ({ id, name }))
+        }
+      );
+      const created = details.task;
       let detailsFollowUp: QuickAddFollowUp | null = null;
       if (details.retry) {
         let pendingRetry = details.retry;

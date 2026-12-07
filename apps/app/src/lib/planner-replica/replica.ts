@@ -20,19 +20,40 @@ import {
 } from "../planner-sync-protocol";
 import { reportPlannerSyncUpdate, settlePlannerSyncUpdateRequired } from "../planner-sync-update";
 
+import type { PlannerTask } from "../planner";
 import { PlannerReplicaTaskOperations } from "./task-operations";
 import { PlannerQueueRecoveryError } from "../planner-queue-recovery-error";
+import {
+  committedTaskRowsStep,
+  type ReplicaCommittedWrite,
+  type ReplicaTaskRowsStep
+} from "./replica-base";
 import {
   ACTIVE_REPLICA_META_KEY,
   syncLockName,
   type FailedMutationResult,
+  type PlannerReplicaBootstrap,
   type PlannerReplicaConflict,
   type PlannerReplicaOptions,
   type PlannerReplicaSnapshot,
   type ReplicaMetaRecord,
   type ReplicaOutboxRecord,
-  type ReplicaTaskRecord
+  type ReplicaTaskRecord,
+  transactionTables,
+  withTaskRowsStamp
 } from "./storage";
+import {
+  plannerIntervalSyncDue,
+  startPlannerSyncSchedule,
+  type PlannerSyncReason,
+  type PlannerSyncScheduleEnvironment
+} from "./sync-cadence";
+import {
+  PlannerReplicaSyncLeadership,
+  type SyncLeaderOutcome,
+  type SyncLeaderSyncResult
+} from "./sync-leader";
+import type { SyncActivityTracker } from "../sync-activity";
 import {
   PlannerSyncCursorResetError,
   PlannerSyncRejectedError,
@@ -41,7 +62,16 @@ import {
   PlannerSyncUpdateRequiredError,
   retryAfterMilliseconds
 } from "./sync-errors";
-import { applyMutation, hasPlacement, mutationFields, taskKey } from "./task-materialization";
+import {
+  applyMutationToRow,
+  canonicalSyncTask,
+  hasPlacement,
+  plannerTaskFromSyncTask,
+  mutationFields,
+  mutationRowIds,
+  syncTasksEqual,
+  taskKey
+} from "./task-materialization";
 
 /** Requests per sync call when the caller does not configure explicit delays. */
 const DEFAULT_REQUEST_ATTEMPTS = 3;
@@ -78,7 +108,35 @@ export type PlannerReplicaSyncOptions = PlannerReplicaOptions & {
   monotonicNow?: () => number;
   /** Schedules the single wake-up sync when backoff ends; returns its cancel. */
   scheduleWakeUp?: (callback: () => void, delayMs: number) => () => void;
+  /**
+   * Whether this replica joins the per-owner-and-session sync leader election (LF-30). Defaults
+   * to on for a live replica with a session binding that follows the browser's connectivity;
+   * a forced-offline shell never leads or forwards.
+   */
+  syncLeadership?: boolean;
 };
+
+/** Options for one sync request. */
+export type PlannerReplicaSyncRequestOptions = {
+  /** A user-requested retry: skips the client backoff, still honours `Retry-After`. */
+  explicit?: boolean;
+  /** An interval tick is dropped when the leader synced recently. */
+  reason?: PlannerSyncReason;
+};
+
+/** How strongly a request needs a sync: an explicit Retry, then a trigger, then an interval tick. */
+function syncRequestStrength(options: PlannerReplicaSyncRequestOptions): number {
+  if (options.explicit) return 2;
+  return options.reason === "interval" ? 0 : 1;
+}
+
+/** A sync the leader tab ran for this follower ended with an error. */
+export class PlannerSyncLeaderError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PlannerSyncLeaderError";
+  }
+}
 
 /**
  * What one sync request did. `sync()` keeps returning only the snapshot; a
@@ -145,10 +203,274 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   private serverRetryAt = Number.NEGATIVE_INFINITY;
   private cancelWakeUp: (() => void) | null = null;
   private wakeUpAt = Number.POSITIVE_INFINITY;
+  private readonly leadership: PlannerReplicaSyncLeadership | null;
+  /** Monotonic start of this tab's latest sync, for coalescing interval ticks. */
+  private lastSyncStartedAt = Number.NEGATIVE_INFINITY;
+  private remoteSyncing = false;
+  private forwardedSyncs = 0;
+  private scheduleUsers = 0;
+  private stopSchedule: (() => void) | null = null;
+  private syncActivity: SyncActivityTracker | undefined;
+  /** A remote user gesture forwarded by a follower tab, honoured for one sync. */
+  private forwardedGesture = false;
+  private pendingForward: {
+    promise: Promise<PlannerReplicaSyncAttempt | null>;
+    strength: number;
+  } | null = null;
+  /** Aggregate counts of this tab's latest sync, reported to follower tabs. */
+  private lastSyncCounts: { label: string; value: number }[] = [];
 
   constructor(options: PlannerReplicaSyncOptions) {
     super(options);
     this.syncOptions = options;
+    this.syncActivity = options.syncActivity;
+    const locks = typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;
+    const leads =
+      options.syncLeadership ??
+      (options.mode === "live" && Boolean(options.syncScopeToken) && options.online === undefined);
+    this.leadership =
+      leads && options.mode === "live" && options.syncScopeToken && locks
+        ? new PlannerReplicaSyncLeadership({
+            locks,
+            coordinationKey: this.coordinationKey,
+            sessionBinding: options.syncScopeToken,
+            post: (message) => this.postCoordinationMessage(message),
+            runSync: (request) => this.runLeaderSync(request),
+            leadershipChanged: (leader) => this.handleLeadershipChange(leader),
+            remoteSyncChanged: (syncing, result) => this.handleRemoteSync(syncing, result)
+          })
+        : null;
+  }
+
+  /** Whether this tab currently runs syncs for every tab of its owner and session. */
+  get isSyncLeader(): boolean {
+    return this.leadership ? this.leadership.isLeader : true;
+  }
+
+  /** Replaces the diagnostics tracker that records this tab's syncs. */
+  setSyncActivity(tracker: SyncActivityTracker | undefined) {
+    this.syncActivity = tracker;
+  }
+
+  override async initialize(): Promise<PlannerReplicaSnapshot> {
+    const snapshot = await super.initialize();
+    if (this.initialized && !this.purged) void this.leadership?.start();
+    return snapshot;
+  }
+
+  protected override syncActive(): boolean {
+    return this.syncing || this.remoteSyncing || this.forwardedSyncs > 0;
+  }
+
+  protected override handleCoordinationMessage(message: unknown): void {
+    this.leadership?.receive(message);
+  }
+
+  protected override handleConnectionClosed(): void {
+    // A newer tab is upgrading the database: let another tab lead.
+    this.leadership?.stop();
+  }
+
+  protected override markPurged(): void {
+    this.leadership?.stop();
+    this.stopSchedule?.();
+    this.stopSchedule = null;
+    super.markPurged();
+  }
+
+  /** An older tab asked peers to sync; only the leader answers. */
+  protected override handlePeerSyncRequest(): Promise<unknown> {
+    if (!this.isSyncLeader) return Promise.resolve();
+    return this.sync();
+  }
+
+  private handleLeadershipChange(leader: boolean) {
+    if (!leader) return;
+    // A sync the previous leader was showing ended with it; this tab now reports its own.
+    if (this.remoteSyncing) {
+      this.remoteSyncing = false;
+      this.republish();
+    }
+    if (!this.initialized || this.purged) return;
+    // Work queued while the previous leader was closing is uploaded now.
+    if (this.outboxRecords.size > 0) this.requestSync("trigger");
+  }
+
+  private handleRemoteSync(syncing: boolean, result?: SyncLeaderSyncResult) {
+    // Every tab's sync details list the leader's syncs, as each tab used to list its own.
+    if (!syncing && result) {
+      this.syncActivity
+        ?.start("Tasks", result.counts)
+        .finish(result.succeeded ? "succeeded" : "failed");
+    }
+    if (this.remoteSyncing === syncing) return;
+    this.remoteSyncing = syncing;
+    this.republish();
+  }
+
+  private republish() {
+    if (!this.initialized || this.purged) return;
+    void this.enqueueProjection(async () => {
+      if (this.currentMeta && this.initialized && !this.purged) {
+        await this.publish(this.currentMeta, { probeRecovery: false });
+      }
+    });
+  }
+
+  /**
+   * Runs this tab's foreground sync triggers (focus, visibility, `online`, and the visible
+   * interval in `sync-cadence.ts`) until every caller stops them. Every trigger goes to the
+   * sync leader, so several tabs cost one poll.
+   */
+  startSyncSchedule(environment?: PlannerSyncScheduleEnvironment): () => void {
+    this.scheduleUsers += 1;
+    // A mock replica has no server, but its triggers still republish the offline phase.
+    this.stopSchedule ??= startPlannerSyncSchedule(
+      (reason) => this.requestSync(reason),
+      environment
+    );
+    let stopped = false;
+    return () => {
+      if (stopped) return;
+      stopped = true;
+      this.scheduleUsers -= 1;
+      if (this.scheduleUsers > 0) return;
+      this.stopSchedule?.();
+      this.stopSchedule = null;
+    };
+  }
+
+  /** Fire-and-forget sync through the leader; failures publish the durable error state. */
+  requestSync(reason: PlannerSyncReason = "trigger") {
+    if (!this.initialized || this.purged) return;
+    void this.attemptSync({ reason }).catch(() => undefined);
+  }
+
+  /** Records the bootstrap a shared tab replica was not created with (offline shell data). */
+  async adoptBootstrap(bootstrap: PlannerReplicaBootstrap): Promise<void> {
+    if (!this.initialized) {
+      this.bootstrapOverride = bootstrap;
+      return;
+    }
+    await this.db.transaction("rw", this.db.meta, async (transaction) => {
+      const tables = transactionTables(transaction);
+      const meta = await this.boundMeta(tables);
+      const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
+      this.assertSessionFence(meta, active);
+      await tables.meta.put({ ...meta, bootstrap, lastOpenedAt: this.now() });
+    });
+  }
+
+  /**
+   * Writes canonical task results from online endpoints (status, checklist, recurrence, reminders,
+   * grouping, split, and the like) into the replica as server state (LF-37). Nothing becomes
+   * pending: queued local changes are replayed on top, as after a pull. A result older than the
+   * server state already held (a lower task version) is ignored, and the next pull replaces
+   * these rows with their revisioned server records.
+   */
+  async applyCanonicalTasks(tasks: readonly PlannerTask[]): Promise<void> {
+    if (tasks.length === 0) return;
+    const latest = new Map(tasks.map((task) => [task.id, task]));
+    await this.commitCanonical([...latest.keys()], (id, record, at) => {
+      const canonical = latest.get(id)!;
+      const server = record.serverTask;
+      // An equal version is no newer than what a pull already stored.
+      if (server && (canonical.version ?? 0) <= server.version) return null;
+      return canonicalSyncTask(canonical, server ?? record.task, at);
+    });
+  }
+
+  /**
+   * Merges canonical field values from an online endpoint (recurrence, reminder, checklist
+   * progress, and the like) into the stored server row of one task. The values land on the
+   * server state the replica last received, never on queued local edits; a result without a
+   * newer task version than that server state is ignored.
+   */
+  async applyCanonicalTaskValues(taskId: string, values: Partial<PlannerTask>): Promise<void> {
+    await this.commitCanonical([taskId], (_id, record, at) => {
+      const server = record.serverTask;
+      if (!server || values.version === undefined || values.version <= server.version) {
+        return null;
+      }
+      // The round trip through PlannerTask is lossy (a missing organization order becomes a
+      // group index), so only the fields these values change replace the stored ones.
+      const current = plannerTaskFromSyncTask(server, 0);
+      const unchanged = canonicalSyncTask(current, server, at) as Record<string, unknown>;
+      const changed = canonicalSyncTask(
+        { ...current, ...values, id: server.id },
+        server,
+        at
+      ) as Record<string, unknown>;
+      const next: Record<string, unknown> = { ...server, updatedAt: at };
+      for (const key of Object.keys(changed)) {
+        if (!syncTasksEqual(changed[key], unchanged[key])) next[key] = changed[key];
+      }
+      return next as SyncTask;
+    });
+  }
+
+  /** Writes canonical server rows and replays queued local work on top, without queueing. */
+  private async commitCanonical(
+    ids: readonly string[],
+    serverTaskFor: (id: string, record: ReplicaTaskRecord, at: string) => SyncTask | null
+  ): Promise<void> {
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized || this.purged) return;
+    const ownerId = this.options.ownerId;
+    const write = await this.enqueueProjection(async () => {
+      let committed: ReplicaCommittedWrite | null = null;
+      try {
+        await this.db.transaction(
+          "rw",
+          this.db.tasks,
+          this.db.outbox,
+          this.db.meta,
+          async (transaction) => {
+            const tables = transactionTables(transaction);
+            const meta = await tables.meta.get(ownerId);
+            if (!meta) throw new Error("Planner replica has not been initialized.");
+            this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+            const stored = await tables.tasks.bulkGet(ids.map((id) => taskKey(ownerId, id)));
+            const outbox = (await tables.outbox.where("ownerId").equals(ownerId).toArray()).sort(
+              (left, right) => left.sequenceKey.localeCompare(right.sequenceKey)
+            );
+            const at = this.now();
+            const rows = new Map<string, ReplicaTaskRecord | null>();
+            for (const [index, id] of ids.entries()) {
+              const record: ReplicaTaskRecord = stored[index] ?? {
+                ownerId,
+                id,
+                serverTask: null,
+                task: null,
+                seededFromInitial: false
+              };
+              const serverTask = serverTaskFor(id, record, at);
+              if (!serverTask) continue;
+              let task: SyncTask | null = serverTask;
+              for (const pending of outbox) {
+                if (mutationRowIds(pending.mutation).includes(id)) {
+                  task = applyMutationToRow(task, pending.mutation, pending.createdAt, id);
+                }
+              }
+              rows.set(id, { ...record, serverTask, task, seededFromInitial: false });
+            }
+            if (rows.size === 0) return;
+            await tables.tasks.bulkPut(
+              [...rows.values()].filter((row): row is ReplicaTaskRecord => row !== null)
+            );
+            const nextMeta = withTaskRowsStamp(meta);
+            await tables.meta.put(nextMeta);
+            committed = { rows, meta: nextMeta, metaBefore: meta };
+          }
+        );
+      } catch (error) {
+        throw this.recordStorageWriteFailure(error);
+      }
+      const applied = committed as ReplicaCommittedWrite | null;
+      if (applied) this.applyCommittedWriteNow(applied);
+      return applied;
+    });
+    if (write) this.notifyChanged(write.rows.keys(), false, committedTaskRowsStep(write));
   }
 
   /** Wall-clock milliseconds, only for parsing an HTTP-date `Retry-After`. */
@@ -176,7 +498,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   private syncDeferred(): boolean {
     const now = this.monotonicNow();
     if (now < this.serverRetryAt) return true;
-    return now < this.backoffUntil && !this.userActivated();
+    return now < this.backoffUntil && !(this.forwardedGesture || this.userActivated());
   }
 
   /** When an automatic sync may next reach the server. */
@@ -237,6 +559,9 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
 
   override close() {
     this.clearWakeUp();
+    this.leadership?.stop();
+    this.stopSchedule?.();
+    this.stopSchedule = null;
     super.close();
   }
 
@@ -250,152 +575,236 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     }
   }
 
+  /**
+   * Applies one response in one IndexedDB transaction (ADR 0010). It reads by key only the rows
+   * the response or its settled mutations touch, replays the remaining outbox over those rows,
+   * and writes only the records that changed (LF-29). Completing an initial snapshot still visits
+   * every row once, to drop tasks the server no longer has.
+   */
   private async commitRebase(response: PlannerSyncResponse, cursorAnchor: string | null) {
-    await this.db.transaction(
-      "rw",
-      this.db.tasks,
-      this.db.outbox,
-      this.db.meta,
-      this.db.conflicts,
-      async () => {
-        const ownerId = this.options.ownerId;
-        const meta = await this.meta();
-        const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
-        this.assertActiveSession(meta, active);
-        const stagedChanges = meta.stagedChanges ?? [];
-        const startsInitialSnapshot =
-          this.options.mode === "live" &&
-          (!meta.fullySynced || meta.taskProjectionRefreshPending === true) &&
-          meta.cursor === null &&
-          (meta.continuation ?? null) === null;
-        const collectingInitialSnapshot =
-          meta.initialSnapshotTaskIds !== undefined || startsInitialSnapshot;
-        const initialSnapshotTaskIds = collectingInitialSnapshot
-          ? new Set(meta.initialSnapshotTaskIds ?? [])
-          : null;
-        if (initialSnapshotTaskIds) {
-          for (const change of response.changes) {
-            if (change.kind === "upsert") initialSnapshotTaskIds.add(change.task.id);
+    let reloadEverything = false;
+    const write = await this.enqueueProjection(async () => {
+      let committed: ReplicaCommittedWrite | null = null;
+      await this.db.transaction(
+        "rw",
+        this.db.tasks,
+        this.db.outbox,
+        this.db.meta,
+        this.db.conflicts,
+        async (transaction) => {
+          const tables = transactionTables(transaction);
+          const ownerId = this.options.ownerId;
+          const meta = await tables.meta.get(ownerId);
+          if (!meta) throw new Error("Planner replica has not been initialized.");
+          const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
+          this.assertActiveSession(meta, active);
+          const stagedChanges = meta.stagedChanges ?? [];
+          const startsInitialSnapshot =
+            this.options.mode === "live" &&
+            (!meta.fullySynced || meta.taskProjectionRefreshPending === true) &&
+            meta.cursor === null &&
+            (meta.continuation ?? null) === null;
+          const collectingInitialSnapshot =
+            meta.initialSnapshotTaskIds !== undefined || startsInitialSnapshot;
+          const initialSnapshotTaskIds = collectingInitialSnapshot
+            ? new Set(meta.initialSnapshotTaskIds ?? [])
+            : null;
+          if (initialSnapshotTaskIds) {
+            for (const change of response.changes) {
+              if (change.kind === "upsert") initialSnapshotTaskIds.add(change.task.id);
+            }
           }
-        }
-        const completesInitialSnapshot =
-          initialSnapshotTaskIds !== null && response.continuation === null && !response.hasMore;
-        const changesToApply =
-          response.continuation === null ? [...stagedChanges, ...response.changes] : [];
-        const resultById = new Map(response.results.map((result) => [result.mutationId, result]));
-        const outbox = await this.db.outbox.where("ownerId").equals(ownerId).toArray();
-        const records = await this.db.tasks.where("ownerId").equals(ownerId).toArray();
-        const recordById = new Map(records.map((record) => [record.id, record]));
+          const completesInitialSnapshot =
+            initialSnapshotTaskIds !== null && response.continuation === null && !response.hasMore;
+          const changesToApply =
+            response.continuation === null ? [...stagedChanges, ...response.changes] : [];
+          const resultById = new Map(response.results.map((result) => [result.mutationId, result]));
+          const outbox = (await tables.outbox.where("ownerId").equals(ownerId).toArray()).sort(
+            (left, right) => left.sequenceKey.localeCompare(right.sequenceKey)
+          );
+          const settled = outbox.filter(({ mutationId }) => resultById.has(mutationId));
+          const remaining = outbox.filter(({ mutationId }) => !resultById.has(mutationId));
 
-        for (const pending of outbox) {
-          const result = resultById.get(pending.mutationId);
-          if (!result) continue;
-          const record = recordById.get(pending.taskId);
-          if (result.status === "applied" || result.status === "duplicate") {
-            // Recovery may already have pulled this receipt's canonical version.
-            // Replaying an older duplicate must not replace newer server fields.
-            const alreadyObserved =
-              record?.serverTask &&
-              result.revision &&
-              BigInt(record.serverTask.revision) >= BigInt(result.revision);
-            if (record && !alreadyObserved) {
-              record.serverTask = applyMutation(
-                record.serverTask,
-                pending.mutation,
-                pending.createdAt
-              );
-              if (record.serverTask && result.revision) {
-                record.serverTask = { ...record.serverTask, revision: result.revision };
+          const touched = new Set<string>();
+          for (const pending of settled) {
+            for (const id of mutationRowIds(pending.mutation)) touched.add(id);
+          }
+          for (const change of changesToApply) {
+            touched.add(change.kind === "upsert" ? change.task.id : change.taskId);
+          }
+          const recordById = new Map<string, ReplicaTaskRecord>();
+          if (completesInitialSnapshot) {
+            reloadEverything = true;
+            for (const record of await tables.tasks.where("ownerId").equals(ownerId).toArray()) {
+              recordById.set(record.id, record);
+            }
+          } else if (touched.size > 0) {
+            const ids = [...touched];
+            const stored = await tables.tasks.bulkGet(ids.map((id) => taskKey(ownerId, id)));
+            for (const [index, id] of ids.entries()) {
+              const record = stored[index];
+              if (record) recordById.set(id, record);
+            }
+          }
+          const recordFor = (id: string): ReplicaTaskRecord => {
+            const existing = recordById.get(id);
+            if (existing) return existing;
+            const created: ReplicaTaskRecord = {
+              ownerId,
+              id,
+              serverTask: null,
+              task: null,
+              seededFromInitial: false
+            };
+            recordById.set(id, created);
+            return created;
+          };
+
+          const conflicts: PlannerReplicaConflict[] = [];
+          for (const pending of settled) {
+            const result = resultById.get(pending.mutationId)!;
+            const rowIds = mutationRowIds(pending.mutation);
+            const record = recordById.get(pending.taskId);
+            if (result.status === "applied" || result.status === "duplicate") {
+              for (const rowId of rowIds) {
+                const row = recordById.get(rowId);
+                // Recovery may already have pulled this receipt's canonical version.
+                // Replaying an older duplicate must not replace newer server fields.
+                const alreadyObserved =
+                  row?.serverTask &&
+                  result.revision &&
+                  BigInt(row.serverTask.revision) >= BigInt(result.revision);
+                if (!row || alreadyObserved) continue;
+                row.serverTask = applyMutationToRow(
+                  row.serverTask,
+                  pending.mutation,
+                  pending.createdAt,
+                  rowId
+                );
+                if (row.serverTask && result.revision) {
+                  row.serverTask = { ...row.serverTask, revision: result.revision };
+                }
               }
-            }
-          } else {
-            const serverTask =
-              result.status === "conflict" ? result.serverTask : (record?.serverTask ?? null);
-            if (record && result.status === "conflict") record.serverTask = serverTask;
-            if (record && result.status === "rejected" && result.reason === "not-found") {
-              record.serverTask = null;
-            }
-            await this.db.conflicts.put(
-              this.toConflict(
+            } else {
+              const serverTask =
+                result.status === "conflict" ? result.serverTask : (record?.serverTask ?? null);
+              if (record && result.status === "conflict") record.serverTask = serverTask;
+              if (record && result.status === "rejected" && result.reason === "not-found") {
+                record.serverTask = null;
+              }
+              const conflict = this.toConflict(
                 pending,
                 result as FailedMutationResult,
                 record?.task ?? null,
                 serverTask
-              )
+              );
+              conflicts.push(conflict);
+              await tables.conflicts.put(conflict);
+            }
+          }
+          if (settled.length > 0) {
+            await tables.outbox.bulkDelete(
+              settled.map(({ mutationId }) => taskKey(ownerId, mutationId))
             );
           }
-          await this.db.outbox.delete(taskKey(ownerId, pending.mutationId));
-        }
 
-        for (const change of changesToApply) {
-          const existing =
-            recordById.get(change.kind === "upsert" ? change.task.id : change.taskId) ??
-            ({
-              ownerId,
-              id: change.kind === "upsert" ? change.task.id : change.taskId,
-              serverTask: null,
-              task: null,
-              seededFromInitial: false
-            } satisfies ReplicaTaskRecord);
-          existing.serverTask = change.kind === "upsert" ? change.task : null;
-          existing.seededFromInitial = false;
-          recordById.set(existing.id, existing);
-        }
-
-        if (completesInitialSnapshot) {
-          for (const record of recordById.values()) {
-            const seededFromInitial =
-              record.seededFromInitial ?? record.serverTask?.revision === "0";
-            if (seededFromInitial && !initialSnapshotTaskIds.has(record.id)) {
-              record.serverTask = null;
+          for (const change of changesToApply) {
+            const id = change.kind === "upsert" ? change.task.id : change.taskId;
+            const existing = recordFor(id);
+            // A canonical online result (LF-37) can be newer than a page read before it. During
+            // a forward pull, a lower task version for the same task is that older page; a
+            // snapshot always replaces, so a restored server can lower it.
+            const supersededByCanonical =
+              !collectingInitialSnapshot &&
+              change.kind === "upsert" &&
+              existing.serverTask !== null &&
+              change.task.version < existing.serverTask.version;
+            if (!supersededByCanonical) {
+              existing.serverTask = change.kind === "upsert" ? change.task : null;
             }
-            record.seededFromInitial = false;
+            existing.seededFromInitial = false;
           }
-        }
 
-        const remaining = (await this.db.outbox.where("ownerId").equals(ownerId).toArray()).sort(
-          (left, right) => left.sequenceKey.localeCompare(right.sequenceKey)
-        );
-        for (const record of recordById.values()) record.task = record.serverTask;
-        for (const pending of remaining) {
-          const record =
-            recordById.get(pending.taskId) ??
-            ({
-              ownerId,
-              id: pending.taskId,
-              serverTask: null,
-              task: null,
-              seededFromInitial: false
-            } satisfies ReplicaTaskRecord);
-          record.task = applyMutation(record.task, pending.mutation, pending.createdAt);
-          recordById.set(record.id, record);
+          if (completesInitialSnapshot) {
+            for (const record of recordById.values()) {
+              const seededFromInitial =
+                record.seededFromInitial ?? record.serverTask?.revision === "0";
+              if (seededFromInitial && !initialSnapshotTaskIds.has(record.id)) {
+                record.serverTask = null;
+              }
+              record.seededFromInitial = false;
+              touched.add(record.id);
+            }
+          }
+
+          const pendingByRow = new Map<string, ReplicaOutboxRecord[]>();
+          for (const pending of remaining) {
+            for (const id of mutationRowIds(pending.mutation)) {
+              if (!touched.has(id)) continue;
+              const list = pendingByRow.get(id) ?? [];
+              list.push(pending);
+              pendingByRow.set(id, list);
+            }
+          }
+          const rows = new Map<string, ReplicaTaskRecord | null>();
+          const written: ReplicaTaskRecord[] = [];
+          for (const id of touched) {
+            const record = recordFor(id);
+            let task = record.serverTask;
+            for (const pending of pendingByRow.get(id) ?? []) {
+              task = applyMutationToRow(task, pending.mutation, pending.createdAt, id);
+            }
+            record.task = task;
+            written.push(record);
+            rows.set(id, record);
+          }
+          if (written.length > 0) await tables.tasks.bulkPut(written);
+          const nextMeta: SyncMetaRecord = {
+            ...(written.length > 0 ? withTaskRowsStamp(meta) : meta),
+            cursor: response.cursor,
+            cursorAnchor: cursorAnchor ? { cursor: response.cursor, anchor: cursorAnchor } : null,
+            continuation: response.continuation,
+            stagedChanges:
+              response.continuation === null ? [] : [...stagedChanges, ...response.changes],
+            initialSnapshotTaskIds: completesInitialSnapshot
+              ? undefined
+              : initialSnapshotTaskIds
+                ? [...initialSnapshotTaskIds]
+                : undefined,
+            taskProjectionRefreshPending: completesInitialSnapshot
+              ? false
+              : meta.taskProjectionRefreshPending,
+            fullySynced: meta.fullySynced || (!response.hasMore && response.continuation === null),
+            lastSyncedAt: response.serverNow,
+            lastError: null,
+            lastFailedMutationId: null,
+            entitlement: response.entitlement
+          };
+          await tables.meta.put(nextMeta);
+          const conflictRecords =
+            conflicts.length > 0
+              ? await tables.conflicts.where("ownerId").equals(ownerId).toArray()
+              : undefined;
+          committed = {
+            rows,
+            outboxDeleted: settled.map(({ mutationId }) => mutationId),
+            conflicts: conflictRecords,
+            meta: nextMeta,
+            metaBefore: meta
+          };
         }
-        await this.db.tasks.bulkPut([...recordById.values()]);
-        const nextMeta: SyncMetaRecord = {
-          ...meta,
-          cursor: response.cursor,
-          cursorAnchor: cursorAnchor ? { cursor: response.cursor, anchor: cursorAnchor } : null,
-          continuation: response.continuation,
-          stagedChanges:
-            response.continuation === null ? [] : [...stagedChanges, ...response.changes],
-          initialSnapshotTaskIds: completesInitialSnapshot
-            ? undefined
-            : initialSnapshotTaskIds
-              ? [...initialSnapshotTaskIds]
-              : undefined,
-          taskProjectionRefreshPending: completesInitialSnapshot
-            ? false
-            : meta.taskProjectionRefreshPending,
-          fullySynced: meta.fullySynced || (!response.hasMore && response.continuation === null),
-          lastSyncedAt: response.serverNow,
-          lastError: null,
-          lastFailedMutationId: null,
-          entitlement: response.entitlement
-        };
-        await this.db.meta.put(nextMeta);
-      }
-    );
-    this.notifyPeers({ kind: "changed", requestSync: false });
+      );
+      const applied = committed as ReplicaCommittedWrite | null;
+      if (applied && !reloadEverything) this.applyCommittedWriteNow(applied);
+      return applied;
+    });
+    if (!write) return;
+    if (reloadEverything) {
+      await this.reloadAll();
+      this.notifyChanged(null);
+      return;
+    }
+    this.notifyChanged(write.rows.keys(), false, committedTaskRowsStep(write));
   }
 
   private toConflict(
@@ -420,22 +829,115 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   }
 
   /** Resolves with the snapshot, including when the sync was deferred or offline. */
-  async sync(): Promise<PlannerReplicaSnapshot> {
-    return (await this.attemptSync()).snapshot;
+  async sync(options: PlannerReplicaSyncRequestOptions = {}): Promise<PlannerReplicaSnapshot> {
+    return (await this.attemptSync(options)).snapshot;
   }
 
   /**
    * Like `sync()`, but says whether the server was reached. A deferred attempt
    * keeps local work and the last error visible, as offline does, and leaves
    * one wake-up sync scheduled for the end of the wait.
+   *
+   * In a follower tab the request goes to the sync leader (LF-30), which runs it and answers
+   * with its outcome; its committed changes arrive here as ordinary peer changes.
    */
-  async attemptSync(): Promise<PlannerReplicaSyncAttempt> {
+  async attemptSync(
+    options: PlannerReplicaSyncRequestOptions = {}
+  ): Promise<PlannerReplicaSyncAttempt> {
     if (!this.initialized) await this.initialize();
     if (!this.initialized) return { status: "unavailable", snapshot: this.snapshot };
     if (this.options.mode === "mock") return { status: "local", snapshot: await this.refresh() };
     if (!this.isOnline()) return { status: "offline", snapshot: await this.refresh() };
-    if (this.syncPromise) return { status: "synced", snapshot: await this.syncPromise };
-    if (this.syncDeferred()) {
+    // The session key is derived asynchronously; until it exists this tab cannot tell
+    // whether it follows.
+    if (this.leadership) await this.leadership.start();
+    if (this.leadership?.isFollower) {
+      // A request joins one already with the leader only if that one is at least as strong:
+      // an edit's trigger must not be dropped as an early interval tick, and a Retry must skip
+      // the backoff a plain trigger honours.
+      const strength = syncRequestStrength(options);
+      let pending = this.pendingForward;
+      if (!pending || pending.strength < strength) {
+        const promise: Promise<PlannerReplicaSyncAttempt | null> = this.forwardToLeader(
+          options
+        ).finally(() => {
+          if (this.pendingForward?.promise === promise) this.pendingForward = null;
+        });
+        pending = { promise, strength };
+        this.pendingForward = pending;
+      }
+      const outcome = await pending.promise;
+      if (outcome) return outcome;
+    }
+    return this.attemptLocalSync(options, this.userActivated());
+  }
+
+  private async forwardToLeader(
+    options: PlannerReplicaSyncRequestOptions
+  ): Promise<PlannerReplicaSyncAttempt | null> {
+    this.forwardedSyncs += 1;
+    if (this.forwardedSyncs === 1) this.republish();
+    let outcome: SyncLeaderOutcome | null;
+    try {
+      outcome = await this.leadership!.forward({
+        explicit: options.explicit === true,
+        reason: options.reason ?? "trigger",
+        userGesture: this.userActivated()
+      });
+    } finally {
+      this.forwardedSyncs -= 1;
+    }
+    if (!outcome) return null;
+    const snapshot = await this.refresh();
+    if (outcome.status === "failed") throw new PlannerSyncLeaderError(outcome.message);
+    if (outcome.status === "deferred") {
+      return { status: "deferred", snapshot, retryInMs: outcome.retryInMs };
+    }
+    return { status: outcome.status, snapshot };
+  }
+
+  /** The leader runs a follower's request as its own sync. */
+  private async runLeaderSync(request: {
+    explicit: boolean;
+    userGesture: boolean;
+    reason: PlannerSyncReason;
+  }): Promise<SyncLeaderOutcome> {
+    if (!this.initialized || this.purged) return { status: "unavailable" };
+    if (!this.isOnline()) return { status: "offline" };
+    const attempt = await this.attemptLocalSync(
+      { explicit: request.explicit, reason: request.reason },
+      request.userGesture
+    );
+    return attempt.status === "deferred"
+      ? { status: "deferred", retryInMs: attempt.retryInMs }
+      : { status: attempt.status };
+  }
+
+  private async attemptLocalSync(
+    options: PlannerReplicaSyncRequestOptions,
+    userGesture: boolean,
+    rerun = 0
+  ): Promise<PlannerReplicaSyncAttempt> {
+    if (this.syncPromise) {
+      const snapshot = await this.syncPromise;
+      // The joined sync may have read the outbox before a record this request is about (from
+      // this tab or a follower) committed; upload anything still queued.
+      if (rerun < 2 && (await this.outboxHasRecords())) {
+        return this.attemptLocalSync({ ...options, reason: "trigger" }, userGesture, rerun + 1);
+      }
+      return { status: "synced", snapshot };
+    }
+    if (options.explicit) this.backoffUntil = Number.NEGATIVE_INFINITY;
+    if (
+      options.reason === "interval" &&
+      !plannerIntervalSyncDue(this.lastSyncStartedAt, this.monotonicNow())
+    ) {
+      return { status: "synced", snapshot: await this.refresh() };
+    }
+    this.forwardedGesture = userGesture;
+    const deferred = this.syncDeferred();
+    this.forwardedGesture = false;
+    if (deferred) {
       this.scheduleWakeUp();
       return {
         status: "deferred",
@@ -444,6 +946,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       };
     }
     return { status: "synced", snapshot: await this.coordinatedSync() };
+  }
+
+  private async outboxHasRecords(): Promise<boolean> {
+    return (await this.db.outbox.where("ownerId").equals(this.options.ownerId).count()) > 0;
   }
 
   private coordinatedSync(): Promise<PlannerReplicaSnapshot> {
@@ -465,13 +971,13 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   }
 
   /** An explicit retry skips the client backoff but still honours `Retry-After`. */
-  retry = () => {
-    this.backoffUntil = Number.NEGATIVE_INFINITY;
-    return this.sync();
-  };
+  retry = () => this.sync({ explicit: true });
 
   private async performSync(): Promise<PlannerReplicaSnapshot> {
-    const activity = this.options.syncActivity?.start("Tasks", [
+    this.lastSyncStartedAt = this.monotonicNow();
+    this.lastSyncCounts = [];
+    this.leadership?.reportSyncing(true);
+    const activity = this.syncActivity?.start("Tasks", [
       { label: "Changes acknowledged", value: 0 },
       { label: "Task updates received", value: 0 },
       { label: "Pages received", value: 0 }
@@ -569,11 +1075,12 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           (result) => result.status === "applied" || result.status === "duplicate"
         ).length;
         received += response.changes.length;
-        activity?.counts([
+        this.lastSyncCounts = [
           { label: "Changes acknowledged", value: acknowledged },
           { label: "Task updates received", value: received },
           { label: "Pages received", value: page + 1 }
-        ]);
+        ];
+        activity?.counts(this.lastSyncCounts);
         if (deferred.length > 0) {
           throw new PlannerSyncTransientError({
             message: "Some changes need a newer server and are still saved on this device.",
@@ -594,17 +1101,21 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     } catch (error) {
       this.recordSyncFailure(error);
       const message = error instanceof Error ? error.message : "Planner sync failed.";
-      await this.db.transaction("rw", this.db.meta, async () => {
-        const meta = await this.meta();
-        this.assertActiveSession(meta, await this.db.meta.get(ACTIVE_REPLICA_META_KEY));
-        await this.db.meta.update(this.options.ownerId, {
+      await this.db.transaction("rw", this.db.meta, async (transaction) => {
+        const tables = transactionTables(transaction);
+        const meta = await this.boundMeta(tables);
+        this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+        await tables.meta.update(this.options.ownerId, {
           lastError: message,
           lastFailedMutationId: error instanceof PlannerSyncRequestError ? error.mutationId : null
         });
       });
+      // Other tabs show the leader's error without waiting for their own sync.
+      this.notifyChanged([]);
       throw error;
     } finally {
       this.syncing = false;
+      this.leadership?.reportSyncing(false, { succeeded, counts: this.lastSyncCounts });
       activity?.finish(succeeded ? "succeeded" : "failed");
       await this.refresh();
     }
@@ -615,29 +1126,32 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
    * lets the next pull rebuild this replica from a complete snapshot.
    */
   private async resetCursor(): Promise<void> {
-    await this.db.transaction("rw", this.db.tasks, this.db.meta, async () => {
-      const ownerId = this.options.ownerId;
-      const meta = await this.meta();
-      this.assertActiveSession(meta, await this.db.meta.get(ACTIVE_REPLICA_META_KEY));
-      const records = await this.db.tasks.where("ownerId").equals(ownerId).toArray();
-      // Tasks absent from the fresh snapshot leave the server-side view.
-      if (records.length > 0) {
-        await this.db.tasks.bulkPut(
-          records.map((record) => ({ ...record, seededFromInitial: true }))
-        );
-      }
-      const reset: SyncMetaRecord = {
-        ...meta,
-        cursor: null,
-        cursorAnchor: null,
-        continuation: null,
-        stagedChanges: [],
-        initialSnapshotTaskIds: [],
-        taskProjectionRefreshPending: true,
-        lastError: null
-      };
-      await this.db.meta.put(reset);
-    });
+    await this.enqueueProjection(() =>
+      this.db.transaction("rw", this.db.tasks, this.db.meta, async (transaction) => {
+        const tables = transactionTables(transaction);
+        const ownerId = this.options.ownerId;
+        const meta = await this.boundMeta(tables);
+        this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+        const records = await tables.tasks.where("ownerId").equals(ownerId).toArray();
+        // Tasks absent from the fresh snapshot leave the server-side view.
+        if (records.length > 0) {
+          await tables.tasks.bulkPut(
+            records.map((record) => ({ ...record, seededFromInitial: true }))
+          );
+        }
+        const reset: SyncMetaRecord = {
+          ...meta,
+          cursor: null,
+          cursorAnchor: null,
+          continuation: null,
+          stagedChanges: [],
+          initialSnapshotTaskIds: [],
+          taskProjectionRefreshPending: true,
+          lastError: null
+        };
+        await tables.meta.put(reset);
+      })
+    );
   }
 
   private cursorAnchorFor(meta: ReplicaMetaRecord): string | null {
@@ -651,15 +1165,19 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   private async recordUploadAttempt(mutations: readonly SyncMutation[]): Promise<void> {
     if (mutations.length === 0) return;
     const ownerId = this.options.ownerId;
-    await this.db.transaction("rw", this.db.outbox, this.db.meta, async () => {
-      this.assertActiveSession(await this.meta(), await this.db.meta.get(ACTIVE_REPLICA_META_KEY));
-      const records = await this.db.outbox.bulkGet(
+    await this.db.transaction("rw", this.db.outbox, this.db.meta, async (transaction) => {
+      const tables = transactionTables(transaction);
+      this.assertActiveSession(
+        await this.boundMeta(tables),
+        await tables.meta.get(ACTIVE_REPLICA_META_KEY)
+      );
+      const records = await tables.outbox.bulkGet(
         mutations.map(({ mutationId }) => taskKey(ownerId, mutationId))
       );
       const attempted = records.flatMap((record) =>
         record ? [{ ...record, attempts: (record.attempts ?? 0) + 1 }] : []
       );
-      if (attempted.length > 0) await this.db.outbox.bulkPut(attempted);
+      if (attempted.length > 0) await tables.outbox.bulkPut(attempted);
     });
   }
 
@@ -806,9 +1324,13 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     try {
       await locks.request(syncLockName(this.coordinationKey), action);
     } finally {
-      await this.refresh();
+      // A queue decision rewrites rows outside the projection's incremental path.
+      await this.reloadAll();
     }
-    this.notifyPeers({ kind: "changed", requestSync: true });
+    if (this.leadership) {
+      this.notifyChanged(null);
+      this.requestSync();
+    } else this.notifyPeers({ kind: "changed", requestSync: true });
   }
 
   private async pullForQueueRecovery(): Promise<void> {
@@ -851,133 +1373,148 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   async setAsideQueuedTask(taskId: string, reviewedMutationIds: readonly string[]): Promise<void> {
     await this.coordinateQueueDecision(async () => {
       await this.pullForQueueRecovery();
-      await this.db.transaction(
-        "rw",
-        this.db.tasks,
-        this.db.outbox,
-        this.db.conflicts,
-        this.db.meta,
-        async () => {
-          const ownerId = this.options.ownerId;
-          const meta = await this.meta();
-          this.assertActiveSession(meta, await this.db.meta.get(ACTIVE_REPLICA_META_KEY));
-          const queued = await this.db.outbox
-            .where("[ownerId+taskId]")
-            .equals([ownerId, taskId])
-            .toArray();
-          const expected = new Set(reviewedMutationIds);
-          if (
-            !queued.length ||
-            queued.length !== expected.size ||
-            queued.some((item) => !expected.has(item.mutationId))
-          ) {
-            throw new PlannerQueueRecoveryError(
-              "The queue changed. Review it again before removing changes."
-            );
-          }
-          const record = await this.db.tasks.get(taskKey(ownerId, taskId));
-          if (
-            !record?.serverTask ||
-            queued.some((item) => ["create", "place", "delete"].includes(item.mutation.kind))
-          ) {
-            const allQueued = await this.db.outbox.where("ownerId").equals(ownerId).toArray();
+      await this.enqueueProjection(() =>
+        this.db.transaction(
+          "rw",
+          this.db.tasks,
+          this.db.outbox,
+          this.db.conflicts,
+          this.db.meta,
+          async (transaction) => {
+            const tables = transactionTables(transaction);
+            const ownerId = this.options.ownerId;
+            const meta = await this.boundMeta(tables);
+            this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+            const queued = await tables.outbox
+              .where("[ownerId+taskId]")
+              .equals([ownerId, taskId])
+              .toArray();
+            const expected = new Set(reviewedMutationIds);
             if (
-              allQueued.some(
-                (item) =>
-                  item.taskId !== taskId &&
-                  item.mutation.kind === "place" &&
-                  (item.mutation.beforeId === taskId || item.mutation.afterId === taskId)
-              )
+              !queued.length ||
+              queued.length !== expected.size ||
+              queued.some((item) => !expected.has(item.mutationId))
             ) {
               throw new PlannerQueueRecoveryError(
-                "Another queued task uses this task's position. Retry sync before removing these changes."
+                "The queue changed. Review it again before removing changes."
               );
             }
+            const record = await tables.tasks.get(taskKey(ownerId, taskId));
+            if (
+              !record?.serverTask ||
+              queued.some((item) => ["create", "place", "delete"].includes(item.mutation.kind))
+            ) {
+              const allQueued = await tables.outbox.where("ownerId").equals(ownerId).toArray();
+              if (
+                allQueued.some(
+                  (item) =>
+                    item.taskId !== taskId &&
+                    item.mutation.kind === "place" &&
+                    (item.mutation.beforeId === taskId || item.mutation.afterId === taskId)
+                )
+              ) {
+                throw new PlannerQueueRecoveryError(
+                  "Another queued task uses this task's position. Retry sync before removing these changes."
+                );
+              }
+            }
+            for (const pending of queued) {
+              await tables.conflicts.put({
+                ...this.toConflict(
+                  pending,
+                  { mutationId: pending.mutationId, status: "rejected", reason: "invalid" },
+                  record?.task ?? null,
+                  record?.serverTask ?? null
+                ),
+                status: "paused",
+                reason: "set-aside",
+                queuedRecord: pending
+              });
+              await tables.outbox.delete(taskKey(ownerId, pending.mutationId));
+            }
+            if (record) {
+              await tables.tasks.put({ ...record, task: record.serverTask });
+              await tables.meta.put(withTaskRowsStamp(meta));
+            }
           }
-          for (const pending of queued) {
-            await this.db.conflicts.put({
-              ...this.toConflict(
-                pending,
-                { mutationId: pending.mutationId, status: "rejected", reason: "invalid" },
-                record?.task ?? null,
-                record?.serverTask ?? null
-              ),
-              status: "paused",
-              reason: "set-aside",
-              queuedRecord: pending
-            });
-            await this.db.outbox.delete(taskKey(ownerId, pending.mutationId));
-          }
-          if (record) await this.db.tasks.put({ ...record, task: record.serverTask });
-        }
+        )
       );
     });
   }
 
   async restoreQueuedTask(taskId: string): Promise<void> {
     await this.coordinateQueueDecision(async () => {
-      await this.db.transaction(
-        "rw",
-        this.db.tasks,
-        this.db.outbox,
-        this.db.conflicts,
-        this.db.meta,
-        async () => {
-          const ownerId = this.options.ownerId;
-          const meta = await this.meta();
-          this.assertActiveSession(meta, await this.db.meta.get(ACTIVE_REPLICA_META_KEY));
-          try {
-            this.assertWritable(meta);
-          } catch {
-            throw new PlannerQueueRecoveryError("Writable access is needed to restore changes.");
-          }
-          const queued = await this.db.outbox
-            .where("[ownerId+taskId]")
-            .equals([ownerId, taskId])
-            .count();
-          if (queued > 0)
-            throw new PlannerQueueRecoveryError(
-              "Sync this task's newer changes before restoring the saved attempt."
-            );
-          const retained = (
-            await this.db.conflicts.where("[ownerId+taskId]").equals([ownerId, taskId]).toArray()
-          )
-            .filter((item) => item.status === "paused")
-            .sort((left, right) =>
-              (left.queuedRecord?.sequenceKey ?? "").localeCompare(
-                right.queuedRecord?.sequenceKey ?? ""
-              )
-            );
-          if (
-            !retained.length ||
-            retained.some(
-              (item) =>
-                !item.queuedRecord ||
-                item.queuedRecord.ownerId !== ownerId ||
-                item.queuedRecord.taskId !== taskId ||
-                item.queuedRecord.mutationId !== item.mutationId ||
-                item.queuedRecord.mutation.mutationId !== item.mutationId
+      await this.enqueueProjection(() =>
+        this.db.transaction(
+          "rw",
+          this.db.tasks,
+          this.db.outbox,
+          this.db.conflicts,
+          this.db.meta,
+          async (transaction) => {
+            const tables = transactionTables(transaction);
+            const ownerId = this.options.ownerId;
+            const meta = await this.boundMeta(tables);
+            this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+            try {
+              this.assertWritable(meta);
+            } catch {
+              throw new PlannerQueueRecoveryError("Writable access is needed to restore changes.");
+            }
+            const queued = await tables.outbox
+              .where("[ownerId+taskId]")
+              .equals([ownerId, taskId])
+              .count();
+            if (queued > 0)
+              throw new PlannerQueueRecoveryError(
+                "Sync this task's newer changes before restoring the saved attempt."
+              );
+            const retained = (
+              await tables.conflicts.where("[ownerId+taskId]").equals([ownerId, taskId]).toArray()
             )
-          ) {
-            throw new PlannerQueueRecoveryError("The saved attempt could not be restored.");
+              .filter((item) => item.status === "paused")
+              .sort((left, right) =>
+                (left.queuedRecord?.sequenceKey ?? "").localeCompare(
+                  right.queuedRecord?.sequenceKey ?? ""
+                )
+              );
+            if (
+              !retained.length ||
+              retained.some(
+                (item) =>
+                  !item.queuedRecord ||
+                  item.queuedRecord.ownerId !== ownerId ||
+                  item.queuedRecord.taskId !== taskId ||
+                  item.queuedRecord.mutationId !== item.mutationId ||
+                  item.queuedRecord.mutation.mutationId !== item.mutationId
+              )
+            ) {
+              throw new PlannerQueueRecoveryError("The saved attempt could not be restored.");
+            }
+            const record = await tables.tasks.get(taskKey(ownerId, taskId));
+            const restored: ReplicaTaskRecord = record ?? {
+              ownerId,
+              id: taskId,
+              serverTask: null,
+              task: null
+            };
+            restored.task = restored.serverTask;
+            for (const item of retained) {
+              const pending = item.queuedRecord!;
+              syncMutationSchema.parse(pending.mutation);
+              await tables.outbox.add(pending);
+              restored.task = applyMutationToRow(
+                restored.task,
+                pending.mutation,
+                pending.createdAt,
+                taskId
+              );
+              await tables.conflicts.delete(taskKey(ownerId, item.mutationId));
+            }
+            await tables.tasks.put(restored);
+            await tables.meta.put(withTaskRowsStamp(meta));
           }
-          const record = await this.db.tasks.get(taskKey(ownerId, taskId));
-          const restored: ReplicaTaskRecord = record ?? {
-            ownerId,
-            id: taskId,
-            serverTask: null,
-            task: null
-          };
-          restored.task = restored.serverTask;
-          for (const item of retained) {
-            const pending = item.queuedRecord!;
-            syncMutationSchema.parse(pending.mutation);
-            await this.db.outbox.add(pending);
-            restored.task = applyMutation(restored.task, pending.mutation, pending.createdAt);
-            await this.db.conflicts.delete(taskKey(ownerId, item.mutationId));
-          }
-          await this.db.tasks.put(restored);
-        }
+        )
       );
     });
   }
@@ -989,7 +1526,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     if (action === "discard") {
       await this.db.conflicts.delete(taskKey(this.options.ownerId, mutationId));
       await this.refresh();
-      this.notifyPeers({ kind: "changed", requestSync: false });
+      this.notifyChanged([conflict.taskId]);
       return true;
     }
     if (conflict.mutation.kind === "create") {
@@ -999,7 +1536,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       });
       await this.db.conflicts.delete(taskKey(this.options.ownerId, mutationId));
       await this.refresh();
-      this.notifyPeers({ kind: "changed", requestSync: this.options.mode === "live" });
+      this.announceLocalChange([conflict.taskId]);
       return true;
     }
     const record = await this.db.tasks.get(taskKey(this.options.ownerId, conflict.taskId));
@@ -1045,8 +1582,24 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     }
     await this.db.conflicts.delete(taskKey(this.options.ownerId, mutationId));
     await this.refresh();
-    this.notifyPeers({ kind: "changed", requestSync: this.options.mode === "live" });
+    this.announceLocalChange([conflict.taskId]);
     return true;
+  }
+
+  /**
+   * After a local command: with a sync leader, peers only reread the rows and the leader is
+   * asked to sync; without one, every peer syncs as before LF-30.
+   */
+  protected override announceLocalChange(
+    taskIds: Iterable<string> | null,
+    taskRows?: ReplicaTaskRowsStep
+  ) {
+    if (!this.leadership) {
+      super.announceLocalChange(taskIds, taskRows);
+      return;
+    }
+    this.notifyChanged(taskIds, false, taskRows);
+    if (this.options.mode === "live") this.requestSync();
   }
 }
 

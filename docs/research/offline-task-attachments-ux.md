@@ -1,7 +1,7 @@
 # Offline task attachments UX impact
 
 Status: design gate for
-[ADR 0056](../adr/0056-offline-task-attachments.md) (Proposed)
+[ADR 0056](../adr/0056-offline-task-attachments.md)
 
 Reviewed: 2026-11-08
 

@@ -1537,7 +1537,8 @@ test("manages checklist, labels, recurrence, and reminder from task details", as
     .getByRole("button", { name: "Labels for Share outline: No labels" })
     .click();
   const childLabel = page.getByRole("checkbox", { name: "Apply Deep work" });
-  await childLabel.check();
+  // The checklist task is a replica row: the label shows once its local write commits.
+  await childLabel.click();
   await expect(childLabel).toBeChecked();
   await page.keyboard.press("Escape");
   await expect(page.locator('[data-slot="popover-content"]')).toHaveCount(0);

@@ -18,6 +18,7 @@ import {
   mergePlannerDestinationRange,
   mergePlannerRange,
   mergePlannerReplicaSnapshotTask,
+  plannerGroupsFromReplica,
   mergePlannerTaskMetadata,
   plannerListKey,
   plannerOrganizationKey,
@@ -959,5 +960,79 @@ describe("waitForPlannerReplicaCreateAcknowledgement", () => {
         online: () => true
       })
     ).resolves.toEqual(acknowledged);
+  });
+});
+
+describe("plannerGroupsFromReplica (LF-37)", () => {
+  function plannerTask(overrides: Partial<PlannerTask> & { id: string }): PlannerTask {
+    return {
+      title: overrides.id,
+      priority: "none",
+      plannedDate: "2026-07-28",
+      backlogWeekStart: null,
+      completed: false,
+      rolloverCount: 0,
+      sortKey: 1024,
+      ...overrides
+    };
+  }
+
+  function replicaOf(tasks: PlannerTask[]) {
+    const groups = new Map<string, PlannerTask[]>();
+    for (const task of tasks) {
+      const key = `${task.plannedDate}|${task.backlogWeekStart}`;
+      groups.set(key, [...(groups.get(key) ?? []), task]);
+    }
+    return {
+      tasks,
+      group: ({
+        plannedDate,
+        backlogWeekStart
+      }: {
+        plannedDate: string | null;
+        backlogWeekStart: string | null;
+      }) => groups.get(`${plannedDate}|${backlogWeekStart}`) ?? []
+    };
+  }
+
+  it("matches groupTasks and orders scheduled day tasks chronologically", () => {
+    const tasks = [
+      plannerTask({ id: "late", plannedStartMinutes: 600, sortKey: 1024 }),
+      plannerTask({ id: "unscheduled", sortKey: 2048 }),
+      plannerTask({ id: "early", plannedStartMinutes: 480, sortKey: 3072 }),
+      plannerTask({ id: "inbox", plannedDate: null, sortKey: 1024 }),
+      plannerTask({ id: "child", plannedDate: null, parentTaskId: "inbox", sortKey: 2048 }),
+      plannerTask({ id: "backlog", plannedDate: null, backlogWeekStart: "2026-07-27" })
+    ];
+    const replica = replicaOf(tasks);
+    const groups = plannerGroupsFromReplica(replica, ["2026-07-28", "2026-07-29"]);
+    expect(groups).toEqual(groupTasks(tasks, ["2026-07-28", "2026-07-29"]));
+    expect(groups["2026-07-28"]!.map(({ id }) => id)).toEqual(["early", "unscheduled", "late"]);
+    expect(groups[BRAINDUMP_GROUP]!.map(({ id }) => id)).toEqual(["inbox"]);
+  });
+
+  it("returns the same group arrays while the replica's groups are unchanged", () => {
+    const today = [plannerTask({ id: "a" })];
+    const tomorrow = [plannerTask({ id: "b", plannedDate: "2026-07-29" })];
+    const first = plannerGroupsFromReplica(replicaOf([...today, ...tomorrow]), [
+      "2026-07-28",
+      "2026-07-29"
+    ]);
+    const changedToday = [plannerTask({ id: "a", title: "Renamed" })];
+    const replica = {
+      tasks: [...changedToday, ...tomorrow],
+      group: ({ plannedDate }: { plannedDate: string | null }) =>
+        plannedDate === "2026-07-28" ? changedToday : plannedDate === "2026-07-29" ? tomorrow : []
+    };
+    const original = {
+      tasks: [...today, ...tomorrow],
+      group: ({ plannedDate }: { plannedDate: string | null }) =>
+        plannedDate === "2026-07-28" ? today : plannedDate === "2026-07-29" ? tomorrow : []
+    };
+    const before = plannerGroupsFromReplica(original, ["2026-07-28", "2026-07-29"]);
+    const after = plannerGroupsFromReplica(replica, ["2026-07-28", "2026-07-29"]);
+    expect(after["2026-07-29"]).toBe(before["2026-07-29"]);
+    expect(after["2026-07-28"]).not.toBe(before["2026-07-28"]);
+    expect(first["2026-07-28"]!.map(({ id }) => id)).toEqual(["a"]);
   });
 });

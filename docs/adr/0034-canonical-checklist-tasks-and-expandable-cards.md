@@ -167,13 +167,13 @@ or relationship payloads.
 - Recurrence remains one task at a time and never implicitly repeats checklist
   children.
 
-## 2026-11-08 proposed amendment: offline checklist, split, and grouping
+## 2026-11-08 amendment: offline checklist, split, and grouping
 
-- Status: Proposed. It is not accepted. Until the owner accepts it, the
-  sentence above that keeps checklist relationship mutation online-only stays
-  in force.
+- Status: Accepted on 2026-11-28. It replaces the sentence above that keeps
+  checklist relationship mutation online-only, except for legacy promotion
+  and conversion, which stay online.
 - Backlog items: LF-16 and LF-17. Framework:
-  [ADR 0055](./0055-multi-entity-offline-replica-and-outbox.md) (Proposed).
+  [ADR 0055](./0055-multi-entity-offline-replica-and-outbox.md).
 - UX brief:
   [Offline checklist operations](../research/offline-checklist-operations-ux.md).
 
@@ -254,15 +254,18 @@ advertised, its command keeps today's online path and offline state. Turning it
 off leaves queued work unsettled until it returns. No new column is needed. The
 rollback barrier for linked children described above is unchanged.
 
-### Decision for acceptance
+### Accepted decision
 
-- **C1 Group as checklist.** Recommended: offline as one all-or-nothing
-  semantic mutation, matching the other bulk actions that already work offline.
-  Alternative: keep it online, because it checks preconditions across up to 100
+The owner accepted every recommended option on 2026-11-28. Each alternative
+below is recorded as rejected.
+
+- **C1 Group as checklist.** Accepted: offline as one all-or-nothing semantic
+  mutation, matching the other bulk actions that already work offline. Rejected
+  alternative: keep it online, because it checks preconditions across up to 100
   tasks and is infrequent.
-- **C2 Split duration.** Recommended: offline as one two-task semantic
-  mutation. Alternative: keep it online.
-- **C3 Checklist relationship commands.** Recommended: add, reorder, remove,
-  and restore offline through `checklists.apply_v3`; legacy promotion and
-  conversion stay online. Alternative: keep all relationship commands online
-  and only guarantee that children are replica rows.
+- **C2 Split duration.** Accepted: offline as one two-task semantic mutation.
+  Rejected alternative: keep it online.
+- **C3 Checklist relationship commands.** Accepted: add, reorder, remove, and
+  restore offline through `checklists.apply_v3`; legacy promotion and conversion
+  stay online. Rejected alternative: keep all relationship commands online and
+  only guarantee that children are replica rows.
