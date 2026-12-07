@@ -995,14 +995,6 @@ export function evaluateEnvironmentInventory({
     }
     const descriptor = descriptors.get(name);
     const targets = Array.isArray(entry.target) ? entry.target : [];
-    // A retired Preview-only flag may remain configured while the old resource is detached.
-    if (
-      name === "UREDAN_PREVIEW_DATABASE_ISOLATED" &&
-      targets.length === 1 &&
-      targets[0] === "preview"
-    ) {
-      continue;
-    }
     const value = typeof entry.value === "string" ? entry.value : null;
     const available = value !== null && value.length > 0 && entry.type !== "sensitive";
     if (available && descriptor?.secret === true) secretValues.push(value);

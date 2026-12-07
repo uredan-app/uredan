@@ -248,17 +248,6 @@ describe("deployment target scoping", () => {
     expect(report.violations).toEqual([]);
   });
 
-  it("tolerates the retired isolation flag only on a legacy Preview entry", () => {
-    const inventory = compliantApp();
-    inventory.preview.UREDAN_PREVIEW_DATABASE_ISOLATED = "true";
-    expect(evaluateApp(inventory).violations).toEqual([]);
-
-    inventory.production.UREDAN_PREVIEW_DATABASE_ISOLATED = "true";
-    expect(evaluateApp(inventory).violations).toEqual([
-      "UREDAN_PREVIEW_DATABASE_ISOLATED is configured on uredan-app but is not part of the hosted environment contract."
-    ]);
-  });
-
   it("reports missing production database variables", () => {
     const inventory = compliantApp();
     delete inventory.production.DATABASE_URL;
