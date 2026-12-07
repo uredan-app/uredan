@@ -75,4 +75,4 @@ Affected capability IDs:
 
 ## Rollout
 
-<!-- Preview URLs, migration ordering, flags, risks, and rollback/forward-fix. -->
+<!-- Migration ordering, flags, risks, and rollback or forward-fix. -->

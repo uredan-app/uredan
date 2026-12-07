@@ -56,7 +56,7 @@ function compliantApp() {
       DATABASE_URL: "postgresql://app:preview@development.neon.tech/uredan",
       DATABASE_URL_UNPOOLED: "postgresql://app:preview@development-direct.neon.tech/uredan",
       NEON_AUTH_BASE_URL: "https://development.neonauth.example",
-      UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID: "frosty-sunset-76415945",
+      UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID: "synthetic-project-00000000",
       UREDAN_ACCOUNT_DELETION_NEON_API_KEY: "nonproduction-project-scoped-deletion-key-0000",
 
       NEON_AUTH_COOKIE_SECRET: "preview-cookie-secret-00000000000000",
@@ -66,8 +66,7 @@ function compliantApp() {
       UREDAN_REMINDER_DELIVERY_SCHEDULED: "false",
       UREDAN_REMINDER_DELIVERY_MANUAL: "true",
       WEB_PUSH_VAPID_PUBLIC_KEY: previewPush.publicKey,
-      WEB_PUSH_VAPID_PRIVATE_KEY: previewPush.privateKey,
-      UREDAN_PREVIEW_DATABASE_ISOLATED: "true"
+      WEB_PUSH_VAPID_PRIVATE_KEY: previewPush.privateKey
     }
   };
 }
@@ -242,25 +241,11 @@ describe("secret isolation", () => {
 });
 
 describe("deployment target scoping", () => {
-  it("keeps the Preview isolation flag out of every other target", () => {
-    const inventory = compliantApp();
-    delete inventory.preview.UREDAN_PREVIEW_DATABASE_ISOLATED;
-    inventory.shared.UREDAN_PREVIEW_DATABASE_ISOLATED = "true";
+  it("accepts production without a configured Preview environment", () => {
+    const { shared, production } = compliantApp();
+    const report = evaluateApp({ production: { ...shared, ...production } });
 
-    expect(evaluateApp(inventory).violations).toEqual([
-      "UREDAN_PREVIEW_DATABASE_ISOLATED is a Preview-only isolation flag and must be attached to Preview alone."
-    ]);
-  });
-
-  it("requires Preview database variables when branch isolation is off", () => {
-    const inventory = compliantApp();
-    inventory.preview.UREDAN_PREVIEW_DATABASE_ISOLATED = "false";
-    delete inventory.preview.DATABASE_URL_UNPOOLED;
-
-    expect(evaluateApp(inventory).violations).toEqual([
-      "UREDAN_PREVIEW_DATABASE_ISOLATED must be true in preview; the app build refuses Preview migrations without a verified Neon branch.",
-      "DATABASE_URL_UNPOOLED is required in preview unless UREDAN_PREVIEW_DATABASE_ISOLATED enables Neon branch-per-preview provisioning."
-    ]);
+    expect(report.violations).toEqual([]);
   });
 
   it("reports missing production database variables", () => {
@@ -388,17 +373,18 @@ describe("URL and mode formats", () => {
     ]);
   });
 
-  it("requires the full WorkOS set once MCP is enabled outside production", () => {
+  it("requires the full WorkOS set once MCP is enabled in production", () => {
     const inventory = compliantApp();
-    inventory.preview.UREDAN_MCP_ENABLED = "true";
+    inventory.production.UREDAN_MCP_ENABLED = "true";
+    inventory.production.UREDAN_MCP_ROLLOUT_OWNER_IDS = "7ba1c3bf-4ef5-4398-9d7f-5176cbce3fb6";
 
     expect(evaluateApp(inventory).violations).toEqual([
-      "UREDAN_MCP_AUTH_MODE is required in preview while UREDAN_MCP_ENABLED is true.",
-      "UREDAN_MCP_RESOURCE_URL is required in preview while UREDAN_MCP_ENABLED is true.",
-      "WORKOS_API_KEY is required in preview while UREDAN_MCP_ENABLED is true.",
-      "WORKOS_AUTHKIT_DOMAIN is required in preview while UREDAN_MCP_ENABLED is true.",
-      "WORKOS_MCP_INTROSPECTION_CLIENT_ID is required in preview while UREDAN_MCP_ENABLED is true.",
-      "WORKOS_MCP_INTROSPECTION_CLIENT_SECRET is required in preview while UREDAN_MCP_ENABLED is true."
+      "UREDAN_MCP_AUTH_MODE is required in production while UREDAN_MCP_ENABLED is true.",
+      "UREDAN_MCP_RESOURCE_URL is required in production while UREDAN_MCP_ENABLED is true.",
+      "WORKOS_API_KEY is required in production while UREDAN_MCP_ENABLED is true.",
+      "WORKOS_AUTHKIT_DOMAIN is required in production while UREDAN_MCP_ENABLED is true.",
+      "WORKOS_MCP_INTROSPECTION_CLIENT_ID is required in production while UREDAN_MCP_ENABLED is true.",
+      "WORKOS_MCP_INTROSPECTION_CLIENT_SECRET is required in production while UREDAN_MCP_ENABLED is true."
     ]);
   });
 
@@ -436,9 +422,9 @@ describe("URL and mode formats", () => {
     ]);
   });
 
-  it("requires a protected Gmail owner cohort in every hosted environment", () => {
+  it("requires a protected Gmail owner cohort in production", () => {
     const inventory = compliantApp();
-    Object.assign(inventory.preview, {
+    Object.assign(inventory.production, {
       UREDAN_GMAIL_PLATFORM_ENABLED: "true",
       UREDAN_GMAIL_ENABLED: "true",
       UREDAN_GMAIL_MODE: "live",
@@ -456,13 +442,13 @@ describe("URL and mode formats", () => {
     });
 
     expect(evaluateApp(inventory).violations).toEqual([
-      "Gmail account administration in preview requires UREDAN_GMAIL_ROLLOUT_OWNER_IDS while the provider remains in protected verification."
+      "Gmail account administration in production requires UREDAN_GMAIL_ROLLOUT_OWNER_IDS while the provider remains in protected verification."
     ]);
   });
 
   it("requires the exact Apps Script audience when Gmail capture is enabled", () => {
     const inventory = compliantApp();
-    Object.assign(inventory.preview, {
+    Object.assign(inventory.production, {
       UREDAN_GMAIL_PLATFORM_ENABLED: "true",
       UREDAN_GMAIL_ENABLED: "true",
       UREDAN_GMAIL_CAPTURE_ENABLED: "true",
@@ -481,7 +467,7 @@ describe("URL and mode formats", () => {
     });
 
     expect(evaluateApp(inventory).violations).toEqual([
-      "GOOGLE_GMAIL_ADDON_OAUTH_CLIENT_ID is required in preview while UREDAN_GMAIL_CAPTURE_ENABLED is true."
+      "GOOGLE_GMAIL_ADDON_OAUTH_CLIENT_ID is required in production while UREDAN_GMAIL_CAPTURE_ENABLED is true."
     ]);
   });
 
@@ -527,16 +513,6 @@ describe("URL and mode formats", () => {
 });
 
 describe("reminder delivery combinations", () => {
-  it("rejects two enabled delivery modes", () => {
-    const inventory = compliantApp();
-    inventory.preview.UREDAN_REMINDER_DELIVERY_SCHEDULED = "true";
-
-    expect(evaluateApp(inventory).violations).toEqual([
-      "Exactly one of UREDAN_REMINDER_DELIVERY_SCHEDULED and UREDAN_REMINDER_DELIVERY_MANUAL must be enabled in preview.",
-      "UREDAN_REMINDER_DELIVERY_SCHEDULED must stay disabled in preview because Vercel invokes Cron Jobs only for Production."
-    ]);
-  });
-
   it("keeps the manual smoke mode out of production", () => {
     const inventory = compliantApp();
     inventory.production.UREDAN_REMINDER_DELIVERY_MANUAL = "true";

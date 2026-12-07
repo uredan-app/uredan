@@ -75,11 +75,12 @@ rolls incomplete historical tasks to today in one idempotent transaction.
 Neon Managed Auth is wrapped by `@uredan/auth` so its beta API does not leak
 across the application. Google is the only enabled provider.
 
-Production and nonproduction use separate Neon projects:
+Production uses Neon. Local development uses mock auth by default and may
+use independent synthetic resources when a live integration is required:
 
 ```text
 Vercel Production --> production Neon + production Google OAuth
-Vercel Preview/Dev --> development Neon + disposable preview branches
+Local development --> mock auth or isolated synthetic database and Auth
 ```
 
 Every repository method includes an owner predicate, and PostgreSQL owner
@@ -146,8 +147,7 @@ owns its managed schema. Product migrations must not edit managed Auth tables.
 
 Drizzle migrations are additive and compatible with both the currently
 deployed and next application version. CI rebuilds a disposable PostgreSQL
-database from the entire migration chain. Preview deployments use disposable
-development-project branches. After successful `main` CI, one serialized
+database from the entire migration chain. After successful `main` CI, one serialized
 release verifies immutable migration hashes, takes a PostgreSQL advisory lock,
 and applies the expand-only production chain before any compatible deployment
 is promoted.
@@ -155,8 +155,8 @@ is promoted.
 ## Delivery
 
 GitHub Actions runs source validation with mock auth/billing and disposable
-PostgreSQL. Vercel Git integration creates separate previews for `apps/app` and
-`apps/web`. `main` is the production branch. The release workflow verifies an
+PostgreSQL and builds affected products. Vercel builds `apps/app` and
+`apps/web` from `main` as staged Production deployments. The release workflow verifies an
 unbroken chain of merged pull requests from its exact SHA to the prior
 successful GitHub Deployment, with one immutable bootstrap SHA, so accidental
 direct-push gaps cannot mutate production. The serialized workflow owns
@@ -169,9 +169,8 @@ who can change repository Actions; that stronger boundary requires GitHub Pro
 or an external protected release controller.
 
 Only `apps/app` receives Neon, Stripe, WorkOS, and cron secrets. Vercel
-Production uses production resources; Development and Preview use isolated
-nonproduction resources. Live Stripe and production WorkOS credentials are
-production-only.
+Production credentials and resources are scoped to Production. Local
+development and CI use synthetic resources or mocks.
 
 ## Observability
 

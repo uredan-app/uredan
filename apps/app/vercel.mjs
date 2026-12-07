@@ -31,6 +31,7 @@ export function appVercelConfig(environment) {
     regions: ["iad1"],
     git: {
       deploymentEnabled: {
+        "**": false,
         main: true
       }
     },
