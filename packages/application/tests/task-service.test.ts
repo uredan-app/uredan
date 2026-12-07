@@ -190,6 +190,9 @@ function createPorts(overrides: Partial<TaskApplicationPorts> = {}): TaskApplica
       }),
       restore: vi.fn().mockResolvedValue(list),
       reorder: vi.fn().mockResolvedValue([list]),
+      createWithId: vi.fn().mockResolvedValue(list),
+      updateFields: vi.fn().mockResolvedValue(list),
+      move: vi.fn().mockResolvedValue(list),
       remove: vi.fn().mockResolvedValue({
         listId,
         removed: true,
@@ -1073,6 +1076,114 @@ describe("task application service", () => {
       restoreMutationId,
       sortKey: 4096
     });
+  });
+
+  it("routes the ADR 0055 List writes through one idempotent capability each", async () => {
+    const ports = createPorts();
+    const application = createTaskApplication(ports);
+    const principal = createMcpPrincipal(ownerId, ["tasks:write"], "test-client");
+    const siblingId = "66666666-6666-4666-8666-666666666666";
+
+    await expect(
+      application.createListV5(principal, { mutationId, listId, name: "  Launch  " })
+    ).resolves.toEqual({ list });
+    expect(ports.lists.createWithId).toHaveBeenCalledWith(ownerId, {
+      listId,
+      name: "Launch",
+      icon: null,
+      colorToken: null,
+      parentListId: null
+    });
+
+    await application.updateListV5(principal, {
+      mutationId: "77777777-7777-4777-8777-777777777771",
+      listId,
+      values: { name: "Launch plan", icon: null },
+      expected: { name: "Launch" }
+    });
+    expect(ports.lists.updateFields).toHaveBeenCalledWith(ownerId, {
+      listId,
+      values: { name: "Launch plan", icon: null },
+      expected: { name: "Launch" }
+    });
+
+    await application.moveList(principal, {
+      mutationId: "77777777-7777-4777-8777-777777777772",
+      listId,
+      parentListId: null,
+      afterId: siblingId,
+      beforeId: null
+    });
+    expect(ports.lists.move).toHaveBeenCalledWith(ownerId, {
+      listId,
+      parentListId: null,
+      afterId: siblingId,
+      beforeId: null
+    });
+    expect(
+      vi.mocked(ports.idempotency.execute).mock.calls.map(([input]) => input.operation)
+    ).toEqual(["lists.create_v5", "lists.update_v5", "lists.move"]);
+
+    // A missing List is NOT_FOUND, whether it never existed or belongs to someone else.
+    ports.lists.updateFields = vi.fn().mockResolvedValue(null);
+    ports.lists.move = vi.fn().mockResolvedValue(null);
+    await expect(
+      application.updateListV5(principal, {
+        mutationId: "77777777-7777-4777-8777-777777777773",
+        listId,
+        values: { name: "Gone" }
+      })
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      application.moveList(principal, {
+        mutationId: "77777777-7777-4777-8777-777777777774",
+        listId,
+        parentListId: null,
+        afterId: null,
+        beforeId: null
+      })
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("rejects List v5 input that cannot describe one change", async () => {
+    const ports = createPorts();
+    const application = createTaskApplication(ports);
+    const principal = createBrowserPrincipal(ownerId);
+    const invalid = [
+      application.updateListV5(principal, { mutationId, listId, values: {} }),
+      application.updateListV5(principal, {
+        mutationId,
+        listId,
+        values: { name: "Launch" },
+        expected: { icon: "plane" }
+      }),
+      application.moveList(principal, {
+        mutationId,
+        listId,
+        parentListId: listId,
+        afterId: null,
+        beforeId: null
+      }),
+      application.moveList(principal, {
+        mutationId,
+        listId,
+        parentListId: null,
+        afterId: listId,
+        beforeId: null
+      }),
+      application.createListV5(principal, {
+        mutationId,
+        listId,
+        name: "Launch",
+        parentListId: listId
+      })
+    ];
+    for (const attempt of invalid) {
+      await expect(attempt).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    }
+    expect(ports.lists.updateFields).not.toHaveBeenCalled();
+    expect(ports.lists.move).not.toHaveBeenCalled();
+    expect(ports.lists.createWithId).not.toHaveBeenCalled();
   });
 
   it("keeps legacy List schemas stable while v3 owns icon color metadata", async () => {

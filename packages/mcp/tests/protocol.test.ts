@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   ApplicationError,
+  catalogConflictError,
   taskCapabilityRegistry,
   createMcpPrincipal,
   createTaskApplication,
@@ -84,6 +85,9 @@ const applicationMethodByCapability = {
   "lists.reorder_v3": "reorderListsV3",
   "lists.reorder_v4": "reorderListsV4",
   "lists.remove": "removeList",
+  "lists.create_v5": "createListV5",
+  "lists.update_v5": "updateListV5",
+  "lists.move": "moveList",
   "recurrence.get": "getRecurrence",
   "recurrence.create": "createRecurrence",
   "recurrence.apply": "applyRecurrence",
@@ -306,6 +310,9 @@ function createPorts(): TaskApplicationPorts {
       }),
       restore: vi.fn().mockResolvedValue(listV4),
       reorder: vi.fn().mockResolvedValue([listV4]),
+      createWithId: vi.fn().mockResolvedValue(listV4),
+      updateFields: vi.fn().mockResolvedValue(listV4),
+      move: vi.fn().mockResolvedValue(listV4),
       remove: vi.fn().mockResolvedValue({
         listId,
         removed: true,
@@ -822,6 +829,37 @@ describe("MCP protocol transport", () => {
       error: {
         code: "CONFLICT",
         message: "The requested item changed while the request was being applied."
+      }
+    });
+  });
+
+  it("names a List v5 conflict's reason and fields without echoing values", async () => {
+    const application = {
+      ...createTaskApplication(createPorts()),
+      updateListV5: vi.fn().mockRejectedValue(
+        catalogConflictError(
+          { reason: "changed-field", fields: ["name"] },
+          "Secret List name changed elsewhere"
+        )
+      )
+    } as TaskApplication;
+
+    const result = await invokeTaskCapability(
+      "lists.update_v5",
+      application,
+      createMcpPrincipal(ownerId, ["tasks:write"], "test-client"),
+      { mutationId, listId, values: { name: "Secret new name" }, expected: { name: "Old" } }
+    );
+
+    expect(result.isError).toBe(true);
+    const [content] = result.content;
+    if (content?.type !== "text") throw new Error("Expected an MCP text fallback.");
+    expect(content.text).not.toContain("Secret");
+    expect(JSON.parse(content.text)).toEqual({
+      error: {
+        code: "CONFLICT",
+        message: "The requested item changed while the request was being applied.",
+        conflict: { reason: "changed-field", fields: ["name"] }
       }
     });
   });

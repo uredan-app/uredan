@@ -1159,6 +1159,108 @@ export const removeTaskListOutputSchema = z
   })
   .strict();
 
+/**
+ * The List fields a v5 field-level update may change (ADR 0055, "Field updates"). Changing a
+ * List's parent is a move, so `parentListId` is not one of them.
+ */
+const taskListFieldsV5Schema = z
+  .object({
+    name: taskListNameSchema.optional(),
+    icon: taskListIconSchema.nullable().optional(),
+    colorToken: taskListColorTokenSchema.nullable().optional()
+  })
+  .strict();
+
+/**
+ * `lists.create_v5` (ADR 0055): the caller generates the List ID, so an offline create keeps its
+ * identity. Unlike v1 to v4 an explicit ID needs no removal proof; an ID that already exists is
+ * a conflict. The List goes to the end of its parent's children.
+ */
+export const createTaskListV5InputSchema = z
+  .object({
+    mutationId: mutationIdSchema,
+    listId: taskListIdSchema,
+    name: taskListNameSchema,
+    icon: taskListIconSchema.nullable().optional().default(null),
+    colorToken: taskListColorTokenSchema.nullable().optional().default(null),
+    parentListId: taskListIdSchema.nullable().optional().default(null)
+  })
+  .strict()
+  .refine(({ listId, parentListId }) => parentListId !== listId, {
+    message: "A List cannot be its own parent.",
+    path: ["parentListId"]
+  });
+export const createTaskListV5OutputSchema = taskListV4ResultSchema;
+
+/**
+ * `lists.update_v5` (ADR 0055): field-level compare-and-set. Every field in `expected` must also
+ * be in `values`. A field that already holds its attempted value is left alone; one that holds
+ * neither the expected nor the attempted value is a conflict naming that field. A field without
+ * an expected value is written as given.
+ */
+export const updateTaskListV5InputSchema = z
+  .object({
+    mutationId: mutationIdSchema,
+    listId: taskListIdSchema,
+    values: taskListFieldsV5Schema,
+    expected: taskListFieldsV5Schema.optional()
+  })
+  .strict()
+  .superRefine(({ values, expected }, context) => {
+    if (Object.keys(values).length === 0) {
+      context.addIssue({
+        code: "custom",
+        message: "A List update changes at least one field.",
+        path: ["values"]
+      });
+    }
+    for (const field of Object.keys(expected ?? {})) {
+      if (!(field in values)) {
+        context.addIssue({
+          code: "custom",
+          message: "An expected value needs an attempted value for the same field.",
+          path: ["expected", field]
+        });
+      }
+    }
+  });
+export const updateTaskListV5OutputSchema = taskListV4ResultSchema;
+
+/**
+ * `lists.move` (ADR 0055): one List among its siblings, and under another parent when
+ * `parentListId` changes. `afterId` is the sibling it follows and `beforeId` the sibling it
+ * precedes, each null at an edge. A missing anchor falls back to the other anchor, then to the
+ * named edge, then to the end. The latest accepted move wins.
+ */
+export const moveTaskListInputSchema = z
+  .object({
+    mutationId: mutationIdSchema,
+    listId: taskListIdSchema,
+    parentListId: taskListIdSchema.nullable(),
+    afterId: taskListIdSchema.nullable(),
+    beforeId: taskListIdSchema.nullable()
+  })
+  .strict()
+  .superRefine(({ listId, parentListId, afterId, beforeId }, context) => {
+    for (const [field, value] of Object.entries({ parentListId, afterId, beforeId })) {
+      if (value === listId) {
+        context.addIssue({
+          code: "custom",
+          message: "A List cannot be its own parent or anchor.",
+          path: [field]
+        });
+      }
+    }
+    if (afterId !== null && afterId === beforeId) {
+      context.addIssue({
+        code: "custom",
+        message: "A List cannot follow and precede the same sibling.",
+        path: ["beforeId"]
+      });
+    }
+  });
+export const moveTaskListOutputSchema = taskListV4ResultSchema;
+
 export const capabilitySchemasById = {
   "tasks.list_v2": {
     input: listTasksInputSchema,
@@ -1403,6 +1505,18 @@ export const capabilitySchemasById = {
   "lists.remove": {
     input: removeTaskListInputSchema,
     output: removeTaskListOutputSchema
+  },
+  "lists.create_v5": {
+    input: createTaskListV5InputSchema,
+    output: createTaskListV5OutputSchema
+  },
+  "lists.update_v5": {
+    input: updateTaskListV5InputSchema,
+    output: updateTaskListV5OutputSchema
+  },
+  "lists.move": {
+    input: moveTaskListInputSchema,
+    output: moveTaskListOutputSchema
   }
 } as const satisfies Record<string, { input: z.ZodType; output: z.ZodType }>;
 
@@ -1462,7 +1576,10 @@ export type TaskMutationCapabilityId =
   | "lists.reorder_v2"
   | "lists.reorder_v3"
   | "lists.reorder_v4"
-  | "lists.remove";
+  | "lists.remove"
+  | "lists.create_v5"
+  | "lists.update_v5"
+  | "lists.move";
 export type Task = z.output<typeof taskSchema>;
 export type TaskQueryTask = z.output<typeof queryTasksOutputSchema>["tasks"][number];
 export type TaskQueryLabel = z.output<typeof taskQueryLabelSchema>;

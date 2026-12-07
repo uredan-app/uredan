@@ -651,6 +651,7 @@ export {
   type TaskUpdateInput
 } from "./schemas";
 export * from "./tasks/schemas";
+export * from "./tasks/catalog-conflicts";
 export {
   taskSchema as personalTaskSchema,
   taskPlacementSchema as personalTaskPlacementSchema,

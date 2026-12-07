@@ -1204,6 +1204,66 @@
       "exemption": null
     },
     {
+      "id": "lists.create_v5",
+      "description": "Create a List with a caller-generated ID, optional icon, bounded icon color, and parent List, at the end of its parent's children.",
+      "application": "lists.create_v5",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "lists.create_v5.input.v1",
+      "outputSchema": "lists.create_v5.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/sync/route.ts",
+        "operation": "POST:list-create"
+      },
+      "mcp": {
+        "tool": "lists_create_v5",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "lists.update_v5",
+      "description": "Update a List name, optional icon, or bounded icon color with optional field-level expected values.",
+      "application": "lists.update_v5",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "lists.update_v5.input.v1",
+      "outputSchema": "lists.update_v5.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/sync/route.ts",
+        "operation": "POST:list-update"
+      },
+      "mcp": {
+        "tool": "lists_update_v5",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "lists.move",
+      "description": "Move one List between sibling anchors, optionally under another parent List, renumbering siblings only when no midpoint fits.",
+      "application": "lists.move",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "lists.move.input.v1",
+      "outputSchema": "lists.move.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/sync/route.ts",
+        "operation": "POST:list-move"
+      },
+      "mcp": {
+        "tool": "lists_move",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "recurrence.get",
       "description": "Read the recurring series associated with a series or task.",
       "application": "recurrence.get",

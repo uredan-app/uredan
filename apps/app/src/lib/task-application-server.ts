@@ -1,5 +1,6 @@
 import {
   ApplicationError,
+  catalogConflictError,
   createBrowserPrincipal,
   createTaskApplication,
   taskListColorTokenSchema,
@@ -20,8 +21,11 @@ import {
   createTaskAttachmentCleanupRepository,
   createProfileRepository,
   TaskConflictError,
+  TaskListAlreadyExistsError,
   TaskListConflictError,
+  TaskListFieldConflictError,
   TaskListNotFoundError,
+  TaskListParentError,
   TaskNotFoundError,
   type ExternalWorkTaskOrigin,
   type IntegrationSourceTaskOrigin,
@@ -366,6 +370,38 @@ function readPlannerListCursor(
   }
 }
 
+/**
+ * Reports a List repository conflict from an ADR 0055 catalog write as a typed catalog
+ * conflict, so MCP clients and the sync adapter learn which fields or references conflicted.
+ * Any other error, including a missing List, passes through unchanged.
+ */
+async function withCatalogConflicts<Result>(write: () => Promise<Result>): Promise<Result> {
+  try {
+    return await write();
+  } catch (error) {
+    if (error instanceof TaskListAlreadyExistsError) {
+      throw catalogConflictError({ reason: "already-exists" }, error.message);
+    }
+    if (error instanceof TaskListFieldConflictError) {
+      throw catalogConflictError(
+        { reason: "changed-field", fields: [...error.fields] },
+        error.message
+      );
+    }
+    if (error instanceof TaskListParentError) {
+      throw catalogConflictError(
+        error.reason === "missing"
+          ? { reason: "reference-missing", fields: ["parentListId"] }
+          : error.reason === "archived"
+            ? { reason: "reference-archived", fields: ["parentListId"] }
+            : { reason: "invalid-hierarchy" },
+        error.message
+      );
+    }
+    throw error;
+  }
+}
+
 function mutationResources(result: unknown): MutationReceiptResult["resources"] {
   if (typeof result !== "object" || result === null) {
     throw new TaskConflictError("The mutation completed without an authoritative result.");
@@ -684,7 +720,10 @@ export function createBrowserTaskApplication(
       operation === "lists.archive_v3" ||
       operation === "lists.restore" ||
       operation === "lists.restore_v2" ||
-      operation === "lists.restore_v3"
+      operation === "lists.restore_v3" ||
+      operation === "lists.create_v5" ||
+      operation === "lists.update_v5" ||
+      operation === "lists.move"
     ) {
       const resource = requireReceiptResource(receipt);
       return { list: await requireList(resource.id) };
@@ -1409,6 +1448,43 @@ export function createBrowserTaskApplication(
             { expectedVersions: input.expectedVersions }
           )
         ).map(cacheList);
+      },
+      async createWithId(ownerId, input) {
+        assertOwner(ownerId);
+        return cacheList(
+          await withCatalogConflicts(() =>
+            activeRepositories.taskListRepository.createWithId(ownerId, {
+              id: input.listId,
+              name: input.name,
+              icon: input.icon,
+              colorToken: input.colorToken,
+              parentListId: input.parentListId
+            })
+          )
+        );
+      },
+      async updateFields(ownerId, input) {
+        assertOwner(ownerId);
+        return cacheList(
+          await withCatalogConflicts(() =>
+            activeRepositories.taskListRepository.updateFields(ownerId, input.listId, {
+              values: input.values,
+              ...(input.expected ? { expected: input.expected } : {})
+            })
+          )
+        );
+      },
+      async move(ownerId, input) {
+        assertOwner(ownerId);
+        return cacheList(
+          await withCatalogConflicts(() =>
+            activeRepositories.taskListRepository.move(ownerId, input.listId, {
+              parentListId: input.parentListId,
+              afterId: input.afterId,
+              beforeId: input.beforeId
+            })
+          )
+        );
       },
       async remove(ownerId, input) {
         assertOwner(ownerId);
