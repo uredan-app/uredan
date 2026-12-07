@@ -1391,30 +1391,50 @@ export function TasksClient({
   const serverOnlyTaskChangesDisabled =
     destructiveChangesDisabled || (mode === "live" && !offlineQuickAdd.online);
 
+  const {
+    initialized: replicaInitialized,
+    pendingTaskIds: replicaPendingTaskIds,
+    tasks: replicaTasks
+  } = localReplicaSnapshot;
+
   useEffect(() => {
-    if (mode !== "live" || !localReplicaSnapshot.initialized) return;
-    const localTasks = localReplicaSnapshot.tasks;
+    if (mode !== "live" || !replicaInitialized) return;
+    localTaskChangesRef.current = {
+      tasks: replicaTasks,
+      pendingTaskIds: replicaPendingTaskIds
+    };
+  }, [mode, replicaInitialized, replicaPendingTaskIds, replicaTasks]);
+
+  useEffect(() => {
+    if (mode !== "live" || !replicaInitialized) return;
+    // Sync status can change without changing the task projection. Reapplying identical
+    // replica rows would replace a fresher server page with older task data.
     const activeBraindump = sortBraindumpProjection(
-      localTasks.filter((task) => !task.completed && isBraindumpProjection(task))
+      replicaTasks.filter((task) => !task.completed && isBraindumpProjection(task))
     );
     const completedBraindump = sortBraindumpProjection(
-      localTasks.filter((task) => task.completed && isBraindumpProjection(task))
+      replicaTasks.filter((task) => task.completed && isBraindumpProjection(task))
     );
     setBraindumpTasks(activeBraindump);
     setCompletedBraindumpTasks(completedBraindump);
     setBraindumpLoading(false);
-    localTaskChangesRef.current = {
-      tasks: localTasks,
-      pendingTaskIds: localReplicaSnapshot.pendingTaskIds
-    };
     if (selectedView === "trash" || selectedView === "files") return;
-    const localView = filterMockTasks(localTasks, selectedView, query, today, filters);
+    const localView = filterMockTasks(replicaTasks, selectedView, query, today, filters);
     const sameQuery = replicaTaskQueryRef.current === taskQueryIdentity;
     replicaTaskQueryRef.current = taskQueryIdentity;
     setTasks((current) => (sameQuery ? applyLocalTaskProjection(current, localView) : localView));
     setTotal(localView.length);
     setLoading(false);
-  }, [filters, localReplicaSnapshot, mode, query, selectedView, taskQueryIdentity, today]);
+  }, [
+    filters,
+    mode,
+    query,
+    replicaInitialized,
+    replicaTasks,
+    selectedView,
+    taskQueryIdentity,
+    today
+  ]);
 
   // The tab replica registry closes the shared replica once no surface of this tab uses it.
 

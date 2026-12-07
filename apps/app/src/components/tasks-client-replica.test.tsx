@@ -262,7 +262,7 @@ describe("Task Library server pages with a live replica outbox", () => {
 
   it("does not resurrect a completed task when a stale page resolves before sync", async () => {
     // Start the background page first so its response describes the pre-mutation world.
-    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    await act(async () => window.dispatchEvent(new Event("uredan:task-system-changed")));
     const stalePage = await pages.nextRequest();
     const complete = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Complete First"
@@ -298,12 +298,25 @@ describe("Task Library server pages with a live replica outbox", () => {
           cursor: "2"
         })
       );
-      await vi.waitFor(() => expect(injected.replicas[0]!.getSnapshot().pendingCount).toBe(0));
+      await vi.waitFor(() =>
+        expect(injected.replicas[0]!.getSnapshot()).toMatchObject({
+          pendingCount: 0,
+          phase: "idle"
+        })
+      );
     });
-    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    await act(async () => window.dispatchEvent(new Event("uredan:task-system-changed")));
     const freshPage = await pages.nextRequest();
     await settlePage(freshPage, [{ ...second, title: "Server renamed survivor", version: 5 }]);
     expect(visibleIds()).toEqual([second.id]);
+
+    // Both status transitions publish the same replica tasks as before this server page.
+    await act(async () => {
+      const refresh = injected.replicas[0]!.sync();
+      const noChanges = await sync.nextRequest();
+      noChanges.respond(response({ cursor: "2" }));
+      await refresh;
+    });
     expect(container.textContent).toContain("Server renamed survivor");
   });
 
