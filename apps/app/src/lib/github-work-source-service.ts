@@ -375,7 +375,8 @@ export function createGithubWorkSourceService(
     reconnectConnectionId: string | null,
     identity: GithubIdentity,
     grant: GithubUserGrant,
-    config: WorkSourceConfig
+    config: WorkSourceConfig,
+    options: { preserveRefreshState?: boolean } = {}
   ): Promise<string> {
     const providerIdentities = workSourceIdentityHashes(identity.id, config.secrets!.identityKeys);
     const providerIdentity = providerIdentities[0];
@@ -412,6 +413,7 @@ export function createGithubWorkSourceService(
       providerSubjectKeyVersion: providerIdentity.keyVersion,
       providerSubjectCandidates: providerIdentities,
       requireExisting: reconnectConnectionId !== null,
+      ...options,
       displayLogin: identity.login,
       secret,
       accessTokenExpiresAt: grant.accessTokenExpiresAt,
@@ -624,7 +626,7 @@ export function createGithubWorkSourceService(
     async refresh(
       ownerId: string,
       connectionId: string,
-      options: { background?: boolean } = {}
+      options: { background?: boolean; claimed?: boolean } = {}
     ): Promise<void> {
       const config = resolveWorkSourceConfig();
       if (
@@ -636,7 +638,9 @@ export function createGithubWorkSourceService(
       const connection = await repository.getConnection(ownerId, connectionId);
       if (!connection)
         throw new GithubWorkSourceServiceError("not_found", "GitHub account not found.");
-      await repository.markConnectionStatus(ownerId, connectionId, "syncing", null);
+      if (!options.claimed) {
+        await repository.markConnectionStatus(ownerId, connectionId, "syncing", null);
+      }
       let stage: GithubRefreshStage = "grant";
       try {
         if (config.github.mode === "mock") {
@@ -695,7 +699,9 @@ export function createGithubWorkSourceService(
           ) {
             stage = "identity";
             const identity = await getGithubIdentity(fetchProvider, grant.accessToken);
-            await persistGrant(ownerId, connectionId, connectionId, identity, grant, config);
+            await persistGrant(ownerId, connectionId, connectionId, identity, grant, config, {
+              preserveRefreshState: true
+            });
           }
           stage = "installation_discovery";
           const installations = await listGithubInstallations(fetchProvider, grant.accessToken);
@@ -862,7 +868,7 @@ export function createGithubWorkSourceService(
       const targets = await repository.claimScheduledRefreshTargets({ limit });
       const outcomes = await Promise.allSettled(
         targets.map((target) =>
-          this.refresh(target.ownerId, target.connectionId, { background: true })
+          this.refresh(target.ownerId, target.connectionId, { background: true, claimed: true })
         )
       );
       const synced = outcomes.filter(({ status }) => status === "fulfilled").length;

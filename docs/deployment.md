@@ -777,15 +777,29 @@ local/test only and fails closed when `VERCEL_ENV` is present or
 `NODE_ENV=production`. Production App credentials, encrypted tokens,
 projections, webhook secrets, and keyrings are never copied to Preview.
 
+Signed Issue, Pull Request, and Discussion deliveries atomically record the
+deduplication receipt and at most one pending refresh per matching connection.
+Installation, repository-access, and authorization revocation deliveries
+promote the pending hint and may kick an immediate refresh for up to eight
+targets. Both paths use the same claim eligibility and provider retry backoff.
+
 `GET /api/cron/sync-github-work-sources` runs every five minutes under
-`Authorization: Bearer $CRON_SECRET`. It claims at most one oldest-due
-connection per owner before taking additional work, recovers abandoned claims,
-refreshes at most eight accounts per invocation, and reports only aggregate
-counts. The same run removes expired 30-day webhook delivery and mutation
-receipts plus unlinked projections not confirmed for seven days. Alert on a
-nonzero failed-refresh count or repeated HTTP 503 responses; logs must remain
-free of owner IDs, GitHub identities, repositories, titles, URLs, and provider
-errors.
+`Authorization: Bearer $CRON_SECRET`. It claims at most one connection per
+owner and eight accounts per invocation. Pending hints can advance a
+connection's priority by up to 10 minutes for ordinary work and 15 minutes
+for urgent work. Older scheduled work stays eligible without a webhook.
+A claim covers hints already committed for that connection. A later hint
+survives the claim, and the cron recovers abandoned claims and transient
+failures. Ordinary changes can appear after the next eligible run depending
+on backlog and provider backoff.
+
+The same job removes expired 30-day webhook and mutation receipts plus unlinked
+projections not confirmed for seven days. The two nullable hint columns are
+safe to retain on application rollback. Older application builds use the
+existing authoritative schedule and leave pending hints available to drain
+after a forward fix. Alert on a nonzero failed-refresh count or repeated HTTP
+503 responses. Keep owner IDs, GitHub identities, repositories, titles, URLs,
+and provider errors out of these logs.
 
 Discussions follow `UREDAN_GITHUB_ENABLED`. Installations that have not accepted
 Discussions read, repositories with Discussions disabled, or GraphQL `FORBIDDEN`
