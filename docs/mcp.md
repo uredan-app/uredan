@@ -499,6 +499,12 @@ separate #40, #42, and #43 release gates.
 
 ### Public readiness audit
 
+The three OAuth discovery routes and the unsupported methods on `/mcp` use the
+same runtime rollout configuration as MCP POST. They can respond before loading
+the MCP application runtime. Discovery responses use `no-store` so each request
+checks the current rollout configuration and canonical URL. The authorization
+server document is fetched from the configured WorkOS origin.
+
 `pnpm mcp:audit:public -- --resource-url <exact-https-mcp-url>` is a secret-free,
 fail-closed check for the public part of an MCP rollout. It requires the exact
 `/mcp` resource, protected-resource metadata with no-store caching and the

@@ -1,4 +1,4 @@
-import { handleAuthorizationServerMetadata } from "@/lib/mcp-server";
+import { handleAuthorizationServerMetadata } from "@/lib/mcp-metadata";
 
 export function GET(request: Request): Promise<Response> {
   return handleAuthorizationServerMetadata(request);
