@@ -3,7 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { PlannerTask } from "@/lib/planner";
 import type { PlannerReplicaSnapshot } from "@/lib/planner-replica";
 import { taskLibraryPageCount } from "@/lib/task-library-views";
-import { isBraindumpProjection, type TaskLibraryUrlState } from "./tasks/task-library-core";
+import {
+  isBraindumpProjection,
+  type TaskLibraryList,
+  type TaskLibraryUrlState
+} from "./tasks/task-library-core";
 
 import {
   archivedLabelFocusAfterRemoval,
@@ -17,8 +21,10 @@ import {
   compareTaskLibraryViewOrder,
   loadEveryTaskPage,
   loadTaskPageWindow,
+  mergeSyncedTaskIntoPage,
   mergeTasksInStableOrder,
   reconcileTaskPageWithLocalChanges,
+  retainUnchangedLists,
   mergeUniqueTasks,
   mirrorListOrderIntoPlannerDays,
   removeLabelAssignmentFromTask,
@@ -628,6 +634,62 @@ describe("Task Library local change reconciliation", () => {
         .sort((left, right) => compareTaskLibraryViewOrder(left, right, "upcoming", "2026-09-04"))
         .map(({ id }) => id)
     ).toEqual(["soon", "late"]);
+  });
+
+  it("keeps a newer page record when a synced capture's older copy arrives late", () => {
+    const current = [task("other"), task("captured", { title: "Server renamed", version: 5 })];
+    const synced = task("captured", { title: "Captured offline", version: 1 });
+
+    expect(mergeSyncedTaskIntoPage(current, synced, true)).toBe(current);
+    expect(mergeSyncedTaskIntoPage(current, synced, false)).toBe(current);
+  });
+
+  it("adds, refreshes, or removes a synced capture the page does not hold newer", () => {
+    const older = [task("other"), task("captured", { title: "Captured offline", version: 0 })];
+    const synced = task("captured", { title: "Synced", version: 1 });
+
+    expect(mergeSyncedTaskIntoPage([task("other")], synced, true).map(({ id }) => id)).toEqual([
+      "captured",
+      "other"
+    ]);
+    expect(
+      mergeSyncedTaskIntoPage(older, synced, true).map(({ id, title }) => [id, title])
+    ).toEqual([
+      ["other", "other"],
+      ["captured", "Synced"]
+    ]);
+    expect(mergeSyncedTaskIntoPage(older, synced, false).map(({ id }) => id)).toEqual(["other"]);
+  });
+
+  it("keeps the List catalog identity only when a refetch returns the same Lists", () => {
+    const list = (id: string, overrides: Partial<TaskLibraryList> = {}): TaskLibraryList => ({
+      id,
+      name: id,
+      icon: null,
+      colorToken: null,
+      customIconUrl: null,
+      parentListId: null,
+      sortKey: 1024,
+      archivedAt: null,
+      version: 1,
+      ...overrides
+    });
+    const current = [list("parent"), list("child", { parentListId: "parent" })];
+
+    expect(
+      retainUnchangedLists(current, [list("parent"), list("child", { parentListId: "parent" })])
+    ).toBe(current);
+    const renamed = [list("parent"), list("child", { parentListId: "parent", name: "Renamed" })];
+    expect(retainUnchangedLists(current, renamed)).toBe(renamed);
+    const reparented = [list("parent"), list("child")];
+    expect(retainUnchangedLists(current, reparented)).toBe(reparented);
+    const removed = [list("parent")];
+    expect(retainUnchangedLists(current, removed)).toBe(removed);
+    const extraField = [
+      list("parent"),
+      list("child", { parentListId: "parent", hasCustomIcon: false })
+    ];
+    expect(retainUnchangedLists(current, extraField)).toBe(extraField);
   });
 });
 
