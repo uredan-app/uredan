@@ -349,6 +349,56 @@ change, and existing clients see no new response field or value.
   horizon as task rows and keeps each entity's latest change, tombstones
   included. The run summary reports `prunedEntityChanges`.
 
+## Sync protocol and server modules
+
+The mutation schemas and the server dispatch are split by family. Each family
+has one protocol module and one server module, and each side has a single
+registry. The public entrypoints `planner-sync-protocol.ts` and
+`planner-sync-server.ts` keep every name they exported before, so importers
+are unchanged, the replica included.
+
+| Family         | Kinds                                                   | Protocol module                         | Server module                         |
+| -------------- | ------------------------------------------------------- | --------------------------------------- | ------------------------------------- |
+| `capture`      | `create`                                                | `planner-sync-protocol/capture.ts`      | `planner-sync-server/capture.ts`      |
+| `fields`       | `patch`, `set-completion`, `correct-completed-timeline` | `planner-sync-protocol/fields.ts`       | `planner-sync-server/fields.ts`       |
+| `placement`    | `place`                                                 | `planner-sync-protocol/placement.ts`    | `planner-sync-server/placement.ts`    |
+| `organization` | `assign-list`                                           | `planner-sync-protocol/organization.ts` | `planner-sync-server/organization.ts` |
+| `labels`       | `set-labels`                                            | `planner-sync-protocol/labels.ts`       | `planner-sync-server/labels.ts`       |
+| `trash`        | `delete`                                                | `planner-sync-protocol/trash.ts`        | `planner-sync-server/trash.ts`        |
+
+- **Shared protocol pieces.** `primitives.ts` holds the shared field schemas,
+  strict or tolerant object construction, and degradable presentation values.
+  `task.ts` holds the synchronized task projection. `mutation-base.ts` holds
+  the task-addressed base fields.
+- **Shared server pieces.** `context.ts` defines what a handler receives. That
+  is the owner-locked transaction, which has already checked the receipt,
+  replay horizon, and entitlement, together with the canonical applications
+  and task lookups. `results.ts` builds outcomes, and `canonical.ts` binds the
+  `@uredan/application` capabilities to the transaction.
+- **Dispatch.** `registry.ts` maps each kind to its handler and receipt kind.
+  A `new-task` handler runs directly. An `active-task` handler runs after the
+  shared checks:
+  - a base revision is required;
+  - a task that is no longer active is `deleted` or `not-found`, unless the
+    handler's `whenMissing` settles it (Trash answers a repeated delete with
+    the earlier deletion);
+  - a base above the task's revision is `invalid`.
+- **Adding a family.**
+  1. Add its schemas to `planner-sync-protocol/registry.ts`.
+  2. Add its kinds to `SYNC_MUTATION_KINDS`.
+  3. Add its handlers to `planner-sync-server/registry.ts`, under the same
+     family name.
+
+  The registry tests fail if the two sides disagree, and a kind without a
+  handler does not compile. A later kind stores the receipt kind `patch`.
+
+- **Characterization.** These snapshots were recorded before the split and
+  must not be updated to absorb a behaviour change:
+  - `planner-sync-protocol-characterization.test.ts` pins schema structure and
+    a parse corpus;
+  - `sync-dispatch-characterization.integration.test.ts` drives every kind's
+    outcomes through PostgreSQL.
+
 ## Incremental projection, one replica per tab, and the sync leader
 
 Added on 2026-11-28 for backlog items LF-29, LF-30, and LF-37 and the Wave 2 atomic
