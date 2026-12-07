@@ -10,6 +10,7 @@ import "@uredan/ui/styles.css";
 import "./globals.css";
 
 import { AlphaIdentity, AlphaNoticeBootScript, DismissibleAlphaBanner } from "@uredan/ui";
+import { RenderOnOrigin } from "@uredan/ui/components/render-on-origin";
 
 import {
   WebsiteAppearanceControl,
@@ -19,11 +20,12 @@ import {
 import { getWebsiteAppearanceBootScript } from "@/lib/website-appearance";
 import { getAppUrl, getSiteUrl } from "@/lib/site-url";
 
+const siteUrl = new URL(getSiteUrl());
 const description =
   "A calm daily planner for choosing what belongs today and keeping everything else close.";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(getSiteUrl()),
+  metadataBase: siteUrl,
   title: {
     default: "Uredan — Plan today, calmly",
     template: "%s · Uredan"
@@ -184,11 +186,13 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
 
           <WebsiteFooter appUrl={appUrl} copyrightYear={copyrightYear} />
         </WebsiteThemeRuntime>
-        <Script
-          src="https://uier.io/toolbar.js"
-          data-uier-project="NeT04bGmMYI3zzkaEG5_L"
-          strategy="afterInteractive"
-        />
+        <RenderOnOrigin origin={siteUrl.origin}>
+          <Script
+            src="https://uier.io/toolbar.js"
+            data-uier-project="NeT04bGmMYI3zzkaEG5_L"
+            strategy="afterInteractive"
+          />
+        </RenderOnOrigin>
       </body>
     </html>
   );
