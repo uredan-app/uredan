@@ -31,6 +31,15 @@ type PlannerSyncConflictDialogProps = {
 };
 
 function conflictSummary(conflict: PlannerReplicaConflict): string {
+  // ADR 0055, "Delete wins": the task is still active, but a List or label it referenced is gone.
+  if (conflict.reason === "deleted" && conflict.serverTask !== null) {
+    if (conflict.fields.includes("listId")) {
+      return "This change used a List that was removed on another device. Your attempted change is retained below.";
+    }
+    if (conflict.fields.includes("labels")) {
+      return "This change used a label that was removed on another device. Your attempted change is retained below.";
+    }
+  }
   if (conflict.reason === "deleted" || conflict.reason === "not-found") {
     return "This task was removed on another device. Your attempted change is retained below.";
   }

@@ -34,6 +34,26 @@ import {
 import { allocateOwnerRevision, recordOwnerEntityWrite } from "../task-sync";
 import { lockTaskOwner, runTaskTransaction, type TaskRepositoryDatabase } from "./task-helpers";
 
+/**
+ * A task's label assignment named a label that does not exist for the owner in the task's
+ * scope. The sync adapter settles it as a `deleted` conflict on `labels` (ADR 0055, "Delete
+ * wins"); other callers keep treating it as a missing entity.
+ */
+export class TaskLabelReferenceNotFoundError extends AdvancedEntityNotFoundError {
+  constructor() {
+    super("label");
+    this.name = "TaskLabelReferenceNotFoundError";
+  }
+}
+
+/** A task's label assignment added an archived label (ADR 0055, "Archive and restore"). */
+export class TaskLabelReferenceArchivedError extends AdvancedEntityConflictError {
+  constructor() {
+    super("Archived labels cannot receive new task assignments.");
+    this.name = "TaskLabelReferenceArchivedError";
+  }
+}
+
 const createLabelInputSchema = z
   .object({
     id: advancedEntityIdSchema,
@@ -993,12 +1013,10 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
                   )
                 );
         if (labels.length !== input.labelIds.length) {
-          throw new AdvancedEntityNotFoundError("label");
+          throw new TaskLabelReferenceNotFoundError();
         }
         if (labels.some((label) => label.archivedAt !== null && !currentIds.has(label.id))) {
-          throw new AdvancedEntityConflictError(
-            "Archived labels cannot receive new task assignments."
-          );
+          throw new TaskLabelReferenceArchivedError();
         }
         const nextIds = new Set(input.labelIds);
         const removed = [...currentIds].filter((labelId) => !nextIds.has(labelId));

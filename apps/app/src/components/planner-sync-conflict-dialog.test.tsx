@@ -174,6 +174,57 @@ describe("PlannerSyncConflictDialog", () => {
     ]);
   });
 
+  it("names a removed List or label without saying the task was removed", async () => {
+    const assignment = {
+      ...conflict.mutation,
+      kind: "assign-list",
+      listId: "66666666-6666-4666-8666-666666666666",
+      previousListId: null,
+      expectedListVersion: 2
+    } as unknown as PlannerReplicaConflict["mutation"];
+    const removedList: PlannerReplicaConflict = {
+      ...conflict,
+      mutation: assignment,
+      reason: "deleted",
+      fields: ["listId"]
+    };
+    const removedLabel: PlannerReplicaConflict = {
+      ...conflict,
+      mutationId: "77777777-7777-4777-8777-777777777777",
+      taskId: "88888888-8888-4888-8888-888888888888",
+      reason: "deleted",
+      fields: ["labels"]
+    };
+    const removedTask: PlannerReplicaConflict = {
+      ...conflict,
+      mutationId: "99999999-9999-4999-8999-999999999999",
+      taskId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      reason: "deleted",
+      fields: [],
+      serverTask: null
+    };
+    await act(async () =>
+      root.render(
+        <PlannerSyncConflictDialog
+          open
+          conflicts={[removedList, removedLabel, removedTask]}
+          onOpenChange={vi.fn()}
+          onDiscard={vi.fn()}
+          onRetry={vi.fn()}
+          canRetryReadOnly
+        />
+      )
+    );
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("This change used a List that was removed on another device.");
+    expect(text).toContain("This change used a label that was removed on another device.");
+    expect(text.match(/This task was removed on another device\./g)).toHaveLength(1);
+    // Only Discard settles a removed reference; retrying would send the same reference again.
+    const buttons = [...document.querySelectorAll("button")].map(({ textContent }) => textContent);
+    expect(buttons.filter((label) => label === "Try my change again")).toHaveLength(0);
+    expect(buttons.filter((label) => label === "Discard local change")).toHaveLength(3);
+  });
+
   it("explains unknown failures and keeps offline and read-only decisions disabled", async () => {
     await act(async () =>
       root.render(

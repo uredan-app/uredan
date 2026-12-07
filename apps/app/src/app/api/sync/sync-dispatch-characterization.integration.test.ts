@@ -468,11 +468,10 @@ describePostgres("sync mutation dispatch characterization", () => {
       })
     ]);
 
-    // A reference to a List or label that does not exist: the repository's
-    // TaskListNotFoundError or AdvancedEntityNotFoundError is not an
-    // ApplicationError, so the handler rethrows it and the whole request fails
-    // with no receipt. ADR 0055 asks for a `deleted` conflict instead; that is
-    // a behavior change for a later step. Each runs as its own request.
+    // A reference to a List or label that does not exist. Until Track B this
+    // failed the whole request with a 500 and no receipt; ADR 0055 ("Delete
+    // wins") settles it as a receipted `deleted` conflict on `listId` or
+    // `labels` that keeps the active task. Each runs as its own request.
     const isolated = async (single: unknown) => {
       const response = await POST(
         new Request(`${applicationOrigin}/api/sync`, {

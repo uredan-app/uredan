@@ -200,3 +200,72 @@ that a reorder inside a List no longer locks the card while it saves.
 - **Regression:** re-run the Planner and Tasks drag-and-drop, keyboard move,
   List hierarchy, saved-view, Trash, conflict Review, sign-out, and read-only
   suites. Confirm unchanged step counts online at desktop and 375 px.
+
+## Amendment 2026-12-08: a queued change to a removed List or label
+
+This is a narrow extension of the conflict state above, made before Track B's
+catalog kinds turn on. It applies to the two existing task commands that
+reference catalog entities: `assign-list` and `set-labels`.
+
+### Existing journey and regression surface
+
+Traced in code and in the PostgreSQL dispatch characterization on
+2026-12-08 at `2b30c09f`:
+
+- A task is assigned to a List, or given a label, on this device.
+- The List or label is removed on another device before this device syncs.
+- The upload fails with HTTP 500 and stores no receipt, so the change can never
+  settle. Every later queued change stays behind it, and the sync notice keeps
+  reporting a failure the owner cannot act on.
+- An archived label in the same position also returned 500. An archived List
+  returned a `changed-field` conflict only when the List version had moved.
+
+The regression surface is the conflict Review dialog, **Discard local change**,
+and the other changes waiting in the same queue.
+
+### Decision
+
+ADR 0055 ("Delete wins", and "Archive and restore") already decides the outcome,
+so no new pattern evidence is needed:
+
+- A removed List or label settles as a receipted `deleted` conflict on `listId`
+  or `labels`. The task stays active, and the server's current task is returned
+  with it.
+- An archived List or label settles as a `changed-field` conflict on the same
+  field, whatever List version the device last read.
+
+The conflict appears in the existing Review dialog, with the existing layout,
+focus, and actions. Only its summary differs, because the task itself was not
+removed:
+
+- "This change used a List that was removed on another device. Your attempted
+  change is retained below."
+- "This change used a label that was removed on another device. Your attempted
+  change is retained below."
+
+**Discard local change** is the only action for a removed reference, because
+retrying would send the same reference again. Discarding keeps the server's
+List and labels for the task. An archived reference keeps **Try my change
+again**, which conflicts again until the List or label is restored.
+
+Step delta: the standard flow is unchanged. A change that previously blocked
+the queue now costs one Review decision.
+
+States:
+
+- **Older clients.** An older build shows its generic "This task was removed on
+  another device" summary for the same result. The copy is wrong, but the queue
+  drains and **Discard local change** behaves correctly, which is better than
+  a request that fails forever.
+- **Responsive, keyboard, touch, reduced motion.** No layout, control, or focus
+  change.
+- **Read-only.** Unchanged.
+
+### Verification
+
+- Unit: each sync handler settles a removed List, a removed label, and an
+  archived label as described, without calling the generic conflict mapping.
+- Component: the Review dialog shows the reference copy, keeps the task-removed
+  copy for a removed task, and offers no retry for either.
+- PostgreSQL: the dispatch characterization records a 200 response with a
+  receipted `deleted` conflict for each reference.
