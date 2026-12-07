@@ -1,11 +1,15 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests", "schedule:weekly"],
   "dependencyDashboard": true,
   "baseBranchPatterns": ["main"],
   "minimumReleaseAge": "1 day",
   "internalChecksFilter": "strict",
-  "prHourlyLimit": 1,
+  "timezone": "Europe/Zagreb",
+  "updateNotScheduled": false,
+  "separateMajorMinor": false,
+  "separateMultipleMajor": false,
+  "separateMinorPatch": false,
   "prConcurrentLimit": 1,
   "platformAutomerge": true,
   "platformCommit": "enabled",
@@ -59,27 +63,12 @@
       "allowedVersions": "0.54.0"
     },
     {
-      "description": "Batch compatible package, pin, digest, and workflow updates into one reviewed PR",
+      "description": "Batch all eligible dependency updates into one reviewed weekly PR",
       "matchPackageNames": ["*"],
-      "groupName": "compatible dependencies",
+      "groupName": "weekly dependencies",
       "groupSlug": "compatible-dependencies",
       "groupSingleUpdates": true,
       "automerge": false
-    },
-    {
-      "description": "Keep major upgrades on the dashboard until explicitly approved",
-      "matchUpdateTypes": ["major"],
-      "groupName": "major dependencies",
-      "groupSlug": "major-dependencies",
-      "dependencyDashboardApproval": true
-    },
-    {
-      "description": "Treat pre-1.0 minor upgrades as compatibility changes needing explicit approval",
-      "matchCurrentVersion": "<1.0.0",
-      "matchUpdateTypes": ["minor"],
-      "groupName": "major dependencies",
-      "groupSlug": "major-dependencies",
-      "dependencyDashboardApproval": true
     }
   ]
 }

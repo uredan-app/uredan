@@ -2,6 +2,8 @@
 
 - Status: Accepted
 - Date: 2026-07-27
+- Partially superseded by:
+  [ADR 0058](./0058-production-only-vercel-deployments.md)
 
 ## Context
 

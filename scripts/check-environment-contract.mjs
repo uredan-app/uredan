@@ -8,16 +8,8 @@ const repositoryRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)
 
 export const PRODUCTION_APP_ORIGIN = "https://app.uredan.com";
 export const PRODUCTION_WEB_ORIGIN = "https://uredan.com";
-export const DEPLOYED_TARGETS = Object.freeze(["production", "preview"]);
+export const DEPLOYED_TARGETS = Object.freeze(["production"]);
 export const ALL_TARGETS = Object.freeze(["production", "preview", "development"]);
-
-// ADR 0054 permits only the dedicated, project-bound account-deletion key in
-// application runtime. CI and human operations retain separately authorized
-// credentials; actual recovery actions remain human-only.
-export const PREVIEW_CLEANUP_ENVIRONMENT = Object.freeze({
-  name: "preview-cleanup",
-  secret: "NEON_PREVIEW_CLEANUP_API_KEY"
-});
 
 const MCP_RESOURCE_PATH = "/mcp";
 const MINIMUM_SECRET_LENGTH = 32;
@@ -82,11 +74,7 @@ const APP_VARIABLES = Object.freeze([
   variable("UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID", {
     isolation: "environment-specific",
     requiredIn: DEPLOYED_TARGETS,
-    pinned: {
-      production: "lively-firefly-04728120",
-      preview: "frosty-sunset-76415945",
-      development: "frosty-sunset-76415945"
-    }
+    pinned: { production: "lively-firefly-04728120" }
   }),
   variable("UREDAN_ACCOUNT_DELETION_NEON_API_KEY", {
     isolation: "environment-specific",
@@ -435,11 +423,6 @@ const APP_VARIABLES = Object.freeze([
     isolation: "environment-specific",
     minimumLength: 16,
     secret: true
-  }),
-  variable("UREDAN_PREVIEW_DATABASE_ISOLATED", {
-    isolation: "preview-only",
-    requiredIn: ["preview"],
-    format: "flag"
   })
 ]);
 
@@ -661,12 +644,7 @@ const CROSS_RULES = Object.freeze([
           `Exactly one of UREDAN_REMINDER_DELIVERY_SCHEDULED and UREDAN_REMINDER_DELIVERY_MANUAL must be enabled in ${target}.`
         );
       }
-      if (target === "preview" && scheduledOn) {
-        report(
-          "UREDAN_REMINDER_DELIVERY_SCHEDULED must stay disabled in preview because Vercel invokes Cron Jobs only for Production."
-        );
-      }
-      if (target !== "preview" && manualOn) {
+      if (manualOn) {
         report(
           `UREDAN_REMINDER_DELIVERY_MANUAL is a Preview-only smoke mode and must stay disabled in ${target}.`
         );
@@ -937,21 +915,6 @@ const CROSS_RULES = Object.freeze([
         `UREDAN_WORK_SOURCES_CREDENTIAL_ACTIVE_KEY and UREDAN_WORK_SOURCES_IDENTITY_ACTIVE_KEY must name separate keys in ${target}.`
       );
     }
-  },
-  function previewDatabaseIsolation(target, get, report) {
-    if (target !== "preview") return;
-    const isolated = get("UREDAN_PREVIEW_DATABASE_ISOLATED");
-    if (isolated.available && isolated.value === "true") return;
-    report(
-      "UREDAN_PREVIEW_DATABASE_ISOLATED must be true in preview; the app build refuses Preview migrations without a verified Neon branch."
-    );
-    for (const name of ["DATABASE_URL", "DATABASE_URL_UNPOOLED", "NEON_AUTH_BASE_URL"]) {
-      if (!get(name).present) {
-        report(
-          `${name} is required in preview unless UREDAN_PREVIEW_DATABASE_ISOLATED enables Neon branch-per-preview provisioning.`
-        );
-      }
-    }
   }
 ]);
 
@@ -1032,6 +995,14 @@ export function evaluateEnvironmentInventory({
     }
     const descriptor = descriptors.get(name);
     const targets = Array.isArray(entry.target) ? entry.target : [];
+    // A retired Preview-only flag may remain configured while the old resource is detached.
+    if (
+      name === "UREDAN_PREVIEW_DATABASE_ISOLATED" &&
+      targets.length === 1 &&
+      targets[0] === "preview"
+    ) {
+      continue;
+    }
     const value = typeof entry.value === "string" ? entry.value : null;
     const available = value !== null && value.length > 0 && entry.type !== "sensitive";
     if (available && descriptor?.secret === true) secretValues.push(value);
@@ -1051,11 +1022,6 @@ export function evaluateEnvironmentInventory({
     if (targets.some((target) => !ALL_TARGETS.includes(target))) {
       violations.push(
         `${name} is attached to an unsupported deployment target on ${contract.project}.`
-      );
-    }
-    if (descriptor.isolation === "preview-only" && targets.some((target) => target !== "preview")) {
-      violations.push(
-        `${name} is a Preview-only isolation flag and must be attached to Preview alone.`
       );
     }
     if (
@@ -1176,7 +1142,7 @@ export function evaluateEnvironmentInventory({
     distinctnessProofs,
     unverified,
     violations,
-    variables: byTarget.get("production").size + byTarget.get("preview").size
+    variables: byTarget.get("production").size
   };
 }
 
@@ -1245,22 +1211,6 @@ export function validateContractSources(root = repositoryRoot) {
     path.join(root, ".github", "workflows", "release-production.yml"),
     "utf8"
   );
-  const cleanupWorkflow = readFileSync(
-    path.join(root, ".github", "workflows", "cleanup-neon-previews.yml"),
-    "utf8"
-  );
-  for (const required of [
-    `environment: ${PREVIEW_CLEANUP_ENVIRONMENT.name}`,
-    `${PREVIEW_CLEANUP_ENVIRONMENT.secret}: \${{ secrets.${PREVIEW_CLEANUP_ENVIRONMENT.secret} }}`,
-    "ref: main",
-    "persist-credentials: false"
-  ]) {
-    if (!cleanupWorkflow.includes(required)) {
-      violations.push(
-        "Preview cleanup must use trusted main and its dedicated CI environment secret."
-      );
-    }
-  }
   for (const [variableName, origin] of Object.values(PRODUCTION_HOST_VARIABLES)) {
     const host = workflow.match(new RegExp(`^\\s*${variableName}:\\s*(\\S+)\\s*$`, "m"))?.[1];
     if (!host) {
@@ -1460,7 +1410,7 @@ async function run() {
 
   for (const report of reports) {
     console.log(
-      `${report.project}: ${report.variables} Production and Preview variables, ` +
+      `${report.project}: ${report.variables} Production variables, ` +
         `${report.distinctnessProofs} isolation proofs, ${report.branchScoped} branch-scoped entries, ` +
         `${report.unverified.length} values not readable by this audit.`
     );

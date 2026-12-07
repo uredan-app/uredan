@@ -5,7 +5,8 @@
 - Amended: 2026-08-14
 - Partially supersedes: [ADR 0009](./0009-automatic-production-releases.md)
 - Partially superseded by:
-  [ADR 0035](./0035-vercel-first-staged-production-builds.md)
+  [ADR 0035](./0035-vercel-first-staged-production-builds.md),
+  [ADR 0058](./0058-production-only-vercel-deployments.md)
 - Related:
   [ADR 0001](./0001-turborepo-and-vercel-projects.md),
   [ADR 0005](./0005-safe-database-migrations.md)

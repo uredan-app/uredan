@@ -312,13 +312,14 @@ components must pass the Storybook accessibility checks.
   editing that allowlist and its redaction tests. See
   [docs/observability.md](./docs/observability.md).
 
-Neon Auth is isolated by environment:
+Neon Auth is isolated by environment under [ADR 0058](./docs/adr/0058-production-only-vercel-deployments.md):
 
 - production uses its own Neon project, production data, Uredan-owned Google
   OAuth credentials, and production-only Vercel environment variables;
-- development and preview use a separate Neon project, synthetic data, and
-  branch-per-preview;
-- production databases or identities are never cloned into previews.
+- development uses mock auth by default and may use separately provisioned
+  synthetic database and Auth resources;
+- production databases or identities are never cloned into nonproduction.
+  Vercel deploys only Production builds from `main`.
 
 Production recovery has its own contract in
 [docs/recovery.md](./docs/recovery.md), accepted by ADR 0045. A restore drill
@@ -349,7 +350,7 @@ deployed application. Do not rename or drop a column, table, index, enum value,
 or constraint in the same release that stops using it.
 
 CI validates the complete migration chain against a disposable database.
-Preview deployments use disposable Neon branches. After successful `main` CI,
+After successful `main` CI,
 the serialized production release verifies the immutable migration ledger,
 takes a database advisory lock, applies only the checked-in expand-only chain,
 and does so before either compatible application is promoted. Never bypass the
