@@ -67,6 +67,7 @@ export { calendarExternalIdHash } from "./shared";
 
 const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
 const reasonSchema = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,79}$/);
+const syncTokenSchema = z.string().min(1).max(16_384);
 const keyVersionSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/);
 const base64UrlSchema = z.string().regex(/^[A-Za-z0-9_-]+$/);
 const dateOnlySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -2970,6 +2971,7 @@ export function createCalendarIntegrationCoreRepository(
         cohortId: string;
         syncToken: string;
         claimToken: string;
+        unchangedFrom?: { syncToken: string; queryFingerprint: string };
         lastConfirmedAt?: Date;
         nextSyncAt?: Date;
         now?: Date;
@@ -2982,6 +2984,20 @@ export function createCalendarIntegrationCoreRepository(
       const claimToken = z.uuid().parse(input.claimToken);
       const operationAt = z.date().parse(input.now ?? new Date());
       const confirmedAt = z.date().parse(input.lastConfirmedAt ?? operationAt);
+      const cohortFence = input.unchangedFrom
+        ? and(
+            eq(calendarConnectionCalendars.activeCohortId, cohortId),
+            isNull(calendarConnectionCalendars.pendingCohortId),
+            eq(
+              calendarConnectionCalendars.syncToken,
+              syncTokenSchema.parse(input.unchangedFrom.syncToken)
+            ),
+            eq(
+              calendarConnectionCalendars.queryFingerprint,
+              digestSchema.parse(input.unchangedFrom.queryFingerprint)
+            )
+          )
+        : eq(calendarConnectionCalendars.pendingCohortId, cohortId);
       return database.transaction(async (transaction) => {
         await transaction.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${ownerId}::text, 19))`
@@ -2989,9 +3005,8 @@ export function createCalendarIntegrationCoreRepository(
         const [calendar] = await transaction
           .update(calendarConnectionCalendars)
           .set({
-            activeCohortId: cohortId,
-            pendingCohortId: null,
-            syncToken: z.string().min(1).max(16_384).parse(input.syncToken),
+            ...(input.unchangedFrom ? {} : { activeCohortId: cohortId, pendingCohortId: null }),
+            syncToken: syncTokenSchema.parse(input.syncToken),
             syncClaimToken: null,
             syncClaimExpiresAt: null,
             retryCount: 0,
@@ -3006,24 +3021,27 @@ export function createCalendarIntegrationCoreRepository(
               eq(calendarConnectionCalendars.ownerId, ownerId),
               eq(calendarConnectionCalendars.connectionId, connectionId),
               eq(calendarConnectionCalendars.externalCalendarHash, externalCalendarHash),
-              eq(calendarConnectionCalendars.pendingCohortId, cohortId),
+              eq(calendarConnectionCalendars.selected, true),
+              cohortFence,
               eq(calendarConnectionCalendars.syncClaimToken, claimToken),
               gt(calendarConnectionCalendars.syncClaimExpiresAt, operationAt)
             )
           )
           .returning();
         if (!calendar) throw new CalendarIntegrationConflictError();
-        await transaction
-          .delete(calendarEventObservations)
-          .where(
-            and(
-              eq(calendarEventObservations.ownerId, ownerId),
-              eq(calendarEventObservations.connectionId, connectionId),
-              eq(calendarEventObservations.externalCalendarHash, externalCalendarHash),
-              ne(calendarEventObservations.cohortId, cohortId)
-            )
-          );
-        await deleteOrphanCalendarEventSources(transaction, [{ ownerId, externalCalendarHash }]);
+        if (!input.unchangedFrom) {
+          await transaction
+            .delete(calendarEventObservations)
+            .where(
+              and(
+                eq(calendarEventObservations.ownerId, ownerId),
+                eq(calendarEventObservations.connectionId, connectionId),
+                eq(calendarEventObservations.externalCalendarHash, externalCalendarHash),
+                ne(calendarEventObservations.cohortId, cohortId)
+              )
+            );
+          await deleteOrphanCalendarEventSources(transaction, [{ ownerId, externalCalendarHash }]);
+        }
         const selectedCalendars = await transaction
           .select({
             externalCalendarHash: calendarConnectionCalendars.externalCalendarHash,
@@ -4722,7 +4740,7 @@ async function listCalendarEventProjections(
     throw new RangeError("A calendar projection query must contain between 1 and 28 days.");
   }
   const now = z.date().parse(input.now ?? new Date());
-  const retentionCutoff = new Date(now.getTime() - 30 * 86_400_000);
+  const retentionCutoff = new Date(now.getTime() - CALENDAR_CONTENT_RETENTION_MILLISECONDS);
   const queryStartUtc = new Date(`${startDate}T00:00:00.000Z`);
   const queryEndExclusiveUtc = new Date(Date.parse(`${endDate}T00:00:00.000Z`) + 86_400_000);
   const queryEndDateExclusive = queryEndExclusiveUtc.toISOString().slice(0, 10);
@@ -4738,8 +4756,15 @@ async function listCalendarEventProjections(
   if (!profile) return [];
   const timezone = ianaTimezoneSchema.parse(profile.timezone);
 
+  // The committed source confirms the whole active cohort. A later successful
+  // incremental read supersedes stale flags written by an earlier failure.
   const projectionStaleSql = sql<boolean>`(
-    ${calendarEventObservations.stale}
+    ${calendarConnectionCalendars.syncToken} is null
+    or ${calendarConnectionCalendars.retryCount} > 0
+    or (
+      ${calendarEventObservations.stale}
+      and ${calendarEventObservations.updatedAt} > ${calendarConnectionCalendars.lastConfirmedAt}
+    )
     or ${calendarConnectionCalendars.status} not in ('healthy', 'syncing')
     or ${calendarConnections.status} not in ('healthy', 'syncing')
   )`;
@@ -4789,7 +4814,9 @@ async function listCalendarEventProjections(
         sourceTimezone: calendarEventObservations.sourceTimezone,
         externalUrl: calendarEventObservations.externalUrl,
         projectionStale: projectionStaleSql.as("projection_stale"),
-        lastConfirmedAt: calendarEventObservations.lastConfirmedAt,
+        lastConfirmedAt: sql<Date>`${calendarConnectionCalendars.lastConfirmedAt}`
+          .mapWith(calendarConnectionCalendars.lastConfirmedAt)
+          .as("last_confirmed_at"),
         plannerDisposition: plannerDispositionSql.as("planner_disposition")
       })
       .from(calendarEventObservations)
@@ -4831,7 +4858,7 @@ async function listCalendarEventProjections(
           eq(calendarEventObservations.ownerId, ownerId),
           eq(calendarEventObservations.status, "confirmed"),
           eq(calendarConnectionCalendars.selected, true),
-          gt(calendarEventObservations.lastConfirmedAt, retentionCutoff),
+          gt(calendarConnectionCalendars.lastConfirmedAt, retentionCutoff),
           or(
             and(
               eq(calendarEventObservations.intervalKind, "all_day"),

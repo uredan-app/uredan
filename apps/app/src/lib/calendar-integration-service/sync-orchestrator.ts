@@ -167,16 +167,28 @@ export function createCalendarSyncOrchestrator(context: CalendarIntegrationConte
     now: Date
   ): Promise<number> {
     const window = fullWindow(now, timeZone);
-    const full = !claim.syncToken || claim.queryFingerprint !== window.queryFingerprint;
-    let cohortId = randomUUID();
-    await repository.beginSyncCohort(claim.ownerId, claim.connectionId, claim.externalCalendarId, {
-      cohortId,
-      queryFingerprint: window.queryFingerprint,
-      claimToken: claim.claimToken,
-      full,
-      now: clock()
-    });
-    let syncToken = full ? null : claim.syncToken;
+    const incremental =
+      claim.activeCohortId && claim.syncToken && claim.queryFingerprint === window.queryFingerprint
+        ? { cohortId: claim.activeCohortId, syncToken: claim.syncToken }
+        : null;
+    async function beginCohort(full: boolean, cohortId = randomUUID()) {
+      await repository.beginSyncCohort(
+        claim.ownerId,
+        claim.connectionId,
+        claim.externalCalendarId,
+        {
+          cohortId,
+          queryFingerprint: window.queryFingerprint,
+          claimToken: claim.claimToken,
+          full,
+          now: clock()
+        }
+      );
+      return cohortId;
+    }
+
+    let cohortId = incremental ? null : await beginCohort(true);
+    let syncToken = incremental?.syncToken ?? null;
     let pageToken: string | null = null;
     let providerRequests = 0;
     let persisted = 0;
@@ -200,7 +212,7 @@ export function createCalendarSyncOrchestrator(context: CalendarIntegrationConte
       } catch (error) {
         if (!recovered && syncToken && provider.classifyError(error) === "sync_token_gone") {
           recovered = true;
-          cohortId = randomUUID();
+          const replacementCohortId = randomUUID();
           syncToken = null;
           pageToken = null;
           persisted = 0;
@@ -210,25 +222,14 @@ export function createCalendarSyncOrchestrator(context: CalendarIntegrationConte
             claim.connectionId,
             claim.externalCalendarId,
             {
-              cohortId,
+              cohortId: replacementCohortId,
               queryFingerprint: window.queryFingerprint,
               claimToken: claim.claimToken,
               reason: "sync_token_gone",
               now: clock()
             }
           );
-          await repository.beginSyncCohort(
-            claim.ownerId,
-            claim.connectionId,
-            claim.externalCalendarId,
-            {
-              cohortId,
-              queryFingerprint: window.queryFingerprint,
-              claimToken: claim.claimToken,
-              full: true,
-              now: clock()
-            }
-          );
+          cohortId = await beginCohort(true, replacementCohortId);
           continue;
         }
         throw error;
@@ -237,16 +238,19 @@ export function createCalendarSyncOrchestrator(context: CalendarIntegrationConte
         throw new Error("Calendar synchronization exceeded its event limit.");
       }
       providerItems += page.events.length;
-      const pageNow = clock();
-      persisted += await repository.upsertObservationPage(
-        claim.ownerId,
-        claim.connectionId,
-        claim.externalCalendarId,
-        cohortId,
-        page.events.map((event) => observation(event, pageNow)),
-        claim.claimToken,
-        pageNow
-      );
+      if (page.events.length > 0) {
+        cohortId ??= await beginCohort(false);
+        const pageNow = clock();
+        persisted += await repository.upsertObservationPage(
+          claim.ownerId,
+          claim.connectionId,
+          claim.externalCalendarId,
+          cohortId,
+          page.events.map((event) => observation(event, pageNow)),
+          claim.claimToken,
+          pageNow
+        );
+      }
       if (page.nextPageToken) {
         if (seenPageTokens.has(page.nextPageToken)) {
           throw new Error("Calendar synchronization repeated a page token.");
@@ -256,13 +260,23 @@ export function createCalendarSyncOrchestrator(context: CalendarIntegrationConte
         continue;
       }
       const finalSyncToken = provider.requireFinalSyncToken(page);
+      const completion = cohortId
+        ? { cohortId }
+        : incremental && {
+            cohortId: incremental.cohortId,
+            unchangedFrom: {
+              syncToken: incremental.syncToken,
+              queryFingerprint: window.queryFingerprint
+            }
+          };
+      if (!completion) throw new CalendarIntegrationConflictError();
       const confirmedAt = clock();
       await repository.completeSyncCohort(
         claim.ownerId,
         claim.connectionId,
         claim.externalCalendarId,
         {
-          cohortId,
+          ...completion,
           syncToken: finalSyncToken,
           claimToken: claim.claimToken,
           lastConfirmedAt: confirmedAt,
