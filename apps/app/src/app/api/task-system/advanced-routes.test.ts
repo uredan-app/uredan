@@ -10,9 +10,11 @@ const routeMocks = vi.hoisted(() => {
     applySavedView: vi.fn(),
     assignLabels: vi.fn(),
     assignListLabels: vi.fn(),
+    assignListLabelsV2: vi.fn(),
     assignTaskStatus: vi.fn(),
     assignTaskStatusV2: vi.fn(),
     assignTaskStatusV3: vi.fn(),
+    assignTaskStatusV4: vi.fn(),
     cancelImport: vi.fn(),
     cancelReminder: vi.fn(),
     commitImport: vi.fn(),
@@ -397,7 +399,9 @@ describe("advanced task-system routes", () => {
       taskId,
       listId
     });
-    expect(routeMocks.application.assignListLabels).toHaveBeenCalledWith(principal, {
+    // ADR 0026 (2026-11-08): the route uses v2, which keeps v1's behaviour without a base.
+    expect(routeMocks.application.assignListLabels).not.toHaveBeenCalled();
+    expect(routeMocks.application.assignListLabelsV2).toHaveBeenCalledWith(principal, {
       taskId,
       listId,
       expectedTaskVersion: 2,
@@ -500,7 +504,9 @@ describe("advanced task-system routes", () => {
       }),
       { params: Promise.resolve({ taskId }) }
     );
-    expect(routeMocks.application.assignTaskStatusV3).toHaveBeenCalledWith(principal, {
+    // ADR 0032 (2026-11-08): the route uses v4, which keeps v3's behaviour without expectations.
+    expect(routeMocks.application.assignTaskStatusV3).not.toHaveBeenCalled();
+    expect(routeMocks.application.assignTaskStatusV4).toHaveBeenCalledWith(principal, {
       taskId,
       statusId: labelId,
       expectedTaskVersion: 2

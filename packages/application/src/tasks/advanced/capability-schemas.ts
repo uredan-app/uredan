@@ -38,6 +38,7 @@ import {
 } from "./recurrence";
 import { reminderCancellationReasonSchema, reminderSchema } from "./reminders";
 import {
+  taskStatusCategorySchema,
   taskStatusCatalogCommandSchema,
   taskStatusCatalogCommandV2Schema,
   taskStatusCatalogCommandV3Schema,
@@ -625,6 +626,22 @@ const applyListLabelInputSchema = z
 const applyListLabelOutputSchema = z.object({ label: listLabelSchema }).strict();
 const assignListLabelsInputSchema = assignLabelsInputSchema.extend({ listId: z.uuid() }).strict();
 const assignListLabelsOutputSchema = getTaskListLabelsOutputSchema;
+/**
+ * v2 adds an optional compare-and-set base (ADR 0026, 2026-11-08 amendment):
+ * the task's List assignments as the caller last saw them. `listId` already
+ * names the List the caller believes the task belongs to.
+ */
+const assignListLabelsV2InputSchema = assignListLabelsInputSchema
+  .extend({
+    previousLabelIds: z
+      .array(advancedEntityIdSchema)
+      .max(100)
+      .refine((values) => new Set(values).size === values.length, {
+        message: "Previous label IDs must be unique."
+      })
+      .optional()
+  })
+  .strict();
 const removeListLabelInputSchema = removeLabelInputSchema.extend({ listId: z.uuid() }).strict();
 
 const listSavedViewsInputSchema = z
@@ -779,6 +796,18 @@ const getTaskStatusesV3OutputSchema = z
   .strict();
 const assignTaskStatusV3OutputSchema = z
   .object({ selection: taskStatusSelectionV3Schema })
+  .strict();
+/**
+ * v4 adds optional expected values (ADR 0032, 2026-11-08 amendment): the
+ * catalog the caller resolved for the task, the status the task showed in it
+ * (null for none), and the chosen definition's progress category.
+ */
+const assignTaskStatusV4InputSchema = assignTaskStatusInputSchema
+  .extend({
+    expectedCatalogId: advancedEntityIdSchema.optional(),
+    previousStatusId: advancedEntityIdSchema.nullable().optional(),
+    expectedCategory: taskStatusCategorySchema.optional()
+  })
   .strict();
 
 const listWorkSessionsInputSchema = z.object({ taskId: taskIdSchema }).strict();
@@ -950,6 +979,10 @@ export const advancedCapabilitySchemasById = {
     input: assignListLabelsInputSchema,
     output: assignListLabelsOutputSchema
   },
+  "list_labels.assign_v2": {
+    input: assignListLabelsV2InputSchema,
+    output: assignListLabelsOutputSchema
+  },
   "list_labels.remove": {
     input: removeListLabelInputSchema,
     output: removeLabelOutputSchema
@@ -1000,6 +1033,10 @@ export const advancedCapabilitySchemasById = {
   },
   "statuses.assign_v3": {
     input: assignTaskStatusInputSchema,
+    output: assignTaskStatusV3OutputSchema
+  },
+  "statuses.assign_v4": {
+    input: assignTaskStatusV4InputSchema,
     output: assignTaskStatusV3OutputSchema
   },
   "work_sessions.list": {
@@ -1078,8 +1115,10 @@ export {
   setRecurrencePreviewVisibilityInputSchema,
   applySavedViewInputSchema,
   assignTaskStatusInputSchema,
+  assignTaskStatusV4InputSchema,
   assignLabelsInputSchema,
   assignListLabelsInputSchema,
+  assignListLabelsV2InputSchema,
   cancelImportInputSchema,
   cancelReminderInputSchema,
   commitImportInputSchema,

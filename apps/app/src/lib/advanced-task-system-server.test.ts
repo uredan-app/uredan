@@ -32,6 +32,7 @@ describe("advanced browser task application", () => {
   it.each([
     ["statuses.assign_v2", "getTaskStatusesV2"],
     ["statuses.assign_v3", "getTaskStatusesV3"],
+    ["statuses.assign_v4", "getTaskStatusesV3"],
     ["statuses.update_v2", "listStatusesV2"],
     ["statuses.update_v3", "listStatusesV3"]
   ] as const)("replays %s using its matching versioned read", async (operation, readMethod) => {
