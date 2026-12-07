@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { positionKeyFromLegacySortKey } from "../src/position";
-import { reconcileOwnerTaskChanges, type TaskSyncDatabase } from "../src/task-sync";
+import {
+  allocateOwnerRevision,
+  listOwnerChanges,
+  OwnerRevisionIsolationError,
+  reconcileOwnerTaskChanges,
+  type TaskSyncDatabase
+} from "../src/task-sync";
 
 const ownerId = "00000000-0000-4000-8000-000000000000";
 const firstTaskId = "11111111-1111-4111-8111-111111111111";
@@ -50,8 +56,8 @@ function reconciliationDatabase(options: {
     })),
     select: vi.fn((selection: Record<string, unknown>) =>
       queryChain(
-        Object.keys(selection).length === 1 && "revision" in selection
-          ? [{ revision: options.headRevision }]
+        "revision" in selection && "isolation" in selection
+          ? [{ revision: options.headRevision, isolation: "read committed" }]
           : options.ownerTasks
       )
     ),
@@ -198,4 +204,87 @@ describe("owner task sync reconciliation", () => {
     expect(database.updateSets).toEqual([]);
     expect(database.insertedChanges).toEqual([]);
   });
+});
+
+describe("owner revision allocation", () => {
+  function headDatabase(rows: unknown[]): TaskSyncDatabase {
+    return { select: vi.fn(() => queryChain(rows)) } as unknown as TaskSyncDatabase;
+  }
+
+  it("allocates above the union head under READ COMMITTED", async () => {
+    await expect(
+      allocateOwnerRevision(
+        headDatabase([{ revision: "41", isolation: "read committed" }]),
+        ownerId
+      )
+    ).resolves.toBe(42n);
+    await expect(
+      allocateOwnerRevision(
+        headDatabase([{ revision: null, isolation: "read committed" }]),
+        ownerId
+      )
+    ).resolves.toBe(1n);
+  });
+
+  it("starts a profile-less owner at revision 1", async () => {
+    await expect(allocateOwnerRevision(headDatabase([]), ownerId)).resolves.toBe(1n);
+  });
+
+  it.each(["repeatable read", "serializable", "read uncommitted", undefined])(
+    "refuses to allocate under %s isolation",
+    async (isolation) => {
+      await expect(
+        allocateOwnerRevision(headDatabase([{ revision: "41", isolation }]), ownerId)
+      ).rejects.toThrow(OwnerRevisionIsolationError);
+    }
+  );
+});
+
+describe("owner union change log page", () => {
+  function executeDatabase(result: unknown): TaskSyncDatabase {
+    return { execute: vi.fn(async () => result) } as unknown as TaskSyncDatabase;
+  }
+  const entityId = "55555555-5555-4555-8555-555555555555";
+  const rows = [
+    {
+      revision: "7",
+      source: 0,
+      task_id: firstTaskId,
+      entity_kind: null,
+      entity_id: null,
+      change_kind: "upsert"
+    },
+    {
+      revision: "7",
+      source: 1,
+      task_id: null,
+      entity_kind: "list",
+      entity_id: entityId,
+      change_kind: "delete"
+    }
+  ];
+  const page = (database: TaskSyncDatabase) =>
+    listOwnerChanges(database, {
+      ownerId,
+      afterRevision: 6n,
+      position: null,
+      entityKinds: ["list"],
+      limit: 10
+    });
+  const expected = [
+    { source: "task", revision: 7n, taskId: firstTaskId, changeKind: "upsert" },
+    { source: "entity", revision: 7n, entityKind: "list", entityId, changeKind: "delete" }
+  ];
+
+  it("reads rows from either driver result shape", async () => {
+    await expect(page(executeDatabase(rows))).resolves.toEqual(expected);
+    await expect(page(executeDatabase({ rows, rowCount: 2 }))).resolves.toEqual(expected);
+  });
+
+  it.each([undefined, null, { rowCount: 2 }, { rows: "not rows" }])(
+    "throws on an unrecognized result shape %#",
+    async (result) => {
+      await expect(page(executeDatabase(result))).rejects.toThrow(/unrecognized result shape/);
+    }
+  );
 });

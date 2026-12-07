@@ -337,7 +337,8 @@ export function createProfileRepository(database: Database = getDb()) {
     async updateTimezoneAndSchedules(
       userId: string,
       timezoneValue: string,
-      resolveReminder: ReminderTimezoneResolver
+      resolveReminder: ReminderTimezoneResolver,
+      signalScheduled?: (transaction: Pick<Database, "execute">, dueAt: Date) => Promise<void>
     ): Promise<{
       profile: Profile;
       updatedReminders: number;
@@ -375,6 +376,7 @@ export function createProfileRepository(database: Database = getDb()) {
             .for("update");
 
           let updatedReminders = 0;
+          let firstScheduledAt: Date | undefined;
           for (const reminder of reminders) {
             const resolved = resolveReminder({
               localDate: reminder.localDate,
@@ -410,6 +412,12 @@ export function createProfileRepository(database: Database = getDb()) {
               activeOnly: false
             });
             updatedReminders += 1;
+            if (
+              reminder.status === "scheduled" &&
+              (!firstScheduledAt || resolved.instant < firstScheduledAt)
+            ) {
+              firstScheduledAt = resolved.instant;
+            }
           }
 
           const updatedSeries = await transaction
@@ -433,6 +441,7 @@ export function createProfileRepository(database: Database = getDb()) {
             .where(eq(profiles.userId, userId))
             .returning();
           if (!profile) throw new Error(`Profile ${userId} was not found.`);
+          if (firstScheduledAt) await signalScheduled?.(transaction, firstScheduledAt);
           return {
             profile,
             updatedReminders,
@@ -440,7 +449,12 @@ export function createProfileRepository(database: Database = getDb()) {
           };
         },
         {
-          isolationLevel: "serializable",
+          // The owner advisory lock is the serialization boundary, shared with
+          // every task, reminder, and recurrence writer. Bumping a reminder's
+          // task allocates an owner revision, which is only correct under READ
+          // COMMITTED: a SERIALIZABLE snapshot is taken before the lock is
+          // granted and could miss the previous holder's revision (ADR 0055 D2).
+          isolationLevel: "read committed",
           accessMode: "read write"
         }
       );

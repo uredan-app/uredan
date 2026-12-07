@@ -2,6 +2,7 @@
 
 import type { SyncActivityTracker } from "@/lib/sync-activity";
 
+import { usePlannerTabReplica } from "@/hooks/use-planner-tab-replica";
 import { readAndMigrateStorageValue } from "@/lib/browser-storage-migration";
 import {
   BRAINDUMP_GROUP,
@@ -12,12 +13,11 @@ import {
 } from "@/lib/planner";
 import {
   createPlannerMutationState,
-  mergePlannerReplicaSnapshotTask,
+  plannerGroupsFromReplica,
   type PlannerMutationState,
   type PlannerTaskGroups
 } from "@/lib/planner-mutations";
 import {
-  createPlannerReplica,
   isRetryablePlannerReplicaActivationError,
   plannerReplicaActivationRetryDelay,
   type PlannerReplica,
@@ -125,29 +125,18 @@ export function usePlannerSession({
       user.timeZone
     ]
   );
-  const quickAddReplica = useMemo(
-    () =>
-      createPlannerReplica({
-        ownerId: replicaOwnerId,
-        mode,
-        initialTasks,
-        entitlement,
-        bootstrap: replicaBootstrap,
-        syncScopeToken,
-        syncActivity,
-        online: offlineRestore ? () => false : undefined
-      }),
-    [
-      entitlement,
-      initialTasks,
-      mode,
-      offlineRestore,
-      replicaBootstrap,
-      replicaOwnerId,
-      syncScopeToken,
-      syncActivity
-    ]
-  );
+  // One replica per tab (LF-30): Planner, its Quick Add, route Quick Add, and Tasks share it.
+  const tabReplica = usePlannerTabReplica({
+    ownerId: replicaOwnerId,
+    mode,
+    initialTasks,
+    entitlement,
+    bootstrap: replicaBootstrap,
+    syncScopeToken,
+    syncActivity,
+    forceOffline: offlineRestore
+  });
+  const quickAddReplica = tabReplica;
 
   /**
    * Request an automatic sync. Resolves true only when the server was reached (or, for the local
@@ -177,22 +166,11 @@ export function usePlannerSession({
     return retryPlannerReplicaSync(replica);
   }, []);
 
-  useEffect(() => () => quickAddReplica.close(), [quickAddReplica]);
-
   useEffect(() => {
     if (!usesReplica) return;
 
     let cancelled = false;
-    const replica = createPlannerReplica({
-      ownerId: replicaOwnerId,
-      mode,
-      initialTasks,
-      entitlement,
-      bootstrap: replicaBootstrap,
-      syncScopeToken,
-      syncActivity,
-      online: offlineRestore ? () => false : undefined
-    });
+    const replica = tabReplica;
     replicaRef.current = replica;
     replicaInitializedRef.current = false;
     queueMicrotask(() => {
@@ -217,33 +195,17 @@ export function usePlannerSession({
 
       replicaInitializedRef.current = true;
       setStorageReady(true);
-      setMutationState((current) => {
-        const currentTasks = new Map(
-          flattenTaskGroups(current.authoritative).map((task) => [task.id, task])
-        );
-        const replicaTaskIds = new Set(snapshot.tasks.map(({ id }) => id));
-        // A checklist task belongs to its parent, and the replica may not hold
-        // one yet. Rebuilding from the replica alone would drop a child the
-        // owner just planned into a day before it has been synchronized.
-        const retainedChecklistTasks = [...currentTasks.values()].filter(
-          (task) => task.parentTaskId != null && !replicaTaskIds.has(task.id)
-        );
-        const tasks = [
-          ...snapshot.tasks.map((task) =>
-            mergePlannerReplicaSnapshotTask(task, currentTasks.get(task.id))
-          ),
-          ...retainedChecklistTasks
-        ];
-        return {
-          ...current,
-          authoritative: createPlannerMutationState(
-            tasks,
-            Object.keys(current.authoritative).filter(
-              (group) => group !== BRAINDUMP_GROUP && !isWeeklyBacklogGroup(group)
-            )
-          ).authoritative
-        };
-      });
+      // The replica is the only read model (LF-37). Canonical online results are written into
+      // it, so nothing held in memory needs merging back; unchanged days keep their arrays.
+      setMutationState((current) => ({
+        ...current,
+        authoritative: plannerGroupsFromReplica(
+          { tasks: snapshot.tasks, group: replica.getGroupTasks },
+          Object.keys(current.authoritative).filter(
+            (group) => group !== BRAINDUMP_GROUP && !isWeeklyBacklogGroup(group)
+          )
+        )
+      }));
     };
     const unsubscribe = replica.subscribe(applySnapshot);
     const unsubscribeCalendarEventPurges = replica.subscribeCalendarEventPurges(() => {
@@ -295,62 +257,32 @@ export function usePlannerSession({
         });
       return activationInFlight;
     };
-    const requestSync = () => {
-      if (replicaInitializedRef.current) void syncReplica();
-      // An uninitialized replica waits for its scheduled activation retry; focus, visibility,
-      // and the interval never bypass the backoff.
-    };
     const retryActivationOnReconnect = () => {
       if (replicaInitializedRef.current || !activationRetryPending) return;
       clearActivationRetry();
       activationRetryAttempt = 0;
       void activate();
     };
-    const requestVisibleSync = () => {
-      if (document.visibilityState === "visible") requestSync();
-    };
 
+    // An already-open tab replica republishes its snapshot as soon as this resolves.
     void activate();
 
-    if (!offlineRestore) {
-      window.addEventListener("online", requestSync);
-      window.addEventListener("online", retryActivationOnReconnect);
-      window.addEventListener("offline", requestSync);
-      window.addEventListener("focus", requestSync);
-      document.addEventListener("visibilitychange", requestVisibleSync);
-    }
-    const intervalId = offlineRestore ? null : window.setInterval(requestVisibleSync, 30_000);
+    // Focus, visibility, `online`, and the visible interval go to the tab's sync leader
+    // (`sync-cadence.ts`); an uninitialized replica ignores them until its activation retry.
+    const stopSyncSchedule = offlineRestore ? null : replica.startSyncSchedule();
+    if (!offlineRestore) window.addEventListener("online", retryActivationOnReconnect);
 
     return () => {
       cancelled = true;
       clearActivationRetry();
       unsubscribe();
       unsubscribeCalendarEventPurges();
-      if (!offlineRestore) {
-        window.removeEventListener("online", requestSync);
-        window.removeEventListener("online", retryActivationOnReconnect);
-        window.removeEventListener("offline", requestSync);
-        window.removeEventListener("focus", requestSync);
-        document.removeEventListener("visibilitychange", requestVisibleSync);
-      }
-      if (intervalId !== null) window.clearInterval(intervalId);
+      stopSyncSchedule?.();
+      if (!offlineRestore) window.removeEventListener("online", retryActivationOnReconnect);
       if (replicaRef.current === replica) replicaRef.current = null;
-      replica.close();
+      // The tab registry closes the replica once no surface of this tab uses it.
     };
-  }, [
-    entitlement,
-    initialDates,
-    initialTasks,
-    mode,
-    offlineRestore,
-    replicaBootstrap,
-    replicaOwnerId,
-    setMutationState,
-    syncReplica,
-    syncScopeToken,
-    syncActivity,
-    usesReplica
-  ]);
+  }, [initialDates, offlineRestore, setMutationState, syncReplica, tabReplica, usesReplica]);
 
   useEffect(() => {
     if (!usesReplica || !replicaStartupReady || offlineRestore) return;

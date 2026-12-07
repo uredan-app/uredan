@@ -3,8 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const webhookMocks = vi.hoisted(() => ({
   after: vi.fn(),
   githubInstallationIdentityHashes: vi.fn(),
-  listRefreshTargetsByInstallationIdentity: vi.fn(),
-  listRefreshTargetsByProviderSubjectHashes: vi.fn(),
+  claimUrgentWebhookRefreshTarget: vi.fn(),
   recordWebhookDelivery: vi.fn(),
   refresh: vi.fn(),
   resolveWorkSourceConfig: vi.fn(),
@@ -15,9 +14,7 @@ const webhookMocks = vi.hoisted(() => ({
 vi.mock("next/server", () => ({ after: webhookMocks.after }));
 vi.mock("@uredan/db", () => ({
   createWorkSourceRepository: () => ({
-    listRefreshTargetsByInstallationIdentity: webhookMocks.listRefreshTargetsByInstallationIdentity,
-    listRefreshTargetsByProviderSubjectHashes:
-      webhookMocks.listRefreshTargetsByProviderSubjectHashes,
+    claimUrgentWebhookRefreshTarget: webhookMocks.claimUrgentWebhookRefreshTarget,
     recordWebhookDelivery: webhookMocks.recordWebhookDelivery
   })
 }));
@@ -68,11 +65,10 @@ describe("GitHub webhook identity-key rotation", () => {
       secrets: { identityKeys: { activeKeyVersion: "active-v2", keys: new Map() } }
     });
     webhookMocks.verifyGithubWebhookSignature.mockReturnValue(true);
-    webhookMocks.recordWebhookDelivery.mockResolvedValue(true);
+    webhookMocks.recordWebhookDelivery.mockResolvedValue({ recorded: true, urgentTargets: [] });
     webhookMocks.githubInstallationIdentityHashes.mockReturnValue(identityCandidates);
     webhookMocks.workSourceIdentityHashes.mockReturnValue(identityCandidates);
-    webhookMocks.listRefreshTargetsByInstallationIdentity.mockResolvedValue([]);
-    webhookMocks.listRefreshTargetsByProviderSubjectHashes.mockResolvedValue([]);
+    webhookMocks.claimUrgentWebhookRefreshTarget.mockResolvedValue(true);
     webhookMocks.refresh.mockResolvedValue(undefined);
   });
 
@@ -85,11 +81,16 @@ describe("GitHub webhook identity-key rotation", () => {
     );
 
     expect(response.status).toBe(202);
-    expect(webhookMocks.listRefreshTargetsByInstallationIdentity).toHaveBeenCalledWith({
-      installationId: "155335442",
-      installationHashes: [identityCandidates[0].hash, identityCandidates[1].hash]
-    });
-    expect(webhookMocks.listRefreshTargetsByProviderSubjectHashes).not.toHaveBeenCalled();
+    expect(webhookMocks.recordWebhookDelivery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        urgent: true,
+        target: {
+          kind: "installation",
+          installationId: "155335442",
+          installationHashes: [identityCandidates[0].hash, identityCandidates[1].hash]
+        }
+      })
+    );
   });
 
   it("routes authorization revocation through every retained subject identity", async () => {
@@ -102,10 +103,12 @@ describe("GitHub webhook identity-key rotation", () => {
     );
 
     expect(response.status).toBe(202);
-    expect(webhookMocks.listRefreshTargetsByProviderSubjectHashes).toHaveBeenCalledWith(
-      identityCandidates
+    expect(webhookMocks.recordWebhookDelivery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        urgent: true,
+        target: { kind: "authorization", subjectHashes: identityCandidates }
+      })
     );
-    expect(webhookMocks.listRefreshTargetsByInstallationIdentity).not.toHaveBeenCalled();
   });
 
   it("accepts discussion deliveries as content-free refresh hints", async () => {
@@ -117,10 +120,29 @@ describe("GitHub webhook identity-key rotation", () => {
     );
 
     expect(response.status).toBe(202);
-    expect(webhookMocks.listRefreshTargetsByInstallationIdentity).toHaveBeenCalledWith({
-      installationId: "155335442",
-      installationHashes: [identityCandidates[0].hash, identityCandidates[1].hash]
+    expect(webhookMocks.recordWebhookDelivery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        urgent: false,
+        target: {
+          kind: "installation",
+          installationId: "155335442",
+          installationHashes: [identityCandidates[0].hash, identityCandidates[1].hash]
+        }
+      })
+    );
+    expect(webhookMocks.after).not.toHaveBeenCalled();
+  });
+
+  it("acknowledges duplicates and returns a retryable error for failed persistence", async () => {
+    const event = () => request("issues", { action: "opened", installation: { id: 155335442 } });
+    webhookMocks.recordWebhookDelivery.mockResolvedValueOnce({
+      recorded: false,
+      urgentTargets: []
     });
+    expect((await POST(event())).status).toBe(204);
+    webhookMocks.recordWebhookDelivery.mockRejectedValueOnce(new Error("storage unavailable"));
+    expect((await POST(event())).status).toBe(503);
+    expect(webhookMocks.after).not.toHaveBeenCalled();
   });
 
   it("runs one owner's refreshes sequentially while different owners may proceed", async () => {
@@ -129,11 +151,14 @@ describe("GitHub webhook identity-key rotation", () => {
     const firstConnectionId = "92000000-0000-4000-8000-000000000001";
     const secondConnectionId = "92000000-0000-4000-8000-000000000002";
     const otherConnectionId = "92000000-0000-4000-8000-000000000003";
-    webhookMocks.listRefreshTargetsByInstallationIdentity.mockResolvedValue([
-      { ownerId: firstOwnerId, connectionId: firstConnectionId },
-      { ownerId: otherOwnerId, connectionId: otherConnectionId },
-      { ownerId: firstOwnerId, connectionId: secondConnectionId }
-    ]);
+    webhookMocks.recordWebhookDelivery.mockResolvedValue({
+      recorded: true,
+      urgentTargets: [
+        { ownerId: firstOwnerId, connectionId: firstConnectionId },
+        { ownerId: otherOwnerId, connectionId: otherConnectionId },
+        { ownerId: firstOwnerId, connectionId: secondConnectionId }
+      ]
+    });
     let releaseFirstOwner: (() => void) | undefined;
     const firstOwnerGate = new Promise<void>((resolve) => {
       releaseFirstOwner = resolve;
@@ -157,10 +182,12 @@ describe("GitHub webhook identity-key rotation", () => {
     const completion = scheduled();
     await vi.waitFor(() => expect(webhookMocks.refresh).toHaveBeenCalledTimes(2));
     expect(webhookMocks.refresh).toHaveBeenNthCalledWith(1, firstOwnerId, firstConnectionId, {
-      background: true
+      background: true,
+      claimed: true
     });
     expect(webhookMocks.refresh).toHaveBeenNthCalledWith(2, otherOwnerId, otherConnectionId, {
-      background: true
+      background: true,
+      claimed: true
     });
     expect(webhookMocks.refresh).not.toHaveBeenCalledWith(
       firstOwnerId,
@@ -171,7 +198,8 @@ describe("GitHub webhook identity-key rotation", () => {
     releaseFirstOwner?.();
     await completion;
     expect(webhookMocks.refresh).toHaveBeenNthCalledWith(3, firstOwnerId, secondConnectionId, {
-      background: true
+      background: true,
+      claimed: true
     });
   });
 });

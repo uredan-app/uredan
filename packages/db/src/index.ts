@@ -2,6 +2,7 @@ export * from "./list-hierarchy";
 export * from "./advanced-task-inputs";
 export * from "./client";
 export * from "./date";
+export * from "./due-work";
 export * from "./position";
 export * from "./repositories";
 export * from "./schema";

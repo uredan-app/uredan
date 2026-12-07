@@ -1,11 +1,11 @@
 # ADR 0056: Offline task attachments
 
-- Status: Proposed
-- Date: 2026-11-08
+- Status: Accepted
+- Date: 2026-11-08 (proposed); accepted 2026-11-28
 - Extends:
   [ADR 0024](./0024-task-attachments-and-private-files.md),
   [ADR 0025](./0025-unified-local-first-authenticated-shell.md), and
-  [ADR 0055](./0055-multi-entity-offline-replica-and-outbox.md) (Proposed)
+  [ADR 0055](./0055-multi-entity-offline-replica-and-outbox.md)
 - Related: [ADR 0010](./0010-offline-first-task-sync.md) and
   [ADR 0012](./0012-mcp-first-application-access.md)
 - Backlog items: LF-18, with LF-20 for the Files view
@@ -209,16 +209,21 @@ reverse anything; defects ship as forward fixes.
 - **Cache all attachment content offline.** It uses quota and keeps private
   files on the device without the owner asking.
 
-## Decisions for acceptance
+## Accepted decisions
 
-- **A1 Pending-file budget.** Recommended: 200 MB or 20% of the reported
-  quota, whichever is smaller, refused per file with a field-scoped error.
-  Alternative: no budget beyond ADR 0024's bounds, relying on the
-  unsafe-storage state.
-- **A2 Removing an uploaded attachment offline.** Recommended: queue it with
-  Undo while unsent, as ADR 0025 promised. Alternative: keep removal of an
+The owner accepted every recommended option on 2026-11-28. Each alternative
+below is recorded as rejected.
+
+- **A1 Pending-file budget.** Accepted: 200 MB or 20% of the reported quota,
+  whichever is smaller, refused per file with a field-scoped error. Rejected
+  alternative: no budget beyond ADR 0024's bounds, relying on the unsafe-storage
+  state.
+- **A2 Removing an uploaded attachment offline.** Accepted: queue it with Undo
+  while unsent, as ADR 0025 promised. Rejected alternative: keep removal of an
   uploaded attachment online, because the deletion is permanent.
-- **A3 Remote image URLs offline.** Recommended: stay online, with the URL kept
-  as text. Alternative: queue the server fetch and report a failure in Review.
-- **A4 Offline content of uploaded files.** Recommended: not cached in this
-  decision. Alternative: cache content the owner opened, within the budget.
+- **A3 Remote image URLs offline.** Accepted: stay online, with the URL kept as
+  text. Rejected alternative: queue the server fetch and report a failure in
+  Review.
+- **A4 Offline content of uploaded files.** Accepted: not cached in this
+  decision. Rejected alternative: cache content the owner opened, within the
+  budget.

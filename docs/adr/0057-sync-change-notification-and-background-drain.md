@@ -1,20 +1,19 @@
 # ADR 0057: Sync change notification and background outbox drain
 
-- Status: Proposed
-- Date: 2026-11-08
+- Status: Accepted
+- Date: 2026-11-08 (proposed); accepted 2026-11-28
 - Extends: [ADR 0010](./0010-offline-first-task-sync.md)
 - Related:
   [ADR 0025 (reminder delivery)](./0025-reminder-delivery-production-rollout.md),
   [ADR 0044 (telemetry)](./0044-privacy-safe-operational-telemetry.md), and
-  [ADR 0055](./0055-multi-entity-offline-replica-and-outbox.md) (Proposed)
+  [ADR 0055](./0055-multi-entity-offline-replica-and-outbox.md)
 - Backlog items: LF-33, with LF-30, LF-31, and LF-42
 - UX brief:
   [Sync freshness and background drain](../research/sync-freshness-and-background-drain-ux.md)
 
-This record is a proposal. Decision B partially amends ADR 0010's rule that
-reconnection hard-loads the authenticated planner before any upload. That rule
-stays in force until the owner accepts this ADR. The decisions that need
-acceptance are listed at the end.
+Decision B2 partially amends ADR 0010's rule that reconnection hard-loads the
+authenticated planner before any upload. The owner accepted it on
+2026-11-28. The accepted decisions are listed at the end.
 
 ## Context
 
@@ -71,7 +70,8 @@ cheaper and faster:
 2. **A cheap empty pull.** A pull whose cursor and anchor match the owner head
    returns at once, without reconciliation or task reads. This is LF-31's
    head-revision fast path, which the server-cost work owns. Pull-only
-   requests get a Postgres-backed rate limit of 30 per minute per owner. That
+   requests get a Postgres-backed rate limit of 240 per minute per owner,
+   the limit that shipped in PR #769. That
    is well above the cadence below, so it stops runaway loops without limiting
    ordinary use.
 3. **Adaptive cadence** while the leader tab is visible:
@@ -154,7 +154,8 @@ notification, and never uploads attachments (ADR 0056).
 
 LF-42 corrects ADR 0010's claims in `docs/pwa.md` and
 `docs/offline-planner-replica.md` to describe what ships under this decision.
-Background Sync stays outside the MVP if decision B is not accepted.
+Decision B2 is accepted, so Background Sync ships behind its default-off
+constant as described under Rollout and rollback.
 
 ## Consequences
 
@@ -180,13 +181,19 @@ Background Sync stays outside the MVP if decision B is not accepted.
    and lock tests pass against the worker build. Rollback turns the constant
    off; registered tags then find the handler inert and resolve.
 
-## Decisions for acceptance
+## Accepted decisions
 
-- **B1 Change notification.** Recommended: adaptive leader-tab polling with
-  LF-31's fast path; no push channel. Alternative: SSE for the visible leader
+The owner accepted every recommended option on 2026-11-28. Each alternative
+below is recorded as rejected. B3 was accepted at 240 pull-only requests per
+minute per owner, the limit that shipped in PR #769, instead of the 30 first
+proposed.
+
+- **B1 Change notification.** Accepted: adaptive leader-tab polling with LF-31's
+  fast path; no push channel. Rejected alternative: SSE for the visible leader
   tab with server-side head checks every five seconds and 270-second streams.
-- **B2 Background drain.** Recommended: Chromium one-shot Background Sync,
-  gated by session verification, amending ADR 0010's hard-load rule.
-  Alternative: no background drain; correct ADR 0010 to foreground-only.
-- **B3 Pull rate limit.** Recommended: 30 pull-only requests per minute per
-  owner. Alternative: leave pulls unlimited and rely on the fast path.
+- **B2 Background drain.** Accepted: Chromium one-shot Background Sync, gated by
+  session verification, amending ADR 0010's hard-load rule. Rejected
+  alternative: no background drain; correct ADR 0010 to foreground-only.
+- **B3 Pull rate limit.** Accepted: 240 pull-only requests per minute per owner,
+  as shipped in PR #769. Rejected alternative: leave pulls unlimited and rely on
+  the fast path.

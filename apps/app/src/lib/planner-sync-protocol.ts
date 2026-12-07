@@ -14,6 +14,13 @@ export const PLANNER_SYNC_MAX_REQUEST_BYTES = 384 * 1024;
  * per-mutation validation results, and understands typed recovery codes.
  */
 export const PLANNER_SYNC_CLIENT_REVISION = 2;
+/**
+ * The first client revision that can receive entity changes and continuations
+ * that page inside a revision group's entity rows (ADR 0055). A server sends
+ * `afterEntity` only to clients at or above it, because the continuation
+ * schema is strict in every earlier browser.
+ */
+export const PLANNER_SYNC_ENTITY_CLIENT_REVISION = 3;
 /** The oldest client revision this server still serves. Raise only with a reload path. */
 export const PLANNER_SYNC_MINIMUM_CLIENT_REVISION = 1;
 export const PLANNER_SYNC_CLIENT_REVISION_HEADER = "x-uredan-sync-client";
@@ -269,10 +276,32 @@ function syncTaskWorkSessionsSchemaFor(mode: SchemaMode) {
     .default([]) as unknown as typeof strict;
 }
 
+/** Entity kind tokens match the receipt token pattern (ADR 0055). */
+export const SYNC_ENTITY_KIND_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
+/**
+ * `afterTaskId` of a continuation positioned inside a group's entity rows.
+ * Those rows follow all of the group's task rows, so the task position is
+ * complete and the server ignores it.
+ */
+export const SYNC_CONTINUATION_ENTITY_TASK_ID = "00000000-0000-0000-0000-000000000000";
+
 const syncContinuationSchema = z
   .object({
     revision: revisionSchema,
-    afterTaskId: z.uuid()
+    afterTaskId: z.uuid(),
+    /**
+     * Revision 3 and later: the last entity row served from this revision
+     * group. Only clients at `PLANNER_SYNC_ENTITY_CLIENT_REVISION` or above
+     * receive it; servers accept it from any request, so a rollback to a
+     * release that serves no entities still continues the group.
+     */
+    afterEntity: z
+      .object({
+        kind: z.string().regex(SYNC_ENTITY_KIND_PATTERN),
+        id: z.uuid()
+      })
+      .strict()
+      .optional()
   })
   .strict();
 

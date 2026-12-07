@@ -107,10 +107,23 @@ describe("device-local queue recovery", () => {
     const original = replica
       .getSnapshot()
       .queuedChanges.filter((item) => item.taskId === task().id);
+    // Queue decisions rewrite rows, so other tabs must see that their projections are behind.
+    const rowsStamp = async () =>
+      (
+        await (
+          replica as unknown as {
+            db: { meta: { get(key: string): Promise<{ taskRowsStamp?: string }> } };
+          }
+        ).db.meta.get("owner-one")
+      ).taskRowsStamp;
+    const beforeSetAside = await rowsStamp();
     await replica.setAsideQueuedTask(
       task().id,
       original.map((item) => item.mutationId)
     );
+    const afterSetAside = await rowsStamp();
+    expect(afterSetAside).toBeDefined();
+    expect(afterSetAside).not.toBe(beforeSetAside);
     expect(replica.getSnapshot()).toMatchObject({
       pendingCount: 1,
       conflicts: [{ status: "paused" }, { status: "paused" }]
@@ -127,6 +140,7 @@ describe("device-local queue recovery", () => {
       conflictCount: 2
     });
     await replica.restoreQueuedTask(task().id);
+    expect(await rowsStamp()).not.toBe(afterSetAside);
     expect(replica.getSnapshot().queuedChanges.filter((item) => item.taskId === task().id)).toEqual(
       original
     );

@@ -22,10 +22,14 @@ vi.mock("@/lib/mcp-server", async (importOriginal) => {
   return {
     ...original,
     enforceMcpAuthCompletionLimit: authMcpMocks.enforceAuthCompletionLimit,
-    enforceMcpPreAuthLimit: authMcpMocks.enforcePreAuthLimit,
-    getWorkosMcpAvailability: authMcpMocks.getWorkosAvailability
+    enforceMcpPreAuthLimit: authMcpMocks.enforcePreAuthLimit
   };
 });
+
+vi.mock("@/lib/mcp-http", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/mcp-http")>()),
+  getWorkosMcpAvailability: authMcpMocks.getWorkosAvailability
+}));
 
 vi.mock("@/lib/runtime", () => ({
   getViewerSession: authMcpMocks.getViewerSession

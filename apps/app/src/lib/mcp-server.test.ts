@@ -25,8 +25,6 @@ const mcpServerMocks = vi.hoisted(() => ({
   getAccess: vi.fn(),
   profileGet: vi.fn(),
   rollover: vi.fn(),
-  protectedMetadata: vi.fn(),
-  proxyMetadata: vi.fn(),
   resolveConfig: vi.fn(),
   verifyMockToken: vi.fn(),
   verifyWorkosToken: vi.fn()
@@ -49,6 +47,10 @@ vi.mock("@uredan/db", async (importOriginal) => {
     })
   };
 });
+
+vi.mock("@uredan/mcp/config", () => ({
+  resolveMcpConfig: mcpServerMocks.resolveConfig
+}));
 
 vi.mock("@uredan/mcp/server", async () => {
   const { z } = await import("zod");
@@ -80,9 +82,6 @@ vi.mock("@uredan/mcp/server", async () => {
       .max(200)
       .regex(/^[A-Za-z0-9._~-]+$/),
     McpAuthenticationError,
-    protectedResourceMetadata: mcpServerMocks.protectedMetadata,
-    proxyAuthorizationServerMetadata: mcpServerMocks.proxyMetadata,
-    resolveMcpConfig: mcpServerMocks.resolveConfig,
     verifyMockMcpToken: mcpServerMocks.verifyMockToken,
     verifyWorkosMcpToken: mcpServerMocks.verifyWorkosToken
   };
@@ -137,9 +136,7 @@ vi.mock("./rate-limit", async (importOriginal) => {
 import {
   boundedMcpRequest,
   createMcpResumeState,
-  handleAuthorizationServerMetadata,
   handleMcpPost,
-  handleProtectedResourceMetadata,
   mcpResumeContract,
   readMcpResumeState
 } from "./mcp-server";
@@ -224,13 +221,6 @@ describe("MCP server adapter", () => {
           { headers: { "x-dependencies": dependencies ? "ready" : "missing" } }
         )
     );
-    mcpServerMocks.protectedMetadata.mockReturnValue({
-      resource: workosConfig.resourceUrl,
-      authorization_servers: [workosConfig.authKitDomain]
-    });
-    mcpServerMocks.proxyMetadata.mockResolvedValue({
-      issuer: workosConfig.authKitDomain
-    });
   });
 
   it("fails closed when disabled and before auth for a foreign origin", async () => {
@@ -723,51 +713,6 @@ describe("MCP server adapter", () => {
         vi.useRealTimers();
       }
     });
-  });
-});
-
-describe("MCP metadata adapter", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mcpServerMocks.resolveConfig.mockReturnValue(workosConfig);
-    mcpServerMocks.protectedMetadata.mockReturnValue({
-      resource: workosConfig.resourceUrl,
-      authorization_servers: [workosConfig.authKitDomain]
-    });
-    mcpServerMocks.proxyMetadata.mockResolvedValue({
-      issuer: workosConfig.authKitDomain
-    });
-  });
-
-  it("serves public no-store protected-resource metadata with CORS", async () => {
-    const response = await handleProtectedResourceMetadata(
-      new Request("https://app.uredan.test/.well-known/oauth-protected-resource/mcp", {
-        headers: { origin: "https://connector.example" }
-      }),
-      "/.well-known/oauth-protected-resource/mcp"
-    );
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get("access-control-allow-origin")).toBe("*");
-    expect(response.headers.get("cache-control")).toBe("no-store");
-    await expect(response.json()).resolves.toEqual({
-      resource: workosConfig.resourceUrl,
-      authorization_servers: [workosConfig.authKitDomain]
-    });
-  });
-
-  it("proxies provider metadata without exposing provider failures", async () => {
-    const request = new Request("https://app.uredan.test/.well-known/oauth-authorization-server");
-    const response = await handleAuthorizationServerMetadata(request);
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({
-      issuer: workosConfig.authKitDomain
-    });
-
-    mcpServerMocks.proxyMetadata.mockRejectedValue(new Error("provider detail"));
-    const failed = await handleAuthorizationServerMetadata(request);
-    expect(failed.status).toBe(503);
-    await expect(failed.text()).resolves.not.toContain("provider detail");
   });
 });
 

@@ -441,12 +441,17 @@ describe("planner browser replica sessions and ownership", () => {
     );
     await Promise.all([writer.initialize(), terminator.initialize()]);
     const clearPromise = terminator.prepareForSessionEnd();
-    const latePatchPromise = writer.patch(task().id, { title: "Racing write" });
-    const staleInitializePromise = staleInitializer.initialize();
+    // Assert as soon as each starts: the fenced write may reject before the session end settles.
+    const latePatch = expect(writer.patch(task().id, { title: "Racing write" })).rejects.toThrow(
+      "The planner session is ending."
+    );
+    const staleInitialize = expect(staleInitializer.initialize()).rejects.toThrow(
+      "The planner session is ending."
+    );
 
     await expect(clearPromise).resolves.toMatchObject({ status: "cleared" });
-    await expect(latePatchPromise).rejects.toThrow("The planner session is ending.");
-    await expect(staleInitializePromise).rejects.toThrow("The planner session is ending.");
+    await latePatch;
+    await staleInitialize;
     writer.close();
     terminator.close();
     staleInitializer.close();

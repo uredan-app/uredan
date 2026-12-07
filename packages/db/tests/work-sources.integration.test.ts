@@ -84,13 +84,14 @@ async function connectInstallation(
   repository: ReturnType<typeof createWorkSourceRepository>,
   owner: string,
   connection: string,
-  installationHash: string
+  installationHash: string,
+  options: { providerSubjectHash?: string; installationId?: string } = {}
 ): Promise<void> {
   await repository.confirmConnection(
     owner,
     {
       connectionId: connection,
-      providerSubjectHash: "a".repeat(64),
+      providerSubjectHash: options.providerSubjectHash ?? "a".repeat(64),
       providerSubjectKeyVersion: "v1",
       displayLogin: "uredan-user",
       secret: {
@@ -109,7 +110,7 @@ async function connectInstallation(
     connection,
     [
       {
-        installationId: "155335442",
+        installationId: options.installationId ?? "155335442",
         installationHash,
         accountLabel: "uredan-app",
         repositorySelection: "selected",
@@ -1653,6 +1654,163 @@ describePostgres("GitHub work-source persistence", () => {
       )
     ).resolves.toEqual([{ observationCount: 251, observedItemCount: 251, staleCount: 0 }]);
   }, 30_000);
+
+  it("keeps unchanged rows on an exact replay and advances confirmation on a fresh snapshot", async () => {
+    const repository = createWorkSourceRepository(harness.database);
+    const installationHash = "b".repeat(64);
+    await connectInstallation(repository, ownerId, connectionId, installationHash);
+    const item = {
+      repositoryNodeId: "R_replay",
+      itemNodeId: "I_replay",
+      repositoryOwner: "uredan-app",
+      repositoryName: "uredan",
+      itemNumber: 23,
+      itemKind: "issue" as const,
+      title: "Test refresh",
+      lifecycleState: "open" as const,
+      externalUrl: "https://github.com/uredan-app/uredan/issues/23",
+      providerUpdatedAt: now,
+      relationship: "none" as const,
+      sourceIdentityDigest: sourceIdentityDigest(ownerId, "issue", "I_replay")
+    };
+    const replace = (at: Date, items: readonly (typeof item)[]) =>
+      repository.replaceInstallationItems(ownerId, connectionId, installationHash, items, at);
+    const rows = () =>
+      harness.queryRows(
+        `select item.ctid::text as item_row, observation.ctid::text as observation_row,
+              item.last_confirmed_at as item_confirmation,
+              observation.last_confirmed_at as observation_confirmation,
+              item.updated_at as item_updated_at, observation.updated_at as observation_updated_at,
+              item.stale as item_stale, observation.stale as observation_stale
+         from external_work_items item
+         join external_work_item_observations observation
+           on observation.owner_id = item.owner_id and observation.item_id = item.id
+        where item.owner_id = $1::uuid and observation.connection_id = $2::uuid
+          and observation.installation_hash = $3`,
+        [ownerId, connectionId, installationHash]
+      );
+
+    await replace(now, [item]);
+    const initial = await rows();
+    await replace(now, [item]);
+    await expect(rows()).resolves.toEqual(initial);
+
+    const refreshedAt = new Date(now.getTime() + 300_000);
+    await replace(refreshedAt, [item]);
+    await expect(rows()).resolves.toMatchObject([
+      {
+        item_confirmation: refreshedAt,
+        observation_confirmation: refreshedAt,
+        item_updated_at: now,
+        observation_updated_at: now,
+        item_stale: false,
+        observation_stale: false
+      }
+    ]);
+
+    await replace(refreshedAt, []);
+    const absent = await rows();
+    expect(absent).toMatchObject([
+      {
+        item_confirmation: refreshedAt,
+        observation_confirmation: refreshedAt,
+        item_stale: true,
+        observation_stale: true
+      }
+    ]);
+    await replace(new Date(refreshedAt.getTime() + 300_000), []);
+    await expect(rows()).resolves.toEqual(absent);
+
+    await repository.replaceInstallations(ownerId, connectionId, [], refreshedAt);
+    await expect(replace(refreshedAt, [item])).rejects.toThrow(
+      "installation is no longer available"
+    );
+    await expect(rows()).resolves.toEqual(absent);
+  });
+
+  it("coalesces durable delivery hints, preserves concurrent work, and recovers claims", async () => {
+    const repository = createWorkSourceRepository(harness.database);
+    const installationHash = "b".repeat(64);
+    const unrelated = "92000000-0000-4000-8000-000000000002";
+    await connectInstallation(repository, ownerId, connectionId, installationHash);
+    await connectInstallation(repository, otherOwnerId, unrelated, "c".repeat(64), {
+      providerSubjectHash: "d".repeat(64),
+      installationId: "42"
+    });
+    const target = { ownerId, connectionId };
+    const queue = (delivery: string, at: Date, urgent = false) =>
+      repository.recordWebhookDelivery(
+        {
+          deliveryHash: delivery.repeat(64),
+          event: urgent ? "installation" : "issues",
+          action: urgent ? "deleted" : "edited",
+          outcome: "accepted",
+          target: {
+            kind: "installation",
+            installationId: "155335442",
+            installationHashes: [installationHash]
+          },
+          urgent
+        },
+        at
+      );
+    const markers = () =>
+      harness.queryRows(
+        "select owner_id, webhook_refresh_requested_at as requested_at, webhook_refresh_urgent as urgent from work_source_connections order by owner_id"
+      );
+    const minute = (count: number) => new Date(now.getTime() + count * 60_000);
+
+    await expect(queue("1", now)).resolves.toEqual({ recorded: true, urgentTargets: [] });
+    await expect(queue("1", minute(1))).resolves.toEqual({ recorded: false, urgentTargets: [] });
+    await expect(queue("2", minute(1))).resolves.toEqual({ recorded: true, urgentTargets: [] });
+    await expect(markers()).resolves.toEqual([
+      { owner_id: ownerId, requested_at: now, urgent: false },
+      { owner_id: otherOwnerId, requested_at: null, urgent: null }
+    ]);
+    await expect(repository.claimUrgentWebhookRefreshTarget(target, minute(1))).resolves.toBe(
+      false
+    );
+    await expect(
+      repository.claimScheduledRefreshTargets({ now: minute(1), limit: 1 })
+    ).resolves.toEqual([target]);
+
+    await expect(queue("3", minute(2), true)).resolves.toEqual({
+      recorded: true,
+      urgentTargets: [target]
+    });
+    await expect(queue("4", minute(3), true)).resolves.toEqual({
+      recorded: true,
+      urgentTargets: []
+    });
+    await expect(repository.claimUrgentWebhookRefreshTarget(target, minute(3))).resolves.toBe(
+      false
+    );
+    await expect(markers()).resolves.toMatchObject([{ requested_at: minute(2), urgent: true }, {}]);
+
+    await repository.markConnectionStatus(
+      ownerId,
+      connectionId,
+      "stale",
+      "rate_limited",
+      minute(3),
+      {
+        consecutiveFailures: 1,
+        notBefore: minute(5)
+      }
+    );
+    await expect(repository.claimUrgentWebhookRefreshTarget(target, minute(4))).resolves.toBe(
+      false
+    );
+    await expect(repository.claimUrgentWebhookRefreshTarget(target, minute(5))).resolves.toBe(true);
+    await expect(markers()).resolves.toMatchObject([{ requested_at: null, urgent: null }, {}]);
+
+    await expect(repository.claimScheduledRefreshTargets({ now: minute(9) })).resolves.toEqual([
+      { ownerId: otherOwnerId, connectionId: unrelated }
+    ]);
+    await expect(repository.claimScheduledRefreshTargets({ now: minute(10) })).resolves.toEqual([
+      target
+    ]);
+  });
 
   it("claims at most one scheduled connection per owner", async () => {
     const repository = createWorkSourceRepository(harness.database);

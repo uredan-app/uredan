@@ -2,6 +2,7 @@ import type * as DbModule from "@uredan/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const deliveryMocks = vi.hoisted(() => ({
+  annotateRouteTelemetry: vi.fn(),
   claimDue: vi.fn(),
   getReminderById: vi.fn(),
   releaseDeliveryClaim: vi.fn(),
@@ -46,6 +47,10 @@ vi.mock("@uredan/db", async (importOriginal) => {
     })
   };
 });
+
+vi.mock("./route-telemetry", () => ({
+  annotateRouteTelemetry: deliveryMocks.annotateRouteTelemetry
+}));
 
 import { deliverDueReminders } from "./reminder-delivery";
 import type { WebPushConfiguration } from "./web-push";
@@ -225,7 +230,7 @@ describe("reminder delivery reconciliation", () => {
 
   it("records a successful provider handoff with the provider acceptance time", async () => {
     const now = new Date("2026-07-29T08:01:00.000Z");
-    prepareWritableDelivery();
+    prepareWritableDelivery({ ...dueReminder(), deliveryAttempts: 1 });
     deliveryMocks.listSubscriptions.mockResolvedValue([activeSubscription()]);
     const send = vi.fn().mockResolvedValue({
       ok: true,
@@ -245,6 +250,14 @@ describe("reminder delivery reconciliation", () => {
       systemErrors: 0
     });
 
+    expect(deliveryMocks.annotateRouteTelemetry).toHaveBeenCalledWith({
+      idleBatch: false,
+      attempted: 1,
+      reminderClaimLatenessSeconds: 60
+    });
+    expect(deliveryMocks.annotateRouteTelemetry).toHaveBeenCalledWith({
+      reminderHandoffLatenessSeconds: 60
+    });
     expect(deliveryMocks.recordAttempt).toHaveBeenCalledWith(ownerId, {
       reminderId,
       deliveryKey,

@@ -97,9 +97,9 @@ test("reviews a failing queue, sets it aside, syncs unrelated work, and restores
     .addCookies([{ name: WEEKLY_REVIEW_MOCK_COOKIE_NAME, value: "2026-07-27", url: APP_URL }]);
   await page.goto(`${APP_URL}${PLANNER_PATH}`);
   await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
-  // Both replica adapters finish their successful initial pull before this
+  // The tab's one replica (LF-30) finishes its successful initial pull before this
   // fixture introduces a failing mutation. The live projection has no demos.
-  await expect.poll(() => initialPulls).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => initialPulls).toBeGreaterThanOrEqual(1);
   await expect(page.getByRole("button", { name: "Sync details", exact: true })).toBeVisible();
   const composer = plannerComposer(page, "2026-07-27").getByRole("textbox", {
     name: "Add task to Monday, July 27, 2026"

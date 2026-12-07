@@ -144,6 +144,20 @@ describe("redaction", () => {
     expect(redactedFieldCount).toBe(5);
   });
 
+  it("allows bounded wakeup counters and rejects sensitive or invalid scheduler measurements", () => {
+    expect(
+      sanitizeTelemetryDetail({
+        idleBatch: false,
+        reminderClaimLatenessSeconds: 30,
+        reminderHandoffLatenessSeconds: -1,
+        calendarP95FreshnessSeconds: "private event title"
+      })
+    ).toEqual({
+      detail: { idleBatch: false, reminderClaimLatenessSeconds: 30 },
+      redactedFieldCount: 2
+    });
+  });
+
   it("keeps bounded machine values", () => {
     const { detail, redactedFieldCount } = sanitizeTelemetryDetail({
       reason: "missing_challenge",

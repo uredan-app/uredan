@@ -7,7 +7,8 @@ import {
   parsePlannerSyncResponse,
   plannerSyncRequestEnvelopeSchema,
   plannerSyncRequestSchema,
-  plannerSyncResponseSchema
+  plannerSyncResponseSchema,
+  SYNC_CONTINUATION_ENTITY_TASK_ID
 } from "./planner-sync-protocol";
 
 const instant = "2026-07-28T10:00:00.000Z";
@@ -188,6 +189,55 @@ describe("planner sync protocol forward compatibility", () => {
     expect(plannerSyncRequestEnvelopeSchema.safeParse({ ...envelope, ownerId: "x" }).success).toBe(
       false
     );
+  });
+
+  it("accepts an entity continuation in both directions and rejects malformed ones", () => {
+    const entityContinuation = {
+      revision: "9",
+      afterTaskId: SYNC_CONTINUATION_ENTITY_TASK_ID,
+      afterEntity: { kind: "saved-view", id: taskId }
+    };
+    const envelope = {
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      scopeToken: "a".repeat(64),
+      cursor: "4",
+      continuation: entityContinuation,
+      mutations: []
+    };
+    // A release that serves no entities must still accept the request after a rollback.
+    expect(plannerSyncRequestEnvelopeSchema.parse(envelope).continuation).toEqual(
+      entityContinuation
+    );
+    expect(plannerSyncRequestSchema.parse(envelope).continuation).toEqual(entityContinuation);
+    expect(
+      plannerSyncResponseSchema.parse(
+        syncResponse({ continuation: entityContinuation, hasMore: true })
+      ).continuation
+    ).toEqual(entityContinuation);
+    expect(
+      parsePlannerSyncResponse(syncResponse({ continuation: entityContinuation, hasMore: true }))
+    ).toMatchObject({ status: "compatible", response: { continuation: entityContinuation } });
+
+    for (const afterEntity of [
+      { kind: "List", id: taskId },
+      { kind: "list", id: "not-a-uuid" },
+      { kind: "list", id: taskId, name: "Errands" },
+      { kind: "a".repeat(41), id: taskId }
+    ]) {
+      expect(
+        plannerSyncRequestEnvelopeSchema.safeParse({
+          ...envelope,
+          continuation: { ...entityContinuation, afterEntity }
+        }).success
+      ).toBe(false);
+    }
+    // A task continuation is unchanged.
+    expect(
+      plannerSyncRequestEnvelopeSchema.parse({
+        ...envelope,
+        continuation: { revision: "9", afterTaskId: taskId }
+      }).continuation
+    ).toEqual({ revision: "9", afterTaskId: taskId });
   });
 
   it("treats a missing or malformed protocol header as a legacy revision-1 client", () => {

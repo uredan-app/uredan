@@ -7,15 +7,17 @@ import {
 } from "@uredan/mcp/server";
 
 import {
+  getWorkosMcpAvailability,
+  mcpNotFoundResponse,
+  mcpUnavailableResponse
+} from "@/lib/mcp-http";
+import {
   clearMcpResumeCookie,
   createMcpResumeState,
   enforceMcpAuthCompletionLimit,
   enforceMcpPreAuthLimit,
-  getWorkosMcpAvailability,
-  mcpNotFoundResponse,
   mcpResumeContract,
   mcpResumeCookie,
-  mcpUnavailableResponse,
   readCookie,
   readMcpResumeState
 } from "@/lib/mcp-server";

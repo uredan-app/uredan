@@ -2,13 +2,13 @@ import { randomUUID } from "node:crypto";
 
 import { taskAdvancedRecurrence, taskAdvancedReminders } from "@uredan/application";
 import { alphaAccountAccess, type ApplicationAccessRecord } from "@uredan/application";
+import type { AuthSession } from "@uredan/auth";
 import { normalizeAppearancePreferences, type AppearancePreferences } from "@uredan/brand";
 import {
   createProfileRepository,
   createTaskAttachmentRepository,
   createTaskChecklistRepository,
   createTaskLabelRepository,
-  createTaskReminderRepository,
   createTaskRecurrenceRepository,
   createTaskRepository,
   createTaskStatusRepository,
@@ -38,6 +38,7 @@ import type { PlannerSyncResponse, SyncTask } from "./planner-sync-protocol";
 import { getViewerSession, isMockAuthMode } from "./runtime";
 import { dateInTimeZone } from "./zoned-date";
 import { readPreferenceCookieHeader } from "./preference-cookies";
+import { createTaskReminderRepository } from "./reminder-wakeup";
 
 const MAX_OFFLINE_ACCESS_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -505,14 +506,18 @@ function entitlementView(entitlement: ApplicationAccessRecord): EntitlementView 
   return { state: entitlement.canWrite ? "active" : "read_only", canWrite: entitlement.canWrite };
 }
 
-async function getLiveContext(
-  requestHeaders: Headers,
-  now = requestNow(requestHeaders),
-  rollover = true
-) {
+async function getLiveContext(requestHeaders: Headers, now: Date, rollover: boolean) {
   const session = await getViewerSession(requestHeaders);
   if (!session) throw new PlannerAuthenticationError();
+  return buildLiveContext(requestHeaders, session, now, rollover);
+}
 
+async function buildLiveContext(
+  requestHeaders: Headers,
+  session: AuthSession,
+  now: Date,
+  rollover: boolean
+) {
   const profileRepository = createProfileRepository();
   // Every planner request and sync poll loads this context. Reading first
   // avoids rewriting the profile row on each call; ensure only creates it.
@@ -746,6 +751,11 @@ export async function getReadablePlannerContext(
   now = requestNow(requestHeaders)
 ) {
   return getLiveContext(requestHeaders, now, true);
+}
+
+/** Use only with a server-validated session from these request headers. */
+export function getReadablePlannerContextForSession(requestHeaders: Headers, session: AuthSession) {
+  return buildLiveContext(requestHeaders, session, requestNow(requestHeaders), true);
 }
 
 export {
