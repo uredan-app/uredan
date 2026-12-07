@@ -30,6 +30,7 @@ import {
   type CalendarSyncClaim,
   type CalendarWatchChannel
 } from "./shared";
+import { signalDueWork } from "../due-work-wakeup";
 
 export function createCalendarSyncOrchestrator(context: CalendarIntegrationContext) {
   const { repository, provider, clock, ownerAccess, reportWatchSetupFailure } = context;
@@ -111,6 +112,14 @@ export function createCalendarSyncOrchestrator(context: CalendarIntegrationConte
           )
         )
     );
+    if (
+      replacement.calendars.some(
+        (calendar) =>
+          calendar.selected && calendar.nextSyncAt !== null && calendar.nextSyncAt <= clock()
+      )
+    ) {
+      await signalDueWork("sync-calendar-integrations", clock());
+    }
     return new Set(
       replacement.calendars
         .filter((calendar) => calendar.selected && calendar.accessRole !== "freeBusyReader")
@@ -571,12 +580,13 @@ export function createCalendarSyncOrchestrator(context: CalendarIntegrationConte
       resourceId: channel.providerResourceId,
       resourceUri: channel.providerResourceUri
     });
-    await repository.markCalendarDue(
+    const scheduled = await repository.markCalendarDue(
       channel.ownerId,
       channel.connectionId,
       channel.externalCalendarHash,
       clock()
     );
+    if (scheduled) await signalDueWork("sync-calendar-integrations", clock());
     return "accepted";
   }
 

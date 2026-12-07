@@ -28,6 +28,7 @@ import {
   type CalendarProviderTokenGrant,
   type OAuthPayload
 } from "./shared";
+import { signalDueWork } from "../due-work-wakeup";
 
 export function createCalendarAuthorizationOrchestrator(context: CalendarIntegrationContext) {
   const { repository, provider, clock, ownerAccess, reportAuthorizationFailure, configuration } =
@@ -297,6 +298,7 @@ export function createCalendarAuthorizationOrchestrator(context: CalendarIntegra
         calendars.map((calendar) => calendarAccessInput(calendar, callbackAccess.timeZone)),
         clock()
       );
+      await signalDueWork("sync-calendar-integrations", clock());
       const racedRemovedChannels = replacement.removed
         .flatMap(({ channels }) => channels)
         .filter((channel) => !attemptedRemovedChannels.has(channel.providerChannelId));

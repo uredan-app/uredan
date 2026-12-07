@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const cronMocks = vi.hoisted(() => ({
+  dueWorkWakeup: vi.fn(),
   enforceRateLimit: vi.fn(),
+  createService: vi.fn(),
   keyRetirement: vi.fn(),
   maintenance: vi.fn(),
   operationalHealth: vi.fn(),
@@ -16,20 +18,27 @@ vi.mock("@/lib/calendar-integration-config", () => ({
 }));
 
 vi.mock("@/lib/calendar-integration-service", () => ({
-  createCalendarIntegrationService: () => ({
-    keyRetirement: cronMocks.keyRetirement,
-    maintenance: cronMocks.maintenance,
-    operationalHealth: cronMocks.operationalHealth,
-    rediscoverConnections: cronMocks.rediscoverConnections,
-    renewWatches: cronMocks.renewWatches,
-    syncDue: cronMocks.syncDue
-  })
+  createCalendarIntegrationService: () => {
+    cronMocks.createService();
+    return {
+      keyRetirement: cronMocks.keyRetirement,
+      maintenance: cronMocks.maintenance,
+      operationalHealth: cronMocks.operationalHealth,
+      rediscoverConnections: cronMocks.rediscoverConnections,
+      renewWatches: cronMocks.renewWatches,
+      syncDue: cronMocks.syncDue
+    };
+  }
 }));
 
 vi.mock("@/lib/rate-limit", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/lib/rate-limit")>();
   return { ...original, enforceRateLimit: cronMocks.enforceRateLimit };
 });
+
+vi.mock("@/lib/due-work-wakeup", () => ({
+  dueWorkWakeup: cronMocks.dueWorkWakeup
+}));
 
 import { GET } from "./route";
 
@@ -48,11 +57,13 @@ function retirementRequest(scope: string): Request {
 describe("calendar synchronization cron", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    cronMocks.dueWorkWakeup.mockResolvedValue({ kind: "direct" });
     vi.stubEnv("CRON_SECRET", "calendar-cron-secret");
     cronMocks.enforceRateLimit.mockResolvedValue(undefined);
     cronMocks.maintenance.mockResolvedValue({
       retention: { observations: 1, watchChannels: 0 },
       keyRotation: {
+        rotation: { attempted: 0 },
         configured: true,
         ready: true,
         credential: { ready: true },
@@ -100,6 +111,24 @@ describe("calendar synchronization cron", () => {
   });
 
   afterEach(() => vi.unstubAllEnvs());
+
+  it("skips the database rate limiter and all Calendar workers while idle", async () => {
+    cronMocks.dueWorkWakeup.mockResolvedValue({ kind: "idle" });
+
+    const response = await GET(request());
+    await expect(response.json()).resolves.toEqual({ skipped: true });
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(cronMocks.enforceRateLimit).not.toHaveBeenCalled();
+    expect(cronMocks.createService).not.toHaveBeenCalled();
+  });
+
+  it("runs explicit key retirement even when the automatic schedule is idle", async () => {
+    cronMocks.dueWorkWakeup.mockResolvedValue({ kind: "idle" });
+
+    expect((await GET(retirementRequest("all"))).status).toBe(200);
+    expect(cronMocks.dueWorkWakeup).not.toHaveBeenCalled();
+    expect(cronMocks.keyRetirement).toHaveBeenCalledOnce();
+  });
 
   it("rejects unauthenticated calls before rate limiting or maintenance", async () => {
     const response = await GET(request("wrong"));
@@ -255,7 +284,7 @@ describe("calendar synchronization cron", () => {
           finishMaintenance = () =>
             resolve({
               retention: { observations: 0, watchChannels: 0 },
-              keyRotation: { configured: true, ready: true }
+              keyRotation: { configured: true, rotation: { attempted: 0 } }
             });
         })
     );

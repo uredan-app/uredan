@@ -97,3 +97,19 @@ manually and the Settings UI visibly identifies manual Preview delivery.
 - Production readiness still requires content-free scheduler observation and
   supported physical desktop and installed-PWA checks. Platform acceptance may
   delay or suppress display and the existing UI continues to state that limit.
+
+## Due-work wakeup amendment (2026-12-07)
+
+The protected deployment retains its minute schedule. A shared, private Vercel
+Blob deadline now allows the cron to skip Postgres before the rate-limit check
+when no reminder can be due. Reminder writes advance the deadline with a
+transaction fence. PostgreSQL still claims fairly and rechecks the schedule
+version, lease, retry deadline, and task lifecycle. Cancellation or postponement
+may leave one conservative early wakeup.
+
+The owner accepted a full Postgres repair sweep within ten minutes of the
+previous snapshot for a lost wake signal. The normal minute cadence and Web
+Push behavior stay in place. If Blob reads fail, minute scans resume. An
+overlapping snapshot cannot supersede a newer signal. The same mechanism gates
+Calendar reconciliation as described in ADR 0027. Rollback and measurements are
+in the [deployment runbook](../deployment.md#calendar-and-reminder-database-wakeups).

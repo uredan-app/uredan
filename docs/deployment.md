@@ -347,6 +347,7 @@ configured only in Production and Preview; final normal release remains gated.
 | `NEON_AUTH_COOKIE_SECRET`                    | production-only secret          | separate nonproduction secret         |
 | `RATE_LIMIT_SECRET`                          | production-only secret          | separate nonproduction secret         |
 | `CRON_SECRET`                                | production-only secret          | separate Preview test secret          |
+| `UREDAN_DUE_WORK_WAKEUPS_DISABLED`           | optional rollback switch        | omit                                  |
 | `BLOB_READ_WRITE_TOKEN`                      | private production store        | separate private nonproduction store  |
 | `UREDAN_AUTH_MODE`                           | `live`                          | `live` for hosted previews            |
 | `UREDAN_MCP_ENABLED`                         | protected cohort only           | `false` unless isolated smoke enabled |
@@ -594,7 +595,8 @@ deployment. Do not activate a Calendar flag with a direct `vercel --prod` or
 production redeploy that bypasses the serialized release and rollback ledger.
 
 `GET /api/cron/sync-calendar-integrations` runs every minute under
-`CRON_SECRET`. It performs retention, up to four atomically claimed CalendarList
+`CRON_SECRET`. When a persisted deadline is due or the wakeup record needs repair, it
+performs retention, up to four atomically claimed CalendarList
 rediscoveries, up to eight owner-fair due-calendar claims in two just-in-time
 waves of four workers, and two watch renewals. Those provider groups run
 concurrently. Google requests abort after four seconds, each event claim accepts
@@ -606,7 +608,7 @@ open circuits, and repeated discovery/sync/renewal failures are alerted and
 scaling is ready; never log provider response bodies, calendar labels, event
 titles, or credentials.
 
-Each available-provider cron run records one content-free
+Each available-provider database sweep records one content-free
 `calendar_integration_cron_health` event and returns the same aggregate health
 snapshot. The snapshot contains counts and ages only: selected/due/unconfirmed
 sources, p50/p95 freshness, open circuits, status totals, storage-limit parking,
@@ -634,7 +636,7 @@ Before enabling the provider, inspect the Vercel alert rules for `uredan-app`
 and confirm that an active rule notifies project owners/admins for `error` or
 `critical` runtime events. The default Vercel rule is sufficient when it keeps
 `autosubscribeOwnersInKnock` and `autosubscribeProjectAdminsInKnock` enabled.
-After deployment, confirm at least two consecutive minute-cron runs are HTTP
+After deployment, confirm at least two consecutive database sweeps are HTTP
 `200`, have `health.healthy=true`, and contain no nonzero alert reason. Teams
 with custom-alert capacity may additionally alert on repeated HTTP `5xx`
 responses for `/api/cron/sync-calendar-integrations`; this is defense in depth,
@@ -1698,7 +1700,7 @@ as available delivery channels.
 The authorized endpoint is `GET /api/cron/deliver-reminders`. In Production,
 `apps/app/vercel.mjs` registers it once per minute and Vercel supplies
 `Authorization: Bearer $CRON_SECRET`; each invocation claims at most ten due
-reminders and retries failed browser handoffs only within one hour. The
+reminders on a due or repair sweep and retries failed browser handoffs only within one hour. The
 authenticated scheduler rate limit allows three times the nominal cadence so
 provider retries or overlapping invocations do not block the next minute.
 Vercel does not invoke Cron Jobs for Preview deployments, so Preview delivery
@@ -1730,6 +1732,36 @@ rotation, subscription expiry, and service-worker updates pass on the supported
 desktop browsers and installed mobile PWAs over production HTTPS. Push-service,
 browser, and operating-system acceptance can still delay or suppress a
 notification; the UI states this explicitly.
+
+### Calendar and reminder database wakeups
+
+Production checks two tiny private Blob records under `internal/due-work/v1/`
+using the existing attachment store token. Each record contains an opaque write
+generation, deployment identity, and next due and repair times. Reads bypass
+the Blob cache and writes use an ETag precondition. The cron authenticates first.
+A valid future deadline suppresses the database-backed rate limiter and worker
+on that invocation. Absent or malformed records trigger repair. Read failures
+use the ordinary authorized minute sweep while storage is unavailable. The
+database remains the source of all claim decisions, cancellation, delivery
+receipts, leases, and Calendar work eligibility.
+
+A full sweep rechecks the earliest due work and schedules repair on the tenth
+minute from the previous sweep. A missed mutation signal can delay a due
+reminder or a newly due Calendar job until that sweep, plus platform cron
+jitter. Normal writes advance the wakeup before the next minute. The reminder
+writer holds a shared transaction lock while it publishes, so a cron snapshot
+cannot make a record dormant while the new schedule is uncommitted. Calendar
+mutations signal after persistence, including push only after existing
+validation and a successful due-state update. Due jobs run the existing
+bounded Calendar maintenance as well. If it reports retention or credential
+rotation backlog, the next minute runs another sweep. Manual Preview delivery
+and explicit Calendar key retirement use the ordinary direct worker path.
+
+For rollback set `UREDAN_DUE_WORK_WAKEUPS_DISABLED=true` on Production and
+deploy through the protected exact-SHA flow. The cron registrations keep their
+one-minute schedules. Confirm runtime database attempts and the existing job
+health signals. Remove the flag through the same release path to resume Blob
+gating. No reminder, Calendar, or watched-channel record needs migration.
 
 ### Import staging cleanup
 

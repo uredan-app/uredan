@@ -128,6 +128,7 @@ const APP_VARIABLES = Object.freeze([
     allowed: { production: ["live"], preview: ["live"], development: ["live", "mock"] }
   }),
   variable("UREDAN_WEB_PUSH_ENABLED", { requiredIn: DEPLOYED_TARGETS, format: "flag" }),
+  variable("UREDAN_DUE_WORK_WAKEUPS_DISABLED", { format: "flag" }),
   variable("UREDAN_REMINDER_DELIVERY_SCHEDULED", { format: "flag" }),
   variable("UREDAN_REMINDER_DELIVERY_MANUAL", { format: "flag" }),
   variable("WEB_PUSH_VAPID_PUBLIC_KEY", {
