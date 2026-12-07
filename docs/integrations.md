@@ -428,8 +428,9 @@ permissions, hosted scheduling or outbound issue creation.
 
 Scheduled retention runs through the trusted internal `linear.retention.run_v1`
 application capability. The authenticated `/api/cron/purge-linear-retention`
-route invokes it every five minutes, with no caller-supplied owner or batch
-parameters. Each run claims at most four owners and removes at most 100 expired
+route is checked every five minutes, with no caller-supplied owner or batch
+parameters. Healthy idle cleanup may wait for the next ten-minute repair slot.
+Each database run claims at most four owners and removes at most 100 expired
 OAuth transactions, 100 expired unlinked observations and 100 expired unlinked
 metadata records per owner. A durable queue rotates unfinished or busy owners;
 two-minute leases allow recovery after interrupted runs. Each owner's deletions

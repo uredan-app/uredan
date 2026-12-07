@@ -45,8 +45,10 @@ or Vercel credentials in this repository or an issue.
 
 ## Vercel projects
 
-Both product root layouts embed `https://uier.io/toolbar.js` with
-`afterInteractive`. The app uses project `8WJzlra5SC8zR3J_vliGb`; the public
+Both product root layouts load `https://uier.io/toolbar.js` after hydration
+when the browser origin matches their configured public URL. Use
+`NEXT_PUBLIC_APP_URL` for the app and `NEXT_PUBLIC_WEB_URL` for the website.
+Vercel deployment aliases skip the background review install. The app uses project `8WJzlra5SC8zR3J_vliGb`; the public
 website uses `NeT04bGmMYI3zzkaEG5_L`. These are public project identifiers, not
 credentials. The checked-in CSP allows UIER's exact HTTPS origin for the
 embed/API/frame/style/font and `wss://uier.io` for realtime. UIER
@@ -766,6 +768,13 @@ A claim covers hints already committed for that connection. A later hint
 survives the claim, and the cron recovers abandoned claims and transient
 failures. Ordinary changes can appear after the next eligible run depending
 on backlog and provider backoff.
+
+In Production, an authenticated tick can skip Postgres when the last sweep
+found no work eligible before the next aligned repair slot. New or promoted
+webhook hints advance the deadline after they commit. A missed signal is
+recovered at the next ten-minute slot. Immediate installation and revocation
+attempts run independently of the signal. See the [database wakeup
+runbook](#calendar-and-reminder-database-wakeups).
 
 The same job removes expired 30-day webhook and mutation receipts plus unlinked
 projections not confirmed for seven days. The two nullable hint columns are
@@ -1551,6 +1560,12 @@ The route constructs the separate trusted internal principal and calls
 `linear.retention.run_v1`; ordinary browser/MCP principals cannot run it. This
 ADR 0052 internal-operations exemption authorizes only local retention.
 
+An empty and healthy sweep can skip the intervening five-minute tick. The next
+ten-minute repair slot discovers newly eligible rows directly in Postgres.
+Nonempty batches, claims still in progress and degraded results keep the
+five-minute drain cadence. OAuth and projection expiry predicates, the
+physical-deletion grace and the 24-hour retention objective apply as before.
+
 Each run discovers up to 64 candidate rows in each of three categories and
 claims at most four queued owners. It removes up to 100 expired OAuth
 transactions, 100 expired unlinked observations and 100 expired unlinked
@@ -1574,7 +1589,7 @@ account-deletion fence. A failure rolls back that owner's three content
 categories, while other owners may succeed. The route's maximum duration is
 60 seconds.
 
-Content-free `job: purge-linear-retention` records and responses contain
+Content-free `job: purge-linear-retention` database runs and responses contain
 `attempted`/`claimed`, `processed`, `skipped`, `failed`, the three deleted-row
 counts, `pendingOwners`, `backlogLimited`, `oldestPendingSeconds` and `healthy`.
 The backlog count covers discovered queued owners, is capped at 1,000 and
@@ -1587,7 +1602,8 @@ Any owner failure, clipped backlog or age of at least 24 hours returns 503 with
 below that age remains queued and may return 200.
 
 Alert on any failed run, missing records for two consecutive scheduled ticks,
-clipped backlog or queue age reaching twelve hours. Treat 24 hours as the
+no database attempt for 20 minutes, clipped backlog or queue age reaching
+twelve hours. Treat 24 hours as the
 retention objective breach and investigate before enabling new capture. Four
 owner passes per five-minute tick give a theoretical ceiling of 1,152 owner
 passes per day, with at most 100 rows per category per pass. This is a capacity
@@ -1599,11 +1615,13 @@ table indexes are unchanged; a needed online index or capacity change requires
 its own reviewed migration/design rather than disabling timeouts.
 
 Recovery first restores the database/scheduler and checks content-free records.
-An operator may repeat the same authenticated route without parameters; its
-leases, owner locks and row predicates make overlapping calls safe. Do not
+An operator may repeat the same authenticated route without parameters. The
+route log can report `database: skipped` on an idle tick. During an incident use the
+rollback switch below to resume direct checks. Leases, owner locks and row
+predicates make overlapping calls safe. Do not
 extend deadlines, reset OAuth state, bypass deletion fences or bulk-delete
-source records. Cleanup constructs no provider adapter, makes no network
-requests and needs no Linear keys, registration or enabled rollout gates.
+source records. Cleanup calls no Linear endpoints and needs no Linear keys,
+registration or enabled rollout gates.
 Run it when the connector is disabled as well as enabled. Verify actual hosted
 Cron execution and alert delivery separately; deterministic route/PostgreSQL
 tests prove implementation behavior, not deployment certification.
@@ -1699,18 +1717,20 @@ notification; the UI states this explicitly.
 
 ### Calendar and reminder database wakeups
 
-Production checks two tiny private Blob records under `internal/due-work/v1/`
-using the existing attachment store token. Each record contains an opaque write
+Production checks one tiny private Blob record per job under
+`internal/due-work/v1/` using the existing attachment store token. Calendar,
+reminders, GitHub reconciliation and Linear retention share the mechanism.
+Each record contains an opaque write
 generation, deployment identity, and next due and repair times. Reads bypass
 the Blob cache and writes use an ETag precondition. The cron authenticates first.
 A valid future deadline suppresses the database-backed rate limiter and worker
 on that invocation. Absent or malformed records trigger repair. Read failures
-use the ordinary authorized minute sweep while storage is unavailable. The
+use the ordinary authorized tick while storage is unavailable. The
 database remains the source of all claim decisions, cancellation, delivery
 receipts, leases, and Calendar work eligibility.
 
-A full sweep rechecks the earliest due work and schedules repair on the tenth
-minute from the previous sweep. A missed mutation signal can delay a due
+A full sweep checks authoritative demand and schedules repair for the next
+ten-minute UTC boundary, so quiet jobs share a Neon active window. A missed mutation signal can delay a due
 reminder or a newly due Calendar job until that sweep, plus platform cron
 jitter. Normal writes advance the wakeup before the next minute. The reminder
 writer holds a shared transaction lock while it publishes, so a cron snapshot
@@ -1720,12 +1740,24 @@ validation and a successful due-state update. Due jobs run the existing
 bounded Calendar maintenance as well. If it reports retention or credential
 rotation backlog, the next minute runs another sweep. Manual Preview delivery
 and explicit Calendar key retirement use the ordinary direct worker path.
+GitHub and Linear keep their five-minute schedule and use Postgres immediately
+when the deadline is due. New Linear expiry is discovered by repair. A Linear
+run that sees active cleanup or backlog advances the next tick even if another
+run concurrently observed an empty queue.
+
+On the promoted app, compare `route_request` records with
+`database: skipped, phase: idle` and `database: attempted`. Investigate
+`due_work_wakeup_failed` by job and phase. Check Neon endpoint state from
+the management API without opening a SQL connection. An idle cron gap can
+permit suspension. Live Calendar work, reminders, other maintenance and
+authenticated traffic can still wake the database.
 
 For rollback set `UREDAN_DUE_WORK_WAKEUPS_DISABLED=true` on Production and
-deploy through the protected exact-SHA flow. The cron registrations keep their
-one-minute schedules. Confirm runtime database attempts and the existing job
+deploy through the protected exact-SHA flow. Cron registrations keep their
+existing schedules. Confirm runtime database attempts and the existing job
 health signals. Remove the flag through the same release path to resume Blob
-gating. No reminder, Calendar, or watched-channel record needs migration.
+gating. The deadlines are deployment-bound and can be rebuilt from Postgres
+after a deploy or rollback. The wakeup change needs no schema migration.
 
 ### Import staging cleanup
 

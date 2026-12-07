@@ -5,6 +5,7 @@ const webhookMocks = vi.hoisted(() => ({
   githubInstallationIdentityHashes: vi.fn(),
   claimUrgentWebhookRefreshTarget: vi.fn(),
   recordWebhookDelivery: vi.fn(),
+  signalDueWork: vi.fn(),
   refresh: vi.fn(),
   resolveWorkSourceConfig: vi.fn(),
   verifyGithubWebhookSignature: vi.fn(),
@@ -12,6 +13,7 @@ const webhookMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("next/server", () => ({ after: webhookMocks.after }));
+vi.mock("@/lib/due-work-wakeup", () => ({ signalDueWork: webhookMocks.signalDueWork }));
 vi.mock("@uredan/db", () => ({
   createWorkSourceRepository: () => ({
     claimUrgentWebhookRefreshTarget: webhookMocks.claimUrgentWebhookRefreshTarget,
@@ -65,7 +67,11 @@ describe("GitHub webhook identity-key rotation", () => {
       secrets: { identityKeys: { activeKeyVersion: "active-v2", keys: new Map() } }
     });
     webhookMocks.verifyGithubWebhookSignature.mockReturnValue(true);
-    webhookMocks.recordWebhookDelivery.mockResolvedValue({ recorded: true, urgentTargets: [] });
+    webhookMocks.recordWebhookDelivery.mockResolvedValue({
+      recorded: true,
+      queued: false,
+      urgentTargets: []
+    });
     webhookMocks.githubInstallationIdentityHashes.mockReturnValue(identityCandidates);
     webhookMocks.workSourceIdentityHashes.mockReturnValue(identityCandidates);
     webhookMocks.claimUrgentWebhookRefreshTarget.mockResolvedValue(true);
@@ -112,6 +118,11 @@ describe("GitHub webhook identity-key rotation", () => {
   });
 
   it("accepts discussion deliveries as content-free refresh hints", async () => {
+    webhookMocks.recordWebhookDelivery.mockResolvedValue({
+      recorded: true,
+      queued: true,
+      urgentTargets: []
+    });
     const response = await POST(
       request("discussion", {
         action: "created",
@@ -130,18 +141,35 @@ describe("GitHub webhook identity-key rotation", () => {
         }
       })
     );
-    expect(webhookMocks.after).not.toHaveBeenCalled();
+    expect(webhookMocks.refresh).not.toHaveBeenCalled();
+    expect(webhookMocks.signalDueWork).not.toHaveBeenCalled();
+    const scheduled = webhookMocks.after.mock.calls[0]?.[0] as (() => Promise<void>) | undefined;
+    await scheduled?.();
+    expect(webhookMocks.signalDueWork).toHaveBeenCalledExactlyOnceWith(
+      "sync-github-work-sources",
+      expect.any(Date)
+    );
   });
 
   it("acknowledges duplicates and returns a retryable error for failed persistence", async () => {
     const event = () => request("issues", { action: "opened", installation: { id: 155335442 } });
     webhookMocks.recordWebhookDelivery.mockResolvedValueOnce({
       recorded: false,
+      queued: false,
       urgentTargets: []
     });
     expect((await POST(event())).status).toBe(204);
     webhookMocks.recordWebhookDelivery.mockRejectedValueOnce(new Error("storage unavailable"));
     expect((await POST(event())).status).toBe(503);
+    expect(webhookMocks.after).not.toHaveBeenCalled();
+  });
+
+  it("skips wakeups for coalesced hints and rejects unverified input before persistence", async () => {
+    const event = () => request("issues", { action: "opened", installation: { id: 155335442 } });
+    expect((await POST(event())).status).toBe(202);
+    webhookMocks.verifyGithubWebhookSignature.mockReturnValueOnce(false);
+    expect((await POST(event())).status).toBe(401);
+    expect(webhookMocks.recordWebhookDelivery).toHaveBeenCalledOnce();
     expect(webhookMocks.after).not.toHaveBeenCalled();
   });
 
@@ -153,6 +181,7 @@ describe("GitHub webhook identity-key rotation", () => {
     const otherConnectionId = "92000000-0000-4000-8000-000000000003";
     webhookMocks.recordWebhookDelivery.mockResolvedValue({
       recorded: true,
+      queued: true,
       urgentTargets: [
         { ownerId: firstOwnerId, connectionId: firstConnectionId },
         { ownerId: otherOwnerId, connectionId: otherConnectionId },
@@ -177,7 +206,7 @@ describe("GitHub webhook identity-key rotation", () => {
       })
     );
     expect(response.status).toBe(202);
-    const scheduled = webhookMocks.after.mock.calls[0]?.[0] as (() => Promise<void>) | undefined;
+    const scheduled = webhookMocks.after.mock.calls[1]?.[0] as (() => Promise<void>) | undefined;
     if (!scheduled) throw new Error("The webhook refresh callback was not scheduled.");
     const completion = scheduled();
     await vi.waitFor(() => expect(webhookMocks.refresh).toHaveBeenCalledTimes(2));

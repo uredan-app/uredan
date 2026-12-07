@@ -879,6 +879,10 @@ export function createGithubWorkSourceService(
       return repository.maintenance();
     },
 
+    hasScheduledRefreshDueBy(deadline: Date): Promise<boolean> {
+      return repository.hasScheduledRefreshDueBy(deadline);
+    },
+
     async accountDeletion(ownerId: string): Promise<{ remoteUnconfirmed: number }> {
       const connections = await repository.listConnections(ownerId);
       let remoteUnconfirmed = 0;
