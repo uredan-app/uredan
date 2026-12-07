@@ -1,7 +1,7 @@
 # Offline Lists, labels, saved views, List order, and Trash Undo UX impact
 
 Status: design gate for
-[ADR 0055](../adr/0055-multi-entity-offline-replica-and-outbox.md) (Proposed)
+[ADR 0055](../adr/0055-multi-entity-offline-replica-and-outbox.md)
 
 Reviewed: 2026-11-08
 

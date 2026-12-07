@@ -38,6 +38,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import { PlannerTabReplicaContext } from "@/hooks/use-planner-tab-replica";
+import { plannerTabReplicas } from "@/lib/planner-replica";
 import { openUierFeedback } from "@/lib/uier-feedback";
 
 import { useThemeRuntime } from "./theme-runtime";
@@ -437,7 +439,10 @@ export function AuthenticatedProductShell({ children }: { children: ReactNode })
         </header>
       ) : null}
 
-      {children}
+      {/* One replica per tab (LF-30): product routes share this tab's replica registry. */}
+      <PlannerTabReplicaContext.Provider value={plannerTabReplicas}>
+        {children}
+      </PlannerTabReplicaContext.Provider>
 
       {authenticatedShellPath && !mobileNavigationHidden ? (
         <nav

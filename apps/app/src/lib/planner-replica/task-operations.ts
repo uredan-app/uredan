@@ -6,7 +6,11 @@ import {
   type SyncTask
 } from "../planner-sync-protocol";
 
-import { PlannerReplicaBase } from "./replica-base";
+import {
+  committedTaskRowsStep,
+  PlannerReplicaBase,
+  type ReplicaCommittedWrite
+} from "./replica-base";
 import {
   ACTIVE_REPLICA_META_KEY,
   COMPACTION_SORT_KEY_STEP,
@@ -17,234 +21,530 @@ import {
   type PlannerReplicaLabel,
   type PlannerReplicaPatch,
   type ReplicaMetaRecord,
-  type ReplicaTaskRecord
+  type ReplicaOutboxRecord,
+  type ReplicaTaskRecord,
+  type ReplicaTransactionTables,
+  transactionTables,
+  withTaskRowsStamp
 } from "./storage";
 import {
-  applyMutation,
+  applyMutationToRow,
   assertValidPlacement,
   compareTasks,
   hasPlacement,
+  mutationRowIds,
   nextSequence,
+  plannerTaskFromSyncTask,
   sequenceKey,
   syncTasksToPlannerTasks,
   taskKey,
   type ReplicaPlacement
 } from "./task-materialization";
 
-export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
+/** A semantic mutation before the replica assigns its identity and client sequence. */
+export type PlannerReplicaMutationInput = Omit<
+  SyncMutation,
+  "mutationId" | "clientId" | "clientSequence"
+>;
+
+/**
+ * One atomic replica write (ADR 0010, Wave 2). Every command appended here commits with the
+ * others in one IndexedDB transaction, together with its outbox records and the projection, or
+ * none of them does. Reads see the commands appended before them.
+ */
+export interface PlannerReplicaWrite {
+  /** The instant recorded on every mutation in this write. */
+  readonly at: string;
+  /** The current projected task, including changes earlier in this write. */
+  get(taskId: string): Promise<SyncTask | null>;
+  create(input: PlannerReplicaCreateInput): Promise<SyncTask>;
+  patch(taskId: string, values: PlannerReplicaPatch): Promise<SyncTask>;
+  setCompletion(taskId: string, completed: boolean): Promise<SyncTask>;
+  correctCompletedTimeline(
+    taskId: string,
+    input: PlannerReplicaCompletedTimelineCorrection
+  ): Promise<SyncTask>;
+  assignList(
+    taskId: string,
+    listId: string | null,
+    expectedListVersion?: number
+  ): Promise<SyncTask>;
+  setLabels(taskId: string, labels: readonly PlannerReplicaLabel[]): Promise<SyncTask>;
+  /** Places a task at an index of its destination, compacting positions in this write if needed. */
+  place(taskId: string, input: ReplicaPlacement & { index: number }): Promise<SyncTask>;
+  delete(taskId: string): Promise<void>;
   /**
-   * Commits one atomic task, outbox, and metadata transaction. A storage failure
-   * such as QuotaExceededError commits nothing and is reported through the
-   * unsafe-storage state; domain errors are rethrown unchanged.
+   * Appends one semantic mutation. A kind registered in `MULTI_ROW_MUTATION_EFFECTS` writes every
+   * row it names; any other kind writes its own `taskId`.
    */
-  private async commitWrite(scope: () => Promise<void>): Promise<void> {
-    try {
-      await this.db.transaction("rw", this.db.tasks, this.db.outbox, this.db.meta, scope);
-    } catch (error) {
-      throw this.recordStorageWriteFailure(error);
-    }
-    this.recordStorageWriteSuccess();
+  append(mutation: PlannerReplicaMutationInput): Promise<SyncMutation>;
+}
+
+class ReplicaWriteTransaction implements PlannerReplicaWrite {
+  readonly rows = new Map<string, ReplicaTaskRecord>();
+  readonly written = new Set<string>();
+  readonly outbox: ReplicaOutboxRecord[] = [];
+  sequence: string;
+
+  /** Every owner row, read once when the in-memory projection may be behind IndexedDB. */
+  allRows: ReplicaTaskRecord[] | null = null;
+  /** The metadata record the transaction wrote, once it committed rows. */
+  nextMeta: ReplicaMetaRecord | null = null;
+
+  constructor(
+    private readonly operations: PlannerReplicaTaskOperations,
+    private readonly tables: ReplicaTransactionTables,
+    readonly meta: ReplicaMetaRecord,
+    readonly at: string,
+    /** Whether the projection matches IndexedDB, so group members can come from memory. */
+    private readonly projectionCurrent: boolean
+  ) {
+    this.sequence = meta.clientSequence;
   }
 
-  private async append(
-    build: (
-      meta: ReplicaMetaRecord,
-      records: ReplicaTaskRecord[]
-    ) => {
-      taskId: string;
-      mutation: Omit<SyncMutation, "mutationId" | "clientId" | "clientSequence">;
-    }
-  ): Promise<SyncTask | null> {
-    return this.appendAll((meta, records) => {
-      const { taskId, mutation } = build(meta, records);
-      return { taskId, mutations: [mutation] };
-    });
+  private get ownerId() {
+    return this.operations.ownerIdForWrite;
   }
 
-  private async appendAll(
-    build: (
-      meta: ReplicaMetaRecord,
-      records: ReplicaTaskRecord[]
-    ) => {
-      taskId: string;
-      mutations: Array<Omit<SyncMutation, "mutationId" | "clientId" | "clientSequence">>;
-    }
-  ): Promise<SyncTask | null> {
-    let projected: SyncTask | null = null;
-    await this.commitWrite(async () => {
-      const meta = await this.meta();
-      const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
-      this.assertActiveSession(meta, active);
-      this.assertWritable(meta);
-      const records = await this.db.tasks.where("ownerId").equals(this.options.ownerId).toArray();
-      const { taskId, mutations: partials } = build(meta, records);
-      if (partials.length === 0) return;
-      const at = this.now();
-      const current =
-        records.find((record) => record.id === taskId) ??
-        ({
-          ownerId: this.options.ownerId,
-          id: taskId,
-          serverTask: null,
-          task: null
-        } satisfies ReplicaTaskRecord);
-      projected = current.task;
-      let sequence = meta.clientSequence;
-      const storedMutations: SyncMutation[] = [];
-      for (const partial of partials) {
-        sequence = nextSequence(sequence);
-        const mutation = {
-          ...partial,
-          mutationId: this.randomUUID(),
-          clientId: meta.clientId,
-          clientSequence: sequence
-        } as SyncMutation;
-        projected = applyMutation(projected, mutation, at);
-        storedMutations.push(mutation);
+  private async record(taskId: string): Promise<ReplicaTaskRecord> {
+    const cached = this.rows.get(taskId);
+    if (cached) return cached;
+    const stored = await this.tables.tasks.get(taskKey(this.ownerId, taskId));
+    const record: ReplicaTaskRecord = stored ?? {
+      ownerId: this.ownerId,
+      id: taskId,
+      serverTask: null,
+      task: null
+    };
+    this.rows.set(taskId, record);
+    return record;
+  }
+
+  async get(taskId: string): Promise<SyncTask | null> {
+    return (await this.record(taskId)).task;
+  }
+
+  private async require(taskId: string): Promise<SyncTask> {
+    const current = await this.get(taskId);
+    if (!current) throw new Error("Task not found.");
+    return current;
+  }
+
+  /**
+   * A destination group in display order. While the in-memory projection matches IndexedDB, its
+   * members come from the projection and each is reread by key, so a command never scans every
+   * task (LF-29). When another tab or build may have written rows this tab has not applied yet,
+   * every owner row is read once in this transaction, as before LF-29, so a concurrent create in
+   * the same group is never missed.
+   */
+  async group(placement: ReplicaPlacement, excludeId?: string): Promise<SyncTask[]> {
+    const ids = new Set<string>();
+    if (this.projectionCurrent) {
+      for (const id of this.operations.groupTaskIds(placement)) ids.add(id);
+    } else {
+      this.allRows ??= await this.tables.tasks.where("ownerId").equals(this.ownerId).toArray();
+      for (const record of this.allRows) {
+        if (!this.rows.has(record.id)) this.rows.set(record.id, record);
+        if (record.task && hasPlacement(record.task, placement)) ids.add(record.id);
       }
-      if (this.options.mode === "mock") {
-        if (projected) {
-          await this.db.tasks.put({ ...current, serverTask: projected, task: projected });
-        } else {
-          await this.db.tasks.delete(taskKey(this.options.ownerId, taskId));
-        }
-      } else {
-        await this.db.tasks.put({ ...current, task: projected });
-        for (const mutation of storedMutations) {
-          await this.db.outbox.put({
-            ownerId: this.options.ownerId,
-            mutationId: mutation.mutationId,
-            taskId,
-            sequenceKey: sequenceKey(mutation.clientSequence),
-            mutation,
-            createdAt: at,
-            attempts: 0
-          });
-        }
+    }
+    for (const [id, record] of this.rows) {
+      if (record.task && hasPlacement(record.task, placement)) ids.add(id);
+    }
+    if (excludeId) ids.delete(excludeId);
+    const missing = [...ids].filter((id) => !this.rows.has(id));
+    if (missing.length > 0) {
+      const stored = await this.tables.tasks.bulkGet(
+        missing.map((id) => taskKey(this.ownerId, id))
+      );
+      for (const [index, id] of missing.entries()) {
+        const record = stored[index];
+        if (record) this.rows.set(id, record);
       }
-      await this.db.meta.put({ ...meta, clientSequence: sequence, lastError: null });
-    });
-    await this.refresh();
-    this.notifyPeers({ kind: "changed", requestSync: this.options.mode === "live" });
-    return projected;
+    }
+    return [...ids]
+      .flatMap((id) => {
+        const task = this.rows.get(id)?.task;
+        return task && hasPlacement(task, placement) ? [task] : [];
+      })
+      .sort(compareTasks);
   }
 
-  async create(input: PlannerReplicaCreateInput): Promise<PlannerTask> {
+  async append(partial: PlannerReplicaMutationInput): Promise<SyncMutation> {
+    this.sequence = nextSequence(this.sequence);
+    const mutation = {
+      ...partial,
+      mutationId: this.operations.newMutationId(),
+      clientId: this.meta.clientId,
+      clientSequence: this.sequence
+    } as SyncMutation;
+    for (const rowId of mutationRowIds(mutation)) {
+      const record = await this.record(rowId);
+      record.task = applyMutationToRow(record.task, mutation, this.at, rowId);
+      if (this.operations.writesServerState) record.serverTask = record.task;
+      this.written.add(rowId);
+    }
+    if (!this.operations.writesServerState) {
+      this.outbox.push({
+        ownerId: this.ownerId,
+        mutationId: mutation.mutationId,
+        taskId: mutation.taskId,
+        sequenceKey: sequenceKey(mutation.clientSequence),
+        mutation,
+        createdAt: this.at,
+        attempts: 0
+      });
+    }
+    return mutation;
+  }
+
+  async create(input: PlannerReplicaCreateInput): Promise<SyncTask> {
     assertValidPlacement(input);
     if (input.plannedStartMinutes != null && input.plannedDate === null) {
       throw new Error("A timeline start requires a planned day.");
     }
-    const taskId = input.id ?? this.randomUUID();
-    const task = await this.appendAll((_meta, records) => {
-      const destination = records
-        .flatMap(({ task }) => (task && hasPlacement(task, input) ? [task] : []))
-        .sort(compareTasks);
-      const positionKey = positionKeyBetween(null, destination[0]?.positionKey ?? null);
-      if (!positionKey) throw new Error("The destination needs position compaction.");
-      const createMutation = {
+    const taskId = input.id ?? this.operations.newTaskId();
+    const destination = await this.group(input);
+    const positionKey = positionKeyBetween(null, destination[0]?.positionKey ?? null);
+    if (!positionKey) throw new Error("The destination needs position compaction.");
+    await this.append({
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      taskId,
+      baseRevision: null,
+      kind: "create",
+      task: {
+        id: taskId,
+        title: input.title.trim(),
+        notes: input.notes ?? null,
+        plannedMinutes: input.plannedMinutes ?? null,
+        plannedStartMinutes: null,
+        priority: input.priority ?? "none",
+        plannedDate: input.plannedDate,
+        backlogWeekStart: input.backlogWeekStart,
+        dueDate: input.dueDate ?? null,
+        dueTime: input.dueTime ?? null,
+        positionKey
+      }
+    } as PlannerReplicaMutationInput);
+    if (input.plannedStartMinutes != null) {
+      await this.append({
         schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
         taskId,
-        baseRevision: null,
-        kind: "create" as const,
-        task: {
-          id: taskId,
-          title: input.title.trim(),
-          notes: input.notes ?? null,
-          plannedMinutes: input.plannedMinutes ?? null,
-          plannedStartMinutes: null,
-          priority: input.priority ?? "none",
-          plannedDate: input.plannedDate,
-          backlogWeekStart: input.backlogWeekStart,
-          dueDate: input.dueDate ?? null,
-          dueTime: input.dueTime ?? null,
-          positionKey
-        }
-      };
-      if (input.plannedStartMinutes == null) {
-        return { taskId, mutations: [createMutation] };
-      }
-      return {
-        taskId,
-        mutations: [
-          createMutation,
-          {
-            schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
-            taskId,
-            baseRevision: "0",
-            kind: "patch" as const,
-            values: { plannedStartMinutes: input.plannedStartMinutes },
-            expected: { plannedStartMinutes: null }
+        baseRevision: "0",
+        kind: "patch",
+        values: { plannedStartMinutes: input.plannedStartMinutes },
+        expected: { plannedStartMinutes: null }
+      } as PlannerReplicaMutationInput);
+    }
+    return await this.require(taskId);
+  }
+
+  async patch(taskId: string, values: PlannerReplicaPatch): Promise<SyncTask> {
+    const current = await this.require(taskId);
+    const expected = Object.fromEntries(
+      Object.keys(values).map((field) => [field, current[field as keyof PlannerReplicaPatch]])
+    );
+    await this.append({
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      taskId,
+      baseRevision: current.revision,
+      kind: "patch",
+      values,
+      expected
+    } as PlannerReplicaMutationInput);
+    return await this.require(taskId);
+  }
+
+  async setCompletion(taskId: string, completed: boolean): Promise<SyncTask> {
+    const current = await this.require(taskId);
+    await this.append({
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      taskId,
+      baseRevision: current.revision,
+      kind: "set-completion",
+      completed
+    } as PlannerReplicaMutationInput);
+    return await this.require(taskId);
+  }
+
+  async correctCompletedTimeline(
+    taskId: string,
+    input: PlannerReplicaCompletedTimelineCorrection
+  ): Promise<SyncTask> {
+    const current = await this.get(taskId);
+    if (!current?.completedAt || !current.plannedDate) {
+      throw new Error("A completed task on a planned day is required.");
+    }
+    await this.append({
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      taskId,
+      baseRevision: current.revision,
+      kind: "correct-completed-timeline",
+      ...input,
+      previousPlannedStartMinutes: current.plannedStartMinutes ?? null,
+      previousPlannedMinutes: current.plannedMinutes,
+      previousCompletedAt: current.completedAt
+    } as PlannerReplicaMutationInput);
+    return await this.require(taskId);
+  }
+
+  async assignList(
+    taskId: string,
+    listId: string | null,
+    expectedListVersion?: number
+  ): Promise<SyncTask> {
+    const current = await this.require(taskId);
+    await this.append({
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      taskId,
+      baseRevision: current.revision,
+      kind: "assign-list",
+      listId,
+      previousListId: current.listId,
+      ...(listId === null ? {} : { expectedListVersion })
+    } as PlannerReplicaMutationInput);
+    return await this.require(taskId);
+  }
+
+  async setLabels(taskId: string, labels: readonly PlannerReplicaLabel[]): Promise<SyncTask> {
+    const current = await this.require(taskId);
+    await this.append({
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      taskId,
+      baseRevision: current.revision,
+      kind: "set-labels",
+      labels: labels.map(({ id, name }) => ({ id, name })),
+      previousLabelIds: current.labels.map(({ id }) => id)
+    } as PlannerReplicaMutationInput);
+    return await this.require(taskId);
+  }
+
+  async place(taskId: string, input: ReplicaPlacement & { index: number }): Promise<SyncTask> {
+    assertValidPlacement(input);
+    const current = await this.require(taskId);
+    const destination = await this.group(input, taskId);
+    const index = Math.max(0, Math.min(input.index, destination.length));
+    const previous = destination[index - 1] ?? null;
+    const next = destination[index] ?? null;
+    const positionKey = positionKeyBetween(
+      previous?.positionKey ?? null,
+      next?.positionKey ?? null
+    );
+    if (!positionKey) return this.compactAndPlace(current, destination, index, input);
+    await this.append({
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      taskId,
+      baseRevision: current.revision,
+      kind: "place",
+      plannedDate: input.plannedDate,
+      backlogWeekStart: input.backlogWeekStart,
+      positionKey,
+      previousPlannedDate: current.plannedDate,
+      previousBacklogWeekStart: current.backlogWeekStart,
+      previousPositionKey: current.positionKey,
+      beforeId: next?.id ?? null,
+      afterId: previous?.id ?? null
+    } as PlannerReplicaMutationInput);
+    return await this.require(taskId);
+  }
+
+  /** Renumbers the destination evenly, in this same write, when no key fits between neighbours. */
+  private async compactAndPlace(
+    current: SyncTask,
+    destination: SyncTask[],
+    index: number,
+    input: ReplicaPlacement
+  ): Promise<SyncTask> {
+    const ordered = [...destination];
+    ordered.splice(index, 0, current);
+    for (const [taskIndex, task] of ordered.entries()) {
+      const positionKey = positionKeyFromLegacySortKey((taskIndex + 1) * COMPACTION_SORT_KEY_STEP);
+      if (hasPlacement(task, input) && task.positionKey === positionKey) continue;
+      const latest = (await this.get(task.id)) ?? task;
+      await this.append({
+        schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+        taskId: task.id,
+        baseRevision: latest.revision,
+        kind: "place",
+        plannedDate: input.plannedDate,
+        backlogWeekStart: input.backlogWeekStart,
+        positionKey,
+        previousPlannedDate: latest.plannedDate,
+        previousBacklogWeekStart: latest.backlogWeekStart,
+        previousPositionKey: latest.positionKey,
+        beforeId: ordered[taskIndex + 1]?.id ?? null,
+        afterId: ordered[taskIndex - 1]?.id ?? null
+      } as PlannerReplicaMutationInput);
+    }
+    const placed = await this.get(current.id);
+    if (!placed) throw new Error("The compacted task could not be placed.");
+    return placed;
+  }
+
+  async delete(taskId: string): Promise<void> {
+    const current = await this.require(taskId);
+    await this.append({
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      taskId,
+      baseRevision: current.revision,
+      kind: "delete"
+    } as PlannerReplicaMutationInput);
+  }
+}
+
+/** The projected task of every row a write changed, by task ID (`null` when deleted). */
+export type PlannerReplicaWriteResult<T> = {
+  result: T;
+  tasks: ReadonlyMap<string, PlannerTask | null>;
+};
+
+export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
+  /** @internal Owner of the rows a write transaction reads. */
+  get ownerIdForWrite(): string {
+    return this.options.ownerId;
+  }
+
+  /** @internal Mock replicas have no server: local writes are the server state. */
+  get writesServerState(): boolean {
+    return this.options.mode === "mock";
+  }
+
+  /** @internal */
+  newMutationId(): string {
+    return this.randomUUID();
+  }
+
+  /** @internal */
+  newTaskId(): string {
+    return this.randomUUID();
+  }
+
+  /** @internal Members of a placement group according to the in-memory projection. */
+  groupTaskIds(placement: ReplicaPlacement): string[] {
+    return this.projection.syncGroup(placement).map(({ id }) => id);
+  }
+
+  /**
+   * Commits several commands as one atomic write: the projection, every outbox record, and the
+   * client sequence commit together, or a storage failure commits none of them. One snapshot is
+   * published and peers reread only the rows it changed.
+   *
+   * A domain error thrown by the callback (for example "Task not found.") aborts the whole write.
+   * The callback must not call other replica methods: writes run one at a time, so awaiting
+   * another write inside it would never finish.
+   */
+  async write<T>(
+    command: (write: PlannerReplicaWrite) => Promise<T> | T
+  ): Promise<PlannerReplicaWriteResult<T>> {
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized) throw new Error("Planner replica has not been initialized.");
+    if (!this.projection.loaded) await this.reloadAll();
+    const ownerId = this.options.ownerId;
+    const { result, written } = await this.enqueueProjection(async () => {
+      let committed: ReplicaWriteTransaction | null = null;
+      let value!: T;
+      try {
+        await this.db.transaction(
+          "rw",
+          this.db.tasks,
+          this.db.outbox,
+          this.db.meta,
+          async (transaction) => {
+            const tables = transactionTables(transaction);
+            const meta = await tables.meta.get(ownerId);
+            if (!meta) throw new Error("Planner replica has not been initialized.");
+            this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+            this.assertWritable(meta);
+            const write = new ReplicaWriteTransaction(
+              this,
+              tables,
+              meta,
+              this.now(),
+              this.projectionMatches(meta)
+            );
+            value = await command(write);
+            committed = write;
+            if (write.written.size === 0) return;
+            const records = [...write.written].map((id) => write.rows.get(id)!);
+            const kept = records.filter((record) => record.task || record.serverTask);
+            const removed = records.filter((record) => !record.task && !record.serverTask);
+            if (kept.length > 0) await tables.tasks.bulkPut(kept);
+            if (removed.length > 0) {
+              await tables.tasks.bulkDelete(removed.map(({ id }) => taskKey(ownerId, id)));
+            }
+            for (const record of write.outbox) await tables.outbox.put(record);
+            write.nextMeta = withTaskRowsStamp({
+              ...meta,
+              clientSequence: write.sequence,
+              lastError: null
+            });
+            await tables.meta.put(write.nextMeta);
           }
-        ]
+        );
+      } catch (error) {
+        throw this.recordStorageWriteFailure(error);
+      }
+      this.recordStorageWriteSuccess();
+      const write = committed as ReplicaWriteTransaction | null;
+      if (!write || write.written.size === 0) return { result: value, written: null };
+      const rows = new Map<string, ReplicaTaskRecord | null>();
+      for (const id of write.written) {
+        const record = write.rows.get(id)!;
+        rows.set(id, record.task || record.serverTask ? record : null);
+      }
+      const applied: ReplicaCommittedWrite = {
+        rows,
+        outboxPut: write.outbox,
+        meta: write.nextMeta!,
+        metaBefore: write.meta,
+        // Rows read in full resynchronize the projection with what this write committed.
+        ...(write.allRows
+          ? {
+              allRows: [
+                ...write.allRows.filter((record) => !write.written.has(record.id)),
+                ...[...rows.values()].filter((record): record is ReplicaTaskRecord => !!record)
+              ]
+            }
+          : {})
       };
+      this.applyCommittedWriteNow(applied);
+      return { result: value, written: { write, step: committedTaskRowsStep(applied) } };
     });
-    return syncTasksToPlannerTasks(task ? [task] : [])[0]!;
+    const tasks = new Map<string, PlannerTask | null>();
+    if (!written) return { result, tasks };
+    this.announceLocalChange(written.write.written, written.step);
+    for (const id of written.write.written) {
+      const projected = written.write.rows.get(id)?.task ?? null;
+      tasks.set(id, projected ? (this.projection.task(id) ?? toPlannerTask(projected)) : null);
+    }
+    return { result, tasks };
+  }
+
+  private async writeTask(
+    taskId: string | null,
+    command: (write: PlannerReplicaWrite) => Promise<SyncTask>
+  ): Promise<PlannerTask> {
+    const { result, tasks } = await this.write(command);
+    return tasks.get(taskId ?? result.id) ?? toPlannerTask(result);
+  }
+
+  async create(input: PlannerReplicaCreateInput): Promise<PlannerTask> {
+    return this.writeTask(null, (write) => write.create(input));
   }
 
   async patch(taskId: string, values: PlannerReplicaPatch): Promise<PlannerTask> {
-    const task = await this.append((_meta, records) => {
-      const current = records.find((record) => record.id === taskId)?.task;
-      if (!current) throw new Error("Task not found.");
-      const expected = Object.fromEntries(
-        Object.keys(values).map((field) => [field, current[field as keyof PlannerReplicaPatch]])
-      );
-      return {
-        taskId,
-        mutation: {
-          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
-          taskId,
-          baseRevision: current.revision,
-          kind: "patch",
-          values,
-          expected
-        }
-      };
-    });
-    return syncTasksToPlannerTasks(task ? [task] : [])[0]!;
+    return this.writeTask(taskId, (write) => write.patch(taskId, values));
   }
 
   async setCompletion(taskId: string, completed: boolean): Promise<PlannerTask> {
-    const task = await this.append((_meta, records) => {
-      const current = records.find((record) => record.id === taskId)?.task;
-      if (!current) throw new Error("Task not found.");
-      return {
-        taskId,
-        mutation: {
-          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
-          taskId,
-          baseRevision: current.revision,
-          kind: "set-completion",
-          completed
-        }
-      };
-    });
-    return syncTasksToPlannerTasks(task ? [task] : [])[0]!;
+    return this.writeTask(taskId, (write) => write.setCompletion(taskId, completed));
   }
 
   async correctCompletedTimeline(
     taskId: string,
     input: PlannerReplicaCompletedTimelineCorrection
   ): Promise<PlannerTask> {
-    const task = await this.append((_meta, records) => {
-      const current = records.find((record) => record.id === taskId)?.task;
-      if (!current?.completedAt || !current.plannedDate) {
-        throw new Error("A completed task on a planned day is required.");
-      }
-      return {
-        taskId,
-        mutation: {
-          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
-          taskId,
-          baseRevision: current.revision,
-          kind: "correct-completed-timeline",
-          ...input,
-          previousPlannedStartMinutes: current.plannedStartMinutes ?? null,
-          previousPlannedMinutes: current.plannedMinutes,
-          previousCompletedAt: current.completedAt
-        }
-      };
-    });
-    return syncTasksToPlannerTasks(task ? [task] : [])[0]!;
+    return this.writeTask(taskId, (write) => write.correctCompletedTimeline(taskId, input));
   }
 
   async assignList(
@@ -252,220 +552,87 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
     listId: string | null,
     expectedListVersion?: number
   ): Promise<PlannerTask> {
-    const task = await this.append((_meta, records) => {
-      const current = records.find((record) => record.id === taskId)?.task;
-      if (!current) throw new Error("Task not found.");
-      return {
-        taskId,
-        mutation: {
-          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
-          taskId,
-          baseRevision: current.revision,
-          kind: "assign-list",
-          listId,
-          previousListId: current.listId,
-          ...(listId === null ? {} : { expectedListVersion })
-        }
-      };
-    });
-    return syncTasksToPlannerTasks(task ? [task] : [])[0]!;
+    return this.writeTask(taskId, (write) => write.assignList(taskId, listId, expectedListVersion));
   }
 
   async setLabels(taskId: string, labels: readonly PlannerReplicaLabel[]): Promise<PlannerTask> {
-    const task = await this.append((_meta, records) => {
-      const current = records.find((record) => record.id === taskId)?.task;
-      if (!current) throw new Error("Task not found.");
-      return {
-        taskId,
-        mutation: {
-          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
-          taskId,
-          baseRevision: current.revision,
-          kind: "set-labels",
-          labels: [...labels],
-          previousLabelIds: current.labels.map(({ id }) => id)
-        }
-      };
-    });
-    return syncTasksToPlannerTasks(task ? [task] : [])[0]!;
+    return this.writeTask(taskId, (write) => write.setLabels(taskId, labels));
   }
 
   async place(taskId: string, input: ReplicaPlacement & { index: number }): Promise<PlannerTask> {
-    assertValidPlacement(input);
     try {
-      const task = await this.append((_meta, records) => {
-        const current = records.find((record) => record.id === taskId)?.task;
-        if (!current) throw new Error("Task not found.");
-        const destination = records
-          .flatMap(({ task }) =>
-            task && task.id !== taskId && hasPlacement(task, input) ? [task] : []
-          )
-          .sort(compareTasks);
-        const index = Math.max(0, Math.min(input.index, destination.length));
-        const previous = destination[index - 1] ?? null;
-        const next = destination[index] ?? null;
-        const positionKey = positionKeyBetween(
-          previous?.positionKey ?? null,
-          next?.positionKey ?? null
-        );
-        if (!positionKey) throw new PositionCompactionRequiredError();
-        return {
-          taskId,
-          mutation: {
-            schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
-            taskId,
-            baseRevision: current.revision,
-            kind: "place",
-            plannedDate: input.plannedDate,
-            backlogWeekStart: input.backlogWeekStart,
-            positionKey,
-            previousPlannedDate: current.plannedDate,
-            previousBacklogWeekStart: current.backlogWeekStart,
-            previousPositionKey: current.positionKey,
-            beforeId: next?.id ?? null,
-            afterId: previous?.id ?? null
-          }
-        };
-      });
-      return syncTasksToPlannerTasks(task ? [task] : [])[0]!;
+      return await this.writeTask(taskId, (write) => write.place(taskId, input));
     } catch (error) {
-      if (!(error instanceof PositionCompactionRequiredError)) throw error;
-      return this.compactAndPlace(taskId, input);
+      if (error instanceof PositionCompactionRequiredError) {
+        throw new Error("The compacted task could not be placed.");
+      }
+      throw error;
     }
   }
 
-  private async compactAndPlace(
-    taskId: string,
-    input: ReplicaPlacement & { index: number }
-  ): Promise<PlannerTask> {
-    let projected: SyncTask | null = null;
-    await this.commitWrite(async () => {
-      const meta = await this.meta();
-      const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
-      this.assertActiveSession(meta, active);
-      this.assertWritable(meta);
-      const records = await this.db.tasks.where("ownerId").equals(this.options.ownerId).toArray();
-      const recordById = new Map(records.map((record) => [record.id, record]));
-      const current = recordById.get(taskId)?.task;
-      if (!current) throw new Error("Task not found.");
-
-      const destination = records
-        .flatMap(({ task }) =>
-          task && task.id !== taskId && hasPlacement(task, input) ? [task] : []
-        )
-        .sort(compareTasks);
-      const index = Math.max(0, Math.min(input.index, destination.length));
-      const ordered = [...destination];
-      ordered.splice(index, 0, current);
-      const at = this.now();
-      let sequence = meta.clientSequence;
-
-      for (const [taskIndex, task] of ordered.entries()) {
-        const positionKey = positionKeyFromLegacySortKey(
-          (taskIndex + 1) * COMPACTION_SORT_KEY_STEP
-        );
-        if (hasPlacement(task, input) && task.positionKey === positionKey) continue;
-
-        sequence = nextSequence(sequence);
-        const mutation: SyncMutation = {
-          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
-          mutationId: this.randomUUID(),
-          clientId: meta.clientId,
-          clientSequence: sequence,
-          taskId: task.id,
-          baseRevision: task.revision,
-          kind: "place",
-          plannedDate: input.plannedDate,
-          backlogWeekStart: input.backlogWeekStart,
-          positionKey,
-          previousPlannedDate: task.plannedDate,
-          previousBacklogWeekStart: task.backlogWeekStart,
-          previousPositionKey: task.positionKey,
-          beforeId: ordered[taskIndex + 1]?.id ?? null,
-          afterId: ordered[taskIndex - 1]?.id ?? null
-        };
-        const record = recordById.get(task.id);
-        if (!record) throw new Error("Task not found.");
-        const nextTask = applyMutation(record.task, mutation, at);
-        if (!nextTask) throw new Error("The compacted task could not be placed.");
-        record.task = nextTask;
-        if (this.options.mode === "mock") {
-          record.serverTask = nextTask;
-        } else {
-          await this.db.outbox.put({
-            ownerId: this.options.ownerId,
-            mutationId: mutation.mutationId,
-            taskId: task.id,
-            sequenceKey: sequenceKey(sequence),
-            mutation,
-            createdAt: at,
-            attempts: 0
-          });
-        }
-        await this.db.tasks.put(record);
-        if (task.id === taskId) projected = nextTask;
-      }
-
-      projected = recordById.get(taskId)?.task ?? null;
-
-      await this.db.meta.put({
-        ...meta,
-        clientSequence: sequence,
-        lastError: null
-      });
-    });
-    await this.refresh();
-    this.notifyPeers({ kind: "changed", requestSync: this.options.mode === "live" });
-    if (!projected) throw new Error("The compacted task could not be placed.");
-    return syncTasksToPlannerTasks([projected])[0]!;
-  }
-
   async delete(taskId: string): Promise<void> {
-    await this.append((_meta, records) => {
-      const current = records.find((record) => record.id === taskId)?.task;
-      if (!current) throw new Error("Task not found.");
-      return {
-        taskId,
-        mutation: {
-          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
-          taskId,
-          baseRevision: current.revision,
-          kind: "delete"
-        }
-      };
-    });
+    await this.write((write) => write.delete(taskId));
   }
 
   async discardPendingCreate(taskId: string): Promise<PlannerReplicaCreateInput | null> {
-    const discard = async () => {
-      let discarded: PlannerReplicaCreateInput | null = null;
-      await this.commitWrite(async () => {
-        const meta = await this.meta();
-        const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
-        this.assertActiveSession(meta, active);
-        const record = await this.db.tasks.get(taskKey(this.options.ownerId, taskId));
-        if (!record || record.serverTask !== null || !record.task) return;
-        const mutations = await this.db.outbox
-          .where("[ownerId+taskId]")
-          .equals([this.options.ownerId, taskId])
-          .toArray();
-        if (!mutations.some(({ mutation }) => mutation.kind === "create")) return;
-        discarded = {
-          id: record.task.id,
-          title: record.task.title,
-          notes: record.task.notes,
-          plannedMinutes: record.task.plannedMinutes,
-          priority: record.task.priority,
-          plannedDate: record.task.plannedDate,
-          backlogWeekStart: record.task.backlogWeekStart
+    let step: ReturnType<typeof committedTaskRowsStep>;
+    const discard = () =>
+      this.enqueueProjection(async () => {
+        const ownerId = this.options.ownerId;
+        let discarded: PlannerReplicaCreateInput | null = null;
+        let removedMutationIds: string[] = [];
+        let meta: ReplicaMetaRecord | null = null;
+        let nextMeta: ReplicaMetaRecord | null = null;
+        try {
+          await this.db.transaction(
+            "rw",
+            this.db.tasks,
+            this.db.outbox,
+            this.db.meta,
+            async (transaction) => {
+              const tables = transactionTables(transaction);
+              const stored = await tables.meta.get(ownerId);
+              if (!stored) throw new Error("Planner replica has not been initialized.");
+              this.assertActiveSession(stored, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+              meta = stored;
+              const record = await tables.tasks.get(taskKey(ownerId, taskId));
+              if (!record || record.serverTask !== null || !record.task) return;
+              const mutations = await tables.outbox
+                .where("[ownerId+taskId]")
+                .equals([ownerId, taskId])
+                .toArray();
+              if (!mutations.some(({ mutation }) => mutation.kind === "create")) return;
+              discarded = {
+                id: record.task.id,
+                title: record.task.title,
+                notes: record.task.notes,
+                plannedMinutes: record.task.plannedMinutes,
+                priority: record.task.priority,
+                plannedDate: record.task.plannedDate,
+                backlogWeekStart: record.task.backlogWeekStart
+              };
+              removedMutationIds = mutations.map(({ mutationId }) => mutationId);
+              await tables.outbox.where("[ownerId+taskId]").equals([ownerId, taskId]).delete();
+              await tables.tasks.delete(taskKey(ownerId, taskId));
+              nextMeta = withTaskRowsStamp(stored);
+              await tables.meta.put(nextMeta);
+            }
+          );
+        } catch (error) {
+          throw this.recordStorageWriteFailure(error);
+        }
+        this.recordStorageWriteSuccess();
+        if (!discarded || !meta || !nextMeta) return null;
+        const applied: ReplicaCommittedWrite = {
+          rows: new Map([[taskId, null]]),
+          outboxDeleted: removedMutationIds,
+          meta: nextMeta,
+          metaBefore: meta
         };
-        await Promise.all([
-          this.db.outbox.where("[ownerId+taskId]").equals([this.options.ownerId, taskId]).delete(),
-          this.db.tasks.delete(taskKey(this.options.ownerId, taskId))
-        ]);
+        this.applyCommittedWriteNow(applied);
+        step = committedTaskRowsStep(applied);
+        return discarded as PlannerReplicaCreateInput | null;
       });
-      return discarded;
-    };
     const lockManager =
       typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;
     if (!lockManager && (this.isOnline() || this.syncPromise)) {
@@ -475,8 +642,11 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
       ? await lockManager.request(syncLockName(this.coordinationKey), async () => await discard())
       : await discard();
     if (!discarded) return null;
-    await this.refresh();
-    this.notifyPeers({ kind: "changed", requestSync: false });
+    this.notifyChanged([taskId], false, step);
     return discarded;
   }
+}
+
+function toPlannerTask(task: SyncTask): PlannerTask {
+  return syncTasksToPlannerTasks([task])[0] ?? plannerTaskFromSyncTask(task, 0);
 }

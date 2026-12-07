@@ -25,6 +25,7 @@ import {
   options,
   ownerId,
   response,
+  stubTableMethod,
   task,
   vi
 } from "./planner-replica-test-support";
@@ -139,12 +140,10 @@ describe("planner replica storage durability", () => {
   it("reports a full device without committing a partial change, then recovers", async () => {
     const databaseName = `replica-quota-${crypto.randomUUID()}`;
     const replica = await offlineReplicaWithPendingPatch(databaseName);
-    const outbox = databaseOf(replica).outbox;
-    const put = outbox.put.bind(outbox);
     const failingPut = vi.fn(() => {
       throw quotaError();
     });
-    outbox.put = failingPut as unknown as typeof outbox.put;
+    const restorePut = stubTableMethod(databaseOf(replica), "outbox", "put", failingPut);
 
     const failed = replica.patch(task().id, { title: "Does not fit" });
     await expect(failed).rejects.toBeInstanceOf(PlannerReplicaStorageError);
@@ -163,7 +162,7 @@ describe("planner replica storage durability", () => {
     // A domain error is not a storage failure and keeps its own message.
     await expect(replica.patch("missing-task", { title: "x" })).rejects.toThrow("Task not found.");
 
-    outbox.put = put;
+    restorePut();
     await replica.patch(task().id, { title: "Fits again" });
     expect(replica.getSnapshot()).toMatchObject({
       pendingCount: 2,
@@ -180,17 +179,15 @@ describe("planner replica storage durability", () => {
       options(databaseName, { initialTasks: [task()], fetch: fetcher as typeof fetch })
     );
     await replica.initialize();
-    const meta = databaseOf(replica).meta;
-    const put = meta.put.bind(meta);
-    meta.put = (() => {
+    const restorePut = stubTableMethod(databaseOf(replica), "meta", "put", () => {
       throw quotaError();
-    }) as unknown as typeof meta.put;
+    });
 
     await expect(replica.sync()).rejects.toMatchObject({ code: "quota" });
     expect(fetcher).toHaveBeenCalled();
     expect(replica.getSnapshot().storageError).toBe(PLANNER_REPLICA_STORAGE_MESSAGES.quota);
 
-    meta.put = put;
+    restorePut();
     await replica.sync();
     expect(replica.getSnapshot().storageError).toBeNull();
     replica.close();
@@ -199,15 +196,13 @@ describe("planner replica storage durability", () => {
   it("clears the unsafe-storage state on refresh once storage accepts writes", async () => {
     const databaseName = `replica-quota-refresh-${crypto.randomUUID()}`;
     const replica = await offlineReplicaWithPendingPatch(databaseName);
-    const outbox = databaseOf(replica).outbox;
-    const put = outbox.put.bind(outbox);
-    outbox.put = (() => {
+    const restorePut = stubTableMethod(databaseOf(replica), "outbox", "put", () => {
       throw quotaError();
-    }) as unknown as typeof outbox.put;
+    });
     await expect(replica.patch(task().id, { title: "Does not fit" })).rejects.toMatchObject({
       code: "quota"
     });
-    outbox.put = put;
+    restorePut();
 
     await replica.sync();
     expect(replica.getSnapshot()).toMatchObject({ pendingCount: 1, storageError: null });
@@ -217,18 +212,16 @@ describe("planner replica storage durability", () => {
   it("clears a transient closed-connection failure once a write succeeds", async () => {
     const databaseName = `replica-transient-closed-${crypto.randomUUID()}`;
     const replica = await offlineReplicaWithPendingPatch(databaseName);
-    const outbox = databaseOf(replica).outbox;
-    const put = outbox.put.bind(outbox);
-    outbox.put = (() => {
+    const restorePut = stubTableMethod(databaseOf(replica), "outbox", "put", () => {
       throw Object.assign(new Error("Database has been closed"), { name: "DatabaseClosedError" });
-    }) as unknown as typeof outbox.put;
+    });
 
     await expect(replica.patch(task().id, { title: "While closed" })).rejects.toMatchObject({
       code: "storage"
     });
     expect(replica.getSnapshot().storageError).toBe(PLANNER_REPLICA_STORAGE_MESSAGES.storage);
 
-    outbox.put = put;
+    restorePut();
     await replica.patch(task().id, { title: "Reopened" });
     expect(replica.getSnapshot()).toMatchObject({ pendingCount: 2, storageError: null });
     replica.close();
@@ -237,18 +230,16 @@ describe("planner replica storage durability", () => {
   it("clears a VersionError reload request once writes succeed again", async () => {
     const databaseName = `replica-version-error-${crypto.randomUUID()}`;
     const replica = await offlineReplicaWithPendingPatch(databaseName);
-    const outbox = databaseOf(replica).outbox;
-    const put = outbox.put.bind(outbox);
-    outbox.put = (() => {
+    const restorePut = stubTableMethod(databaseOf(replica), "outbox", "put", () => {
       throw Object.assign(new Error("Version mismatch"), { name: "VersionError" });
-    }) as unknown as typeof outbox.put;
+    });
 
     await expect(replica.patch(task().id, { title: "Mismatch" })).rejects.toMatchObject({
       code: "closed"
     });
     expect(replica.getSnapshot().storageError).toBe(PLANNER_REPLICA_STORAGE_MESSAGES.closed);
 
-    outbox.put = put;
+    restorePut();
     await replica.sync();
     expect(replica.getSnapshot()).toMatchObject({ pendingCount: 1, storageError: null });
     replica.close();

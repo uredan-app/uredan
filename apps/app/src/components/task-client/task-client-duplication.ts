@@ -9,7 +9,7 @@ import {
 import { taskSystemTaskToPlannerTask, type TaskSystemTaskPayload } from "@/lib/task-system-client";
 
 import {
-  applyLocalTaskDetails,
+  createTaskWithLocalDetails,
   type LocalTaskDetailFailure,
   type LocalTaskDetailsResult
 } from "./task-client-local-details";
@@ -171,7 +171,7 @@ export async function duplicateCanonicalTask({
 
 export type DuplicateTaskLocallyInput = {
   source: PlannerTask;
-  replica: Pick<PlannerReplica, "create" | "assignList" | "setLabels">;
+  replica: Pick<PlannerReplica, "write" | "assignList" | "setLabels">;
   /** Client-generated identifier of the copy. */
   id: string;
   /** Global labels to copy. List-scoped labels are not replica fields yet. */
@@ -201,9 +201,9 @@ export function duplicateDetailFailures(
 
 /**
  * Duplicate a task as one local command (ADR 0025): the copy, its List, and its global labels
- * commit to the replica and its outbox before any network work. The create commits first; a
- * List or label step that fails afterwards is reported with a retry for the same copy instead of
- * failing the whole duplicate. Details the replica cannot express yet follow through
+ * commit to the replica and its outbox in one atomic write (Wave 2), before any network work.
+ * Only a List whose version this device does not know is left out, and reported with a retry
+ * for the same copy. Details the replica cannot express yet follow through
  * {@link copyDuplicateServerDetails} once the copy exists.
  */
 export async function duplicateTaskLocally({
@@ -213,24 +213,23 @@ export async function duplicateTaskLocally({
   globalLabels,
   listVersion
 }: DuplicateTaskLocallyInput): Promise<DuplicateTaskLocallyResult> {
-  const created = await replica.create({
-    id,
-    title: source.title,
-    notes: source.notes ?? null,
-    plannedMinutes: source.plannedMinutes ?? null,
-    priority: source.priority,
-    plannedDate: source.plannedDate,
-    backlogWeekStart: source.backlogWeekStart,
-    dueDate: source.dueDate ?? null,
-    dueTime: source.dueDate ? (source.dueTime ?? null) : null
-  });
-  const details = await applyLocalTaskDetails(replica, created.id, {
-    listId: source.listId ?? null,
-    listVersion,
-    globalLabels
-  });
+  const details = await createTaskWithLocalDetails(
+    replica,
+    {
+      id,
+      title: source.title,
+      notes: source.notes ?? null,
+      plannedMinutes: source.plannedMinutes ?? null,
+      priority: source.priority,
+      plannedDate: source.plannedDate,
+      backlogWeekStart: source.backlogWeekStart,
+      dueDate: source.dueDate ?? null,
+      dueTime: source.dueDate ? (source.dueTime ?? null) : null
+    },
+    { listId: source.listId ?? null, listVersion, globalLabels }
+  );
   return {
-    task: details.task ?? created,
+    task: details.task,
     metadataFailures: duplicateDetailFailures(details.failures),
     retryDetails: details.retry
   };

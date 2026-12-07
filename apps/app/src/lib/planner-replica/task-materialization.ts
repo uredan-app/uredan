@@ -1,5 +1,5 @@
 import type { EntitlementView, PlannerTask } from "../planner";
-import { comparePositionKeys } from "../planner-position";
+import { comparePositionKeys, positionKeyFromLegacySortKey } from "../planner-position";
 import {
   syncTaskPlacementSchema,
   type SyncMutation,
@@ -79,47 +79,55 @@ export function compareTasks(left: SyncTask, right: SyncTask): number {
   );
 }
 
+/**
+ * One task's `PlannerTask`, without `checklistTasks`. `index` is the task's position in its
+ * placement group, which the legacy `sortKey` (and a missing organization order) reflects.
+ */
+export function plannerTaskFromSyncTask(task: SyncTask, index: number): PlannerTask {
+  return {
+    id: task.id,
+    ...(task.parentTaskId ? { parentTaskId: task.parentTaskId } : {}),
+    title: task.title,
+    notes: task.notes ?? undefined,
+    plannedMinutes: task.plannedMinutes ?? undefined,
+    plannedStartMinutes: task.plannedStartMinutes ?? null,
+    priority: task.priority,
+    plannedDate: task.plannedDate,
+    backlogWeekStart: task.backlogWeekStart,
+    completed: task.completedAt !== null,
+    completedAt: task.completedAt,
+    rolloverCount: task.rolloverCount,
+    sortKey: (index + 1) * 1024,
+    createdAt: task.createdAt,
+    version: task.version,
+    listId: task.listId,
+    organizationSortKey: task.organizationSortKey ?? (index + 1) * 1024,
+    dueDate: task.dueDate,
+    dueTime: task.dueTime,
+    checklistProgress: task.checklistProgress,
+    checklistPlannedMinutes: task.checklistPlannedMinutes,
+    checklistItems: task.checklistItems,
+    labels: task.labels.map(({ name }) => name),
+    labelIds: task.labels.map(({ id }) => id),
+    status: task.status,
+    statusOptions: task.statusOptions,
+    workSessions: task.workSessions,
+    recurrenceStatus: task.recurrenceStatus,
+    recurrenceFutureDates: task.recurrenceFutureDates ?? [],
+    recurrencePreviewTemplate: task.recurrencePreviewTemplate,
+    reminder: task.reminder,
+    attachmentPreview: task.attachmentPreview ?? null,
+    origin: task.origin ?? null
+  };
+}
+
 export function syncTasksToPlannerTasks(tasks: SyncTask[]): PlannerTask[] {
   const groupIndexes = new Map<string, number>();
   const projected = [...tasks].sort(compareTasks).map((task) => {
     const group = placementKey(task);
     const index = groupIndexes.get(group) ?? 0;
     groupIndexes.set(group, index + 1);
-    return {
-      id: task.id,
-      ...(task.parentTaskId ? { parentTaskId: task.parentTaskId } : {}),
-      title: task.title,
-      notes: task.notes ?? undefined,
-      plannedMinutes: task.plannedMinutes ?? undefined,
-      plannedStartMinutes: task.plannedStartMinutes ?? null,
-      priority: task.priority,
-      plannedDate: task.plannedDate,
-      backlogWeekStart: task.backlogWeekStart,
-      completed: task.completedAt !== null,
-      completedAt: task.completedAt,
-      rolloverCount: task.rolloverCount,
-      sortKey: (index + 1) * 1024,
-      createdAt: task.createdAt,
-      version: task.version,
-      listId: task.listId,
-      organizationSortKey: task.organizationSortKey ?? (index + 1) * 1024,
-      dueDate: task.dueDate,
-      dueTime: task.dueTime,
-      checklistProgress: task.checklistProgress,
-      checklistPlannedMinutes: task.checklistPlannedMinutes,
-      checklistItems: task.checklistItems,
-      labels: task.labels.map(({ name }) => name),
-      labelIds: task.labels.map(({ id }) => id),
-      status: task.status,
-      statusOptions: task.statusOptions,
-      workSessions: task.workSessions,
-      recurrenceStatus: task.recurrenceStatus,
-      recurrenceFutureDates: task.recurrenceFutureDates ?? [],
-      recurrencePreviewTemplate: task.recurrencePreviewTemplate,
-      reminder: task.reminder,
-      attachmentPreview: task.attachmentPreview ?? null,
-      origin: task.origin ?? null
-    };
+    return plannerTaskFromSyncTask(task, index);
   });
   const childrenByParent = new Map<string, PlannerTask[]>();
   for (const task of projected) {
@@ -140,6 +148,157 @@ export function syncTasksToPlannerTasks(tasks: SyncTask[]): PlannerTask[] {
       })
     };
   });
+}
+
+/**
+ * The server state a canonical online endpoint returned, as a replica row (LF-37). Fields the
+ * response leaves undefined keep the previous row's value, as the Planner's in-memory merge did.
+ * The revision stays the one last pulled; the next pull supplies the record's own revision.
+ */
+export function canonicalSyncTask(
+  task: PlannerTask,
+  previous: SyncTask | null,
+  at: string
+): SyncTask {
+  const samePlacement =
+    previous !== null &&
+    previous.plannedDate === task.plannedDate &&
+    previous.backlogWeekStart === task.backlogWeekStart;
+  const labels =
+    task.labelIds === undefined
+      ? (previous?.labels ?? [])
+      : task.labelIds.map((id, index) => ({
+          id,
+          name:
+            task.labels?.[index] ?? previous?.labels.find((label) => label.id === id)?.name ?? id
+        }));
+  return {
+    ...previous,
+    id: task.id,
+    parentTaskId: task.parentTaskId ?? null,
+    title: task.title,
+    notes: task.notes ?? null,
+    plannedMinutes: task.plannedMinutes ?? null,
+    plannedStartMinutes: task.plannedStartMinutes ?? null,
+    priority: task.priority,
+    plannedDate: task.plannedDate,
+    backlogWeekStart: task.backlogWeekStart,
+    positionKey: samePlacement ? previous.positionKey : positionKeyFromLegacySortKey(task.sortKey),
+    completedAt: task.completed ? (task.completedAt ?? previous?.completedAt ?? at) : null,
+    rolloverCount: task.rolloverCount,
+    version: task.version ?? previous?.version ?? 0,
+    listId: task.listId === undefined ? (previous?.listId ?? null) : task.listId,
+    organizationSortKey:
+      task.organizationSortKey === undefined
+        ? (previous?.organizationSortKey ?? null)
+        : task.organizationSortKey,
+    dueDate: task.dueDate === undefined ? (previous?.dueDate ?? null) : task.dueDate,
+    dueTime: task.dueTime === undefined ? (previous?.dueTime ?? null) : task.dueTime,
+    checklistProgress:
+      task.checklistProgress === undefined
+        ? (previous?.checklistProgress ?? null)
+        : task.checklistProgress,
+    checklistPlannedMinutes:
+      task.checklistPlannedMinutes === undefined
+        ? (previous?.checklistPlannedMinutes ?? null)
+        : task.checklistPlannedMinutes,
+    checklistItems:
+      task.checklistItems === undefined
+        ? (previous?.checklistItems ?? [])
+        : task.checklistItems.map((item) => ({ ...item, taskId: item.taskId ?? null })),
+    labels,
+    status: Object.hasOwn(task, "status") ? task.status : previous?.status,
+    statusOptions: Object.hasOwn(task, "statusOptions")
+      ? task.statusOptions
+      : previous?.statusOptions,
+    workSessions: Object.hasOwn(task, "workSessions")
+      ? (task.workSessions ?? [])
+      : (previous?.workSessions ?? []),
+    recurrenceStatus:
+      task.recurrenceStatus === undefined
+        ? (previous?.recurrenceStatus ?? null)
+        : task.recurrenceStatus,
+    recurrenceFutureDates:
+      task.recurrenceFutureDates === undefined
+        ? previous?.recurrenceFutureDates
+        : task.recurrenceFutureDates,
+    recurrencePreviewTemplate:
+      task.recurrencePreviewTemplate === undefined
+        ? previous?.recurrencePreviewTemplate
+        : task.recurrencePreviewTemplate,
+    reminder: task.reminder === undefined ? (previous?.reminder ?? null) : task.reminder,
+    attachmentPreview:
+      task.attachmentPreview === undefined ? previous?.attachmentPreview : task.attachmentPreview,
+    origin: task.origin === undefined ? (previous?.origin ?? null) : task.origin,
+    revision: previous?.revision ?? "0",
+    createdAt: task.createdAt ?? previous?.createdAt ?? at,
+    updatedAt: at
+  } as SyncTask;
+}
+
+/** Structural equality of two JSON-shaped values, such as projected task rows. */
+export function syncTasksEqual(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (typeof left !== "object" || typeof right !== "object" || left === null || right === null) {
+    return false;
+  }
+  if (Array.isArray(left)) {
+    if (!Array.isArray(right) || left.length !== right.length) return false;
+    for (let index = 0; index < left.length; index += 1) {
+      if (!syncTasksEqual(left[index], right[index])) return false;
+    }
+    return true;
+  }
+  if (Array.isArray(right)) return false;
+  const leftRecord = left as Record<string, unknown>;
+  const rightRecord = right as Record<string, unknown>;
+  let leftKeys = 0;
+  for (const key in leftRecord) {
+    if (!Object.hasOwn(leftRecord, key)) continue;
+    if (leftRecord[key] === undefined) continue;
+    leftKeys += 1;
+    if (!syncTasksEqual(leftRecord[key], rightRecord[key])) return false;
+  }
+  let rightKeys = 0;
+  for (const key in rightRecord) {
+    if (Object.hasOwn(rightRecord, key) && rightRecord[key] !== undefined) rightKeys += 1;
+  }
+  return leftKeys === rightKeys;
+}
+
+/**
+ * How a mutation kind that writes more than one task row projects onto each of them. A queued
+ * record is keyed by its primary `taskId`; these effects let one record also write other rows
+ * (for example a split that creates a second task), both when it is appended and when the
+ * replica replays the outbox over newer server state. Kinds without an entry write only their
+ * own `taskId` through `applyMutation`.
+ *
+ * Later protocol tracks register their kinds here (append-only).
+ */
+export type MultiRowMutationEffects = {
+  /** Every row the mutation writes, including its own `taskId`. */
+  rows(mutation: SyncMutation): readonly string[];
+  /** The row after the mutation; `null` removes it. */
+  apply(task: SyncTask | null, mutation: SyncMutation, at: string, rowId: string): SyncTask | null;
+};
+
+export const MULTI_ROW_MUTATION_EFFECTS: Partial<Record<string, MultiRowMutationEffects>> = {};
+
+/** Task rows a queued mutation writes. */
+export function mutationRowIds(mutation: SyncMutation): readonly string[] {
+  return MULTI_ROW_MUTATION_EFFECTS[mutation.kind]?.rows(mutation) ?? [mutation.taskId];
+}
+
+/** Applies a mutation to one of the rows it writes; other rows are returned unchanged. */
+export function applyMutationToRow(
+  task: SyncTask | null,
+  mutation: SyncMutation,
+  at: string,
+  rowId: string
+): SyncTask | null {
+  const effects = MULTI_ROW_MUTATION_EFFECTS[mutation.kind];
+  if (effects) return effects.apply(task, mutation, at, rowId);
+  return rowId === mutation.taskId ? applyMutation(task, mutation, at) : task;
 }
 
 export function mutationFields(mutation: SyncMutation): string[] {
