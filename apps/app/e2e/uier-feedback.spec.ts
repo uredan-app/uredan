@@ -134,19 +134,41 @@ test("UIER retries feedback after a failed script load and deduplicates pending 
   await expect(page.getByRole("dialog", { name: "UIER feedback test" })).toBeVisible();
 });
 
-test("loads the correct UIER project on the app and website", async ({ page }) => {
-  await page.route("https://uier.io/toolbar.js", (route) =>
-    route.fulfill({ contentType: "application/javascript", body: "" })
-  );
+test("loads the correct UIER project only on each configured origin", async ({ page }) => {
+  let toolbarRequests = 0;
+  await page.route("https://uier.io/toolbar.js", (route) => {
+    toolbarRequests += 1;
+    return route.fulfill({ contentType: "application/javascript", body: "" });
+  });
   for (const [url, project] of [
     [APP_URL, "8WJzlra5SC8zR3J_vliGb"],
     [WEB_URL, "NeT04bGmMYI3zzkaEG5_L"]
-  ]) {
-    const response = await page.goto(url, { waitUntil: "domcontentloaded" });
+  ] as const) {
+    const requestsBeforeNavigation = toolbarRequests;
+    const configured = new URL(url);
+    if (url === APP_URL) configured.pathname = "/sign-in";
+    const response = await page.goto(configured.href, { waitUntil: "domcontentloaded" });
     expect(response?.headers()["content-security-policy"]).toContain("https://uier.io");
     const script = page.locator('script[src="https://uier.io/toolbar.js"]');
     await expect(script).toHaveCount(1);
-    await expect(script).toHaveAttribute("data-uier-project", project!);
+    await expect(script).toHaveAttribute("data-uier-project", project);
     await expect(script).toHaveAttribute("data-nscript", "afterInteractive");
+
+    await expect.poll(() => toolbarRequests).toBe(requestsBeforeNavigation + 1);
+    const alias = new URL(configured);
+    // Next.js serves its dev assets to loopback subdomains as well as localhost.
+    alias.hostname = "review-alias.localhost";
+    const aliasResponse = await page.goto(alias.href, { waitUntil: "domcontentloaded" });
+    expect(aliasResponse?.ok()).toBe(true);
+    expect(new URL(page.url()).origin).toBe(alias.origin);
+    if (url === APP_URL) {
+      await expect(page.locator("html")).toHaveAttribute("data-resolved-color-mode", "light");
+    } else {
+      const colorMode = page.getByRole("combobox", { name: "Color mode" });
+      await colorMode.click();
+      await expect(colorMode).toHaveAttribute("aria-expanded", "true");
+    }
+    await expect(script).toHaveCount(0);
+    expect(toolbarRequests).toBe(requestsBeforeNavigation + 1);
   }
 });
