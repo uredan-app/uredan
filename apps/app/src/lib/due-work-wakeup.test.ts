@@ -159,6 +159,12 @@ describe("durable due-work wakeups", () => {
     expect(await sweep(reminders, start + 11 * minute, null)).toBe("repair");
   });
 
+  it("reports repair when both the previously signaled deadline and repair slot passed", async () => {
+    await sweep(github, start, null);
+    await signalDueWork(github, new Date(start + minute));
+    expect(await dueWorkWakeup(github, start + 10 * minute)).toMatchObject({ kind: "repair" });
+  });
+
   it("falls back to the database on Blob read failure and bypasses Blob when disabled", async () => {
     blob.get.mockRejectedValueOnce(new Error("synthetic read failure"));
     expect(await dueWorkWakeup(reminders, start)).toEqual({ kind: "unavailable" });

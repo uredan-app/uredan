@@ -1614,12 +1614,12 @@ its own reviewed migration/design rather than disabling timeouts.
 
 Recovery first restores the database/scheduler and checks content-free records.
 An operator may repeat the same authenticated route without parameters. The
-route can report `database: skipped` on an idle tick. During an incident use the
+route log can report `database: skipped` on an idle tick. During an incident use the
 rollback switch below to resume direct checks. Leases, owner locks and row
 predicates make overlapping calls safe. Do not
 extend deadlines, reset OAuth state, bypass deletion fences or bulk-delete
-source records. Cleanup constructs no provider adapter, makes no network
-requests and needs no Linear keys, registration or enabled rollout gates.
+source records. Cleanup calls no Linear endpoints and needs no Linear keys,
+registration or enabled rollout gates.
 Run it when the connector is disabled as well as enabled. Verify actual hosted
 Cron execution and alert delivery separately; deterministic route/PostgreSQL
 tests prove implementation behavior, not deployment certification.

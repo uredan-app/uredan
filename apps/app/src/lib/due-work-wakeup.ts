@@ -105,7 +105,7 @@ export async function dueWorkWakeup(job: DueWorkJob, now = Date.now()): Promise<
     if (valid && Math.min(record.dueAt, record.repairAt) > now) return { kind: "idle" };
 
     return {
-      kind: valid && record.dueAt < record.repairAt ? "scheduled" : "repair",
+      kind: valid && record.repairAt > now ? "scheduled" : "repair",
       async checkpoint(loadDueAt) {
         try {
           // A sweep triggered by real work between slots keeps the next
