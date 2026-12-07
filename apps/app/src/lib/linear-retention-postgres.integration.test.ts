@@ -5,6 +5,13 @@ import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, vi } 
 import { GET } from "../app/api/cron/purge-linear-retention/route";
 import { seedLinearPostgresAccount } from "../../test-fixtures/linear-postgres";
 import { linearObservationFixture as f } from "../../test-fixtures/linear-observations";
+
+const blob = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn() }));
+vi.mock("@vercel/blob", () => ({
+  ...blob,
+  BlobPreconditionFailedError: class extends Error {}
+}));
+
 const describePostgres =
   process.env.UREDAN_RUN_DB_INTEGRATION === "1" ? describe.sequential : describe.skip;
 let harness: PostgresTestHarness;
@@ -133,6 +140,45 @@ describePostgres("Linear retention route → application → PostgreSQL", () => 
       ])
     ).toEqual([{ id }]);
     expect(await harness.queryRows("select * from linear_maintenance_owners")).toEqual([]);
+  });
+  it("finds rows that became due between idle checks at the next aligned repair", async () => {
+    const start = Date.parse("2026-12-07T06:00:07Z");
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    process.env.VERCEL_ENV = "production";
+    process.env.VERCEL_DEPLOYMENT_ID = "test-linear-retention";
+    process.env.UREDAN_DUE_WORK_WAKEUPS_DISABLED = "false";
+    process.env.BLOB_READ_WRITE_TOKEN = "test-private-blob-token";
+    let body: string | undefined;
+    blob.get.mockImplementation(async () =>
+      body
+        ? {
+            statusCode: 200,
+            blob: { etag: '"linear-test"', size: body.length },
+            stream: new Response(body).body
+          }
+        : null
+    );
+    blob.put.mockImplementation(async (_path, content) => {
+      body = content;
+    });
+
+    expect(await (await run()).json()).toMatchObject({ claimed: 0, healthy: true });
+    clock.mockRestore();
+    const expired = await seedOAuth();
+    const rows = () =>
+      harness.queryRows("select id from integration_oauth_transactions where owner_id=$1", [
+        f.ownerId
+      ]);
+    vi.spyOn(Date, "now").mockReturnValue(start + 5 * 60_000);
+    expect(await (await run()).json()).toEqual({ skipped: true });
+    expect(await rows()).toEqual([{ id: expired }]);
+    vi.spyOn(Date, "now").mockReturnValue(start + 10 * 60_000);
+    expect(await (await run()).json()).toMatchObject({
+      claimed: 1,
+      expiredOAuthTransactions: 1,
+      healthy: true
+    });
+    expect(await rows()).toEqual([]);
   });
   it("rolls back all owner categories if the last metadata deletion fails, while another owner succeeds", async () => {
     await seedLinearPostgresAccount(harness);

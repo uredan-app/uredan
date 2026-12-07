@@ -10,18 +10,20 @@ vi.mock("./telemetry", () => ({ recordDueWorkWakeupFailure: vi.fn() }));
 
 import { BlobPreconditionFailedError } from "@vercel/blob";
 
-import { dueWorkWakeup, signalDueWork } from "./due-work-wakeup";
+import { dueWorkWakeup, signalDueWork, type DueWorkJob } from "./due-work-wakeup";
 import { recordDueWorkWakeupFailure } from "./telemetry";
 
 const reminders = "deliver-reminders";
 const calendar = "sync-calendar-integrations";
+const github = "sync-github-work-sources";
+const linear = "purge-linear-retention";
 const start = Date.parse("2026-12-07T06:00:00Z");
 const minute = 60_000;
 
 type StoredBlob = { etag: string; body: string };
 const store = new Map<string, StoredBlob>();
 
-async function sweep(job: typeof calendar | typeof reminders, now: number, dueAt: Date | null) {
+async function sweep(job: DueWorkJob, now: number, dueAt: Date | null) {
   const decision = await dueWorkWakeup(job, now);
   if (decision.kind !== "idle") {
     await decision.checkpoint?.(async () => dueAt);
@@ -59,29 +61,59 @@ describe("durable due-work wakeups", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("uses only the initial sweep and the aligned tenth minute on identical idle schedules", async () => {
+  it("aligns idle repairs across the existing one- and five-minute schedules", async () => {
     const databaseMinutes: [string, number][] = [];
+    const databaseTimes: number[] = [];
     for (let tick = 0; tick <= 20; tick += 1) {
-      for (const [job, jitter] of [
-        [reminders, 3_000],
-        [calendar, 25_000]
+      for (const [job, jitter, interval] of [
+        [reminders, 3_000, 1],
+        [calendar, 25_000, 1],
+        [github, 22_000, 5],
+        [linear, 7_000, 5]
       ] as const) {
+        if (tick % interval !== 0) continue;
         const outcome = await sweep(job, start + tick * minute + jitter, null);
-        if (outcome !== "idle") databaseMinutes.push([job, tick]);
+        if (outcome !== "idle") {
+          databaseMinutes.push([job, tick]);
+          databaseTimes.push(tick * minute + jitter);
+        }
       }
     }
     expect(databaseMinutes).toEqual([
       [reminders, 0],
       [calendar, 0],
+      [github, 0],
+      [linear, 0],
       [reminders, 10],
       [calendar, 10],
+      [github, 10],
+      [linear, 10],
       [reminders, 20],
-      [calendar, 20]
+      [calendar, 20],
+      [github, 20],
+      [linear, 20]
     ]);
+    databaseTimes.sort((left, right) => left - right);
+    const maximumGap = Math.max(
+      ...databaseTimes.slice(1).map((time, index) => time - databaseTimes[index]!)
+    );
+    expect(maximumGap).toBe(9 * minute + 38_000);
     expect(blob.get).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({ access: "private", useCache: false })
     );
+  });
+
+  it("uses the same repair slot after an off-slot GitHub hint and a missed Linear signal", async () => {
+    await sweep(github, start, null);
+    await sweep(linear, start, null);
+    await signalDueWork(github, new Date(start + 2 * minute));
+    blob.put.mockRejectedValueOnce(new Error("synthetic Linear wakeup failure"));
+    await signalDueWork(linear, new Date(start + 2 * minute));
+    expect(await sweep(github, start + 5 * minute, null)).toBe("scheduled");
+    expect(await sweep(linear, start + 5 * minute, null)).toBe("idle");
+    expect(await sweep(github, start + 10 * minute, null)).toBe("repair");
+    expect(await sweep(linear, start + 10 * minute, null)).toBe("repair");
   });
 
   it("advances reminders to the exact due minute and retains the next retry", async () => {
@@ -104,6 +136,16 @@ describe("durable due-work wakeups", () => {
       return new Date(start + 15 * minute);
     });
     expect(await sweep(calendar, start + 3 * minute, null)).toBe("scheduled");
+  });
+
+  it("keeps an overlapping Linear backlog observation due across a checkpoint", async () => {
+    const empty = await dueWorkWakeup(linear, start);
+    if (empty.kind === "idle") throw new Error("expected a due Linear sweep");
+    await empty.checkpoint?.(async () => {
+      await signalDueWork(linear, new Date(start));
+      return null;
+    });
+    expect(await dueWorkWakeup(linear, start + 5 * minute)).toMatchObject({ kind: "repair" });
   });
 
   it("repairs lost signals within 10 minutes and starts a new sweep after a deployment changes", async () => {

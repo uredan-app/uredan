@@ -4,6 +4,7 @@ import { createWorkSourceRepository } from "@uredan/db";
 import { after } from "next/server";
 import { z } from "zod";
 
+import { signalDueWork } from "@/lib/due-work-wakeup";
 import { verifyGithubWebhookSignature } from "@/lib/github-work-source-provider";
 import {
   createGithubWorkSourceService,
@@ -148,7 +149,12 @@ async function handleRequest(request: Request): Promise<Response> {
         Response.json({ error: "GitHub webhook persistence unavailable." }, { status: 503 })
       );
     }
-    const { recorded, urgentTargets: targets } = intake;
+    const { recorded, queued, urgentTargets: targets } = intake;
+    if (queued) {
+      // Only a new or promoted durable hint advances the wakeup. An urgent
+      // refresh can start independently of the Blob write.
+      after(() => signalDueWork("sync-github-work-sources", new Date()));
+    }
     if (targets.length > 0) {
       after(async () => {
         const service = createGithubWorkSourceService(repository);
