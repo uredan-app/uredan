@@ -7,7 +7,9 @@ import {
   checklistCommandSchema,
   checklistSchema,
   checklistTasksSchema,
-  checklistUndoTokenSchema
+  checklistTaskCommandV3Schema,
+  checklistUndoTokenSchema,
+  checklistUndoTokenV3Schema
 } from "./checklists";
 import {
   importBatchStateSchema,
@@ -450,6 +452,127 @@ const splitTaskDurationOutputSchema = z
   })
   .strict();
 
+/**
+ * ADR 0034, 2026-11-08 amendment: semantic versions an offline client can queue. The sync
+ * adapter reads current versions under the owner lock and passes the fields the client saw as
+ * `expected`; MCP callers may pass `expected` for the same checks.
+ */
+const applyChecklistTasksV3InputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    taskId: taskIdSchema,
+    command: checklistTaskCommandV3Schema
+  })
+  .strict()
+  .superRefine(({ taskId, command }, context) => {
+    const ids =
+      command.kind === "add"
+        ? command.items.map(({ taskId: childTaskId }) => childTaskId)
+        : [command.childTaskId];
+    if (ids.includes(taskId)) {
+      context.addIssue({
+        code: "custom",
+        message: "A checklist task ID cannot match its parent task ID.",
+        path: ["command"]
+      });
+    }
+  });
+
+const checklistTasksV3ResultSchema = z
+  .object({
+    taskId: taskIdSchema,
+    taskVersion: taskVersionSchema,
+    items: checklistTasksSchema,
+    undo: checklistUndoTokenV3Schema.nullable()
+  })
+  .strict();
+
+const splitTaskDurationV2InputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    sourceTaskId: taskIdSchema,
+    createdTaskId: taskIdSchema,
+    expectedVersion: taskVersionSchema,
+    originalPlannedMinutes: z.number().int().min(1).max(1440),
+    createdPlannedMinutes: z.number().int().min(1).max(1440),
+    /** The source estimate the caller saw; a different current estimate is a conflict. */
+    expected: z
+      .object({ plannedMinutes: z.number().int().min(1).max(1440) })
+      .strict()
+      .optional()
+  })
+  .strict()
+  .refine(({ sourceTaskId, createdTaskId }) => sourceTaskId !== createdTaskId, {
+    message: "The split task must use a new task ID.",
+    path: ["createdTaskId"]
+  });
+
+const groupSourceExpectationSchema = z
+  .object({
+    listId: advancedEntityIdSchema.nullable(),
+    plannedDate: dateOnlySchema.nullable(),
+    backlogWeekStart: dateOnlySchema.nullable()
+  })
+  .strict();
+
+const groupTasksAsChecklistV4InputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    parentTaskId: taskIdSchema,
+    title: z.string().trim().min(1).max(TASK_TITLE_MAX_LENGTH),
+    sourceTaskIds: z
+      .array(taskIdSchema)
+      .min(2)
+      .max(100)
+      .refine((values) => new Set(values).size === values.length, {
+        message: "Source task IDs must be unique."
+      }),
+    expectedVersions: expectedTaskVersionsSchema,
+    /** Caller-generated checklist item IDs, one per source in the same order. */
+    itemIds: z.array(advancedEntityIdSchema).min(2).max(100).optional(),
+    /**
+     * The List and placement the caller saw for each source. Any difference, or a source that
+     * became a child, gained a checklist, or started recurring, is one conflict for the group.
+     */
+    expected: z.record(taskIdSchema, groupSourceExpectationSchema).optional()
+  })
+  .strict()
+  .superRefine(({ parentTaskId, sourceTaskIds, expectedVersions, itemIds, expected }, context) => {
+    if (sourceTaskIds.includes(parentTaskId)) {
+      context.addIssue({
+        code: "custom",
+        message: "The parent task ID cannot also be a source task ID.",
+        path: ["parentTaskId"]
+      });
+    }
+    const exactlySources = (ids: string[]) =>
+      ids.length === sourceTaskIds.length && ids.every((taskId) => sourceTaskIds.includes(taskId));
+    if (!exactlySources(Object.keys(expectedVersions))) {
+      context.addIssue({
+        code: "custom",
+        message: "Expected versions must exactly match the source task IDs.",
+        path: ["expectedVersions"]
+      });
+    }
+    if (expected !== undefined && !exactlySources(Object.keys(expected))) {
+      context.addIssue({
+        code: "custom",
+        message: "Expected source fields must exactly match the source task IDs.",
+        path: ["expected"]
+      });
+    }
+    if (
+      itemIds !== undefined &&
+      (itemIds.length !== sourceTaskIds.length || new Set(itemIds).size !== itemIds.length)
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Provide one unique checklist item ID for each source task.",
+        path: ["itemIds"]
+      });
+    }
+  });
+
 const REORDER_IN_LIST_MAX_TASKS = 10_000;
 
 const reorderListTasksInputSchema = z
@@ -890,6 +1013,18 @@ export const advancedCapabilitySchemasById = {
     input: splitTaskDurationInputSchema,
     output: splitTaskDurationOutputSchema
   },
+  "checklists.apply_v3": {
+    input: applyChecklistTasksV3InputSchema,
+    output: checklistTasksV3ResultSchema
+  },
+  "tasks.split_duration_v2": {
+    input: splitTaskDurationV2InputSchema,
+    output: splitTaskDurationOutputSchema
+  },
+  "tasks.group_as_checklist_v4": {
+    input: groupTasksAsChecklistV4InputSchema,
+    output: groupTasksAsChecklistTasksOutputSchema
+  },
   "tasks.reorder_in_list": {
     input: reorderListTasksInputSchema,
     output: reorderListTasksOutputSchema
@@ -1089,7 +1224,10 @@ export {
   getCustomLabelIconInputSchema,
   getCustomListIconInputSchema,
   groupTasksAsChecklistInputSchema,
+  groupTasksAsChecklistV4InputSchema,
   splitTaskDurationInputSchema,
+  splitTaskDurationV2InputSchema,
+  applyChecklistTasksV3InputSchema,
   reorderListTasksInputSchema,
   setCustomLabelIconInputSchema,
   setCustomListIconInputSchema,
