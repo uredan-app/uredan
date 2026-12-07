@@ -16,6 +16,7 @@ import {
   createCalendarIntegrationService,
   type CalendarLifecycleRepository
 } from "./calendar-integration-service";
+import { fullWindow } from "./calendar-integration-service/shared";
 import { GoogleCalendarProviderError, type GoogleEventsPage } from "./google-calendar-provider";
 import {
   calendar,
@@ -82,6 +83,15 @@ describe("calendar synchronization and watch orchestration", () => {
       failed: 0,
       watchSetup: { attempted: 1, created: 1, failed: 0 }
     });
+    expect(repo.beginSyncCohort).toHaveBeenCalledWith(
+      ownerId,
+      connectionId,
+      claim.externalCalendarId,
+      expect.objectContaining({ full: true })
+    );
+    expect(vi.mocked(repo.completeSyncCohort).mock.calls[0]?.[3]).not.toHaveProperty(
+      "unchangedFrom"
+    );
     expect(saveWatchChannel).toHaveBeenCalledWith(
       ownerId,
       connectionId,
@@ -93,6 +103,124 @@ describe("calendar synchronization and watch orchestration", () => {
       })
     );
   });
+
+  const emptyFinalPage = { events: [], nextPageToken: null, nextSyncToken: "next-token" };
+  const emptyIntermediatePage = { events: [], nextPageToken: "page-2", nextSyncToken: null };
+  const cancellation = {
+    externalEventId: "cancelled-event",
+    recurringEventId: null,
+    originalStart: null,
+    status: "cancelled",
+    visibility: "busy",
+    availability: "busy",
+    title: "Busy",
+    interval: null,
+    externalUrl: null
+  } as const;
+
+  it.each([
+    { name: "empty terminal page", pages: [emptyFinalPage], completes: true, changed: false },
+    {
+      name: "empty pages followed by a terminal token",
+      pages: [emptyIntermediatePage, emptyFinalPage],
+      completes: true,
+      changed: false
+    },
+    {
+      name: "empty response missing the terminal token",
+      pages: [{ ...emptyFinalPage, nextSyncToken: null }],
+      completes: false,
+      changed: false
+    },
+    {
+      name: "failed page after an empty page",
+      pages: [emptyIntermediatePage, new Error("later page failed")],
+      completes: false,
+      changed: false
+    },
+    {
+      name: "cancellation followed by an empty terminal page",
+      pages: [{ ...emptyIntermediatePage, events: [cancellation] }, emptyFinalPage],
+      completes: true,
+      changed: true
+    },
+    {
+      name: "failed page after a staged cancellation",
+      pages: [{ ...emptyIntermediatePage, events: [cancellation] }, new Error("later page failed")],
+      completes: false,
+      changed: true
+    }
+  ])(
+    "completes incremental sync only with verified pages and a token ($name)",
+    async ({ pages, completes, changed }) => {
+      const timeZone = "Europe/Zagreb";
+      const { queryFingerprint } = fullWindow(now, timeZone);
+      const claimToken = "8cd8807c-253d-4f44-8e3b-c179d45b5e2e";
+      const activeCohortId = "605c56de-6526-43a2-924a-a369841318ac";
+      const claim = {
+        ...calendar({ activeCohortId, syncToken: "previous-token", queryFingerprint }),
+        claimToken
+      };
+      const repo = repository({
+        claimDueCalendars: vi.fn(async () => [claim]),
+        getConnection: vi.fn(async () => connection()),
+        listWatchChannelsForConnection: vi.fn(async () => [watch()]),
+        upsertObservationPage: vi.fn(async () => 1)
+      });
+      const events = vi.fn<(_input: unknown) => Promise<GoogleEventsPage>>();
+      for (const page of pages) {
+        if (page instanceof Error) events.mockRejectedValueOnce(page);
+        else events.mockResolvedValueOnce(page);
+      }
+      const service = createCalendarIntegrationService({
+        repository: repo,
+        environment,
+        now: () => now,
+        provider: provider({ events }),
+        ownerAccess: async () => ({ canWrite: true, timeZone })
+      });
+
+      await expect(service.syncDue()).resolves.toMatchObject({
+        synced: completes ? 1 : 0,
+        failed: completes ? 0 : 1,
+        observations: completes && changed ? 1 : 0
+      });
+      expect(repo.beginSyncCohort).toHaveBeenCalledTimes(changed ? 1 : 0);
+      expect(repo.upsertObservationPage).toHaveBeenCalledTimes(changed ? 1 : 0);
+      expect(repo.completeSyncCohort).toHaveBeenCalledTimes(completes ? 1 : 0);
+      if (completes && !changed) {
+        expect(repo.completeSyncCohort).toHaveBeenCalledWith(
+          ownerId,
+          connectionId,
+          claim.externalCalendarId,
+          expect.objectContaining({
+            cohortId: activeCohortId,
+            claimToken,
+            syncToken: "next-token",
+            unchangedFrom: { syncToken: "previous-token", queryFingerprint }
+          })
+        );
+      }
+      if (changed) {
+        const staged = vi.mocked(repo.beginSyncCohort).mock.calls[0]?.[3];
+        expect(staged).toMatchObject({ full: false, claimToken });
+        expect(repo.upsertObservationPage).toHaveBeenCalledWith(
+          ownerId,
+          connectionId,
+          claim.externalCalendarId,
+          staged?.cohortId,
+          [expect.objectContaining({ status: "cancelled" })],
+          claimToken,
+          now
+        );
+        if (completes) {
+          const completion = vi.mocked(repo.completeSyncCohort).mock.calls[0]?.[3];
+          expect(completion).toMatchObject({ cohortId: staged?.cohortId, syncToken: "next-token" });
+          expect(completion).not.toHaveProperty("unchangedFrom");
+        }
+      }
+    }
+  );
 
   it("restarts 410 recovery as a fresh Zagreb-local bounded cohort", async () => {
     const stored = connection();
@@ -149,7 +277,12 @@ describe("calendar synchronization and watch orchestration", () => {
 
     await service.syncDue();
     const fingerprint = beginSyncCohort.mock.calls[0]![3].queryFingerprint;
-    claim = { ...claim, syncToken: "incremental", queryFingerprint: fingerprint };
+    claim = {
+      ...claim,
+      activeCohortId: beginSyncCohort.mock.calls[0]![3].cohortId,
+      syncToken: "incremental",
+      queryFingerprint: fingerprint
+    };
     events
       .mockResolvedValueOnce({
         events: [
