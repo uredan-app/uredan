@@ -9,6 +9,10 @@ import {
   type QuickAddPanelProps,
   type QuickAddValue
 } from "./quick-add-panel";
+import {
+  TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE,
+  TaskAttachmentDraftError
+} from "./task-attachment-drafts";
 
 const planningOptions = [
   { label: "Today", value: "2026-07-29" },
@@ -67,6 +71,9 @@ function RemountingQuickAdd(props: QuickAddPanelProps) {
     </div>
   );
 }
+
+/** Skips the screen-reader status region, which repeats the visible message. */
+const VISIBLE_ONLY = '[role="status"], script, style';
 
 const meta = {
   title: "Product/QuickAddPanel",
@@ -487,4 +494,81 @@ export const DroppedAttachment: Story = {
 
 export const Narrow: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } }
+};
+
+export const OfflineFilesSavedOnDevice: Story = {
+  args: { offline: true, attachmentsSavedOnDevice: true, onSubmit: fn() },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("textbox", { name: "Task title" });
+    await expect(canvas.getByText(/Task details and files are saved on this device/)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Attach files" })).toBeEnabled();
+
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(["brief"], "project-brief.pdf", { type: "application/pdf" }));
+    title.dispatchEvent(
+      new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: transfer })
+    );
+    title.dispatchEvent(
+      new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer })
+    );
+    await expect(await canvas.findByText("project-brief.pdf")).toBeVisible();
+    await expect(canvas.getByText("Uploads when online")).toBeVisible();
+
+    await userEvent.type(title, "Read the brief");
+    await userEvent.click(canvas.getByRole("button", { name: "Queue task" }));
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Read the brief" }),
+      expect.any(Object),
+      [expect.objectContaining({ kind: "file" })],
+      null
+    );
+  }
+};
+
+export const OfflineImageUrlStaysText: Story = {
+  args: { offline: true, attachmentsSavedOnDevice: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("textbox", { name: "Task title" });
+    await userEvent.click(title);
+    await userEvent.paste("https://images.example.test/garden.jpg");
+    await expect(title).toHaveValue("https://images.example.test/garden.jpg");
+    await expect(
+      canvas.getByText(/Images from links are added when online\./, { ignore: VISIBLE_ONLY })
+    ).toBeVisible();
+  }
+};
+
+export const OfflineDeviceStorageRefusal: Story = {
+  args: {
+    offline: true,
+    attachmentsSavedOnDevice: true,
+    onSubmit: fn(
+      async (_value: QuickAddValue, _keys: unknown, attachments: Array<{ id: string }>) => {
+        throw new TaskAttachmentDraftError(
+          TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE,
+          attachments.map(({ id }) => id)
+        );
+      }
+    )
+  },
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("textbox", { name: "Task title" });
+    const clipboard = new DataTransfer();
+    clipboard.items.add(new File(["video"], "walkthrough.mov", { type: "video/quicktime" }));
+    await userEvent.click(title);
+    await userEvent.paste(clipboard);
+    await userEvent.type(title, "Share the walkthrough");
+    await userEvent.click(canvas.getByRole("button", { name: "Queue task" }));
+
+    await expect(
+      await canvas.findByText(TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE, { ignore: VISIBLE_ONLY })
+    ).toBeVisible();
+    await expect(title).toHaveValue("Share the walkthrough");
+    await expect(canvas.getByText("walkthrough.mov")).toBeVisible();
+    await expect(canvas.queryByText(/could not be queued/)).not.toBeInTheDocument();
+  }
 };

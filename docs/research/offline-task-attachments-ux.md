@@ -158,3 +158,52 @@ foreground for the create acknowledgement.
   375 px touch and in WebKit. Also run a quota-limited browser context.
 - **Regression:** composer Storybook interactions, Files view, task details
   attachments, sign-out with pending work, and the existing attachment suites.
+
+## Implementation record
+
+### Composer and Quick Add attachment states (2026-12-07)
+
+The shared `TaskComposer` and `QuickAddPanel` gain one opt-in prop each,
+`attachmentsSavedOnDevice`. The app sets it only while offline and only once
+`attachment-add` is advertised (ADR 0055 feature advertisement). Until then
+both keep today's behavior: files are blocked offline with the existing
+"Reconnect to upload or remove attachments" message.
+
+- **Pattern evidence.** These states render the accepted interaction above;
+  they add no workflow, step, or surface. The cited evidence (UpNote downloads
+  on demand; ClickUp's lost offline voice notes) is what the states express:
+  files are kept durably on the device and uploaded content is not cached.
+  New external research would not change a presentation of an accepted
+  decision. Mock auth still cannot exercise `/api/sync` (LF-40); the running
+  mock product was inspected on 2026-12-07, and its Files view stays empty in
+  mock mode.
+- **Staged files.** Paste, drop, and the file picker stay enabled. Each staged
+  chip carries the secondary text "Uploads when online", so the state is text,
+  not colour alone. Step count is unchanged: paste, then Enter.
+- **Image URLs.** An exact HTTPS URL is not staged offline. It is pasted or
+  dropped as ordinary title text, and a muted hint, "Images from links are
+  added when online.", appears below the composer and is announced through the
+  existing polite status region. Quick Add appends the same sentence to its
+  offline notice, which now reads "Task details and files are saved on this
+  device and synchronized when you reconnect."
+- **Field-scoped refusal.** When the app cannot keep a file (over the pending
+  budget or out of quota), it rejects the submit with `TaskAttachmentDraftError`
+  naming the refused draft IDs. The composer restores the title and every
+  staged file, shows "Not enough space on this device to keep this file until
+  it uploads" on each refused chip (error surface and border plus text), and
+  announces it. No generic submit error is shown, focus stays in the title
+  field, and removing the chip clears its message. Any other failure keeps the
+  existing submit-error path.
+- **Shared state label.** `TaskAttachmentState` renders the three pre-server
+  states that task details and the Files view will show: "Uploads when online"
+  (waiting), "Uploading" (spinner, still under `motion-reduce`), and "Needs
+  review" (warning text). Saved attachments show none, so healthy online
+  uploads stay quiet.
+- **Tokens.** Only existing tokens are used (`error-surface`, `error-border`,
+  `error-foreground`, `warning-foreground`, `muted-foreground`). The brand
+  guide, UI guide, logo assets, and design tokens need no change.
+- **Coverage.** Storybook interaction stories cover staged files offline, an
+  image URL kept as text, the device-storage refusal at 375 px, the waiting,
+  uploading, reduced-motion, and needs-review state labels, and the existing
+  online and read-only stories unchanged. Unit tests cover not staging image
+  URLs, scoping a draft error to still-staged files, and recognizing the error.

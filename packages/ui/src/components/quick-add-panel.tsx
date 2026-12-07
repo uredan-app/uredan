@@ -34,8 +34,13 @@ import {
   draftForImageUrl,
   draftsFromDataTransfer,
   draftsForFiles,
+  exactHttpsUrl,
+  imageUrlFromDataTransfer,
+  isTaskAttachmentDraftError,
   releaseAttachmentDraft,
+  TASK_ATTACHMENT_IMAGE_URL_OFFLINE_MESSAGE,
   TaskAttachmentDraftList,
+  taskAttachmentDraftErrors,
   type TaskAttachmentDraft
 } from "./task-attachment-drafts";
 import { TaskDayPicker, type TaskDayOption } from "./task-day-picker";
@@ -117,6 +122,11 @@ export type QuickAddPanelProps = {
   onFollowUpsChange?: (followUps: QuickAddFollowUp[]) => void;
   readOnly?: boolean;
   offline?: boolean;
+  /**
+   * While offline, files are kept on this device and upload when the connection returns
+   * (ADR 0056), so they stay attachable. An image URL stays ordinary text.
+   */
+  attachmentsSavedOnDevice?: boolean;
   listLabelsOffline?: boolean;
   draftStorageError?: string | null;
   className?: string;
@@ -153,6 +163,7 @@ function QuickAddPanel({
   onFollowUpsChange,
   readOnly = false,
   offline = false,
+  attachmentsSavedOnDevice = false,
   listLabelsOffline = false,
   draftStorageError,
   className
@@ -178,6 +189,10 @@ function QuickAddPanel({
   const [followUps, setFollowUps] = useState<QuickAddFollowUp[]>(initialFollowUps);
   const [retryingFollowUpId, setRetryingFollowUpId] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<TaskAttachmentDraft[]>([]);
+  const [attachmentErrors, setAttachmentErrors] = useState<Record<string, string>>({});
+  const [imageUrlKeptAsText, setImageUrlKeptAsText] = useState(false);
+  const savedOnDevice = offline && attachmentsSavedOnDevice;
+  const attachmentsUnavailable = readOnly || (offline && !attachmentsSavedOnDevice);
   const [sourceSuggestion, setSourceSuggestion] = useState<AvailableWorkItem | null>(null);
   const [acceptedSource, setAcceptedSource] = useState<AvailableWorkItem | null>(null);
   const [dismissedSourceTitle, setDismissedSourceTitle] = useState<string | null>(null);
@@ -301,6 +316,8 @@ function QuickAddPanel({
       for (const draft of current) releaseAttachmentDraft(draft);
       return [];
     });
+    setAttachmentErrors({});
+    setImageUrlKeptAsText(false);
     setDetailsOpen(false);
     setAcceptedSource(null);
     setSourceSuggestion(null);
@@ -323,26 +340,46 @@ function QuickAddPanel({
       if (draft) releaseAttachmentDraft(draft);
       return current.filter((item) => item.id !== id);
     });
+    setAttachmentErrors((current) => {
+      if (!(id in current)) return current;
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  }
+
+  /** Offline, an image URL is pasted as text; the hint says when images from links are added. */
+  function keepImageUrlAsText() {
+    setImageUrlKeptAsText(true);
+    setAnnouncement(TASK_ATTACHMENT_IMAGE_URL_OFFLINE_MESSAGE);
   }
 
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
-    if (readOnly || offline || submittingRef.current) return;
+    if (attachmentsUnavailable || submittingRef.current) return;
     const files = Array.from(event.clipboardData.files);
     if (files.length > 0) {
       event.preventDefault();
       addAttachments(draftsForFiles(files));
       return;
     }
-    const draft = draftForImageUrl(event.clipboardData.getData("text/plain"));
+    const text = event.clipboardData.getData("text/plain");
+    if (savedOnDevice) {
+      if (exactHttpsUrl(text)) keepImageUrlAsText();
+      return;
+    }
+    const draft = draftForImageUrl(text);
     if (!draft) return;
     event.preventDefault();
     addAttachments([draft]);
   }
 
   function handleDrop(event: DragEvent<HTMLTextAreaElement>) {
-    if (readOnly || offline || submittingRef.current) return;
-    const drafts = draftsFromDataTransfer(event.dataTransfer);
-    if (drafts.length === 0) return;
+    if (attachmentsUnavailable || submittingRef.current) return;
+    const drafts = draftsFromDataTransfer(event.dataTransfer, { imageUrls: !savedOnDevice });
+    if (drafts.length === 0) {
+      if (savedOnDevice && imageUrlFromDataTransfer(event.dataTransfer)) keepImageUrlAsText();
+      return;
+    }
     event.preventDefault();
     addAttachments(drafts);
     requestAnimationFrame(() => titleRef.current?.focus());
@@ -380,7 +417,7 @@ function QuickAddPanel({
     event.preventDefault();
     const title = value.title.trim();
     if (!title || readOnly || submittingRef.current) return;
-    if (offline && attachments.length > 0) {
+    if (attachmentsUnavailable && !readOnly && attachments.length > 0) {
       setError("Reconnect to upload or remove attachments before queueing this task.");
       return;
     }
@@ -388,6 +425,7 @@ function QuickAddPanel({
     submittingRef.current = true;
     draftChangedDuringSubmitRef.current = false;
     setError(null);
+    setAttachmentErrors({});
     const submittedValue = { ...value, title, labelIds: [...value.labelIds].sort() };
     const submittedSource = acceptedSource;
     const fingerprint = quickAddFingerprint(submittedValue, submittedSource?.id ?? null);
@@ -428,6 +466,7 @@ function QuickAddPanel({
         onDraftChange?.({ ...EMPTY_QUICK_ADD_VALUE, labelIds: [] });
       }
       for (const draft of submittedAttachments) releaseAttachmentDraft(draft);
+      setImageUrlKeptAsText(false);
       setAnnouncement(
         result?.followUp
           ? `Created ${title}. ${result.followUp.message}`
@@ -436,18 +475,31 @@ function QuickAddPanel({
             : `Created ${title}.`
       );
       requestAnimationFrame(() => titleRef.current?.focus());
-    } catch {
-      if (!draftChangedDuringSubmitRef.current) {
+    } catch (submitError) {
+      const restored = !draftChangedDuringSubmitRef.current;
+      if (restored) {
         setDisplayedValue(submittedValue);
         setAttachments(submittedAttachments);
         onDraftChange?.(submittedValue);
         setDetailsOpen(hasDraft);
       }
-      setError(
-        offline
-          ? "This task could not be queued. Your draft is still here."
-          : "This task could not be created. Your draft is still here."
-      );
+      // A refusal of particular files is shown on those files; the task text stays.
+      const fileErrors =
+        restored && isTaskAttachmentDraftError(submitError)
+          ? taskAttachmentDraftErrors(submitError, submittedAttachments)
+          : {};
+      if (Object.keys(fileErrors).length > 0) {
+        setAttachmentErrors(fileErrors);
+        setAnnouncement((submitError as Error).message);
+      } else {
+        setError(
+          isTaskAttachmentDraftError(submitError)
+            ? submitError.message
+            : offline
+              ? "This task could not be queued. Your draft is still here."
+              : "This task could not be created. Your draft is still here."
+        );
+      }
     } finally {
       submittingRef.current = false;
     }
@@ -502,7 +554,7 @@ function QuickAddPanel({
             value={value.title}
             disabled={readOnly}
             directivesDisabled={readOnly || offline}
-            acceptsRichClipboard={!readOnly && !offline}
+            acceptsRichClipboard={!attachmentsUnavailable}
             listOptions={offline ? [] : listOptions}
             labelOptions={
               offline || labelsLoading
@@ -541,8 +593,7 @@ function QuickAddPanel({
             onPaste={handlePaste}
             onDragOver={(event) => {
               if (
-                !readOnly &&
-                !offline &&
+                !attachmentsUnavailable &&
                 !submittingRef.current &&
                 Array.from(event.dataTransfer.types).some((type) =>
                   ["Files", "text/uri-list"].includes(type)
@@ -638,7 +689,9 @@ function QuickAddPanel({
 
         <TaskAttachmentDraftList
           drafts={attachments}
-          disabled={readOnly || offline}
+          disabled={attachmentsUnavailable}
+          savedOnDevice={savedOnDevice}
+          errors={attachmentErrors}
           onRemove={removeAttachment}
         />
 
@@ -836,6 +889,12 @@ function QuickAddPanel({
           <p className="text-xs leading-5 text-muted-foreground">
             Quick Add is unavailable while your planner is read-only.
           </p>
+        ) : offline && savedOnDevice ? (
+          <p className="text-xs leading-5 text-muted-foreground">
+            You are offline. Task details and files are saved on this device and synchronized when
+            you reconnect.
+            {imageUrlKeptAsText ? ` ${TASK_ATTACHMENT_IMAGE_URL_OFFLINE_MESSAGE}` : null}
+          </p>
         ) : offline ? (
           <p className="text-xs leading-5 text-muted-foreground">
             You are offline. Task details are saved on this device and synchronized when you
@@ -861,7 +920,7 @@ function QuickAddPanel({
               type="button"
               variant="ghost"
               size="sm"
-              disabled={readOnly || offline || attachments.length >= 20}
+              disabled={attachmentsUnavailable || attachments.length >= 20}
               onClick={() => fileInputRef.current?.click()}
             >
               <PaperclipIcon aria-hidden="true" />

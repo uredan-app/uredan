@@ -1,6 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
+import {
+  TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE,
+  TaskAttachmentDraftError
+} from "./task-attachment-drafts";
 import { EMPTY_TASK_COMPOSER_DRAFT, TaskComposer } from "./task-composer";
 
 let resolvePointerSubmit: (() => void) | undefined;
@@ -34,6 +38,9 @@ const pendingFailureSubmit = fn(
       rejectPendingFailure = reject;
     })
 );
+
+/** Skips the screen-reader status region, which repeats the visible message. */
+const VISIBLE_ONLY = '[role="status"], script, style';
 
 const meta = {
   title: "Product/TaskComposer",
@@ -647,4 +654,90 @@ export const ReadOnly: Story = {
 
 export const Narrow: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } }
+};
+
+const deviceStorageRefusal = fn(
+  async (_title: string, options: { attachments: Array<{ id: string }> }) => {
+    throw new TaskAttachmentDraftError(
+      TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE,
+      options.attachments.map(({ id }) => id)
+    );
+  }
+);
+
+export const OfflineFilesSavedOnDevice: Story = {
+  args: { attachmentsSavedOnDevice: true, onSubmit: fn() },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole("textbox", { name: "Add task to Tuesday" });
+    const clipboard = new DataTransfer();
+    clipboard.items.add(new File(["image-data"], "receipt.png", { type: "image/png" }));
+    await userEvent.click(input);
+    await userEvent.paste(clipboard);
+
+    await expect(canvas.getByText("receipt.png")).toBeVisible();
+    await expect(canvas.getByText("Uploads when online")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Attach files" })).toBeEnabled();
+    await userEvent.type(input, "File the receipt{Enter}");
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      "File the receipt",
+      expect.objectContaining({
+        attachments: [expect.objectContaining({ kind: "file" })]
+      }),
+      expect.any(Object)
+    );
+    await expect(input).toHaveValue("");
+    await expect(canvas.queryByText("receipt.png")).not.toBeInTheDocument();
+  }
+};
+
+export const OfflineImageUrlStaysText: Story = {
+  args: { attachmentsSavedOnDevice: true, onSubmit: fn() },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole("textbox", { name: "Add task to Tuesday" });
+    await userEvent.click(input);
+    await userEvent.paste("https://images.example.test/garden.jpg");
+
+    // The server fetches image URLs, so offline the link stays in the title text.
+    await expect(input).toHaveValue("https://images.example.test/garden.jpg");
+    await expect(canvas.queryByText("images.example.test")).not.toBeInTheDocument();
+    await expect(
+      canvas.getByText("Images from links are added when online.", { ignore: VISIBLE_ONLY })
+    ).toBeVisible();
+    await expect(canvas.getByRole("status")).toHaveTextContent(
+      "Images from links are added when online."
+    );
+  }
+};
+
+export const DeviceStorageRefusalKeepsDraft: Story = {
+  args: { attachmentsSavedOnDevice: true, onSubmit: deviceStorageRefusal },
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole("textbox", { name: "Add task to Tuesday" });
+    const clipboard = new DataTransfer();
+    clipboard.items.add(new File(["video"], "site-walkthrough.mov", { type: "video/quicktime" }));
+    await userEvent.click(input);
+    await userEvent.paste(clipboard);
+    await userEvent.type(input, "Share the walkthrough{Enter}");
+
+    // The refusal is scoped to the file: the title and file stay, no submit error.
+    await expect(
+      await canvas.findByText(TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE, { ignore: VISIBLE_ONLY })
+    ).toBeVisible();
+    await expect(input).toHaveValue("Share the walkthrough");
+    await expect(input).toHaveFocus();
+    await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
+    await expect(canvas.getByRole("status")).toHaveTextContent(
+      TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE
+    );
+
+    await userEvent.click(canvas.getByRole("button", { name: "Remove site-walkthrough.mov" }));
+    await expect(
+      canvas.queryByText(TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE, { ignore: VISIBLE_ONLY })
+    ).not.toBeInTheDocument();
+    await expect(canvas.getByRole("button", { name: "Add task to Tuesday" })).toBeEnabled();
+  }
 };

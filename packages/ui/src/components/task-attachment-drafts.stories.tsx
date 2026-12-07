@@ -1,7 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 
-import { TaskAttachmentDraftList } from "./task-attachment-drafts";
+import {
+  TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE,
+  TaskAttachmentDraftList
+} from "./task-attachment-drafts";
 
 const removeDraft = fn();
 
@@ -52,5 +55,32 @@ export const Disabled: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("button", { name: "Remove garden-plan.pdf" })).toBeDisabled();
+  }
+};
+
+export const SavedOnDeviceOffline: Story = {
+  args: { savedOnDevice: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // Each staged file says, in text, that it uploads when online.
+    await expect(canvas.getAllByText("Uploads when online")).toHaveLength(2);
+    await expect(canvas.getByRole("button", { name: "Remove garden-plan.pdf" })).toBeEnabled();
+  }
+};
+
+export const DeviceStorageRefusal: Story = {
+  args: {
+    savedOnDevice: true,
+    errors: { document: TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE }
+  },
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE)).toBeVisible();
+    await expect(canvas.getAllByText("Uploads when online")).toHaveLength(1);
+    const refused = canvas.getByText("garden-plan.pdf").closest("li");
+    await expect(refused).toHaveAttribute("data-invalid", "true");
+    await userEvent.click(canvas.getByRole("button", { name: "Remove garden-plan.pdf" }));
+    await expect(removeDraft).toHaveBeenCalledWith("document");
   }
 };

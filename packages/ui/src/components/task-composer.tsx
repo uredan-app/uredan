@@ -31,8 +31,13 @@ import {
   draftForImageUrl,
   draftsFromDataTransfer,
   draftsForFiles,
+  exactHttpsUrl,
+  imageUrlFromDataTransfer,
+  isTaskAttachmentDraftError,
   releaseAttachmentDraft,
+  TASK_ATTACHMENT_IMAGE_URL_OFFLINE_MESSAGE,
   TaskAttachmentDraftList,
+  taskAttachmentDraftErrors,
   type TaskAttachmentDraft
 } from "./task-attachment-drafts";
 import { TaskDurationPicker, TaskPriorityPicker } from "./task-property-controls";
@@ -106,6 +111,12 @@ export type TaskComposerProps = {
   metadataOffline?: boolean;
   listLabelsOffline?: boolean;
   attachmentsOffline?: boolean;
+  /**
+   * Offline, files are kept on this device and upload when the connection returns (ADR 0056).
+   * Files stay attachable, each staged file says it uploads when online, and an image URL stays
+   * ordinary text because the server fetches it. Ignored while `attachmentsOffline` is set.
+   */
+  attachmentsSavedOnDevice?: boolean;
   readOnly?: boolean;
   value?: TaskComposerDraftValue;
   onDraftChange?: (value: TaskComposerDraftValue) => void;
@@ -150,6 +161,7 @@ function TaskComposer({
   metadataOffline = false,
   listLabelsOffline = false,
   attachmentsOffline = false,
+  attachmentsSavedOnDevice = false,
   readOnly = false,
   value: controlledValue,
   onDraftChange,
@@ -180,8 +192,11 @@ function TaskComposer({
   const [announcement, setAnnouncement] = useState("");
   const selectedList = listOptions.find((list) => list.id === listId);
   const [attachments, setAttachments] = useState<TaskAttachmentDraft[]>([]);
+  const [attachmentErrors, setAttachmentErrors] = useState<Record<string, string>>({});
+  const [imageUrlKeptAsText, setImageUrlKeptAsText] = useState(false);
   const attachmentsRef = useRef(attachments);
   attachmentsRef.current = attachments;
+  const savedOnDevice = attachmentsSavedOnDevice && !attachmentsOffline;
   const hasSerializableDraft =
     title.trim().length > 0 ||
     priority !== "none" ||
@@ -235,6 +250,12 @@ function TaskComposer({
       if (draft) releaseAttachmentDraft(draft);
       return current.filter((item) => item.id !== id);
     });
+    setAttachmentErrors((current) => {
+      if (!(id in current)) return current;
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
   }
 
   function clearAttachments() {
@@ -242,6 +263,13 @@ function TaskComposer({
       for (const draft of current) releaseAttachmentDraft(draft);
       return [];
     });
+    setAttachmentErrors({});
+  }
+
+  /** Offline, an image URL is pasted as text; the hint says when images from links are added. */
+  function keepImageUrlAsText() {
+    setImageUrlKeptAsText(true);
+    setAnnouncement(TASK_ATTACHMENT_IMAGE_URL_OFFLINE_MESSAGE);
   }
 
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
@@ -253,6 +281,10 @@ function TaskComposer({
       return;
     }
     const text = event.clipboardData.getData("text/plain");
+    if (savedOnDevice) {
+      if (exactHttpsUrl(text)) keepImageUrlAsText();
+      return;
+    }
     const draft = draftForImageUrl(text);
     if (!draft) return;
     event.preventDefault();
@@ -261,8 +293,11 @@ function TaskComposer({
 
   function handleDrop(event: DragEvent<HTMLTextAreaElement>) {
     if (readOnly || attachmentsOffline || submittingRef.current) return;
-    const drafts = draftsFromDataTransfer(event.dataTransfer);
-    if (drafts.length === 0) return;
+    const drafts = draftsFromDataTransfer(event.dataTransfer, { imageUrls: !savedOnDevice });
+    if (drafts.length === 0) {
+      if (savedOnDevice && imageUrlFromDataTransfer(event.dataTransfer)) keepImageUrlAsText();
+      return;
+    }
     event.preventDefault();
     addAttachments(drafts);
     requestAnimationFrame(() => inputRef.current?.focus());
@@ -286,6 +321,7 @@ function TaskComposer({
     updateOperation(null);
     updateDraft({ ...EMPTY_TASK_COMPOSER_DRAFT, labelIds: [] });
     clearAttachments();
+    setImageUrlKeptAsText(false);
     setError(null);
   }
 
@@ -336,6 +372,7 @@ function TaskComposer({
     submittingRef.current = true;
     draftChangedDuringSubmitRef.current = false;
     setError(null);
+    setAttachmentErrors({});
     const submittedDraft: TaskComposerDraftValue = {
       title: trimmedTitle,
       priority: options.priority,
@@ -360,6 +397,7 @@ function TaskComposer({
         onDraftChange?.({ ...EMPTY_TASK_COMPOSER_DRAFT, labelIds: [] });
       }
       for (const draft of options.attachments) releaseAttachmentDraft(draft);
+      setImageUrlKeptAsText(false);
       if (restoreFocusAfterSubmit && !focusMovedOutside) {
         requestAnimationFrame(() => {
           const activeElement = document.activeElement;
@@ -371,13 +409,26 @@ function TaskComposer({
           }
         });
       }
-    } catch {
-      if (!draftChangedDuringSubmitRef.current) {
+    } catch (submitError) {
+      const restored = !draftChangedDuringSubmitRef.current;
+      if (restored) {
         updateDisplayedDraft(submittedDraft);
         setAttachments(options.attachments);
         onDraftChange?.(submittedDraft);
       }
-      setError(submitErrorMessage);
+      // A refusal of particular files is shown on those files; the task text stays.
+      const fileErrors =
+        restored && isTaskAttachmentDraftError(submitError)
+          ? taskAttachmentDraftErrors(submitError, options.attachments)
+          : {};
+      if (Object.keys(fileErrors).length > 0) {
+        setAttachmentErrors(fileErrors);
+        setAnnouncement((submitError as Error).message);
+      } else {
+        setError(
+          isTaskAttachmentDraftError(submitError) ? submitError.message : submitErrorMessage
+        );
+      }
     } finally {
       if (restoreFocusAfterSubmit) {
         document.removeEventListener("focusin", markOutsideInteraction);
@@ -510,6 +561,8 @@ function TaskComposer({
         <TaskAttachmentDraftList
           drafts={attachments}
           disabled={readOnly || attachmentsOffline}
+          savedOnDevice={savedOnDevice}
+          errors={attachmentErrors}
           onRemove={removeAttachment}
         />
 
@@ -659,6 +712,11 @@ function TaskComposer({
         <InlineError id={errorId} className="mt-2 px-2.5 py-1.5 text-xs">
           {error ?? draftStorageError}
         </InlineError>
+      ) : null}
+      {savedOnDevice && imageUrlKeptAsText ? (
+        <p className="mt-2 px-2.5 text-xs leading-5 text-muted-foreground">
+          {TASK_ATTACHMENT_IMAGE_URL_OFFLINE_MESSAGE}
+        </p>
       ) : null}
       {followUps.map((followUp) => (
         <div
