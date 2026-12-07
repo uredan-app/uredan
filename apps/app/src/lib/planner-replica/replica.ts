@@ -61,8 +61,10 @@ import {
   withTaskRowsStamp
 } from "./storage";
 import {
-  plannerIntervalSyncDue,
+  PlannerSyncCadence,
+  pullAppliedRemoteChange,
   startPlannerSyncSchedule,
+  uploadedRevisions,
   type PlannerSyncReason,
   type PlannerSyncScheduleEnvironment
 } from "./sync-cadence";
@@ -243,10 +245,16 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   } | null = null;
   /** Aggregate counts of this tab's latest sync, reported to follower tabs. */
   private lastSyncCounts: { label: string; value: number }[] = [];
+  /** The adaptive visible interval (ADR 0057 A.3), shared with this owner's other tabs. */
+  private readonly syncCadence: PlannerSyncCadence;
 
   constructor(options: PlannerReplicaSyncOptions) {
     super(options);
     this.syncOptions = options;
+    this.syncCadence = new PlannerSyncCadence({
+      now: () => this.monotonicNow(),
+      post: (message) => this.postCoordinationMessage(message)
+    });
     this.syncActivity = options.syncActivity;
     const locks = typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;
     const leads =
@@ -287,6 +295,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   }
 
   protected override handleCoordinationMessage(message: unknown): void {
+    if (this.syncCadence.receive(message)) return;
     this.leadership?.receive(message);
   }
 
@@ -351,7 +360,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     // A mock replica has no server, but its triggers still republish the offline phase.
     this.stopSchedule ??= startPlannerSyncSchedule(
       (reason) => this.requestSync(reason),
-      environment
+      environment,
+      this.syncCadence
     );
     let stopped = false;
     return () => {
@@ -995,7 +1005,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     if (options.explicit) this.backoffUntil = Number.NEGATIVE_INFINITY;
     if (
       options.reason === "interval" &&
-      !plannerIntervalSyncDue(this.lastSyncStartedAt, this.monotonicNow())
+      !this.syncCadence.intervalSyncDue(this.lastSyncStartedAt)
     ) {
       return { status: "synced", snapshot: await this.refresh() };
     }
@@ -1066,6 +1076,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     let batchLimit = PLANNER_SYNC_BATCH_LIMIT;
     let cursorResets = 0;
     const unsettledUploads = new Map<string, number>();
+    /** Revisions this sync's uploads were applied at, so their echoes are not remote edits. */
+    const ownRevisions = new Set<string>();
     this.syncing = true;
     try {
       await this.refresh();
@@ -1154,6 +1166,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           return attempts > 1;
         });
         await this.rebase(response, exchange.cursorAnchor, exchange.features);
+        for (const revision of uploadedRevisions(response.results)) ownRevisions.add(revision);
+        if (pullAppliedRemoteChange(requestBase.cursor, response.changes, ownRevisions)) {
+          this.syncCadence.noteRemoteChange();
+        }
         acknowledged += response.results.filter(
           (result) => result.status === "applied" || result.status === "duplicate"
         ).length;

@@ -754,3 +754,35 @@ kinds.
     `taskCommandRoute`. A newer kind uses the outbox only while advertised.
     Otherwise it takes the online path, or shows "needs a connection" offline.
     Each track adds its own command modules there.
+
+## Adaptive sync cadence (ADR 0057 A.3)
+
+Added on 2026-12-07 (Track F). It supersedes the fixed 30-second interval described under
+"Cadence" above and in the module list; storage, protocol, and leader messages are otherwise
+unchanged. The UX contract is the
+[sync freshness brief](./research/sync-freshness-and-background-drain-ux.md#amendment-adaptive-cadence-ships-2026-12-07).
+
+- **Intervals.** `plannerSyncIntervalMs` chooses 15 seconds for two minutes after a pull applied
+  a change this device did not make, 60 seconds after ten minutes without input in any tab, and
+  30 seconds otherwise. A recent remote change wins over idleness. Nothing polls while every tab
+  is hidden, and focus, visibility, `online`, `offline`, and local commands still sync at once.
+  Backoff and `Retry-After` override every interval.
+- **State.** Each replica owns one `PlannerSyncCadence` with two monotonic timestamps: the last
+  remote change and the last input. A tab's schedule records its input (passive, capture-phase
+  pointer, key, wheel, touch, focus, and visibility listeners); the leader records a remote
+  change after `rebase()` commits a page. Opening a tab counts as input.
+- **Sharing.** Tabs post `{ kind: "sync-cadence", requestSync: false, event }` on the replica's
+  coordination channel, with `event` `"input"` (at most every 30 seconds per tab) or
+  `"remote-change"`. The message carries no time, task, owner, or session data; a receiver stamps
+  it with its own clock, so tabs never compare clocks. `replica.ts` routes it to the cadence
+  before the leader protocol sees it.
+- **Ticks.** Every visible tab arms one timeout for its current interval after its last tick. A
+  shorter interval (a remote change, or input after an idle stretch) re-arms it, never earlier
+  than the last tick. The leader drops a tick within 80 percent of its current interval after
+  its last sync start (`PlannerSyncCadence.intervalSyncDue`), so several visible windows still
+  cost one poll per interval.
+- **Remote changes.** `pullAppliedRemoteChange` compares each pulled change's revision with the
+  revisions this sync's uploads were applied at (`uploadedRevisions`, from `applied` and
+  `duplicate` results, across every page of the sync). A page requested from cursor null or "0"
+  is a snapshot and never counts.
+- **Rollback.** `PLANNER_SYNC_ADAPTIVE_CADENCE = false` restores the fixed 30 seconds.
