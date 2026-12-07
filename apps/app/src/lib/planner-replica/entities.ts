@@ -206,6 +206,31 @@ async function removeEntity(
   }
 }
 
+/**
+ * Forgets the owner's entity history when its task history is replaced: after a cursor reset
+ * (another server history, such as a point-in-time restore) and after a projection-version
+ * change re-pulls the tasks. Every floor, staged page, and staged group change is dropped, and
+ * every stored row becomes provisional, so the next snapshot of its kind replaces or removes it
+ * whatever its revision. Returns the metadata fields to write.
+ */
+export async function resetEntityHistory(
+  tables: ReplicaTransactionTables,
+  ownerId: string
+): Promise<Pick<ReplicaMetaRecord, "entityFloors" | "entitySnapshots" | "stagedEntityChanges">> {
+  await clearEntityStages(tables, ownerId, REPLICA_ENTITY_KINDS);
+  const mark = (row: ReplicaEntityRecord) => {
+    row.provisional = true;
+  };
+  await Promise.all([
+    tables.lists.where("ownerId").equals(ownerId).modify(mark),
+    tables.labels.where("ownerId").equals(ownerId).modify(mark),
+    tables.savedViews.where("ownerId").equals(ownerId).modify(mark),
+    tables.plannerPreferences.where("ownerId").equals(ownerId).modify(mark),
+    tables.trashedTasks.where("ownerId").equals(ownerId).modify(mark)
+  ]);
+  return { entityFloors: {}, entitySnapshots: {}, stagedEntityChanges: [] };
+}
+
 /** Drops the staged snapshot rows of the given kinds. */
 export async function clearEntityStages(
   tables: ReplicaTransactionTables,

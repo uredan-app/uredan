@@ -684,13 +684,23 @@ kinds.
 
   `entityStages` holds snapshot pages until each kind is complete. The outbox
   and conflict stores gain an `[ownerId+entityKey]` index (`task:<id>` for task
-  mutations). The upgrade backfills existing records and copies each owner's
-  `taskMetadataCatalog` into provisional `lists` and `labels` rows, which the
-  first snapshot replaces. The blob stays and is still written.
+  mutations). The upgrade backfills existing records. The entity stores start
+  empty and fill only from snapshots of kinds the server advertises; the
+  `taskMetadataCatalog` blob stays and is still written. Opening the replica
+  backfills the key again, for records an older build queued after the
+  upgrade.
+
+- **Owner sweep.** Session activation deletes the entity rows and staged pages
+  of every owner with no metadata or with a session-ending one. A build that
+  predates these stores clears only its own stores at sign-out, so this removes
+  what it left behind.
 
 - **Projection version 4.** An older tab is refused writes as superseded while
   a version-4 tab is open, so it cannot advance the shared cursor without asking
-  for entity changes. The first version-4 tab re-pulls its tasks once.
+  for entity changes. The first version-4 tab re-pulls its tasks once. Any
+  change of the stored projection version also resets entity history, as a
+  cursor reset does (below), because the task re-pull skips the entity changes
+  in between.
 - **Requests.**
   - Every request names all five kinds in `x-uredan-sync-entities`.
   - It names in `x-uredan-sync-entity-snapshot` each advertised kind that has
@@ -722,7 +732,11 @@ kinds.
     reports `entityStoresStale` and every floor is dropped, so snapshots are
     requested when the header returns.
   - A kind the server stops advertising loses its floor too.
-  - A cursor reset drops every floor and staged page.
+  - A cursor reset drops every floor, snapshot position, staged page, and
+    staged entity change, and marks every stored entity row provisional. The
+    server may have been restored to an earlier point, so a row's revision
+    proves nothing about the new history; the next complete snapshot replaces
+    or removes each row.
 - **Dependencies in queue review.**
   - These queued records are held, which means they are not uploaded and do
     not keep the sync looping:

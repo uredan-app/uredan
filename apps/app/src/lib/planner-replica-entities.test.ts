@@ -16,6 +16,8 @@ import {
   type PlannerSyncRequest
 } from "./planner-replica-test-support";
 import { PLANNER_SYNC_SCHEMA_VERSION, SYNC_ENTITY_KINDS } from "./planner-sync-protocol";
+import Dexie from "dexie";
+
 import { ReplicaDatabase } from "./planner-replica/storage";
 
 /**
@@ -31,7 +33,7 @@ const features = (kinds: string[]) =>
   ["v1", ...kinds.map((kind) => `entity:${kind}`), "mutation:create"].join(", ");
 
 type ScriptedRequest = { body: PlannerSyncRequest; headers: Record<string, string> };
-type Reply = { body: Record<string, unknown>; features?: string | null };
+type Reply = { body: Record<string, unknown>; features?: string | null; status?: number };
 
 function list(id: string, name: string, version = 1) {
   return {
@@ -75,7 +77,7 @@ function scripted(script: (request: ScriptedRequest, call: number) => Reply) {
     const headers: Record<string, string> = { "content-type": "application/json" };
     const advertised = reply.features === undefined ? features(["list"]) : reply.features;
     if (advertised !== null) headers["x-uredan-sync-features"] = advertised;
-    return new Response(JSON.stringify(reply.body), { status: 200, headers });
+    return new Response(JSON.stringify(reply.body), { status: reply.status ?? 200, headers });
   });
   return { fetch: fetcher as typeof fetch, requests };
 }
@@ -163,7 +165,7 @@ describe("entity kinds in the planner replica (ADR 0055 Release C)", () => {
         })
       };
     });
-    // A provisional row from the metadata catalog that the server no longer has.
+    // A provisional row kept from a replaced history that the server no longer has.
     await database.lists.put({
       ownerId,
       id: listC,
@@ -565,5 +567,308 @@ describe("entity kinds in the planner replica (ADR 0055 Release C)", () => {
     expect(await database.lists.count()).toBe(0);
     expect(await database.entityStages.count()).toBe(0);
     replica.close();
+  });
+});
+
+describe("entity history across replaced histories and other builds (ADR 0055)", () => {
+  const listX = "f0000000-0000-4000-8000-00000000000f";
+
+  it("re-snapshots every kind when the stored projection version changes", async () => {
+    // List B is deleted at revision 7 while this device is closed; the head is 9.
+    const { replica, transport, database, databaseName } = await replicaWith((request, call) => {
+      if (call === 1) return { body: body() };
+      if (call === 2) {
+        return {
+          body: body({
+            entitySnapshots: [
+              {
+                entityKind: "list",
+                revision: "5",
+                entities: [
+                  { entityId: listA, revision: "3", entity: list(listA, "Errands") },
+                  { entityId: listB, revision: "4", entity: list(listB, "Deleted later") }
+                ],
+                next: null
+              }
+            ]
+          })
+        };
+      }
+      return {
+        body: body({
+          cursor: "9",
+          entitySnapshots: request.headers["x-uredan-sync-entity-snapshot"]
+            ? [
+                {
+                  entityKind: "list",
+                  revision: "9",
+                  entities: [{ entityId: listA, revision: "3", entity: list(listA, "Errands") }],
+                  next: null
+                }
+              ]
+            : undefined
+        })
+      };
+    });
+    await replica.sync();
+    await replica.sync();
+    expect((await meta(database)).entityFloors).toEqual({ list: "5" });
+    replica.close();
+    // The next projection bump, or an older build that rewrote the projection.
+    await database.meta.update(ownerId, { taskProjectionVersion: 3 });
+
+    const reopened = createPlannerReplica(
+      options(databaseName, { fetch: transport.fetch, syncLeadership: false } as never)
+    );
+    await reopened.initialize();
+    expect(await meta(database)).toMatchObject({
+      cursor: null,
+      entityFloors: {},
+      entitySnapshots: {},
+      stagedEntityChanges: []
+    });
+    await reopened.sync();
+    const resync = transport.requests.slice(2);
+    expect(resync[0]!.body.cursor).toBeNull();
+    expect(resync[0]!.headers["x-uredan-sync-entity-snapshot"]).toBe("list");
+    expect((await reopened.readEntities("list")).map(({ id }) => id)).toEqual([listA]);
+    expect((await meta(database)).entityFloors).toEqual({ list: "9" });
+    reopened.close();
+  });
+
+  it("replaces rows of a discarded history after a cursor reset, whatever their revision", async () => {
+    let restored = false;
+    const { replica, transport } = await replicaWith((request, call) => {
+      if (call === 1) return { body: body() };
+      if (call === 2) {
+        return {
+          body: body({
+            entitySnapshots: [
+              {
+                entityKind: "list",
+                revision: "5",
+                entities: [{ entityId: listA, revision: "3", entity: list(listA, "Original") }],
+                next: null
+              }
+            ]
+          })
+        };
+      }
+      if (call === 3) {
+        return {
+          body: body({
+            cursor: "9",
+            changes: [
+              {
+                kind: "entity-upsert",
+                revision: "8",
+                entityKind: "list",
+                entityId: listX,
+                entity: list(listX, "Created after the restore point")
+              },
+              {
+                kind: "entity-upsert",
+                revision: "9",
+                entityKind: "list",
+                entityId: listA,
+                entity: list(listA, "Renamed after the restore point", 2)
+              }
+            ]
+          })
+        };
+      }
+      // The server was restored to revision 6.
+      if (request.body.cursor === "9") {
+        restored = true;
+        return { status: 409, body: { error: "Reset.", code: "cursor-reset" } };
+      }
+      if (request.body.cursor === null) {
+        return {
+          body: body({
+            cursor: "6",
+            entitySnapshots: request.headers["x-uredan-sync-entity-snapshot"]
+              ? [
+                  {
+                    entityKind: "list",
+                    revision: "6",
+                    entities: [{ entityId: listA, revision: "3", entity: list(listA, "Original") }],
+                    next: null
+                  }
+                ]
+              : undefined
+          })
+        };
+      }
+      // A new history reuses revision 7, below the discarded 9.
+      return {
+        body: body({
+          cursor: "7",
+          changes: [
+            {
+              kind: "entity-upsert",
+              revision: "7",
+              entityKind: "list",
+              entityId: listA,
+              entity: list(listA, "Renamed in the new history", 2)
+            }
+          ]
+        })
+      };
+    });
+    await replica.sync();
+    await replica.sync();
+    await replica.sync();
+    await replica.sync();
+    expect(restored).toBe(true);
+    const rows = async () =>
+      (await replica.readEntities("list")).map(({ id, revision, entity }) => [
+        id,
+        revision,
+        entity.name
+      ]);
+    expect(await rows()).toEqual([[listA, "3", "Original"]]);
+    await replica.sync();
+    expect(await rows()).toEqual([[listA, "7", "Renamed in the new history"]]);
+    expect(transport.requests.some(({ body: sent }) => sent.cursor === null)).toBe(true);
+    replica.close();
+  });
+
+  it("settles an entity mutation another tab queued without breaking this build's rebase", async () => {
+    const createMutationId = "e0000000-0000-4000-8000-00000000000e";
+    const rejectedMutationId = "e0000000-0000-4000-8000-0000000000ef";
+    const { replica, transport, database } = await replicaWith((request) => ({
+      body: body({
+        cursor: "6",
+        results: request.body.mutations.map((mutation) =>
+          mutation.mutationId === rejectedMutationId
+            ? { mutationId: mutation.mutationId, status: "rejected", reason: "invalid" }
+            : { mutationId: mutation.mutationId, status: "applied", revision: "6" }
+        )
+      })
+    }));
+    // A newer build (Track B) on the same database queued two List mutations.
+    for (const [mutationId, sequence, kind] of [
+      [createMutationId, "1", "list-create"],
+      [rejectedMutationId, "2", "list-update"]
+    ] as const) {
+      await database.outbox.put({
+        ownerId,
+        mutationId,
+        taskId: listA,
+        entityKey: `list:${listA}`,
+        sequenceKey: sequence.padStart(20, "0"),
+        mutation: {
+          schemaVersion: 1,
+          mutationId,
+          clientId: "client",
+          clientSequence: sequence,
+          entityKind: "list",
+          entityId: listA,
+          baseRevision: null,
+          kind,
+          values: { name: "Errands" }
+        } as never,
+        createdAt: instant,
+        attempts: 0
+      });
+    }
+    await replica.initialize();
+    await replica.sync();
+    expect(transport.requests.map(({ body: sent }) => sent.mutations.length)).toEqual([2]);
+    expect(await database.outbox.count()).toBe(0);
+    expect(replica.getSnapshot().conflicts).toEqual([
+      expect.objectContaining({ mutationId: rejectedMutationId, fields: [] })
+    ]);
+    replica.close();
+  });
+
+  it("sweeps entity rows of owners that signed out on a build without these stores", async () => {
+    const { replica, database, databaseName } = await replicaWith(() => ({ body: body() }));
+    replica.close();
+    const row = (owner: string, id: string) => ({
+      ownerId: owner,
+      id,
+      revision: "3",
+      entity: list(id, "Private name")
+    });
+    // owner-two signed out on an older build: its metadata is gone, its entity rows are not.
+    await database.lists.put(row("owner-two", listA));
+    await database.trashedTasks.put({
+      ownerId: "owner-two",
+      id: listB,
+      revision: "4",
+      entity: { task: {}, trashedAt: instant } as never
+    });
+    // owner-three is ending its session.
+    await database.meta.put({
+      ...(await meta(database)),
+      ownerId: "owner-three",
+      sessionEnding: true
+    });
+    await database.labels.put({ ...row("owner-three", listC), listId: "" } as never);
+    // This owner's own rows stay.
+    await database.lists.put(row(ownerId, listC));
+
+    const next = createPlannerReplica(options(databaseName, { syncLeadership: false } as never));
+    await next.initialize();
+    expect(await database.lists.toArray()).toEqual([row(ownerId, listC)]);
+    expect(await database.trashedTasks.count()).toBe(0);
+    expect(await database.labels.count()).toBe(0);
+    next.close();
+  });
+
+  it("keys records an older build queued without an entity key when the replica opens", async () => {
+    const { replica, databaseName } = await replicaWith(() => ({ body: body() }));
+    replica.close();
+    const taskId = "d0000000-0000-4000-8000-00000000000d";
+    // An older build opens the schema-5 database at its native version and queues a change.
+    const older = new Dexie(databaseName, { indexedDB, IDBKeyRange });
+    older.version(4).stores({
+      tasks: "[ownerId+id], ownerId",
+      outbox: "[ownerId+mutationId], ownerId, [ownerId+sequenceKey], [ownerId+taskId]",
+      meta: "ownerId",
+      conflicts: "[ownerId+mutationId], ownerId, [ownerId+taskId]",
+      calendarEventRanges: "[ownerId+startDate+endDate], ownerId, [ownerId+startDate]",
+      attachmentThumbnails: "[ownerId+attachmentId], ownerId, [ownerId+cachedAt]"
+    });
+    await older.open();
+    await older.table("outbox").put({
+      ownerId,
+      mutationId: "f1000000-0000-4000-8000-000000000001",
+      taskId,
+      sequenceKey: "00000000000000000009",
+      mutation: {
+        schemaVersion: 1,
+        mutationId: "f1000000-0000-4000-8000-000000000001",
+        clientId: "client",
+        clientSequence: "9",
+        taskId,
+        baseRevision: "1",
+        kind: "set-completion",
+        completed: true
+      },
+      createdAt: instant,
+      attempts: 0
+    });
+    older.close();
+
+    const database = new ReplicaDatabase(databaseName, indexedDB, IDBKeyRange);
+    expect(
+      await database.outbox
+        .where("[ownerId+entityKey]")
+        .equals([ownerId, `task:${taskId}`])
+        .count()
+    ).toBe(0);
+    const reopened = createPlannerReplica(
+      options(databaseName, { syncLeadership: false } as never)
+    );
+    await reopened.initialize();
+    expect(
+      await database.outbox
+        .where("[ownerId+entityKey]")
+        .equals([ownerId, `task:${taskId}`])
+        .count()
+    ).toBe(1);
+    reopened.close();
   });
 });

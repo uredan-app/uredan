@@ -35,6 +35,7 @@ import {
   entityFeatureState,
   entitySnapshotHeader,
   REPLICA_ENTITY_KINDS,
+  resetEntityHistory,
   stageEntitySnapshotPages
 } from "./entities";
 import { heldOutboxRecords, isEntityCreate } from "./entity-dependencies";
@@ -618,18 +619,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       let committed: ReplicaCommittedWrite | null = null;
       await this.db.transaction(
         "rw",
-        [
-          this.db.tasks,
-          this.db.outbox,
-          this.db.meta,
-          this.db.conflicts,
-          this.db.lists,
-          this.db.labels,
-          this.db.savedViews,
-          this.db.plannerPreferences,
-          this.db.trashedTasks,
-          this.db.entityStages
-        ],
+        [this.db.tasks, this.db.outbox, this.db.meta, this.db.conflicts, ...this.entityTables()],
         async (transaction) => {
           const tables = transactionTables(transaction);
           const ownerId = this.options.ownerId;
@@ -1220,14 +1210,15 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     await this.enqueueProjection(() =>
       this.db.transaction(
         "rw",
-        [this.db.tasks, this.db.meta, this.db.entityStages],
+        [this.db.tasks, this.db.meta, ...this.entityTables()],
         async (transaction) => {
           const tables = transactionTables(transaction);
           const ownerId = this.options.ownerId;
           const meta = await this.boundMeta(tables);
           this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
-          // Another history: every entity kind needs a fresh snapshot too (ADR 0055).
-          await clearEntityStages(tables, ownerId, REPLICA_ENTITY_KINDS);
+          // Another history, for example after a point-in-time restore: every entity kind needs a
+          // fresh snapshot, which replaces every stored row whatever its revision (ADR 0055).
+          const entityReset = await resetEntityHistory(tables, ownerId);
           const records = await tables.tasks.where("ownerId").equals(ownerId).toArray();
           // Tasks absent from the fresh snapshot leave the server-side view.
           if (records.length > 0) {
@@ -1243,9 +1234,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             stagedChanges: [],
             initialSnapshotTaskIds: [],
             taskProjectionRefreshPending: true,
-            entityFloors: {},
-            entitySnapshots: {},
-            stagedEntityChanges: [],
+            ...entityReset,
             lastError: null
           };
           await tables.meta.put(reset);

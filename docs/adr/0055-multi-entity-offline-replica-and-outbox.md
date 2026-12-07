@@ -333,12 +333,15 @@ of the trash change the replica holds.
   and `trashedTasks`. Each row holds the payload and its last-applied
   revision. The outbox and conflict stores gain an `[ownerId+entityKey]`
   index; task rows keep the `[ownerId+taskId]` index.
-- **Migration.** The version 5 upgrade copies `taskMetadataCatalog` into the new
-  stores as provisional rows with no floor, so the interface keeps rendering.
-  The first revision-3 sync requests snapshots and replaces them. The blob
+- **Migration.** The version 5 upgrade leaves the new stores empty. They fill
+  only from snapshots of advertised kinds, and until a kind's snapshot
+  completes the interface keeps rendering from `taskMetadataCatalog`. The blob
   stays in metadata, and is still updated, during rollout, so a client rolled
   back to a revision-2 build still finds a current catalog. A later release
-  removes it.
+  removes it. (Revised during the Release C review on 2026-12-07: the proposal
+  copied the blob into provisional rows, but a copy would hold one owner's
+  catalog in stores that an older build does not clear at sign-out. Session
+  activation now also deletes entity rows of owners with no live session.)
 - **One catalog.** Planner and Tasks read Lists, labels, and saved views from
   the replica stores. Their separate catalog fetches end once the server
   advertises the kinds, which also removes the Planner/Tasks List-set

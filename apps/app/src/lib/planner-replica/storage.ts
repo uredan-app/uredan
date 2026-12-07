@@ -205,9 +205,12 @@ export type ReplicaEntityRecord<Kind extends SyncEntityKind = SyncEntityKind> = 
   ownerId: string;
   id: string;
   entity: SyncEntityPayloads[Kind];
-  /** "0" for a row that predates the entity log or was copied from the metadata catalog. */
+  /** "0" for a row whose entity predates the entity log. */
   revision: string;
-  /** Copied from the metadata catalog by the schema-5 upgrade; a snapshot replaces it. */
+  /**
+   * Kept from a replaced history (a cursor reset or a projection re-pull): the next snapshot of
+   * its kind replaces or removes it whatever its revision, and any change replaces it.
+   */
   provisional?: true;
 };
 
@@ -399,72 +402,10 @@ export class ReplicaDatabase extends Dexie {
           .modify((record: PlannerReplicaConflict) => {
             record.entityKey ??= taskEntityKey(record.taskId);
           });
-        // Copy each owner's metadata catalog as provisional rows, so Lists and labels keep
-        // rendering; the first snapshot replaces them. The blob stays in metadata.
-        const metas = (await transaction.table("meta").toArray()) as ReplicaMetaRecord[];
-        for (const meta of metas) {
-          const catalog = meta.taskMetadataCatalog;
-          if (!catalog) continue;
-          const rows = provisionalCatalogRows(meta.ownerId, catalog);
-          if (rows.lists.length > 0) await transaction.table("lists").bulkPut(rows.lists);
-          if (rows.labels.length > 0) await transaction.table("labels").bulkPut(rows.labels);
-        }
+        // Entity stores start empty and fill only from snapshots of advertised kinds. Rows that a
+        // build predating them leaves behind at sign-out are swept on the next session activation.
       });
   }
-}
-
-/**
- * The schema-5 upgrade's provisional rows from a metadata catalog. Fields the catalog does not
- * hold take neutral values; `provisional` rows never act as a floor and a snapshot replaces them.
- */
-export function provisionalCatalogRows(
-  ownerId: string,
-  catalog: PlannerReplicaTaskMetadataCatalog
-): { lists: ReplicaEntityRecord<"list">[]; labels: ReplicaLabelRecord[] } {
-  const at = catalog.savedAt;
-  const lists = catalog.lists.map((list): ReplicaEntityRecord<"list"> => ({
-    ownerId,
-    id: list.id,
-    revision: "0",
-    provisional: true,
-    entity: {
-      id: list.id,
-      name: list.name,
-      icon: list.icon,
-      colorToken: list.colorToken,
-      parentListId: list.parentListId ?? null,
-      sortKey: list.sortKey ?? 0,
-      archivedAt: list.archivedAt ?? null,
-      hasCustomIcon: list.hasCustomIcon ?? false,
-      version: list.version,
-      createdAt: at,
-      updatedAt: at
-    }
-  }));
-  const labels = [...catalog.globalLabels, ...catalog.listLabels].map(
-    (label): ReplicaLabelRecord => ({
-      ownerId,
-      id: label.id,
-      listId: label.listId ?? "",
-      revision: "0",
-      provisional: true,
-      entity: {
-        id: label.id,
-        listId: label.listId ?? null,
-        name: label.name,
-        normalizedName: label.normalizedName ?? label.name.toLocaleLowerCase(),
-        icon: label.icon ?? null,
-        colorToken: label.colorToken ?? "stone",
-        sortKey: null,
-        archivedAt: label.archived ? at : null,
-        hasCustomIcon: Boolean(label.customIconUrl),
-        version: label.version,
-        createdAt: at,
-        updatedAt: at
-      }
-    })
-  );
-  return { lists, labels };
 }
 
 /**

@@ -39,6 +39,35 @@ function entityStoreTables(database: ReplicaDatabase) {
   ];
 }
 
+/**
+ * Deletes entity rows (ADR 0055) whose owner has no replica metadata or is ending its session. A
+ * build that predates the entity stores clears only the stores it knows at sign-out or account
+ * switch, so their rows would otherwise outlive the session fence.
+ */
+async function sweepOrphanedEntityRows(tables: ReplicaTransactionTables): Promise<void> {
+  const live = new Set(
+    (await tables.meta.toArray())
+      .filter((meta) => meta.sessionEnding !== true)
+      .map((meta) => meta.ownerId)
+  );
+  const owners = new Set<string>();
+  for (const table of [
+    tables.lists,
+    tables.labels,
+    tables.savedViews,
+    tables.trashedTasks,
+    tables.entityStages
+  ]) {
+    for (const owner of await table.orderBy("ownerId").uniqueKeys()) owners.add(String(owner));
+  }
+  for (const owner of await tables.plannerPreferences.toCollection().primaryKeys()) {
+    owners.add(String(owner));
+  }
+  for (const owner of owners) {
+    if (!live.has(owner)) await deleteOwnerEntityRows(tables, owner);
+  }
+}
+
 async function deleteOwnerEntityRows(
   tables: ReplicaTransactionTables,
   ownerId: string
@@ -489,6 +518,7 @@ async function activateVerifiedPlannerReplicaSession(
           tables.meta.put(activeReplicaMeta(ownerId, sessionBinding)),
           tables.meta.delete(SESSION_ACTIVATION_META_KEY)
         ]);
+        await sweepOrphanedEntityRows(tables);
         activated = true;
       }
     );

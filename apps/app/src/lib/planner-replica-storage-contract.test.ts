@@ -265,7 +265,7 @@ describe("planner replica storage contract", () => {
     }
   );
 
-  it("copies a version-4 metadata catalog into provisional List and label rows", async () => {
+  it("upgrades version 4 with empty entity stores and keeps the metadata catalog", async () => {
     const factory = new IDBFactory();
     const databaseName = `replica-storage-upgrade-v4-${crypto.randomUUID()}`;
     const legacy = new Dexie(databaseName, { indexedDB: factory, IDBKeyRange });
@@ -278,21 +278,9 @@ describe("planner replica storage contract", () => {
     const catalog = {
       schemaVersion: 1,
       savedAt: "2026-07-28T12:00:00.000Z",
-      lists: [
-        {
-          id: "list-one",
-          name: "Errands",
-          icon: null,
-          colorToken: "teal",
-          version: 3,
-          parentListId: null,
-          archivedAt: null
-        }
-      ],
-      globalLabels: [{ id: "label-one", name: "Calls", version: 2, colorToken: "rose" }],
-      listLabels: [
-        { id: "label-two", name: "Shop", version: 1, listId: "list-one", archived: true }
-      ]
+      lists: [{ id: "list-one", name: "Errands", icon: null, colorToken: "teal", version: 3 }],
+      globalLabels: [{ id: "label-one", name: "Calls", version: 2 }],
+      listLabels: []
     };
     try {
       await legacy.table("meta").put({ ...legacyRecords.meta, taskMetadataCatalog: catalog });
@@ -303,42 +291,17 @@ describe("planner replica storage contract", () => {
     const upgraded = new ReplicaDatabase(databaseName, factory, IDBKeyRange);
     try {
       await upgraded.open();
-      expect(await upgraded.lists.toArray()).toEqual([
-        {
-          ownerId: "owner-one",
-          id: "list-one",
-          revision: "0",
-          provisional: true,
-          entity: {
-            id: "list-one",
-            name: "Errands",
-            icon: null,
-            colorToken: "teal",
-            parentListId: null,
-            sortKey: 0,
-            archivedAt: null,
-            hasCustomIcon: false,
-            version: 3,
-            createdAt: catalog.savedAt,
-            updatedAt: catalog.savedAt
-          }
-        }
-      ]);
-      const labels = await upgraded.labels.toArray();
-      expect(
-        labels.map(({ id, listId, provisional, entity }) => [
-          id,
-          listId,
-          provisional,
-          entity.archivedAt
-        ])
-      ).toEqual([
-        ["label-one", "", true, null],
-        ["label-two", "list-one", true, catalog.savedAt]
-      ]);
-      expect(
-        await upgraded.labels.where("[ownerId+listId]").equals(["owner-one", "list-one"]).count()
-      ).toBe(1);
+      // No copy of List or label names: a build that predates these stores could not clear it.
+      for (const table of [
+        upgraded.lists,
+        upgraded.labels,
+        upgraded.savedViews,
+        upgraded.plannerPreferences,
+        upgraded.trashedTasks,
+        upgraded.entityStages
+      ]) {
+        expect(await table.count()).toBe(0);
+      }
       // The blob stays for builds that predate the entity stores.
       expect((await upgraded.meta.get("owner-one"))?.taskMetadataCatalog).toEqual(catalog);
     } finally {
