@@ -1953,3 +1953,44 @@ retry and abandoned claims, item freshness, installation and owner isolation,
 and linked-task version and sync behavior. Exercise existing Available work
 and MCP contract coverage. Compare SQL row writes on an identical replay, an
 unchanged provider snapshot with a newer confirmation, and a real item change.
+
+### Idle background reconciliation impact
+
+Reviewed December 7, 2026 against the existing Settings and Available work
+controllers, the available-work API and MCP contract tests, and the connection
+claim and webhook tests. [ADR 0038](../adr/0038-read-only-github-work-sources.md)
+and [ADR 0051](../adr/0051-read-only-github-discussions-work-sources.md) cover
+the exact signed-hint and authoritative refetch pattern. The provider remains
+the source of record. This background change introduces zero interaction steps.
+
+For an owner browsing or capturing GitHub work, the usual background path is
+still the next eligible five-minute tick. Settings Refresh remains immediate.
+An accepted ordinary delivery that newly queues work advances the private
+wakeup after commit. Installation and revocation keep their immediate attempt.
+Known eligible work, retry dates and abandoned claims keep their existing
+cadence. If a signal is missed, a newly eligible account can wait until the
+next ten-minute repair slot, plus scheduler delay. Existing backoff, capacity
+and access rules still apply. The linked task continues to use its last
+confirmed source until the next successful provider read.
+
+Keeping unconditional five-minute polling would preserve the idle database
+load. Polling every ten minutes without a signal would delay ordinary updates.
+Adding a separate queue consumer would introduce another delivery and recovery
+path for the same persisted hints. Reuse the production private Blob deadline
+gate with the current tick, existing Postgres claims and aligned repair.
+
+Available work still opens and closes at its current locations and uses the
+current focus return, keyboard, touch and desktop drag behavior. Loading,
+empty, stale, error, disabled, read-only and reduced-motion behavior are
+inherited from the same UI and application paths. The scheduler has no user
+input, focus, cancellation, optimistic update, confirmation or destructive
+step. Capture and disconnect keep their existing server authority. The
+operational rollback resumes direct polling with the same stored hints.
+
+Verify the signed delivery, commit-before-signal, duplicate and concurrent
+hint handling, urgent fallback, retry and lease timing, bounded recovery and
+missed-signal cases. Re-run Settings, Available work, browser/MCP contracts
+and the existing desktop/narrow browser checks. Local mock auth can cover
+owner interactions and synthetic provider timing. Hosted timing depends on
+valid GitHub App traffic. Production observation uses aggregate telemetry and
+Neon's control plane during a naturally quiet interval.

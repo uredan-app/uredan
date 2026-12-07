@@ -15,10 +15,14 @@ const wakeupRecord = z.strictObject({
   repairAt: z.number().int().nonnegative()
 });
 
-type Job = "deliver-reminders" | "sync-calendar-integrations";
+export type DueWorkJob =
+  | "deliver-reminders"
+  | "sync-calendar-integrations"
+  | "sync-github-work-sources"
+  | "purge-linear-retention";
 type WakeupRecord = z.infer<typeof wakeupRecord>;
 
-function configuration(job: Job) {
+function configuration(job: DueWorkJob) {
   const token = process.env.BLOB_READ_WRITE_TOKEN;
   if (
     process.env.VERCEL_ENV !== "production" ||
@@ -91,7 +95,7 @@ type WakeupDecision =
       checkpoint?: (loadDueAt: (repairAt: Date) => Promise<Date | null>) => Promise<void>;
     };
 
-export async function dueWorkWakeup(job: Job, now = Date.now()): Promise<WakeupDecision> {
+export async function dueWorkWakeup(job: DueWorkJob, now = Date.now()): Promise<WakeupDecision> {
   const config = configuration(job);
   if (!config) return { kind: "direct" };
 
@@ -101,12 +105,12 @@ export async function dueWorkWakeup(job: Job, now = Date.now()): Promise<WakeupD
     if (valid && Math.min(record.dueAt, record.repairAt) > now) return { kind: "idle" };
 
     return {
-      kind: valid && record.dueAt < record.repairAt ? "scheduled" : "repair",
+      kind: valid && record.repairAt > now ? "scheduled" : "repair",
       async checkpoint(loadDueAt) {
         try {
-          // Align fallback sweeps by wall-clock minute so these two jobs can
-          // share a single Neon active window when neither has live work.
-          const repairAt = Math.floor(now / 60_000) * 60_000 + REPAIR_INTERVAL_MS;
+          // A sweep triggered by real work between slots keeps the next
+          // shared repair slot for all jobs.
+          const repairAt = (Math.floor(now / REPAIR_INTERVAL_MS) + 1) * REPAIR_INTERVAL_MS;
           const dueAt = (await loadDueAt(new Date(repairAt)))?.getTime() ?? repairAt;
           if (dueAt <= now) return;
           // Use the generation read before the sweep, so a concurrent writer
@@ -126,7 +130,7 @@ export async function dueWorkWakeup(job: Job, now = Date.now()): Promise<WakeupD
 }
 
 /** Move a wakeup earlier without extending the last authoritative repair deadline. */
-export async function signalDueWork(job: Job, dueAt: Date): Promise<void> {
+export async function signalDueWork(job: DueWorkJob, dueAt: Date): Promise<void> {
   const config = configuration(job);
   if (!config) return;
 
