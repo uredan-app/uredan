@@ -312,9 +312,8 @@ jobs:
       needs.classify.outputs.storybook == 'true' ||
       needs.classify.outputs.web == 'true'
     runs-on: ubuntu-latest
-    # Uncached Storybook (~3 min), browser smoke (~4 min) and the Linear host
-    # journeys (~10 min) together sit at the old 20-minute edge.
-    timeout-minutes: 25
+    # Allow for uncached browser coverage and both affected product builds.
+    timeout-minutes: 35
     env:
       TURBO_SCM_BASE: ${{ needs.classify.outputs.base_sha }}
       TURBO_SCM_HEAD: ${{ needs.classify.outputs.merge_sha }}
@@ -399,8 +398,8 @@ jobs:
       always() &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ${{ needs.classify.result == 'skipped' && 'ubuntu-latest' || 'ubuntu-slim' }}
-    # Metadata-only edits may wait for the existing 20-minute validation lanes.
-    timeout-minutes: 25
+    # Metadata-only edits can wait for the product lane to finish.
+    timeout-minutes: 40
     permissions:
       actions: read
       contents: read

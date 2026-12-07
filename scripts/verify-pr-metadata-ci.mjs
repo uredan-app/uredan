@@ -9,7 +9,7 @@ export async function verifyMetadataPullRequestCi(
   environment = process.env,
   request = globalThis.fetch,
   wait = (delayMs) => new Promise((resolveDelay) => setTimeout(resolveDelay, delayMs)),
-  attempts = 80
+  attempts = 150
 ) {
   if (
     environment.GITHUB_EVENT_NAME !== "pull_request" ||
