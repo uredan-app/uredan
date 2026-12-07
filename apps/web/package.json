@@ -15,7 +15,7 @@
     "@fontsource-variable/figtree": "5.3.0",
     "@uredan/brand": "workspace:*",
     "@uredan/ui": "workspace:*",
-    "lucide-react": "1.70.0",
+    "lucide-react": "1.84.0",
     "next": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"

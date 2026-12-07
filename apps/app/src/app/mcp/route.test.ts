@@ -1,23 +1,21 @@
-import type * as McpServerModule from "@/lib/mcp-server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const routeMocks = vi.hoisted(() => ({
-  handleMcpPost: vi.fn()
+  handleMcpPost: vi.fn(),
+  loadServer: vi.fn()
 }));
 
-vi.mock("@/lib/mcp-server", async (importOriginal) => {
-  const original = await importOriginal<typeof McpServerModule>();
-  return {
-    ...original,
-    handleMcpPost: routeMocks.handleMcpPost
-  };
+vi.mock("@/lib/mcp-server", () => {
+  routeMocks.loadServer();
+  return { handleMcpPost: routeMocks.handleMcpPost };
 });
 
 import { DELETE, GET, OPTIONS, POST } from "./route";
 
 describe("/mcp route", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    routeMocks.handleMcpPost.mockReset();
+    vi.stubEnv("NODE_ENV", "test");
     vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://app.uredan.test");
     vi.stubEnv("UREDAN_MCP_ENABLED", "true");
     vi.stubEnv("UREDAN_MCP_AUTH_MODE", "mock");
@@ -30,7 +28,10 @@ describe("/mcp route", () => {
 
   afterEach(() => vi.unstubAllEnvs());
 
-  it("delegates POST to the stateless MCP adapter", async () => {
+  it("loads the stateless MCP adapter only when handling POST", async () => {
+    for (const handler of [GET, DELETE, OPTIONS]) expect(handler().status).toBe(405);
+    expect(routeMocks.loadServer).not.toHaveBeenCalled();
+
     const request = new Request("https://app.uredan.test/mcp", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -39,6 +40,7 @@ describe("/mcp route", () => {
     const response = await POST(request);
 
     expect(response.status).toBe(200);
+    expect(routeMocks.loadServer).toHaveBeenCalledOnce();
     expect(routeMocks.handleMcpPost).toHaveBeenCalledWith(request);
   });
 
@@ -52,6 +54,7 @@ describe("/mcp route", () => {
     expect(response.status).toBe(405);
     expect(response.headers.get("allow")).toBe("POST");
     expect(response.headers.get("cache-control")).toBe("no-store");
+    await expect(response.json()).resolves.toEqual({ error: "Method not allowed." });
     expect(routeMocks.handleMcpPost).not.toHaveBeenCalled();
   });
 
@@ -74,5 +77,21 @@ describe("/mcp route", () => {
     expect(response.headers.get("allow")).toBeNull();
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(routeMocks.handleMcpPost).not.toHaveBeenCalled();
+  });
+
+  it("applies the production cohort requirement before advertising the POST method", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("UREDAN_MCP_AUTH_MODE", "workos");
+    vi.stubEnv("WORKOS_API_KEY", "sk_test");
+    vi.stubEnv("WORKOS_AUTHKIT_DOMAIN", "https://auth.uredan.test");
+    vi.stubEnv("UREDAN_MCP_ROLLOUT_OWNER_IDS", "10000000-0000-4000-8000-000000000001");
+    expect(GET().headers.get("allow")).toBe("POST");
+
+    vi.stubEnv("UREDAN_MCP_ROLLOUT_OWNER_IDS", "");
+    const response = GET();
+    expect(response.status).toBe(503);
+    expect(response.headers.get("allow")).toBeNull();
+    expect(response.headers.get("cache-control")).toBe("no-store");
   });
 });

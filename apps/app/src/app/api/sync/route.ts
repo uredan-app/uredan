@@ -1,6 +1,6 @@
 import { assertSameOrigin, routeError } from "@/lib/http";
 import {
-  getReadablePlannerContext,
+  getReadablePlannerContextForSession,
   PlannerAuthenticationError,
   serializeSyncEntitlement
 } from "@/lib/planner-server";
@@ -258,11 +258,11 @@ export async function POST(request: Request): Promise<Response> {
         : () => enforceRateLimit({ request, policy: rateLimitPolicies.taskSyncPull, ownerId });
 
     phase = "context";
-    const context = await getReadablePlannerContext(request.headers);
+    const context = await getReadablePlannerContextForSession(request.headers, session);
     phase = "sync";
     const { response, cursorAnchor } = await syncPlanner(
       {
-        ownerId: context.session.user.id,
+        ownerId,
         entitlement: serializeSyncEntitlement(context.entitlement),
         now: context.now,
         localToday: context.today,

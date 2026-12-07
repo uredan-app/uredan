@@ -10,6 +10,7 @@ import {
 } from "@uredan/db";
 
 import { canonicalReminder, persistedReminder } from "./advanced-task-persistence";
+import { annotateRouteTelemetry } from "./route-telemetry";
 import { sendWebPush, type WebPushConfiguration } from "./web-push";
 
 const DELIVERY_EXPIRY_MS = 60 * 60_000;
@@ -78,6 +79,21 @@ export async function deliverDueReminders(
     claimedAt: now,
     limit: options.limit ?? 10
   });
+  const firstClaims = reminders.filter((reminder) => reminder.deliveryAttempts === 1);
+  annotateRouteTelemetry({
+    idleBatch: reminders.length === 0,
+    attempted: reminders.length,
+    reminderClaimLatenessSeconds:
+      firstClaims.length === 0
+        ? undefined
+        : Math.max(
+            0,
+            ...firstClaims.map(({ resolvedAt }) =>
+              Math.floor((now.getTime() - resolvedAt.getTime()) / 1_000)
+            )
+          )
+  });
+  let maximumHandoffLateness: number | undefined;
   const summary: DeliverySummary = {
     claimed: reminders.length,
     delivered: 0,
@@ -209,33 +225,37 @@ export async function deliverDueReminders(
               const controller = new AbortController();
               const timeout = setTimeout(() => controller.abort(), 10_000);
               try {
-                return {
-                  subscription: candidate,
-                  result: await (options.send ?? sendWebPush)(
-                    {
-                      endpoint: candidate.endpoint,
-                      p256dh: candidate.p256dh,
-                      auth: candidate.auth
-                    },
-                    {
-                      taskId: preparation.delivery.taskId,
-                      deliveryKey: preparation.delivery.deliveryKey,
-                      ...preparation.delivery.notification
-                    },
-                    configuration,
-                    {
-                      now,
-                      signal: controller.signal,
-                      ttlSeconds: Math.max(
-                        0,
-                        Math.ceil(
-                          (reminder.resolvedAt.getTime() + DELIVERY_EXPIRY_MS - now.getTime()) /
-                            1_000
-                        )
+                const result = await (options.send ?? sendWebPush)(
+                  {
+                    endpoint: candidate.endpoint,
+                    p256dh: candidate.p256dh,
+                    auth: candidate.auth
+                  },
+                  {
+                    taskId: preparation.delivery.taskId,
+                    deliveryKey: preparation.delivery.deliveryKey,
+                    ...preparation.delivery.notification
+                  },
+                  configuration,
+                  {
+                    now,
+                    signal: controller.signal,
+                    ttlSeconds: Math.max(
+                      0,
+                      Math.ceil(
+                        (reminder.resolvedAt.getTime() + DELIVERY_EXPIRY_MS - now.getTime()) / 1_000
                       )
-                    }
-                  )
-                };
+                    )
+                  }
+                );
+                if (result.ok) {
+                  const acceptedAt = options.now?.getTime() ?? Date.now();
+                  maximumHandoffLateness = Math.max(
+                    maximumHandoffLateness ?? 0,
+                    Math.floor((acceptedAt - reminder.resolvedAt.getTime()) / 1_000)
+                  );
+                }
+                return { subscription: candidate, result };
               } finally {
                 clearTimeout(timeout);
               }
@@ -359,5 +379,6 @@ export async function deliverDueReminders(
     })
   );
 
+  annotateRouteTelemetry({ reminderHandoffLatenessSeconds: maximumHandoffLateness });
   return summary;
 }

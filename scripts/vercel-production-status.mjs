@@ -6,8 +6,8 @@ import process from "node:process";
 import {
   evaluateExpectedStatuses,
   fetchGitHubCommitStatuses,
-  PreviewStatusError
-} from "./vercel-preview-status.mjs";
+  CommitStatusError
+} from "./github-commit-status.mjs";
 
 export const PRODUCTION_VERCEL_CONTEXTS = Object.freeze([
   "Vercel – uredan-app",
@@ -22,7 +22,7 @@ function argument(argv, name) {
 function requiredArgument(argv, name) {
   const value = argument(argv, name)?.trim();
   if (!value || value.startsWith("--")) {
-    throw new PreviewStatusError(`${name} is required.`);
+    throw new CommitStatusError(`${name} is required.`);
   }
   return value;
 }
@@ -40,7 +40,7 @@ export async function exactProductionBuildsReady({
     const failures = evaluation.terminalFailures
       .map(({ context, state }) => `${context} (${state})`)
       .join(", ");
-    throw new PreviewStatusError(`Vercel Production status failed: ${failures}.`);
+    throw new CommitStatusError(`Vercel Production status failed: ${failures}.`);
   }
 
   return {

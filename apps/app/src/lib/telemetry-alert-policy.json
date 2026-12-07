@@ -73,7 +73,7 @@
       "title": "Linear source reconciliation falling behind",
       "severity": "page",
       "signal": { "event": "route_request", "job": "sync-linear-work-sources" },
-      "condition": "For a configured production cohort, ticket at oldestSyncSeconds >= 600 or oldestReconciliationSeconds >= 7200 for 10 minutes. Page on failed runs, backlogLimited=true, oldestSyncSeconds >= 3600, oldestReconciliationSeconds >= 14400, or no record for three consecutive one-minute ticks.",
+      "condition": "For a scheduled production cohort, ticket at oldestSyncSeconds >= 600 or oldestReconciliationSeconds >= 7200 for 10 minutes. Page on failed runs, backlogLimited=true, oldestSyncSeconds >= 3600, oldestReconciliationSeconds >= 14400, or no configured run for three consecutive one-minute ticks.",
       "owner": "uredan-operations",
       "runbookAnchor": "#runbook-linear-source-reconciliation-falling-behind"
     },
@@ -82,7 +82,7 @@
       "title": "Missed scheduled run",
       "severity": "page",
       "signal": { "event": "route_request", "job": "*" },
-      "condition": "No record for a job within three times its schedule interval, or any failed record for that job.",
+      "condition": "For each registered Production job, page after three missed ticks or on any failed record. Linear reconciliation and Azure DevOps work sync records with phase=not_configured do not count as a run.",
       "owner": "uredan-operations",
       "runbookAnchor": "#runbook-missed-scheduled-run"
     }

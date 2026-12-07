@@ -20,9 +20,6 @@ import {
   createUredanMcpPostHandler,
   externalAuthIdSchema,
   McpAuthenticationError,
-  protectedResourceMetadata,
-  proxyAuthorizationServerMetadata,
-  resolveMcpConfig,
   verifyMockMcpToken,
   verifyWorkosMcpToken,
   type EnabledMcpConfig,
@@ -49,6 +46,15 @@ import { createExternalDraftApplicationRuntime } from "./external-draft-applicat
 import { resolveGmailRolloutState } from "./gmail-integration-config";
 import { createWorkSourceApplicationRuntime } from "./work-source-application-server";
 import { resolveWorkSourceRolloutState } from "./work-source-config";
+import {
+  hasExactRequestUrl,
+  jsonError,
+  mcpMethodNotAllowedResponse,
+  mcpNotFoundResponse,
+  mcpUnavailableResponse,
+  noStoreHeaders,
+  resolveMcpAvailability
+} from "./mcp-http";
 import { enforceRateLimit, rateLimitPolicies, RateLimitExceededError } from "./rate-limit";
 import { createBrowserTaskApplication } from "./task-application-server";
 import { createTaskSystemContextForOwner } from "./task-system-server";
@@ -84,92 +90,11 @@ export const mcpResumeContract = {
   ttlSeconds: MCP_RESUME_TTL_SECONDS
 } as const;
 
-export type McpAvailability =
-  | { readonly status: "disabled"; readonly config: McpConfig }
-  | { readonly status: "enabled"; readonly config: EnabledMcpConfig }
-  | { readonly status: "unavailable" };
-
 type McpResumePayload = {
   readonly v: typeof MCP_RESUME_VERSION;
   readonly externalAuthId: string;
   readonly expiresAt: number;
 };
-
-function noStoreHeaders(input?: HeadersInit): Headers {
-  const headers = new Headers(input);
-  headers.set("Cache-Control", "no-store");
-  return headers;
-}
-
-function jsonError(message: string, status: number): Response {
-  return Response.json(
-    { error: message },
-    {
-      status,
-      headers: noStoreHeaders()
-    }
-  );
-}
-
-export function mcpNotFoundResponse(): Response {
-  return jsonError("Not found.", 404);
-}
-
-export function mcpUnavailableResponse(): Response {
-  return jsonError("AI access is temporarily unavailable.", 503);
-}
-
-export function mcpMethodNotAllowedResponse(allow = "POST"): Response {
-  return Response.json(
-    { error: "Method not allowed." },
-    {
-      status: 405,
-      headers: noStoreHeaders({ Allow: allow })
-    }
-  );
-}
-
-export function resolveMcpAvailability(): McpAvailability {
-  try {
-    const config = resolveMcpConfig();
-    return config.enabled ? { status: "enabled", config } : { status: "disabled", config };
-  } catch {
-    return { status: "unavailable" };
-  }
-}
-
-export function handleMcpUnsupportedMethod(): Response {
-  const availability = resolveMcpAvailability();
-  if (availability.status === "disabled") return mcpNotFoundResponse();
-  if (availability.status === "unavailable") return mcpUnavailableResponse();
-  return mcpMethodNotAllowedResponse();
-}
-
-function workosAvailability():
-  | { readonly status: "enabled"; readonly config: WorkosMcpConfig }
-  | { readonly status: "disabled" }
-  | { readonly status: "unavailable" } {
-  const availability = resolveMcpAvailability();
-  if (availability.status !== "enabled") return availability;
-  if (availability.config.authMode !== "workos") return { status: "disabled" };
-  return { status: "enabled", config: availability.config };
-}
-
-function hasExactRequestUrl(request: Request, config: McpConfig, pathname: string): boolean {
-  try {
-    const url = new URL(request.url);
-    return (
-      url.origin === config.appOrigin &&
-      url.pathname === pathname &&
-      url.username === "" &&
-      url.password === "" &&
-      url.search === "" &&
-      url.hash === ""
-    );
-  } catch {
-    return false;
-  }
-}
 
 function hasAllowedOrigin(request: Request, config: McpConfig): boolean {
   const origin = request.headers.get("origin");
@@ -191,11 +116,7 @@ function hasAllowedOrigin(request: Request, config: McpConfig): boolean {
   }
 }
 
-export function isCanonicalMcpRequest(
-  request: Request,
-  config: McpConfig,
-  pathname: string
-): boolean {
+function isCanonicalMcpRequest(request: Request, config: McpConfig, pathname: string): boolean {
   return hasExactRequestUrl(request, config, pathname) && hasAllowedOrigin(request, config);
 }
 
@@ -737,56 +658,6 @@ export async function handleMcpPost(request: Request): Promise<Response> {
   }
 }
 
-function metadataHeaders(): Headers {
-  return noStoreHeaders({
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, OPTIONS",
-    "Access-Control-Allow-Headers": "Accept, Content-Type",
-    Vary: "Origin"
-  });
-}
-
-export async function handleProtectedResourceMetadata(
-  request: Request,
-  pathname: "/.well-known/oauth-protected-resource" | "/.well-known/oauth-protected-resource/mcp"
-): Promise<Response> {
-  const availability = workosAvailability();
-  if (availability.status === "disabled") return mcpNotFoundResponse();
-  if (availability.status === "unavailable") return mcpUnavailableResponse();
-  if (!hasExactRequestUrl(request, availability.config, pathname)) {
-    return mcpNotFoundResponse();
-  }
-  if (request.method === "OPTIONS") {
-    return new Response(null, { status: 204, headers: metadataHeaders() });
-  }
-  if (request.method !== "GET") return mcpMethodNotAllowedResponse("GET, OPTIONS");
-  return Response.json(protectedResourceMetadata(availability.config), {
-    headers: metadataHeaders()
-  });
-}
-
-export async function handleAuthorizationServerMetadata(request: Request): Promise<Response> {
-  const availability = workosAvailability();
-  if (availability.status === "disabled") return mcpNotFoundResponse();
-  if (availability.status === "unavailable") return mcpUnavailableResponse();
-  if (
-    !hasExactRequestUrl(request, availability.config, "/.well-known/oauth-authorization-server")
-  ) {
-    return mcpNotFoundResponse();
-  }
-  if (request.method === "OPTIONS") {
-    return new Response(null, { status: 204, headers: metadataHeaders() });
-  }
-  if (request.method !== "GET") return mcpMethodNotAllowedResponse("GET, OPTIONS");
-  try {
-    return Response.json(await proxyAuthorizationServerMetadata(availability.config), {
-      headers: metadataHeaders()
-    });
-  } catch {
-    return mcpUnavailableResponse();
-  }
-}
-
 function resumeSignature(encoded: string, secret: string): Buffer {
   return createHmac("sha256", secret)
     .update("uredan-mcp-resume-v1")
@@ -875,10 +746,6 @@ export function mcpResumeCookie(
 
 export function clearMcpResumeCookie(config: WorkosMcpConfig): string {
   return mcpResumeCookie("", config, 0);
-}
-
-export function getWorkosMcpAvailability() {
-  return workosAvailability();
 }
 
 export async function enforceMcpAuthCompletionLimit(

@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./auth": "./src/auth.ts",
     "./config": "./src/config.ts",
+    "./metadata": "./src/metadata.ts",
     "./server": "./src/server.ts"
   },
   "scripts": {
@@ -17,7 +18,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.29.0",
     "@uredan/application": "workspace:*",
-    "jose": "6.2.15",
+    "jose": "6.2.19",
     "mcp-handler": "1.1.0",
     "zod": "catalog:"
   },
