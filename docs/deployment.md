@@ -1192,10 +1192,11 @@ a one-hour cap with ±20% jitter, in the separate
 Responses and `job: sync-azure-devops-work-sources` records expose only
 aggregate counts (attempted, processed, skipped, failed) and `healthy`; no
 tenant, organization, project, repository, item, title, URL, WIQL or provider
-body is logged. To retire the schedule, disable the provider gate or both
-Boards and Repos and release a fresh Production build. An authorized call
-then exits as not configured. Retained observations expire from Available
-work after their seven-day retention deadline without touching tasks.
+body is logged. To retire the schedule, disable both Boards and Repos, or
+disable the provider and all of its dependent capability gates. Release a
+fresh Production build. An authorized call then exits as not configured.
+Retained observations expire from Available work after their seven-day
+retention deadline without touching tasks.
 
 ### Linear protected account-administration gate
 
@@ -1544,9 +1545,12 @@ policy in the hosted log drain before enabling, then prove cadence and recovery
 against a synthetic Linear workspace. Local tests prove neither live GraphQL
 conformance nor production monitoring configuration.
 
-To roll back, disable `UREDAN_LINEAR_ENABLED` or
-`UREDAN_WORK_SOURCES_ENABLED` and release a fresh Production build. Authorized
-calls become inert, and local task access and retained provenance continue.
+To roll back Linear, disable `UREDAN_LINEAR_ENABLED` and its dependent
+`UREDAN_LINEAR_ISSUE_CREATE_ENABLED` gate, then release a fresh Production
+build. To roll back the entire work-source platform, disable its dependent
+provider and capability gates along with `UREDAN_WORK_SOURCES_ENABLED`.
+Authorized calls become inert, and local task access and retained provenance
+continue.
 Do not roll a watermark forward, bypass backoff, or delete a retained source
 to clear an alert. Stop scheduling while
 investigating oversized scopes, reduce the explicit cohort or selected read
