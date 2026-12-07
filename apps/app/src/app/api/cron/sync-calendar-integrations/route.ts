@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 
 import { nextCalendarWakeup } from "@uredan/db";
 
-import { dueWorkWakeup } from "@/lib/due-work-wakeup";
+import { dueWorkWakeup, signalDueWork } from "@/lib/due-work-wakeup";
 import { resolveCalendarIntegrationRolloutState } from "@/lib/calendar-integration-config";
 import { createCalendarIntegrationService } from "@/lib/calendar-integration-service";
 import { calendarRouteError, noStoreCalendarResponse } from "@/lib/calendar-integration-route";
@@ -144,6 +144,9 @@ async function handleRequest(request: Request): Promise<Response> {
     const service = createCalendarIntegrationService();
     if (retirementScope) {
       const maintenance = await service.keyRetirement();
+      if (maintenance.retention.staleSources > 0) {
+        await signalDueWork("sync-calendar-integrations", new Date());
+      }
       const keyRotation = maintenance.keyRotation;
       const ready = retirementReady(keyRotation, retirementScope);
       return noStoreCalendarResponse(
