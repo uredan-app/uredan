@@ -84,13 +84,14 @@ async function connectInstallation(
   repository: ReturnType<typeof createWorkSourceRepository>,
   owner: string,
   connection: string,
-  installationHash: string
+  installationHash: string,
+  options: { providerSubjectHash?: string; installationId?: string } = {}
 ): Promise<void> {
   await repository.confirmConnection(
     owner,
     {
       connectionId: connection,
-      providerSubjectHash: "a".repeat(64),
+      providerSubjectHash: options.providerSubjectHash ?? "a".repeat(64),
       providerSubjectKeyVersion: "v1",
       displayLogin: "uredan-user",
       secret: {
@@ -109,7 +110,7 @@ async function connectInstallation(
     connection,
     [
       {
-        installationId: "155335442",
+        installationId: options.installationId ?? "155335442",
         installationHash,
         accountLabel: "uredan-app",
         repositorySelection: "selected",
@@ -1732,13 +1733,10 @@ describePostgres("GitHub work-source persistence", () => {
     const installationHash = "b".repeat(64);
     const unrelated = "92000000-0000-4000-8000-000000000002";
     await connectInstallation(repository, ownerId, connectionId, installationHash);
-    await connectInstallation(repository, otherOwnerId, unrelated, "c".repeat(64));
-    // The fixture uses the same installation ID. Keep its stable ID and hash
-    // both outside the installation identity affected by these deliveries.
-    await harness.queryRows(
-      "update github_installation_observations set installation_id = '42' where owner_id = $1",
-      [otherOwnerId]
-    );
+    await connectInstallation(repository, otherOwnerId, unrelated, "c".repeat(64), {
+      providerSubjectHash: "d".repeat(64),
+      installationId: "42"
+    });
     const target = { ownerId, connectionId };
     const queue = (delivery: string, at: Date, urgent = false) =>
       repository.recordWebhookDelivery(
