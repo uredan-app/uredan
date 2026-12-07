@@ -1,6 +1,8 @@
 import type * as DbModule from "@uredan/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
+  dueWorkWakeup: vi.fn(),
+  signalDueWork: vi.fn(),
   claimDueOwners: vi.fn(),
   purgeExpired: vi.fn(),
   completeOwner: vi.fn(),
@@ -9,6 +11,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@uredan/db", async (original) => ({
   ...(await original<typeof DbModule>()),
   createLinearMaintenanceRepository: () => mocks
+}));
+vi.mock("@/lib/due-work-wakeup", () => ({
+  dueWorkWakeup: mocks.dueWorkWakeup,
+  signalDueWork: mocks.signalDueWork
 }));
 import { GET } from "./route";
 const owner = "91000000-0000-4000-8000-000000000001";
@@ -22,6 +28,7 @@ beforeEach(() => {
   process.env.CRON_SECRET = secret;
   vi.spyOn(console, "info").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
+  mocks.dueWorkWakeup.mockResolvedValue({ kind: "direct" });
   mocks.claimDueOwners.mockResolvedValue([{ ownerId: owner, claimToken: token }]);
   mocks.purgeExpired.mockResolvedValue({
     skipped: false,
@@ -51,6 +58,7 @@ describe("authenticated scheduled Linear retention route/application", () => {
       expect(response.headers.get("cache-control")).toBe("no-store");
       expect(response.headers.get("x-request-id")).toBeTruthy();
       expect(mocks.claimDueOwners).not.toHaveBeenCalled();
+      expect(mocks.dueWorkWakeup).not.toHaveBeenCalled();
     }
   );
   it("rejects missing/unsafe configuration", async () => {
@@ -64,6 +72,31 @@ describe("authenticated scheduled Linear retention route/application", () => {
   it("rejects owner/limit overrides before maintenance", async () => {
     expect((await GET(request(`${url}?ownerId=${owner}&limit=500`))).status).toBe(400);
     expect(mocks.claimDueOwners).not.toHaveBeenCalled();
+    expect(mocks.dueWorkWakeup).not.toHaveBeenCalled();
+  });
+  it("reports idle without constructing the database worker", async () => {
+    mocks.dueWorkWakeup.mockResolvedValue({ kind: "idle" });
+    const response = await GET(request());
+    expect(await response.json()).toEqual({ skipped: true });
+    expect(mocks.claimDueOwners).not.toHaveBeenCalled();
+    expect(console.info).toHaveBeenCalledWith(
+      "route_request",
+      expect.objectContaining({ database: "skipped", phase: "idle" })
+    );
+  });
+  it("checkpoints an empty repair and keeps the fast cadence on real demand", async () => {
+    const checkpoint = vi.fn();
+    mocks.dueWorkWakeup.mockResolvedValue({ kind: "repair", checkpoint });
+    mocks.claimDueOwners.mockResolvedValueOnce([]);
+    expect((await GET(request())).status).toBe(200);
+    expect(checkpoint).toHaveBeenCalledOnce();
+    expect(mocks.signalDueWork).not.toHaveBeenCalled();
+    expect((await GET(request())).status).toBe(200);
+    expect(checkpoint).toHaveBeenCalledOnce();
+    expect(mocks.signalDueWork).toHaveBeenCalledExactlyOnceWith(
+      "purge-linear-retention",
+      expect.any(Date)
+    );
   });
   it("runs through the trusted application with absent provider keys/default-off gates", async () => {
     for (const key of Object.keys(process.env))
@@ -100,6 +133,7 @@ describe("authenticated scheduled Linear retention route/application", () => {
     const response = await GET(request());
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ failed: 1, healthy: false });
+    expect(mocks.signalDueWork).toHaveBeenCalledOnce();
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("private");
   });
   it("reports overdue backlog even after a successful batch", async () => {

@@ -4,6 +4,7 @@ import "./globals.css";
 import { normalizeAppearancePreferences, type AppearancePreferences } from "@uredan/brand";
 import favicon from "@uredan/brand/assets/favicon.svg";
 import { AlphaNoticeBootScript } from "@uredan/ui";
+import { RenderOnOrigin } from "@uredan/ui/components/render-on-origin";
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import Script from "next/script";
@@ -19,8 +20,10 @@ import { readPreferenceCookieStore } from "@/lib/preference-cookies";
 const DEFAULT_APPEARANCE = normalizeAppearancePreferences({});
 const DEFAULT_PHASE = "day" as const;
 
+const appUrl = new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000");
+
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"),
+  metadataBase: appUrl,
   title: {
     default: "Uredan",
     template: "%s · Uredan"
@@ -126,11 +129,13 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
           <AuthenticatedProductShell>{children}</AuthenticatedProductShell>
           <AppNotificationToaster audible />
         </ThemeRuntime>
-        <Script
-          src="https://uier.io/toolbar.js"
-          data-uier-project="8WJzlra5SC8zR3J_vliGb"
-          strategy="afterInteractive"
-        />
+        <RenderOnOrigin origin={appUrl.origin}>
+          <Script
+            src="https://uier.io/toolbar.js"
+            data-uier-project="8WJzlra5SC8zR3J_vliGb"
+            strategy="afterInteractive"
+          />
+        </RenderOnOrigin>
       </body>
     </html>
   );

@@ -348,6 +348,7 @@ import {
   loadEveryTaskPage,
   loadTaskPageWindow,
   matchesView,
+  mergeSyncedTaskIntoPage,
   mergeTaskRecord,
   mergeTasksInStableOrder,
   mergeUniqueTasks,
@@ -359,6 +360,7 @@ import {
   resolveLoadedTaskPageCount,
   restoreTaskLibraryBackgroundFocus,
   restoreTaskLibraryCapturedFocus,
+  retainUnchangedLists,
   savedViewDefinition,
   serializeHiddenSmartViews,
   sortBraindumpProjection,
@@ -1303,14 +1305,14 @@ export function TasksClient({
   );
   const mergeSyncedOfflineTask = useCallback(
     (task: PlannerTask) => {
-      setTasks((current) => {
-        const isVisible =
+      setTasks((current) =>
+        mergeSyncedTaskIntoPage(
+          current,
+          task,
           filterMockTasks([task], selectedView, query, today, filters, mockTrashIdsRef.current)
-            .length === 1;
-        return isVisible
-          ? mergeTasksInStableOrder(current, [task], "prepend")
-          : current.filter((candidate) => candidate.id !== task.id);
-      });
+            .length === 1
+        )
+      );
       setRefreshRevision((current) => current + 1);
     },
     [filters, query, selectedView, today]
@@ -1391,6 +1393,9 @@ export function TasksClient({
   const serverOnlyTaskChangesDisabled =
     destructiveChangesDisabled || (mode === "live" && !offlineQuickAdd.online);
 
+  // Re-project only when replica task data changes. The replica keeps `tasks` and
+  // `pendingTaskIds` identity across status-only publishes (phase, lastSyncedAt, diagnostics),
+  // and re-projecting then would put stale replica order and records over a newer server page.
   useEffect(() => {
     if (mode !== "live" || !localReplicaSnapshot.initialized) return;
     const localTasks = localReplicaSnapshot.tasks;
@@ -1414,7 +1419,17 @@ export function TasksClient({
     setTasks((current) => (sameQuery ? applyLocalTaskProjection(current, localView) : localView));
     setTotal(localView.length);
     setLoading(false);
-  }, [filters, localReplicaSnapshot, mode, query, selectedView, taskQueryIdentity, today]);
+  }, [
+    filters,
+    localReplicaSnapshot.initialized,
+    localReplicaSnapshot.pendingTaskIds,
+    localReplicaSnapshot.tasks,
+    mode,
+    query,
+    selectedView,
+    taskQueryIdentity,
+    today
+  ]);
 
   // The tab replica registry closes the shared replica once no surface of this tab uses it.
 
@@ -2226,7 +2241,7 @@ export function TasksClient({
           parentListId: list.parentListId ?? null,
           customIconUrl: resolveListCustomIconUrl(list) ?? null
         }));
-        setLists(loadedLists);
+        setLists((current) => retainUnchangedLists(current, loadedLists));
         void quickAddReplica
           .updateTaskMetadataCatalog({ lists: loadedLists })
           .catch(() => undefined);
@@ -11058,6 +11073,7 @@ export {
   filterMockTasks,
   loadEveryTaskPage,
   loadTaskPageWindow,
+  mergeSyncedTaskIntoPage,
   mergeTasksInStableOrder,
   mergeUniqueTasks,
   parseHiddenSmartViews,
@@ -11065,6 +11081,7 @@ export {
   removeLabelAssignmentFromTask,
   resolveListTaskScope,
   resolveLoadedTaskPageCount,
+  retainUnchangedLists,
   savedViewDefinition,
   serializeHiddenSmartViews,
   synchronizeTaskLibraryCanonicalTask,

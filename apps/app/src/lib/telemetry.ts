@@ -344,7 +344,7 @@ export function recordRouteTelemetry(input: RouteTelemetryInput): RouteTelemetry
 }
 
 export function recordDueWorkWakeupFailure(
-  job: "deliver-reminders" | "sync-calendar-integrations",
+  job: import("./due-work-wakeup").DueWorkJob,
   phase: "read" | "checkpoint" | "signal"
 ): void {
   console.warn("due_work_wakeup_failed", { event: "due_work_wakeup_failed", job, phase });

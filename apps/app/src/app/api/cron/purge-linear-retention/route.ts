@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 
 import { createTrustedLinearRetentionPrincipal } from "@uredan/application";
 
+import { dueWorkWakeup, signalDueWork } from "@/lib/due-work-wakeup";
 import { createLinearRetentionService } from "@/lib/linear-retention-service";
 import { annotateRouteTelemetry, withRouteTelemetry } from "@/lib/route-telemetry";
 
@@ -22,6 +23,12 @@ export const GET = withRouteTelemetry(
     if (new URL(request.url).searchParams.size) {
       return Response.json({ error: "This operation accepts no parameters." }, { status: 400 });
     }
+    const wakeup = await dueWorkWakeup("purge-linear-retention");
+    if (wakeup.kind === "idle") {
+      annotateRouteTelemetry({ database: "skipped", phase: "idle" });
+      return Response.json({ skipped: true });
+    }
+    annotateRouteTelemetry({ database: "attempted", phase: wakeup.kind });
     const result = await createLinearRetentionService().run(
       createTrustedLinearRetentionPrincipal(),
       {}
@@ -40,6 +47,15 @@ export const GET = withRouteTelemetry(
       backlogLimited: result.backlogLimited,
       oldestPendingSeconds: result.oldestPendingSeconds
     });
+    // A nonempty batch can leave undiscovered owners behind the discovery
+    // limit, even if it drained every visible queue entry.
+    if (result.healthy && result.claimed === 0 && result.pendingOwners === 0) {
+      await wakeup.checkpoint?.(async () => null);
+    } else {
+      // Keep the next tick eligible even if an overlapping sweep saw an
+      // empty queue and checkpointed. Only the database decides what to purge.
+      await signalDueWork("purge-linear-retention", new Date());
+    }
     return Response.json(result, { status: result.healthy ? 200 : 503 });
   }
 );
