@@ -1760,9 +1760,21 @@ describePostgres("GitHub work-source persistence", () => {
       );
     const minute = (count: number) => new Date(now.getTime() + count * 60_000);
 
-    await expect(queue("1", now)).resolves.toEqual({ recorded: true, urgentTargets: [] });
-    await expect(queue("1", minute(1))).resolves.toEqual({ recorded: false, urgentTargets: [] });
-    await expect(queue("2", minute(1))).resolves.toEqual({ recorded: true, urgentTargets: [] });
+    await expect(queue("1", now)).resolves.toEqual({
+      recorded: true,
+      queued: true,
+      urgentTargets: []
+    });
+    await expect(queue("1", minute(1))).resolves.toEqual({
+      recorded: false,
+      queued: false,
+      urgentTargets: []
+    });
+    await expect(queue("2", minute(1))).resolves.toEqual({
+      recorded: true,
+      queued: false,
+      urgentTargets: []
+    });
     await expect(markers()).resolves.toEqual([
       { owner_id: ownerId, requested_at: now, urgent: false },
       { owner_id: otherOwnerId, requested_at: null, urgent: null }
@@ -1776,10 +1788,12 @@ describePostgres("GitHub work-source persistence", () => {
 
     await expect(queue("3", minute(2), true)).resolves.toEqual({
       recorded: true,
+      queued: true,
       urgentTargets: [target]
     });
     await expect(queue("4", minute(3), true)).resolves.toEqual({
       recorded: true,
+      queued: false,
       urgentTargets: []
     });
     await expect(repository.claimUrgentWebhookRefreshTarget(target, minute(3))).resolves.toBe(
@@ -1810,6 +1824,23 @@ describePostgres("GitHub work-source persistence", () => {
     await expect(repository.claimScheduledRefreshTargets({ now: minute(10) })).resolves.toEqual([
       target
     ]);
+  });
+
+  it("uses the same retry and abandoned-claim eligibility to decide whether to sleep", async () => {
+    const repository = createWorkSourceRepository(harness.database);
+    await connectInstallation(repository, ownerId, connectionId, "b".repeat(64));
+    const minute = (count: number) => new Date(now.getTime() + count * 60_000);
+    await repository.markConnectionStatus(ownerId, connectionId, "stale", "rate_limited", now, {
+      consecutiveFailures: 1,
+      notBefore: minute(5)
+    });
+    await expect(repository.hasScheduledRefreshDueBy(minute(4))).resolves.toBe(false);
+    await expect(repository.hasScheduledRefreshDueBy(minute(5))).resolves.toBe(true);
+    await expect(repository.claimScheduledRefreshTargets({ now: minute(5) })).resolves.toEqual([
+      { ownerId, connectionId }
+    ]);
+    await expect(repository.hasScheduledRefreshDueBy(minute(9))).resolves.toBe(false);
+    await expect(repository.hasScheduledRefreshDueBy(minute(10))).resolves.toBe(true);
   });
 
   it("claims at most one scheduled connection per owner", async () => {

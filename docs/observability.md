@@ -83,11 +83,14 @@ receiver, and the Neon Auth proxy. Every other route still returns a stable
 mapped status, and `routeError` records a content-free failure for it. New
 route handlers should adopt `withRouteTelemetry`.
 
-The Linear retention job runs every five minutes and reports aggregate deletion
-counts and a bounded queue backlog. An owner failure, clipped backlog or
+The Linear retention job keeps its five-minute heartbeat. Database sweeps
+report aggregate deletion counts and a bounded queue backlog. An idle tick
+reports `database: skipped, phase: idle` without fabricating a backlog sample.
+An owner failure, clipped backlog or
 `oldestPendingSeconds >= 86400` yields `healthy: false` and HTTP 503; a global
 database failure yields a generic 500. Alert on a failed run, two missed ticks,
-clipping or age reaching twelve hours, then verify the drain rate against the
+no database attempt for 20 minutes, clipping or age reaching twelve hours.
+Verify the drain rate against the
 24-hour retention objective. Queue age is conservative for unfinished owners
 and excludes undiscovered demand; success alone does not prove the entire
 retention objective. See the
@@ -235,7 +238,8 @@ browser received.
 1. Filter production records for `job: purge-linear-retention`. The five-minute
    schedule requires a record even when there is no due work; two missed ticks
    indicate a scheduler, authentication or database problem. Preview does not
-   run Vercel Cron Jobs.
+   run Vercel Cron Jobs. An idle tick counts as a heartbeat. Confirm a
+   `database: attempted` record at least every 20 minutes even when idle.
 2. Inspect aggregate `failed`, `skipped`, `pendingOwners`, `backlogLimited` and
    `oldestPendingSeconds`. Twelve hours or clipping requires intervention;
    24 hours breaches the retention objective. Queue age is conservative for
