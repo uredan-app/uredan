@@ -81,6 +81,12 @@ The extraction preserves these operational limits:
 | Route form/JSON body                                      |                             4,096 bytes |
 | Owner connections / selected calendars                    |                                25 / 100 |
 
+An incremental response with no changes across all pages confirms the active
+cohort in place after Google returns the final sync token. Projection reads and
+the 30-day content retention cutoff use the selected source's last successful
+confirmation. Cancellation tombstones keep their own expiration. Changes and
+full refreshes publish a shadow cohort only after the final page succeeds.
+
 ## Extracted modules
 
 The compatibility facade composes these provider-neutral orchestration modules:
