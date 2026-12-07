@@ -303,6 +303,7 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
            integration_connection_discovery_claims,
            integration_connections,
            integration_provider_subjects,
+           github_webhook_deliveries,
            calendar_oauth_transactions,
            calendar_projection_states,
            calendar_watch_channels,
