@@ -651,3 +651,16 @@ The 2026-10-03 ADR 0033 amendment restores explicit local task handoffs and thei
 device-local settings independently of MCP authorization. Earlier handoff-pause
 references in this document are historical and superseded only for those
 presentation actions; protected MCP cohort and provider-policy gates continue.
+
+### Due-work wakeup amendment (2026-12-07)
+
+Calendar's Vercel cron still runs each minute. A durable, private wakeup record
+derived from Postgres event, discovery, and watch deadlines gates empty
+invocations. Validated provider push hints and user actions that schedule work
+advance the record after persistence. Postgres retains all sync, retry,
+renewal, watch validation, and claim authority. Periodic incremental
+reconciliation still covers provider notifications that never arrive. A lost
+wake signal is repaired by a full sweep within ten minutes of the previous
+snapshot. A wakeup store read failure reverts to the ordinary minute sweep.
+Retention and rotation backlog keep the minute worker active. See the
+[deployment runbook](../deployment.md#calendar-and-reminder-database-wakeups).

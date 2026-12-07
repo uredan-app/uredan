@@ -3702,6 +3702,11 @@ export const workSourceConnections = pgTable(
     statusReason: text("status_reason"),
     consecutiveFailures: integer("consecutive_failures").notNull().default(0),
     retryNotBefore: timestamp("retry_not_before", { withTimezone: true, mode: "date" }),
+    webhookRefreshRequestedAt: timestamp("webhook_refresh_requested_at", {
+      withTimezone: true,
+      mode: "date"
+    }),
+    webhookRefreshUrgent: boolean("webhook_refresh_urgent"),
     connectedAt: timestamp("connected_at", { withTimezone: true, mode: "date" })
       .notNull()
       .defaultNow(),

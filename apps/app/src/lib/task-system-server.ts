@@ -8,7 +8,6 @@ import {
   createTaskLabelRepository,
   createTaskListRepository,
   createTaskRecurrenceRepository,
-  createTaskReminderRepository,
   createTaskRepository,
   dateOnlySchema,
   moveTaskInputSchema,
@@ -61,6 +60,7 @@ import {
   RateLimitUnavailableError
 } from "./rate-limit";
 import { getViewerSession, isMockAuthMode } from "./runtime";
+import { createTaskReminderRepository } from "./reminder-wakeup";
 
 const taskVersionSchema = z.number().int().min(0);
 const listVersionSchema = z.number().int().min(1);
