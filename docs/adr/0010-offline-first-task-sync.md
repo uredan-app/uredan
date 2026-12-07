@@ -520,3 +520,21 @@ rollover, and rate limiting.
 At 200 active tasks the poll fell from 10.4 ms to 1.5 ms, the upload from
 418 ms to 115 ms, and the bootstrap from 23 requests in 2.5 s to 2 requests in
 18 ms. Upload and poll cost no longer grows with the owner's tasks or history.
+
+## 2026-11-28 offline coverage acceptance
+
+The owner accepted
+[ADR 0055](./0055-multi-entity-offline-replica-and-outbox.md),
+[ADR 0056](./0056-offline-task-attachments.md), and
+[ADR 0057](./0057-sync-change-notification-and-background-drain.md) with every
+recommended option. Two of them change this record:
+
+- ADR 0055 extends the replica, outbox, change log, and receipts from tasks to
+  further owner-scoped entity kinds, under the same transaction boundaries and
+  merge principles.
+- ADR 0057 decision B2 amends "Reconnection hard-loads the authenticated
+  planner before any upload". Before any upload, the session binding is now
+  verified against the current cookie session, either by a hard-loaded
+  authenticated page or by the service worker's call to `/api/sync/session`.
+  Cached offline shells still hard-load before they upload. Pull-only requests
+  keep the 240 per minute per owner limit from the 2026-11-08 amendment.

@@ -261,3 +261,84 @@ from "unavailable" to one step, and its follow-up notice is non-modal.
   in Tasks.
 - Re-run Planner and Tasks unit suites, and the e2e smoke suite for Braindump,
   drag and drop, properties, and sync.
+
+## Amendment: replica cost, one sync leader, and atomic commands (2026-11-28)
+
+Reviewed: 2026-11-28
+
+Backlog items LF-29, LF-30, and LF-37, plus the Wave 2 atomic multi-mutation write. The
+implementation contract is in
+[Offline Planner replica modules](../offline-planner-replica.md#incremental-projection-one-replica-per-tab-and-the-sync-leader).
+It adds no control, step, modal, destination, or copy, and the storage and protocol are unchanged.
+
+### User outcome and frequency
+
+Every local command (completing, editing, moving, capturing) commits and renders in about a
+millisecond instead of tens, with thousands of tasks and completed history, because the replica
+no longer rereads and rebuilds every task. Several open tabs send one sync request per change
+instead of one per tab. Canonical results such as a status change survive a reload before the
+next pull. These are the most frequent interactions in the product.
+
+### Existing journey and regression surface
+
+| Item     | Before                                                                                                                                                          | After                                                                                                                                      |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| LF-29    | Every command and sync reread, resorted, and replaced every task, so every card re-rendered.                                                                    | Only changed rows are read, written, and replaced. Unchanged days keep their objects.                                                      |
+| LF-30    | Planner opened two replicas, and Tasks and global Quick Add one each. Every tab polled and synced after every peer's change.                                    | One replica per tab and one sync leader per owner and session. Other tabs ask it to sync. The healthy glyph and sync details show in each. |
+| LF-37    | Canonical online results lived only in Planner memory until the next pull and were merged back on every snapshot.                                               | They are written into the replica as server state; the Planner reads only the replica.                                                     |
+| Wave 2   | Quick Add and Duplicate committed the task, its List, and its labels as three transactions. A later failure left the task without them, with a Retry follow-up. | They commit as one transaction. A storage failure saves nothing and uses the existing creation error; nothing is half-created.             |
+| Multiple | Planner's multi-task move and Tasks' bulk List and label changes committed one transaction per task.                                                            | One transaction each.                                                                                                                      |
+
+Adjacent journeys that must not regress: Planner and Tasks drag and drop, keyboard moves,
+inspector editing, Quick Add (Planner, Tasks, and global), Duplicate, Trash with Undo, the
+conflict and queue review, the sync activity glyph and inspector, the recovery notice,
+read-only entitlement, sign-out fencing, account switching, offline shells, and offline capture
+review.
+
+### Current pattern evidence
+
+The accepted [offline sync UX](./offline-sync-ux.md) (Todoist, Linear, and Notion evidence,
+revalidated on 2026-08-27) and the
+[sync freshness brief](./sync-freshness-and-background-drain-ux.md) for ADR 0057's leader tab
+already govern these interactions. Nothing here is a new workflow, so further external research
+would not change the decision.
+
+### Options and rejected alternatives
+
+- **Selected:** an in-memory projection maintained from the rows each write commits, a Web Lock
+  leader per owner and session, and atomic multi-record writes.
+- **Rejected: memoizing the existing full rebuild.** It still rereads every row and would still
+  replace every task on each change.
+- **Rejected: a leader that only polls while other tabs keep uploading.** Every tab would still
+  sync after every change, which is the cost LF-30 removes.
+- **Rejected: keeping per-step Quick Add details with a Retry.** A half-created task is a worse
+  outcome than an all-or-nothing save; the Retry now appears only for a List whose version this
+  device does not know.
+
+### Recommended integration and before/after steps
+
+The standard-flow step delta is zero for every item.
+
+### State, responsive, accessibility, and data contract
+
+- **Healthy:** the transient sync glyph animates in every open tab while the leader syncs, and
+  each tab's sync details list the leader's syncs, as each tab used to list its own.
+- **Offline:** unchanged. Offline shells never lead or forward.
+- **Error:** a failed sync shows the existing recovery notice in every tab. A follower whose
+  leader does not answer within 1.5 seconds syncs itself. A storage failure in Quick Add or
+  Duplicate saves nothing and shows the existing creation error.
+- **Loading:** a tab that reuses the open replica, such as after moving from Planner to Tasks,
+  shows its tasks without reopening storage.
+- **Keyboard, touch, focus, narrow viewport, reduced motion, read-only, destructive:** no control
+  or focus path changes. Read-only entitlement still blocks every replica write.
+
+### Verification
+
+- **Unit:** projection equivalence and identity, keyed peer reloads and the legacy full reload,
+  rebase writing only changed rows, both atomic-write shapes, canonical write-through and its
+  version guard, leader election, forwarding, failover, `versionchange`, the acknowledgement
+  fallback, interval coalescing, relayed sync details, and the tab registry.
+- **Playwright, Chromium:** `sync-leader-tabs.spec.ts` (three live-mode tabs, one request per
+  change, failover) and the Planner, Tasks, instant-navigation, and layout suites with one worker.
+- **Benchmark:** the opt-in 5,000-task replica benchmark, with before and after numbers in the
+  module documentation.

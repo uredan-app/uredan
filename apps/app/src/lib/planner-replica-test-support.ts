@@ -283,3 +283,47 @@ export async function removeTaskProjectionVersion(databaseName: string): Promise
     };
   });
 }
+
+/**
+ * Replaces one method of one replica table, including the transaction-bound table instances the
+ * replica's writes use, until the returned restore function runs. Dexie shares `Table.prototype`
+ * across databases, so the replacement applies only to this database's table.
+ */
+export function stubTableMethod(
+  database: object,
+  tableName: string,
+  method: string,
+  replacement: (...args: unknown[]) => unknown
+): () => void {
+  const prototype = (database as { Table: { prototype: Record<string, unknown> } }).Table.prototype;
+  const original = prototype[method] as (...args: unknown[]) => unknown;
+  prototype[method] = function (this: { name: string; db: object }, ...args: unknown[]) {
+    return this.db === database && this.name === tableName
+      ? replacement.apply(this, args)
+      : original.apply(this, args);
+  };
+  return () => {
+    prototype[method] = original;
+  };
+}
+
+/** Records the arguments of one replica table method, including transaction-bound tables. */
+export function spyOnTableMethod(
+  database: object,
+  tableName: string,
+  method: string
+): { calls: unknown[][]; restore(): void } {
+  const prototype = (database as { Table: { prototype: Record<string, unknown> } }).Table.prototype;
+  const original = prototype[method] as (...args: unknown[]) => unknown;
+  const calls: unknown[][] = [];
+  const restore = stubTableMethod(
+    database,
+    tableName,
+    method,
+    function (this: unknown, ...args: unknown[]) {
+      calls.push(args);
+      return original.apply(this, args);
+    }
+  );
+  return { calls, restore };
+}

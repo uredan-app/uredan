@@ -38,6 +38,12 @@ export function usePlannerStore(initialTasks: PlannerTask[], initialDates: strin
     () => new Map()
   );
   const enqueueMutationRef = useRef(createPlannerMutationQueue());
+  /**
+   * Set while the replica is the read model (LF-37). Confirming a command then writes its
+   * canonical online results into the replica, and only afterwards drops the in-flight layer;
+   * nothing is folded into memory, so no second read model outlives the command.
+   */
+  const canonicalTaskSinkRef = useRef<((tasks: PlannerTask[]) => Promise<void>) | null>(null);
 
   const setMutationState = useCallback(
     (next: PlannerMutationState | ((current: PlannerMutationState) => PlannerMutationState)) => {
@@ -77,7 +83,15 @@ export function usePlannerStore(initialTasks: PlannerTask[], initialDates: strin
   const confirmMutation = useCallback(
     (id: number, tasks: PlannerTask[] = []) => {
       mutationRevisionRef.current += 1;
-      setMutationState((current) => confirmPlannerMutation(current, id, tasks));
+      const sink = canonicalTaskSinkRef.current;
+      if (!sink) {
+        setMutationState((current) => confirmPlannerMutation(current, id, tasks));
+        return;
+      }
+      // Local commands already committed to the replica; canonical results are written now.
+      void sink(tasks)
+        .catch(() => undefined)
+        .finally(() => setMutationState((current) => failPlannerMutation(current, id)));
     },
     [setMutationState]
   );
@@ -97,6 +111,7 @@ export function usePlannerStore(initialTasks: PlannerTask[], initialDates: strin
 
   return {
     beginMutation,
+    canonicalTaskSinkRef,
     confirmMutation,
     dragGroupsRef,
     dragSnapshotRef,

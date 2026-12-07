@@ -10,7 +10,30 @@ export {
   type PlannerReplicaStorageFailureCode
 } from "./planner-replica/durability";
 export { migratePlannerReplicaNamespace } from "./planner-replica/namespace";
-export { createPlannerReplica, PlannerReplica } from "./planner-replica/replica";
+export {
+  createPlannerReplica,
+  PlannerReplica,
+  PlannerSyncLeaderError,
+  type PlannerReplicaSyncAttempt,
+  type PlannerReplicaSyncOptions,
+  type PlannerReplicaSyncRequestOptions
+} from "./planner-replica/replica";
+export type {
+  PlannerReplicaMutationInput,
+  PlannerReplicaWrite,
+  PlannerReplicaWriteResult
+} from "./planner-replica/task-operations";
+export {
+  PLANNER_TAB_REPLICA_RELEASE_GRACE_MS,
+  PlannerTabReplicaRegistry,
+  plannerTabReplicas,
+  type PlannerTabReplicaOptions
+} from "./planner-replica/tab-registry";
+export {
+  PLANNER_SYNC_INTERVAL_MS,
+  startPlannerSyncSchedule,
+  type PlannerSyncReason
+} from "./planner-replica/sync-cadence";
 export {
   activatePlannerReplicaSession,
   getPlannerReplicaStatus,

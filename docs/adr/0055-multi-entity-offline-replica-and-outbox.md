@@ -1,7 +1,7 @@
 # ADR 0055: Multi-entity offline replica and semantic outbox
 
-- Status: Proposed
-- Date: 2026-11-08
+- Status: Accepted
+- Date: 2026-11-08 (proposed); accepted 2026-11-28
 - Extends:
   [ADR 0010](./0010-offline-first-task-sync.md),
   [ADR 0012](./0012-mcp-first-application-access.md), and
@@ -481,26 +481,28 @@ parallel sessions, are in the
   conflicts the whole move.
 - **A CRDT or managed sync service.** ADR 0010's reasons still hold.
 
-## Decisions for acceptance
+## Accepted decisions
 
-- **D1 Protocol evolution.** Recommended: additive kinds under
-  `schemaVersion: 1`, client revision 3, entity changes sent only to clients
-  that list the kind. Alternative: a schema version 2 envelope with a
-  dual-protocol server.
-- **D2 Change log.** Recommended: one owner revision sequence across a new
+The owner accepted every recommended option on 2026-11-28. Each alternative
+below is recorded as rejected.
+
+- **D1 Protocol evolution.** Accepted: additive kinds under `schemaVersion: 1`,
+  client revision 3, entity changes sent only to clients that list the kind.
+  Rejected alternative: a schema version 2 envelope with a dual-protocol server.
+- **D2 Change log.** Accepted: one owner revision sequence across a new
   `owner_entity_changes` table and `task_changes`, introduced read-first over
-  two releases. Alternative: a separate entity change stream with its own
-  cursor.
-- **D3 Permanent removal.** Recommended: List and label removal stay online;
-  Archive is the offline path. Alternative: queue removal offline with its
-  confirmation, accepting that a rejected removal reappears.
-- **D4 Planner preferences.** Recommended: replicate for offline reads only;
-  edits stay in online Settings as ADR 0025 decided. Alternative: let Settings
-  write the three values through the replica, amending ADR 0025's Settings
-  boundary.
-- **D5 Trash view offline.** Recommended: a `trashed-task` entity kind.
-  Alternative: keep trashed tasks in the task store with `trashedAt`, which
+  two releases. Rejected alternative: a separate entity change stream with its
+  own cursor.
+- **D3 Permanent removal.** Accepted: List and label removal stay online;
+  Archive is the offline path. Rejected alternative: queue removal offline with
+  its confirmation, accepting that a rejected removal reappears.
+- **D4 Planner preferences.** Accepted: replicate for offline reads only; edits
+  stay in online Settings as ADR 0025 decided. Rejected alternative: let
+  Settings write the three values through the replica, amending ADR 0025's
+  Settings boundary.
+- **D5 Trash view offline.** Accepted: a `trashed-task` entity kind. Rejected
+  alternative: keep trashed tasks in the task store with `trashedAt`, which
   changes what `delete` means per client revision.
-- **D6 Organization order.** Recommended: anchor-based
-  `set-organization-order` on the numeric key, keeping the ADR 0036 Planner
-  mirror. Alternative: add a lexicographic organization position key column.
+- **D6 Organization order.** Accepted: anchor-based `set-organization-order` on
+  the numeric key, keeping the ADR 0036 Planner mirror. Rejected alternative:
+  add a lexicographic organization position key column.
