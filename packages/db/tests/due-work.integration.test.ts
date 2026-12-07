@@ -59,7 +59,7 @@ describePostgres("Postgres due-work deadlines", () => {
       status: "scheduled",
       version: 1,
       scheduleVersion: 1,
-      deliveryKey: "synthetic-v1",
+      deliveryKey: "synthetic-delivery-v1",
       deliveredAt: null,
       suspensionReason: null,
       cancellationReason: null
@@ -86,7 +86,7 @@ describePostgres("Postgres due-work deadlines", () => {
         status: "cancelled",
         version: 2,
         scheduleVersion: 2,
-        deliveryKey: "synthetic-v2",
+        deliveryKey: "synthetic-delivery-v2",
         cancellationReason: "reminder_removed"
       },
       reminder.version
@@ -101,6 +101,8 @@ describePostgres("Postgres due-work deadlines", () => {
       id: connectionId,
       provider: "google",
       providerSubjectHash: "a0".repeat(32),
+      providerSubjectKeyVersion: "identity-v1",
+      providerSubjectCandidates: [{ hash: "a0".repeat(32), keyVersion: "identity-v1" }],
       accountLabel: "schedule@example.com",
       grantedScopes: ["openid", "email"],
       secret: {
