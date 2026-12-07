@@ -893,6 +893,16 @@ export function createWorkSourceRepository(database: Database = getDb()) {
       });
     },
 
+    async hasScheduledRefreshDueBy(deadline: Date): Promise<boolean> {
+      const abandonedBefore = new Date(deadline.getTime() - githubRefreshLeaseMs);
+      const candidates = await database
+        .select({ id: workSourceConnections.id })
+        .from(workSourceConnections)
+        .where(connectionCanRefresh(deadline, abandonedBefore))
+        .limit(1);
+      return candidates.length > 0;
+    },
+
     async claimUrgentWebhookRefreshTarget(
       target: GithubRefreshTarget,
       now = new Date()
@@ -2282,7 +2292,7 @@ export function createWorkSourceRepository(database: Database = getDb()) {
         urgent: boolean;
       },
       now = new Date()
-    ): Promise<{ recorded: boolean; urgentTargets: GithubRefreshTarget[] }> {
+    ): Promise<{ recorded: boolean; queued: boolean; urgentTargets: GithubRefreshTarget[] }> {
       return database.transaction(async (transaction) => {
         const { deliveryHash, event, action, outcome, target, urgent } = input;
         const [inserted] = await transaction
@@ -2299,7 +2309,7 @@ export function createWorkSourceRepository(database: Database = getDb()) {
           .returning({ deliveryHash: githubWebhookDeliveries.deliveryHash });
         const urgentTargets: GithubRefreshTarget[] = [];
         if (!inserted || outcome !== "accepted" || !target) {
-          return { recorded: Boolean(inserted), urgentTargets };
+          return { recorded: Boolean(inserted), queued: false, urgentTargets };
         }
 
         const repository = createWorkSourceRepository(transaction as unknown as Database);
@@ -2311,8 +2321,9 @@ export function createWorkSourceRepository(database: Database = getDb()) {
         // same set of connections. Store no per-item webhook payload data.
         targets.sort((left, right) => left.connectionId.localeCompare(right.connectionId));
         const connection = workSourceConnections;
+        let queued = false;
         for (const candidate of targets) {
-          const [queued] = await transaction
+          const [updated] = await transaction
             .update(connection)
             .set({ webhookRefreshRequestedAt: now, webhookRefreshUrgent: urgent })
             .where(
@@ -2329,9 +2340,11 @@ export function createWorkSourceRepository(database: Database = getDb()) {
               )
             )
             .returning({ id: connection.id });
-          if (queued && urgent && urgentTargets.length < 8) urgentTargets.push(candidate);
+          if (!updated) continue;
+          queued = true;
+          if (urgent && urgentTargets.length < 8) urgentTargets.push(candidate);
         }
-        return { recorded: true, urgentTargets };
+        return { recorded: true, queued, urgentTargets };
       });
     },
 
