@@ -45,8 +45,10 @@ or Vercel credentials in this repository or an issue.
 
 ## Vercel projects
 
-Both product root layouts embed `https://uier.io/toolbar.js` with
-`afterInteractive`. The app uses project `8WJzlra5SC8zR3J_vliGb`; the public
+Both product root layouts load `https://uier.io/toolbar.js` after hydration
+when the browser origin matches their configured public URL. Use
+`NEXT_PUBLIC_APP_URL` for the app and `NEXT_PUBLIC_WEB_URL` for the website.
+Vercel deployment aliases skip the background review install. The app uses project `8WJzlra5SC8zR3J_vliGb`; the public
 website uses `NeT04bGmMYI3zzkaEG5_L`. These are public project identifiers, not
 credentials. The checked-in CSP allows UIER's exact HTTPS origin for the
 embed/API/frame/style/font and `wss://uier.io` for realtime. UIER
