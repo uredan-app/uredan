@@ -111,11 +111,52 @@ vi.mock("@uredan/ui", async (importOriginal) => ({
 
 import { TasksClient } from "./tasks-client";
 
+type ReplicaSnapshot = ReturnType<PlannerReplica["getSnapshot"]>;
+
+/**
+ * Resolves on the replica publish that satisfies `ready`. IndexedDB work can take seconds on a
+ * loaded runner, so this waits for the publish itself, bounded by the 30 s test timeout, instead
+ * of polling inside a fixed window.
+ */
+function replicaReaches(
+  replica: PlannerReplica,
+  ready: (snapshot: ReplicaSnapshot) => boolean
+): Promise<void> {
+  return new Promise((resolve) => {
+    const unsubscribe = replica.subscribe(() => {
+      if (!ready(replica.getSnapshot())) return;
+      unsubscribe();
+      resolve();
+    });
+    if (ready(replica.getSnapshot())) {
+      unsubscribe();
+      resolve();
+    }
+  });
+}
+
+/**
+ * Flushes React until the container shows `text`. A Task Library render under happy-dom can take
+ * most of a second on a loaded runner, so the 1 s default window is too short. A longer window
+ * cannot hide the page races below: a reverted page never shows the server title again.
+ */
+async function untilRendered(container: HTMLElement, text: string): Promise<void> {
+  await vi.waitFor(
+    async () => {
+      await act(async () => undefined);
+      expect(container.textContent).toContain(text);
+    },
+    { timeout: 10_000, interval: 25 }
+  );
+}
+
 describe("Task Library server pages with a live replica outbox", () => {
   let container: HTMLDivElement;
   let root: Root;
   let sync: ReturnType<typeof heldFetch>;
   let pages: ReturnType<typeof heldFetch>;
+  // Set by a test to hold List catalog refetches; otherwise they answer at once.
+  let lists: ReturnType<typeof heldFetch> | null;
   const first = task({ title: "First", createdAt: "2026-07-27T12:00:00.000Z" });
   const second = task({
     id: "00000000-0000-4000-8000-000000000002",
@@ -145,10 +186,7 @@ describe("Task Library server pages with a live replica outbox", () => {
       request.respond(page(tasks));
     });
     // A server-only title proves the page reached the DOM before checking local mutations.
-    await vi.waitFor(async () => {
-      await act(async () => undefined);
-      expect(container.textContent).toContain(tasks.at(-1)!.title);
-    });
+    await untilRendered(container, tasks.at(-1)!.title);
   }
 
   async function clickAndHoldSync(button: HTMLButtonElement) {
@@ -169,6 +207,7 @@ describe("Task Library server pages with a live replica outbox", () => {
     window.history.replaceState({}, "", "/tasks");
     sync = heldFetch();
     pages = heldFetch();
+    lists = null;
     injected.replicas = [];
     injected.replicaOptions = options(`task-library-race-${crypto.randomUUID()}`, {
       initialTasks: [first, second],
@@ -184,7 +223,9 @@ describe("Task Library server pages with a live replica outbox", () => {
           if (url.searchParams.get("placement") === "unscheduled") return jsonResponse(page([]));
           return pages.fetch(input, init);
         }
-        if (path === "/api/task-system/lists") return jsonResponse({ lists: [] });
+        if (path === "/api/task-system/lists") {
+          return lists ? lists.fetch(input, init) : jsonResponse({ lists: [] });
+        }
         if (path === "/api/task-system/labels") return jsonResponse({ labels: [] });
         if (path === "/api/task-system/saved-views") return jsonResponse({ views: [] });
         if (path === "/api/task-system/statuses/tasks") return jsonResponse({ selections: [] });
@@ -211,10 +252,10 @@ describe("Task Library server pages with a live replica outbox", () => {
       );
     });
     await act(async () => {
-      await vi.waitFor(() => {
-        const snapshot = injected.replicas[0]!.getSnapshot();
-        expect(snapshot.initialized, snapshot.storageError ?? "Replica initialization").toBe(true);
-      });
+      const replica = injected.replicas[0]!;
+      await replicaReaches(replica, (snapshot) => snapshot.initialized || !!snapshot.storageError);
+      const snapshot = replica.getSnapshot();
+      expect(snapshot.initialized, snapshot.storageError ?? "Replica initialization").toBe(true);
     });
     await settlePage(await pages.nextRequest(), [first, second]);
     // The normal offline hook starts an initial pull. Finish it before testing mutations.
@@ -225,10 +266,10 @@ describe("Task Library server pages with a live replica outbox", () => {
           changes: [first, second].map((task) => ({ kind: "upsert", revision: "1", task }))
         })
       );
-      await vi.waitFor(() =>
-        expect(injected.replicas[0]!.getSnapshot().lastSyncedAt).toBe(instant)
+      await replicaReaches(
+        injected.replicas[0]!,
+        (snapshot) => snapshot.lastSyncedAt === instant && snapshot.phase === "idle"
       );
-      await vi.waitFor(() => expect(injected.replicas[0]!.getSnapshot().phase).toBe("idle"));
     });
     expect(visibleIds()).toEqual([first.id, second.id]);
   });
@@ -249,8 +290,9 @@ describe("Task Library server pages with a live replica outbox", () => {
         });
       });
       pages.dispose(() => page([]));
+      lists?.dispose(() => ({ lists: [] }));
       for (const replica of injected.replicas) {
-        await vi.waitFor(() => expect(replica.getSnapshot().phase).not.toBe("syncing"));
+        await replicaReaches(replica, (snapshot) => snapshot.phase !== "syncing");
         await replica.purge();
       }
       root.unmount();
@@ -262,7 +304,7 @@ describe("Task Library server pages with a live replica outbox", () => {
 
   it("does not resurrect a completed task when a stale page resolves before sync", async () => {
     // Start the background page first so its response describes the pre-mutation world.
-    await act(async () => window.dispatchEvent(new Event("uredan:task-system-changed")));
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
     const stalePage = await pages.nextRequest();
     const complete = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Complete First"
@@ -298,25 +340,18 @@ describe("Task Library server pages with a live replica outbox", () => {
           cursor: "2"
         })
       );
-      await vi.waitFor(() =>
-        expect(injected.replicas[0]!.getSnapshot()).toMatchObject({
-          pendingCount: 0,
-          phase: "idle"
-        })
-      );
+      await replicaReaches(injected.replicas[0]!, (snapshot) => snapshot.pendingCount === 0);
     });
-    await act(async () => window.dispatchEvent(new Event("uredan:task-system-changed")));
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
     const freshPage = await pages.nextRequest();
     await settlePage(freshPage, [{ ...second, title: "Server renamed survivor", version: 5 }]);
     expect(visibleIds()).toEqual([second.id]);
+    expect(container.textContent).toContain("Server renamed survivor");
 
-    // Both status transitions publish the same replica tasks as before this server page.
-    await act(async () => {
-      const refresh = injected.replicas[0]!.sync();
-      const noChanges = await sync.nextRequest();
-      noChanges.respond(response({ cursor: "2" }));
-      await refresh;
-    });
+    // The sync's trailing status publishes (syncing, then idle) must not restore the replica view.
+    await replicaReaches(injected.replicas[0]!, (snapshot) => snapshot.phase === "idle");
+    await act(async () => undefined);
+    expect(visibleIds()).toEqual([second.id]);
     expect(container.textContent).toContain("Server renamed survivor");
   });
 
@@ -347,6 +382,10 @@ describe("Task Library server pages with a live replica outbox", () => {
     expect(injected.replicas[0]!.getSnapshot().pendingCount).toBe(1);
     expect(visibleIds()).toEqual(localOrder);
 
+    // The capture's post-sync refresh refetches the List catalog. Hold it so it lands after the
+    // fresh page below, the order in which a reloaded catalog used to restore the replica view.
+    const heldLists = heldFetch();
+    lists = heldLists;
     await act(async () => {
       pendingSync.respond(
         response({
@@ -359,7 +398,7 @@ describe("Task Library server pages with a live replica outbox", () => {
           cursor: "2"
         })
       );
-      await vi.waitFor(() => expect(injected.replicas[0]!.getSnapshot().pendingCount).toBe(0));
+      await replicaReaches(injected.replicas[0]!, (snapshot) => snapshot.pendingCount === 0);
     });
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
     const freshPage = await pages.nextRequest();
@@ -370,6 +409,38 @@ describe("Task Library server pages with a live replica outbox", () => {
     ]);
     expect(visibleIds()).toEqual([second.id, created.id]);
     expect(container.textContent).toContain("Server renamed creation");
+
+    // Neither the unchanged catalog nor the synced capture's older copy may revert that page.
+    await heldLists.nextRequest();
+    await act(async () => heldLists.dispose(() => ({ lists: [] })));
+    await act(async () => undefined);
+    expect(visibleIds()).toEqual([second.id, created.id]);
+    expect(container.textContent).toContain("Server renamed creation");
+  });
+
+  it("keeps an accepted server page when the replica publishes only a status change", async () => {
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+    // Nothing is pending, so this page's order and record outrank the replica's.
+    await settlePage(await pages.nextRequest(), [
+      second,
+      { ...first, title: "Server renamed first", version: 5 }
+    ]);
+    expect(visibleIds()).toEqual([second.id, first.id]);
+    const replica = injected.replicas[0]!;
+    const replicaTasks = replica.getSnapshot().tasks;
+
+    // A sync cycle without task changes publishes phase and lastSyncedAt only.
+    await act(async () => {
+      const cycle = replica.sync();
+      (await sync.nextRequest()).respond(response());
+      await cycle;
+    });
+    await replicaReaches(replica, (snapshot) => snapshot.phase === "idle");
+    await act(async () => undefined);
+
+    expect(replica.getSnapshot().tasks).toBe(replicaTasks);
+    expect(visibleIds()).toEqual([second.id, first.id]);
+    expect(container.textContent).toContain("Server renamed first");
   });
 });
 
@@ -434,15 +505,12 @@ describe("the offline Tasks shell served while the browser is online", () => {
         );
       });
       const replica = injected.replicas[0]!;
-      await vi.waitFor(async () => {
-        await act(async () => undefined);
-        expect(container.textContent).toContain(saved.title);
-      });
+      await untilRendered(container, saved.title);
 
       const create = container.querySelector<HTMLButtonElement>("[data-test-create-task]");
       expect(create?.disabled).toBe(false);
       await act(async () => create!.click());
-      await vi.waitFor(() => expect(replica.getSnapshot().pendingCount).toBe(1));
+      await replicaReaches(replica, (snapshot) => snapshot.pendingCount === 1);
 
       // Reconnect-style events that drain a normal page change nothing here.
       await act(async () => {
@@ -470,7 +538,7 @@ describe("the offline Tasks shell served while the browser is online", () => {
           .find((button) => button.textContent === "Select all filtered")!
           .click()
       );
-      await vi.waitFor(() => expect(container.textContent).toContain("2 selected"));
+      await untilRendered(container, "2 selected");
 
       expect(replica.getSnapshot()).toMatchObject({
         phase: "offline",

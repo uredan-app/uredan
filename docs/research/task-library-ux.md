@@ -561,33 +561,6 @@ row, then the local add control; it must not fall through to the document body.
 - Re-run focused client tests, TypeScript, ESLint, formatting, and existing
   Planner/Tasks end-to-end coverage where practical.
 
-### Repair: preserve refreshed rows through replica status updates
-
-When a user returns to Tasks, an authoritative background page can show a
-rename from another client before the replica receives the same change. The
-revalidation hook, live replica tests, and Task Library browser tests establish
-the existing flow. A sync-status notification can currently reapply identical
-replica rows and restore the old title. This is a timing issue in the accepted
-revalidation pattern above, with no additional workflow step.
-
-Apply the local row projection when projected tasks or view criteria change.
-Keep pending task IDs current independently so a stale page cannot resurrect an
-optimistically completed task or remove a local capture. Delaying refresh until
-sync is idle would still let a later status notification replace a fresh page.
-Removing replica reads would break offline Tasks and pending changes.
-
-The existing Task Library rows, focus handling, loading, empty and error states,
-and read-only and destructive controls continue to use their existing paths at
-desktop and mobile widths, including keyboard, touch, and reduced motion. The
-owner-scoped server page and replica retain their existing roles. There is no
-new control, write, or recovery step.
-
-Verify the reordered responses at the live client test boundary. Hold a stale
-page across completion, accept a fresh renamed row after acknowledgement, then
-complete a replica sync without task changes and verify the rename persists.
-Keep the local creation/order and offline shell tests in the same run, and run
-the existing product validation for ordinary Task Library interactions.
-
 ## Narrow extension: Tasks history, pagination, and appearance restoration
 
 ### User outcome and frequency

@@ -348,6 +348,7 @@ import {
   loadEveryTaskPage,
   loadTaskPageWindow,
   matchesView,
+  mergeSyncedTaskIntoPage,
   mergeTaskRecord,
   mergeTasksInStableOrder,
   mergeUniqueTasks,
@@ -359,6 +360,7 @@ import {
   resolveLoadedTaskPageCount,
   restoreTaskLibraryBackgroundFocus,
   restoreTaskLibraryCapturedFocus,
+  retainUnchangedLists,
   savedViewDefinition,
   serializeHiddenSmartViews,
   sortBraindumpProjection,
@@ -1303,14 +1305,14 @@ export function TasksClient({
   );
   const mergeSyncedOfflineTask = useCallback(
     (task: PlannerTask) => {
-      setTasks((current) => {
-        const isVisible =
+      setTasks((current) =>
+        mergeSyncedTaskIntoPage(
+          current,
+          task,
           filterMockTasks([task], selectedView, query, today, filters, mockTrashIdsRef.current)
-            .length === 1;
-        return isVisible
-          ? mergeTasksInStableOrder(current, [task], "prepend")
-          : current.filter((candidate) => candidate.id !== task.id);
-      });
+            .length === 1
+        )
+      );
       setRefreshRevision((current) => current + 1);
     },
     [filters, query, selectedView, today]
@@ -1391,35 +1393,27 @@ export function TasksClient({
   const serverOnlyTaskChangesDisabled =
     destructiveChangesDisabled || (mode === "live" && !offlineQuickAdd.online);
 
-  const {
-    initialized: replicaInitialized,
-    pendingTaskIds: replicaPendingTaskIds,
-    tasks: replicaTasks
-  } = localReplicaSnapshot;
-
+  // Re-project only when replica task data changes. The replica keeps `tasks` and
+  // `pendingTaskIds` identity across status-only publishes (phase, lastSyncedAt, diagnostics),
+  // and re-projecting then would put stale replica order and records over a newer server page.
   useEffect(() => {
-    if (mode !== "live" || !replicaInitialized) return;
-    localTaskChangesRef.current = {
-      tasks: replicaTasks,
-      pendingTaskIds: replicaPendingTaskIds
-    };
-  }, [mode, replicaInitialized, replicaPendingTaskIds, replicaTasks]);
-
-  useEffect(() => {
-    if (mode !== "live" || !replicaInitialized) return;
-    // Sync status can change without changing the task projection. Reapplying identical
-    // replica rows would replace a fresher server page with older task data.
+    if (mode !== "live" || !localReplicaSnapshot.initialized) return;
+    const localTasks = localReplicaSnapshot.tasks;
     const activeBraindump = sortBraindumpProjection(
-      replicaTasks.filter((task) => !task.completed && isBraindumpProjection(task))
+      localTasks.filter((task) => !task.completed && isBraindumpProjection(task))
     );
     const completedBraindump = sortBraindumpProjection(
-      replicaTasks.filter((task) => task.completed && isBraindumpProjection(task))
+      localTasks.filter((task) => task.completed && isBraindumpProjection(task))
     );
     setBraindumpTasks(activeBraindump);
     setCompletedBraindumpTasks(completedBraindump);
     setBraindumpLoading(false);
+    localTaskChangesRef.current = {
+      tasks: localTasks,
+      pendingTaskIds: localReplicaSnapshot.pendingTaskIds
+    };
     if (selectedView === "trash" || selectedView === "files") return;
-    const localView = filterMockTasks(replicaTasks, selectedView, query, today, filters);
+    const localView = filterMockTasks(localTasks, selectedView, query, today, filters);
     const sameQuery = replicaTaskQueryRef.current === taskQueryIdentity;
     replicaTaskQueryRef.current = taskQueryIdentity;
     setTasks((current) => (sameQuery ? applyLocalTaskProjection(current, localView) : localView));
@@ -1427,10 +1421,11 @@ export function TasksClient({
     setLoading(false);
   }, [
     filters,
+    localReplicaSnapshot.initialized,
+    localReplicaSnapshot.pendingTaskIds,
+    localReplicaSnapshot.tasks,
     mode,
     query,
-    replicaInitialized,
-    replicaTasks,
     selectedView,
     taskQueryIdentity,
     today
@@ -2246,7 +2241,7 @@ export function TasksClient({
           parentListId: list.parentListId ?? null,
           customIconUrl: resolveListCustomIconUrl(list) ?? null
         }));
-        setLists(loadedLists);
+        setLists((current) => retainUnchangedLists(current, loadedLists));
         void quickAddReplica
           .updateTaskMetadataCatalog({ lists: loadedLists })
           .catch(() => undefined);
@@ -11078,6 +11073,7 @@ export {
   filterMockTasks,
   loadEveryTaskPage,
   loadTaskPageWindow,
+  mergeSyncedTaskIntoPage,
   mergeTasksInStableOrder,
   mergeUniqueTasks,
   parseHiddenSmartViews,
@@ -11085,6 +11081,7 @@ export {
   removeLabelAssignmentFromTask,
   resolveListTaskScope,
   resolveLoadedTaskPageCount,
+  retainUnchangedLists,
   savedViewDefinition,
   serializeHiddenSmartViews,
   synchronizeTaskLibraryCanonicalTask,
