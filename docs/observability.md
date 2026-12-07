@@ -145,6 +145,8 @@ is the reviewed source. Uredan runs no monitoring service inside this
 repository, so an operator configures a Vercel log drain or an equivalent
 monitor from that file. Its tests prove that every alert watches a signal the
 application actually emits and names both an owner and a runbook section here.
+For the active job list and applicable alerts, use the
+[schedule inventory procedure](./deployment.md#work-source-schedule-registration).
 
 | Alert                                       | Severity | Owner               | Runbook                                                         |
 | ------------------------------------------- | -------- | ------------------- | --------------------------------------------------------------- |
@@ -248,10 +250,12 @@ browser received.
 
 ### Runbook: missed scheduled run
 
-1. Compare the last `route_request` record for each `job` against its schedule
-   in [`apps/app/vercel.json`](../apps/app/vercel.json).
-2. Vercel invokes Cron Jobs only for Production deployments. Absent records in
-   Preview are expected and must not page.
+1. Compare the last `route_request` record for each job in the
+   [active Production schedule inventory](./deployment.md#work-source-schedule-registration)
+   against its cadence. For Linear reconciliation and Azure work sync, count
+   only configured runs. Their absence is expected while their schedules are off.
+2. Expect records from the promoted Production deployment. Preview
+   deployments and staged Production builds do not run the jobs.
 3. A `401` on a cron route means `CRON_SECRET` drifted between Vercel and the
    deployment. Rotate it in Vercel Production and redeploy.
 4. `deliver-reminders` runs every minute and is the most time-sensitive job; a
@@ -306,9 +310,8 @@ It is the continuous monitor instead.
 
 1. Filter production records for `job: sync-linear-work-sources`. Establish that
    the exact registered Linear manifest, read flags and explicit owner cohort
-   are enabled. Default unregistered ticks are intentionally inert and cannot
-   establish provider freshness. Page on three missed one-minute records for an
-   enabled cohort, any failed run or clipped backlog.
+   are enabled and the job is scheduled. Page on three missed one-minute
+   configured runs for an enabled cohort, any failed run or clipped backlog.
 2. Inspect only aggregate pendingConnections, oldestSyncSeconds and
    oldestReconciliationSeconds. Ticket on sync age at least 600 seconds or
    complete-read age at least 7,200 seconds for ten minutes. Page on sync age

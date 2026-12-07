@@ -68,10 +68,11 @@ Keep source files outside each root directory available because both
 applications consume workspace packages. Enable Corepack so the
 `packageManager` pin in the root `package.json` controls installs.
 
-Both project-level `vercel.json` files enable Vercel Git deployment from
-`main`, and feature branches remain eligible for Preview deployments. In both
-Vercel projects, disable automatic custom-production-domain assignment and
-affected-project deployment skipping. This makes every `main` commit produce
+The checked-in app `apps/app/vercel.mjs` and website `apps/web/vercel.json`
+configurations enable Vercel Git deployment from `main`, and feature branches
+remain eligible for Preview deployments. In both Vercel projects, disable
+automatic custom-production-domain assignment and affected-project deployment
+skipping. This makes every `main` commit produce
 an exact-SHA staged Production pair without changing public traffic. The
 protected controller below remains the only authority that can promote that
 pair after migrations and verification.
@@ -1141,9 +1142,12 @@ task or Azure DevOps resource is mutated.
 
 ### Azure DevOps scheduled work observation
 
-Vercel invokes `GET /api/cron/sync-azure-devops-work-sources` every two
-minutes. It accepts only the exact environment-specific Bearer `CRON_SECRET`
-(at least 32 characters) and no query parameters. The trusted
+Vercel registers `GET /api/cron/sync-azure-devops-work-sources` every two
+minutes when `UREDAN_WORK_SOURCES_ENABLED`, `UREDAN_AZURE_DEVOPS_ENABLED` and
+at least one of `UREDAN_AZURE_DEVOPS_BOARDS_ENABLED` or
+`UREDAN_AZURE_DEVOPS_REPOS_ENABLED` are true in the staged Production build. The handler accepts only the exact
+environment-specific Bearer `CRON_SECRET` (at least 32 characters) and no query
+parameters. The trusted
 `azure_devops.work_sync.run_v1` capability accepts no caller-selected owner,
 connection or batch. It does nothing unless the shared platform, provider and
 at least one of the Boards/Repos gates are on with valid configuration; when
@@ -1174,8 +1178,9 @@ a one-hour cap with ±20% jitter, in the separate
 Responses and `job: sync-azure-devops-work-sources` records expose only
 aggregate counts (attempted, processed, skipped, failed) and `healthy`; no
 tenant, organization, project, repository, item, title, URL, WIQL or provider
-body is logged. Rollback turns off Boards, Repos or the provider gate; the cron
-then exits as not configured, and retained observations expire from Available
+body is logged. To retire the schedule, disable the provider gate or both
+Boards and Repos and release a fresh Production build. An authorized call
+then exits as not configured. Retained observations expire from Available
 work after their seven-day retention deadline without touching tasks.
 
 ### Linear protected account-administration gate
@@ -1459,9 +1464,11 @@ observation, capture and publication retain browser/MCP parity requirements.
 
 ### Linear scheduled read reconciliation
 
-Vercel invokes `GET /api/cron/sync-linear-work-sources` every minute. It accepts
-only the exact environment-specific Bearer `CRON_SECRET` (at least 32
-characters), with no query parameters. The separate trusted
+Vercel registers `GET /api/cron/sync-linear-work-sources` every minute when
+`UREDAN_WORK_SOURCES_ENABLED` and `UREDAN_LINEAR_ENABLED` are true in the staged
+Production build. The handler accepts only the exact environment-specific
+Bearer `CRON_SECRET` (at least 32 characters), with no query parameters. The
+separate trusted
 `linear.reconciliation.run_v1` capability accepts no caller-selected owner,
 connection or batch. Exact Linear manifest registration, both read flags, valid
 Linear configuration and one to 25 unique `UREDAN_LINEAR_ROLLOUT_OWNER_IDS` are
@@ -1524,9 +1531,10 @@ against a synthetic Linear workspace. Local tests prove neither live GraphQL
 conformance nor production monitoring configuration.
 
 To roll back, disable `UREDAN_LINEAR_ENABLED` or
-`UREDAN_WORK_SOURCES_ENABLED`; authenticated ticks become inert, and local task
-access/retained provenance continues. Do not roll a watermark forward, bypass
-backoff, or delete a retained source to clear an alert. Stop scheduling while
+`UREDAN_WORK_SOURCES_ENABLED` and release a fresh Production build. Authorized
+calls become inert, and local task access and retained provenance continue.
+Do not roll a watermark forward, bypass backoff, or delete a retained source
+to clear an alert. Stop scheduling while
 investigating oversized scopes, reduce the explicit cohort or selected read
 scope through its supported controls, and retry after gates/permissions recover.
 A new grant/scope receives a complete read. Migration
@@ -1670,7 +1678,7 @@ the public key they were created with, so stale-key subscriptions never count
 as available delivery channels.
 
 The authorized endpoint is `GET /api/cron/deliver-reminders`. In Production,
-`apps/app/vercel.json` registers it once per minute and Vercel supplies
+`apps/app/vercel.mjs` registers it once per minute and Vercel supplies
 `Authorization: Bearer $CRON_SECRET`; each invocation claims at most ten due
 reminders and retries failed browser handoffs only within one hour. The
 authenticated scheduler rate limit allows three times the nominal cadence so
@@ -1708,7 +1716,7 @@ notification; the UI states this explicitly.
 ### Import staging cleanup
 
 `GET /api/cron/purge-import-previews` is a direct internal operation protected
-by `Authorization: Bearer $CRON_SECRET`. `apps/app/vercel.json` registers it
+by `Authorization: Bearer $CRON_SECRET`. `apps/app/vercel.mjs` registers it
 once per day. Each invocation removes a
 bounded, deterministic oldest-first set of expired `preview_ready` staging
 rows and returns content-free counts only. Repeated and overlapping
@@ -1727,7 +1735,7 @@ content from application code.
 ### Sync history retention
 
 `GET /api/cron/purge-sync-history` is a direct internal operation protected by
-`Authorization: Bearer $CRON_SECRET`. `apps/app/vercel.json` registers it
+`Authorization: Bearer $CRON_SECRET`. `apps/app/vercel.mjs` registers it
 hourly at minute 25, and `pnpm check:architecture` requires that schedule. It
 implements the retention rules of the
 [2026-11-08 amendment to ADR 0010](./adr/0010-offline-first-task-sync.md#2026-11-08-sync-server-cost-and-retention-amendment):
@@ -1757,7 +1765,7 @@ replicas. A restore rewinds this state together with the data; see
 ### Task attachment cleanup
 
 `GET /api/cron/purge-task-attachments` is a direct internal operation protected
-by `Authorization: Bearer $CRON_SECRET`. `apps/app/vercel.json` registers one
+by `Authorization: Bearer $CRON_SECRET`. `apps/app/vercel.mjs` registers one
 daily bounded sweep. Permanent attachment or task deletion removes metadata in
 the database transaction and enqueues the private Blob pathname; the sweep
 retries failed object deletion without restoring task data. It returns only
@@ -2084,11 +2092,10 @@ rules, the health endpoints, the initial availability and latency objectives,
 the alert policy, and the runbooks. Two parts of it are deployment work rather
 than application code:
 
-1. Configure the six alerts in
-   `apps/app/src/lib/telemetry-alert-policy.json` in the Vercel log drain or
-   the equivalent monitor, with the `uredan-operations` role as the recipient.
-   The repository can prove the policy is coherent; it cannot prove a monitor
-   exists.
+1. Configure the alerts in `apps/app/src/lib/telemetry-alert-policy.json` in
+   the Vercel log drain or the equivalent monitor, with `uredan-operations`
+   as the recipient. For changes to the Linear or Azure rollout, use the
+   [schedule and alert verification](#work-source-schedule-registration) below.
 2. Point the uptime monitor at `/api/health/live` for liveness and
    `/api/health/ready` for dependency readiness. Neither creates customer
    data. Readiness depends on Neon Auth, so page on it but never roll back a
@@ -2096,6 +2103,45 @@ than application code:
 
 Verify both before a paid launch and whenever the alerting tool changes. Keep
 the role holder's contact details in the alerting tool, not in this repository.
+
+### Work-source schedule registration
+
+Vercel builds the app from `apps/app` and evaluates
+[`vercel.mjs`](../apps/app/vercel.mjs) using the `uredan-app` project's
+Production environment on a Production-target Git build. Set the existing
+rollout variables there. The serialized GitHub release verifies the exact-SHA
+staged deployment and promotes it. An environment edit requires a fresh
+staged build with that configuration. Rerunning promotion alone reuses the
+existing deployment. Follow [hosted environment reconciliation](#hosted-environment-reconciliation)
+and land a reviewed `main` merge for rollout or rollback.
+
+For Linear or Azure rollout, use the existing hosted environment checks for
+credentials, capability gates and cohorts. Prepare the log-drain monitors
+before rollout. Review the scheduled paths in the staged deployment metadata
+and verify the active list after promotion using the project's Cron Jobs
+inventory. The following read-only command renders the applicable policy for
+the active deployment from that inventory:
+
+```sh
+pnpm exec vercel api /v9/projects/uredan-app --raw --scope uredan |
+  jq -e '.crons.definitions' |
+  node scripts/render-telemetry-alerts.mjs
+```
+
+For the staged deployment, use `/v13/deployments/<deployment-id>` and
+`jq -e '.crons'` in the same pipeline. Reconcile the hosted monitors against
+the rendered alerts and `scheduledJobs`: each scheduled provider needs its
+missed-run and failure monitor at the listed cadence, and scheduled Linear
+also needs its reconciliation backlog monitor. Remove those expectations
+when the corresponding schedule is retired. The Linear retention monitor
+is independent. Verify enabled jobs against a synthetic cohort before
+expanding rollout. The renderer produces monitor configuration for the
+operator to apply in the external alerting tool.
+
+A deployment rollback restores the schedule and environment snapshot of the
+restored build. Reconcile monitors with that deployment's active inventory
+too, including if recovery restores an older deployment with both schedules.
+See [Vercel's rollback behavior](https://vercel.com/docs/deployments/instant-rollback).
 
 ## Merge-to-production checklist
 

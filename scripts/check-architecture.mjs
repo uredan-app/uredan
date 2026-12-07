@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
 import { extname, join, relative } from "node:path";
 import process from "node:process";
+import { appVercelConfig } from "../apps/app/vercel.mjs";
 
 import {
   assertAppendOnlyProviderManifestHistory,
@@ -214,9 +215,11 @@ for (const path of files) {
   }
 }
 
-for (const name of ["apps/app/vercel.json", "apps/web/vercel.json"]) {
+const appVercelConfigPath = "apps/app/vercel.mjs";
+for (const name of [appVercelConfigPath, "apps/web/vercel.json"]) {
   try {
-    const config = JSON.parse(await readFile(join(root, name), "utf8"));
+    const app = name === appVercelConfigPath;
+    const config = app ? appVercelConfig({}) : JSON.parse(await readFile(join(root, name), "utf8"));
     const configuredRegions = Array.isArray(config.regions) ? [...config.regions].sort() : [];
     if (
       configuredRegions.length !== reviewedVercelRegions.length ||
@@ -232,7 +235,7 @@ for (const name of ["apps/app/vercel.json", "apps/web/vercel.json"]) {
       );
     }
     if (
-      name === "apps/app/vercel.json" &&
+      app &&
       !config.crons?.some(
         (cron) => cron?.path === "/api/cron/deliver-reminders" && cron?.schedule === "* * * * *"
       )
@@ -242,7 +245,7 @@ for (const name of ["apps/app/vercel.json", "apps/web/vercel.json"]) {
       );
     }
     if (
-      name === "apps/app/vercel.json" &&
+      app &&
       !config.crons?.some(
         (cron) =>
           cron?.path === "/api/cron/purge-external-draft-commands" &&
@@ -254,7 +257,7 @@ for (const name of ["apps/app/vercel.json", "apps/web/vercel.json"]) {
       );
     }
     if (
-      name === "apps/app/vercel.json" &&
+      app &&
       !config.crons?.some(
         (cron) =>
           cron?.path === "/api/cron/purge-gmail-oauth-transactions" &&
@@ -266,7 +269,7 @@ for (const name of ["apps/app/vercel.json", "apps/web/vercel.json"]) {
       );
     }
     if (
-      name === "apps/app/vercel.json" &&
+      app &&
       !config.crons?.some(
         (cron) =>
           cron?.path === "/api/cron/purge-slack-oauth-transactions" &&
@@ -278,7 +281,7 @@ for (const name of ["apps/app/vercel.json", "apps/web/vercel.json"]) {
       );
     }
     if (
-      name === "apps/app/vercel.json" &&
+      app &&
       !config.crons?.some(
         (cron) => cron?.path === "/api/cron/purge-sync-history" && cron?.schedule === "25 * * * *"
       )
@@ -289,7 +292,7 @@ for (const name of ["apps/app/vercel.json", "apps/web/vercel.json"]) {
     }
   } catch {
     violations.push(
-      `${name}: must contain valid JSON with git.deploymentEnabled.main set to true for staged Vercel Production builds.`
+      `${name}: must provide valid Vercel configuration with git.deploymentEnabled.main set to true for staged Vercel Production builds.`
     );
   }
 }
