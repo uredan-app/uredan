@@ -269,6 +269,27 @@ browser received.
    and reporting degraded work. Use that job's runbook; Linear retention may
    report local failures or an overdue backlog without contacting a provider.
 
+### Runbook: Calendar and reminder wakeup effectiveness
+
+Compare `route_request` records for `deliver-reminders` and
+`sync-calendar-integrations` over the same traffic and schedule windows. Count
+`database=skipped` for pre-Postgres exits and `database=attempted` for
+invocations that enter the database path. The latter counts invocations, with
+each invocation potentially issuing multiple queries. An attempted invocation
+with `idleBatch=true` claims or processes no work. Manual key-retirement
+requests use the direct path.
+
+Track `reminderClaimLatenessSeconds` for the oldest first attempt in each
+batch and `reminderHandoffLatenessSeconds` for the oldest scheduled reminder a
+push service accepted during that run, including retries. Browser and OS display
+occur separately. Track Calendar's `calendarP95FreshnessSeconds` on database
+sweeps and use the existing aggregate Calendar health event for backlog,
+retention, and watch alerts. A skipped minute has no new freshness measurement.
+A clustered increase in `due_work_wakeup_failed` or aggregate lateness calls
+for checking Blob availability and the bounded repair path. Compare Neon
+active time and compute units over matched periods. Other jobs and user traffic
+can still keep the database active.
+
 ## Post-deployment smoke checks
 
 These checks create no production customer data. They read health surfaces and

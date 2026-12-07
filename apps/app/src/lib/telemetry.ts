@@ -46,6 +46,10 @@ export type TelemetryOutcome = (typeof TELEMETRY_OUTCOMES)[number];
  */
 export const TELEMETRY_DETAIL_KEYS = [
   "attempted",
+  "calendarP95FreshnessSeconds",
+  "idleBatch",
+  "reminderClaimLatenessSeconds",
+  "reminderHandoffLatenessSeconds",
   "auth",
   "database",
   "errorType",
@@ -137,6 +141,9 @@ const FORBIDDEN_VALUE_PATTERNS: readonly RegExp[] = [
 ];
 
 const MAINTENANCE_COUNTER_MAXIMUM: Readonly<Record<string, number>> = {
+  calendarP95FreshnessSeconds: 2147483647,
+  reminderClaimLatenessSeconds: 2147483647,
+  reminderHandoffLatenessSeconds: 2147483647,
   expiredOAuthTransactions: 400,
   expiredObservations: 400,
   expiredUnlinkedMetadata: 400,
@@ -280,7 +287,7 @@ export function sanitizeTelemetryDetail(
           !Number.isSafeInteger(value) ||
           value < 0 ||
           value > maximum)) ||
-      (key === "backlogLimited" && typeof value !== "boolean")
+      ((key === "backlogLimited" || key === "idleBatch") && typeof value !== "boolean")
     ) {
       redactedFieldCount += 1;
       continue;
@@ -334,4 +341,11 @@ export function recordRouteTelemetry(input: RouteTelemetryInput): RouteTelemetry
     console.warn(record.event, record);
   }
   return record;
+}
+
+export function recordDueWorkWakeupFailure(
+  job: "deliver-reminders" | "sync-calendar-integrations",
+  phase: "read" | "checkpoint" | "signal"
+): void {
+  console.warn("due_work_wakeup_failed", { event: "due_work_wakeup_failed", job, phase });
 }

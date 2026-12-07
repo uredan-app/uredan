@@ -10,7 +10,6 @@ import {
   createTaskChecklistRepository,
   createTaskLabelRepository,
   createTaskListRepository,
-  createTaskReminderRepository,
   createTaskRecurrenceRepository,
   createTaskRepository,
   createTaskStatusRepository,
@@ -62,6 +61,7 @@ import {
   serializeSyncTasksWithMetadata,
   type SyncEntitlementView
 } from "./planner-server";
+import { createTaskReminderRepository } from "./reminder-wakeup";
 
 const TRANSACTION_RETRY_LIMIT = 3;
 const TRANSACTION_CONFLICT_CODES = new Set(["40001", "40P01"]);

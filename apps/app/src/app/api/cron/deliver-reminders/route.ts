@@ -1,8 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
 
+import { nextReminderWakeup } from "@uredan/db";
+
+import { dueWorkWakeup } from "@/lib/due-work-wakeup";
 import { deliverDueReminders } from "@/lib/reminder-delivery";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
-import { withRouteTelemetry } from "@/lib/route-telemetry";
+import { annotateRouteTelemetry, withRouteTelemetry } from "@/lib/route-telemetry";
 import { getWebPushAvailability } from "@/lib/web-push-config";
 
 export const maxDuration = 60;
@@ -29,11 +32,24 @@ export const GET = withRouteTelemetry(
         { status: 503, headers: { "Cache-Control": "no-store" } }
       );
     }
+    const now = new Date();
+    const wakeup: Awaited<ReturnType<typeof dueWorkWakeup>> =
+      availability.deliveryMode === "scheduled"
+        ? await dueWorkWakeup("deliver-reminders", now.getTime())
+        : { kind: "direct" as const };
+    if (wakeup.kind === "idle") {
+      annotateRouteTelemetry({ database: "skipped", phase: "idle" });
+      return Response.json({ skipped: true });
+    }
+    annotateRouteTelemetry({ database: "attempted", phase: wakeup.kind });
     await enforceRateLimit({
       request,
       policy: rateLimitPolicies.reminderDeliveryCron
     });
     const summary = await deliverDueReminders(availability.configuration);
+    if (summary.systemErrors === 0 && summary.claimed < 10) {
+      await wakeup.checkpoint?.((repairAt) => nextReminderWakeup(repairAt));
+    }
     return Response.json(summary, {
       status: summary.systemErrors > 0 ? 502 : 200,
       headers: { "Cache-Control": "no-store" }

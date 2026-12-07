@@ -271,6 +271,7 @@ jobs:
           pnpm --filter @uredan/db exec vitest run
           tests/task-foundation.integration.test.ts
           tests/advanced-task-foundation.integration.test.ts
+          tests/due-work.integration.test.ts
           tests/calendar-integrations.integration.test.ts
           tests/work-sources.integration.test.ts
           tests/integration-connections.integration.test.ts

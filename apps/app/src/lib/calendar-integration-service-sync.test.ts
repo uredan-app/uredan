@@ -17,6 +17,7 @@ import {
   type CalendarLifecycleRepository
 } from "./calendar-integration-service";
 import { fullWindow } from "./calendar-integration-service/shared";
+import { signalDueWork } from "./due-work-wakeup";
 import { GoogleCalendarProviderError, type GoogleEventsPage } from "./google-calendar-provider";
 import {
   calendar,
@@ -38,6 +39,8 @@ import {
   watch,
   watchTokenHash
 } from "./calendar-integration-service.test-support";
+
+vi.mock("./due-work-wakeup", () => ({ signalDueWork: vi.fn() }));
 
 describe("calendar synchronization and watch orchestration", () => {
   beforeEach(() => vi.clearAllMocks());
@@ -933,7 +936,8 @@ describe("calendar synchronization and watch orchestration", () => {
     });
   });
 
-  it("acknowledges a verified push when protected persisted state declines rescheduling", async () => {
+  it("advances the wakeup only when a verified push updates the persisted schedule", async () => {
+    vi.mocked(signalDueWork).mockClear();
     const channelToken = "notification-token";
     const row = watch({ channelTokenHash: watchTokenHash(channelToken) });
     const repo = repository({
@@ -962,6 +966,16 @@ describe("calendar synchronization and watch orchestration", () => {
       row.externalCalendarHash,
       now
     );
+    expect(signalDueWork).not.toHaveBeenCalled();
+
+    vi.mocked(repo.markCalendarDue).mockResolvedValueOnce(true);
+    await expect(service.notification(headers)).resolves.toBe("accepted");
+    expect(signalDueWork).toHaveBeenCalledExactlyOnceWith("sync-calendar-integrations", now);
+
+    vi.mocked(signalDueWork).mockClear();
+    headers.set("x-goog-channel-token", "incorrect-channel-token");
+    await expect(service.notification(headers)).rejects.toMatchObject({ code: "invalid_request" });
+    expect(signalDueWork).not.toHaveBeenCalled();
   });
 
   it.each([

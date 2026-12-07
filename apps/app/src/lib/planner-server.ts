@@ -9,7 +9,6 @@ import {
   createTaskAttachmentRepository,
   createTaskChecklistRepository,
   createTaskLabelRepository,
-  createTaskReminderRepository,
   createTaskRecurrenceRepository,
   createTaskRepository,
   createTaskStatusRepository,
@@ -39,6 +38,7 @@ import type { PlannerSyncResponse, SyncTask } from "./planner-sync-protocol";
 import { getViewerSession, isMockAuthMode } from "./runtime";
 import { dateInTimeZone } from "./zoned-date";
 import { readPreferenceCookieHeader } from "./preference-cookies";
+import { createTaskReminderRepository } from "./reminder-wakeup";
 
 const MAX_OFFLINE_ACCESS_MS = 30 * 24 * 60 * 60 * 1000;
 
