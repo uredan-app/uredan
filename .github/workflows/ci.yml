@@ -15,7 +15,6 @@ concurrency:
 
 permissions:
   contents: read
-  statuses: read
 
 env:
   CI: "true"
@@ -271,6 +270,7 @@ jobs:
           pnpm --filter @uredan/db exec vitest run
           tests/task-foundation.integration.test.ts
           tests/advanced-task-foundation.integration.test.ts
+          tests/due-work.integration.test.ts
           tests/calendar-integrations.integration.test.ts
           tests/work-sources.integration.test.ts
           tests/integration-connections.integration.test.ts
@@ -312,9 +312,8 @@ jobs:
       needs.classify.outputs.storybook == 'true' ||
       needs.classify.outputs.web == 'true'
     runs-on: ubuntu-latest
-    # Uncached Storybook (~3 min), browser smoke (~4 min) and the Linear host
-    # journeys (~10 min) together sit at the old 20-minute edge.
-    timeout-minutes: 25
+    # Allow for uncached browser coverage and both affected product builds.
+    timeout-minutes: 35
     env:
       TURBO_SCM_BASE: ${{ needs.classify.outputs.base_sha }}
       TURBO_SCM_HEAD: ${{ needs.classify.outputs.merge_sha }}
@@ -363,35 +362,8 @@ jobs:
         if: needs.classify.outputs.browser == 'true'
         run: pnpm --filter @uredan/app test:e2e:linear-drag --project=chromium-desktop --project=chromium-touch
 
-      - name: Check Vercel preview builds
-        id: vercel
-        if: >-
-          github.event_name == 'pull_request' &&
-          (needs.classify.outputs.app == 'true' || needs.classify.outputs.web == 'true')
-        env:
-          APP_REQUIRED: ${{ needs.classify.outputs.app }}
-          GITHUB_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          WEB_REQUIRED: ${{ needs.classify.outputs.web }}
-        run: |
-          contexts=()
-          if [[ "$APP_REQUIRED" == "true" ]]; then
-            contexts+=(--context "Vercel – uredan-app")
-          fi
-          if [[ "$WEB_REQUIRED" == "true" ]]; then
-            contexts+=(--context "Vercel – uredan-web")
-          fi
-          node scripts/vercel-preview-status.mjs \
-            --repository "$GITHUB_REPOSITORY" \
-            --sha "$HEAD_SHA" \
-            "${contexts[@]}" \
-            --github-output "$GITHUB_OUTPUT"
-
-      - name: Build production applications when previews are unavailable
-        if: >-
-          success() &&
-          (needs.classify.outputs.app == 'true' || needs.classify.outputs.web == 'true') &&
-          steps.vercel.outputs.available != 'true'
+      - name: Build affected products in CI
+        if: needs.classify.outputs.app == 'true' || needs.classify.outputs.web == 'true'
         env:
           APP_REQUIRED: ${{ needs.classify.outputs.app }}
           WEB_REQUIRED: ${{ needs.classify.outputs.web }}
@@ -426,8 +398,8 @@ jobs:
       always() &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     runs-on: ${{ needs.classify.result == 'skipped' && 'ubuntu-latest' || 'ubuntu-slim' }}
-    # Metadata-only edits may wait for the existing 20-minute validation lanes.
-    timeout-minutes: 25
+    # Metadata-only edits can wait for the product lane to finish.
+    timeout-minutes: 40
     permissions:
       actions: read
       contents: read

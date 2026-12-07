@@ -1,8 +1,10 @@
-import { handleMcpPost, handleMcpUnsupportedMethod } from "@/lib/mcp-server";
+import { handleMcpUnsupportedMethod } from "@/lib/mcp-http";
 
 export const maxDuration = 30;
 
-export function POST(request: Request): Promise<Response> {
+export async function POST(request: Request): Promise<Response> {
+  // GET, DELETE, and OPTIONS should not load the application runtime.
+  const { handleMcpPost } = await import("@/lib/mcp-server");
   return handleMcpPost(request);
 }
 

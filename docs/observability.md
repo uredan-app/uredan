@@ -145,6 +145,8 @@ is the reviewed source. Uredan runs no monitoring service inside this
 repository, so an operator configures a Vercel log drain or an equivalent
 monitor from that file. Its tests prove that every alert watches a signal the
 application actually emits and names both an owner and a runbook section here.
+For the active job list and applicable alerts, use the
+[schedule inventory procedure](./deployment.md#work-source-schedule-registration).
 
 | Alert                                       | Severity | Owner               | Runbook                                                         |
 | ------------------------------------------- | -------- | ------------------- | --------------------------------------------------------------- |
@@ -248,10 +250,12 @@ browser received.
 
 ### Runbook: missed scheduled run
 
-1. Compare the last `route_request` record for each `job` against its schedule
-   in [`apps/app/vercel.json`](../apps/app/vercel.json).
-2. Vercel invokes Cron Jobs only for Production deployments. Absent records in
-   Preview are expected and must not page.
+1. Compare the last `route_request` record for each job in the
+   [active Production schedule inventory](./deployment.md#work-source-schedule-registration)
+   against its cadence. For Linear reconciliation and Azure work sync, count
+   only configured runs. Their absence is expected while their schedules are off.
+2. Expect records from the promoted Production deployment. Preview
+   deployments and staged Production builds do not run the jobs.
 3. A `401` on a cron route means `CRON_SECRET` drifted between Vercel and the
    deployment. Rotate it in Vercel Production and redeploy.
 4. `deliver-reminders` runs every minute and is the most time-sensitive job; a
@@ -264,6 +268,27 @@ browser received.
 6. If a job returns `503` while its records keep arriving, the job is running
    and reporting degraded work. Use that job's runbook; Linear retention may
    report local failures or an overdue backlog without contacting a provider.
+
+### Runbook: Calendar and reminder wakeup effectiveness
+
+Compare `route_request` records for `deliver-reminders` and
+`sync-calendar-integrations` over the same traffic and schedule windows. Count
+`database=skipped` for pre-Postgres exits and `database=attempted` for
+invocations that enter the database path. The latter counts invocations, with
+each invocation potentially issuing multiple queries. An attempted invocation
+with `idleBatch=true` claims or processes no work. Manual key-retirement
+requests use the direct path.
+
+Track `reminderClaimLatenessSeconds` for the oldest first attempt in each
+batch and `reminderHandoffLatenessSeconds` for the oldest scheduled reminder a
+push service accepted during that run, including retries. Browser and OS display
+occur separately. Track Calendar's `calendarP95FreshnessSeconds` on database
+sweeps and use the existing aggregate Calendar health event for backlog,
+retention, and watch alerts. A skipped minute has no new freshness measurement.
+A clustered increase in `due_work_wakeup_failed` or aggregate lateness calls
+for checking Blob availability and the bounded repair path. Compare Neon
+active time and compute units over matched periods. Other jobs and user traffic
+can still keep the database active.
 
 ## Post-deployment smoke checks
 
@@ -306,9 +331,8 @@ It is the continuous monitor instead.
 
 1. Filter production records for `job: sync-linear-work-sources`. Establish that
    the exact registered Linear manifest, read flags and explicit owner cohort
-   are enabled. Default unregistered ticks are intentionally inert and cannot
-   establish provider freshness. Page on three missed one-minute records for an
-   enabled cohort, any failed run or clipped backlog.
+   are enabled and the job is scheduled. Page on three missed one-minute
+   configured runs for an enabled cohort, any failed run or clipped backlog.
 2. Inspect only aggregate pendingConnections, oldestSyncSeconds and
    oldestReconciliationSeconds. Ticket on sync age at least 600 seconds or
    complete-read age at least 7,200 seconds for ten minutes. Page on sync age

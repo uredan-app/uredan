@@ -1917,3 +1917,39 @@ No feature code, live GitHub App, migration, production configuration, or
 rollout should begin until this boundary is accepted. ADR 0038 accepted the
 Issue/PR boundary. ADR 0051 accepted Discussions as a third GitHub kind that
 follows the GitHub provider gate.
+
+## Background GitHub refresh impact
+
+Reviewed December 7, 2026. ADR 0038 and ADR 0051 already establish content-free
+webhook hints and scheduled authoritative refetch for the existing GitHub
+connections and Available work panel. This change uses that same pattern.
+There is no new interaction to compare with other products.
+
+GitHub users can browse and explicitly capture available items as before. The
+existing Settings refresh stays immediate. Background issue, pull request, and
+discussion updates may wait for the next eligible scheduled run, which runs
+every five minutes and has a per-run capacity and retry backoff. Installation
+changes and authorization revocation still get an immediate attempt. If the
+attempt cannot run, the scheduled job picks up the work.
+
+A full connection scan for each accepted delivery makes provider and database
+load grow with delivery count. Applying event payloads directly would change
+the read authority and requires handling incomplete and out-of-order events.
+Persist a pending hint per connection and let the existing job coalesce
+ordinary changes into a full authoritative refetch. Keep the low-latency
+path for access changes.
+
+The step count for browsing, Add, Add to, manual refresh, and disconnect is
+unchanged. No control, layout, focus, cancellation, or reduced-motion behavior
+changes for desktop keyboard or mobile touch. Existing loading, empty, error,
+disabled, stale, read-only, and disconnect states use their current browser and
+MCP paths. A background failure follows the current retry and stale-connection
+behavior. Task edits and explicit capture still use the server authority. The
+mock journey can verify controls and capture locally. Live GitHub delivery
+timing requires an installed, authorized GitHub App.
+
+Verify signed ordinary and urgent deliveries, duplicate and concurrent hints,
+retry and abandoned claims, item freshness, installation and owner isolation,
+and linked-task version and sync behavior. Exercise existing Available work
+and MCP contract coverage. Compare SQL row writes on an identical replay, an
+unchanged provider snapshot with a newer confirmation, and a real item change.

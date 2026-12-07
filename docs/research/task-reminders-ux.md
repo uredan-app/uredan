@@ -385,3 +385,45 @@ No reminder, subscription, or task schema value changes.
   an open-tab timer.
 - Re-run capture, planned/due edits, Today/Upcoming/Overdue grouping, Account,
   service-worker update, subscription, and task-projection journeys.
+
+## Background scheduling
+
+Reviewed: 2026-12-07
+
+The existing task reminder control, Account notification opt-in, service
+worker, and notification click-through are the accepted patterns in ADR 0014
+and ADR 0025. Calendar selection, manual retry, last-confirmed stale events,
+and validated push hints follow ADR 0027 and the existing Calendar research.
+Both flows have a zero-step delta. The scheduling decision happens after a
+server-authoritative write or automatically in the background. There is no
+change to focus, pointer or touch behavior, narrow viewports, reduced motion,
+loading, empty, error, disabled, read-only, undo, or destructive states.
+
+The reminder delivery tests exercise the worker's schedule-version check,
+retries, Web Push receipts, and expiration. The Calendar service tests cover
+selection, hint validation, leases, incremental reconciliation, watch renewal,
+provider failures, and stale observations. Browser fixtures exercise the
+reminder editor and Calendar Settings while using mock auth and providers.
+Preview and the mock browser cannot prove automatic Production cron or
+physical-device delivery.
+
+Use the existing private Vercel Blob store for one wakeup record per job.
+Vercel still invokes each job every minute. A current record with a future
+deadline allows the authenticated invocation to finish before Postgres. Due
+records, missing or unreadable records, and explicit key retirement continue
+to the existing workers. Postgres owns due work, cancellation, retries, and
+leases. Normal reminders and valid Calendar hints stay at minute cadence.
+The owner accepted Postgres repair within ten minutes of the previous
+snapshot when a wake signal is lost. A storage read outage falls back to one
+ordinary sweep per cron invocation.
+
+A database-only preflight still prevents suspension. Slowing all sweeps would
+delay healthy minute-level reminders and Calendar recovery. A newly provisioned
+queue would duplicate scheduling state and still require cross-store repair.
+
+Compare database-path minutes and idle batches, first reminder claim and
+push-service handoff lateness, and Calendar p95 freshness against the direct
+sweep. Exercise overlapping workers, schedule changes, rollback, expired
+leases, stale or lost wakeup signals, Calendar notification validation,
+provider recovery, and retention. Use the existing browser, MCP, and worker
+entrypoints.

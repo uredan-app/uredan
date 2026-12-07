@@ -14,6 +14,8 @@ import { withRouteTelemetry } from "@/lib/route-telemetry";
 import { resolveWorkSourceConfig } from "@/lib/work-source-config";
 import { workSourceIdentityHashes } from "@/lib/work-source-secret-envelope";
 
+export const maxDuration = 60;
+
 const supportedActions: Readonly<Record<string, ReadonlySet<string>>> = {
   issues: new Set([
     "assigned",
@@ -108,49 +110,71 @@ async function handleRequest(request: Request): Promise<Response> {
       .update(delivery)
       .digest("hex");
     const repository = createWorkSourceRepository();
-    const recorded = await repository.recordWebhookDelivery(deliveryHash, event, action, outcome);
-    if (recorded && outcome === "accepted") {
-      const targets = parsed.installation
-        ? await repository.listRefreshTargetsByInstallationIdentity({
-            installationId: String(parsed.installation.id),
-            installationHashes: githubInstallationIdentityHashes(
-              String(parsed.installation.id),
-              config
-            ).map(({ hash }) => hash)
-          })
-        : event === "github_app_authorization" && parsed.sender
-          ? await repository.listRefreshTargetsByProviderSubjectHashes(
-              workSourceIdentityHashes(String(parsed.sender.id), config.secrets!.identityKeys)
-            )
-          : [];
-      if (targets.length > 0) {
-        after(async () => {
-          const service = createGithubWorkSourceService(repository);
-          const targetsByOwner = new Map<
-            string,
-            Array<{ ownerId: string; connectionId: string }>
-          >();
-          for (const target of targets) {
-            const ownerTargets = targetsByOwner.get(target.ownerId) ?? [];
-            ownerTargets.push(target);
-            targetsByOwner.set(target.ownerId, ownerTargets);
-          }
-          await Promise.allSettled(
-            [...targetsByOwner.values()].map(async (ownerTargets) => {
-              for (const target of ownerTargets) {
-                try {
-                  await service.refresh(target.ownerId, target.connectionId, {
-                    background: true
-                  });
-                } catch {
-                  // Refresh persists its own privacy-safe status and retry state;
-                  // one connection must not starve the owner's later targets.
-                }
+    const urgent =
+      event === "installation" ||
+      event === "installation_repositories" ||
+      event === "github_app_authorization";
+    const target =
+      outcome !== "accepted"
+        ? undefined
+        : event === "github_app_authorization"
+          ? parsed.sender && {
+              kind: "authorization" as const,
+              subjectHashes: workSourceIdentityHashes(
+                String(parsed.sender.id),
+                config.secrets!.identityKeys
+              )
+            }
+          : parsed.installation && {
+              kind: "installation" as const,
+              installationId: String(parsed.installation.id),
+              installationHashes: githubInstallationIdentityHashes(
+                String(parsed.installation.id),
+                config
+              ).map(({ hash }) => hash)
+            };
+    const intake = await repository
+      .recordWebhookDelivery({
+        deliveryHash,
+        event,
+        action,
+        outcome,
+        target,
+        urgent
+      })
+      .catch(() => null);
+    if (!intake) {
+      return noStoreGithubResponse(
+        Response.json({ error: "GitHub webhook persistence unavailable." }, { status: 503 })
+      );
+    }
+    const { recorded, urgentTargets: targets } = intake;
+    if (targets.length > 0) {
+      after(async () => {
+        const service = createGithubWorkSourceService(repository);
+        const targetsByOwner = new Map<string, Array<{ ownerId: string; connectionId: string }>>();
+        for (const target of targets) {
+          const ownerTargets = targetsByOwner.get(target.ownerId) ?? [];
+          ownerTargets.push(target);
+          targetsByOwner.set(target.ownerId, ownerTargets);
+        }
+        await Promise.allSettled(
+          [...targetsByOwner.values()].map(async (ownerTargets) => {
+            for (const target of ownerTargets) {
+              try {
+                if (!(await repository.claimUrgentWebhookRefreshTarget(target))) continue;
+                await service.refresh(target.ownerId, target.connectionId, {
+                  background: true,
+                  claimed: true
+                });
+              } catch {
+                // Refresh persists its own privacy-safe status and retry state;
+                // one connection must not starve the owner's later targets.
               }
-            })
-          );
-        });
-      }
+            }
+          })
+        );
+      });
     }
     return noStoreGithubResponse(
       new Response(null, { status: outcome === "accepted" && recorded ? 202 : 204 })

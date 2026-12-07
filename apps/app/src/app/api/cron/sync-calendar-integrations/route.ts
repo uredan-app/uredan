@@ -1,9 +1,16 @@
 import { timingSafeEqual } from "node:crypto";
 
+import { nextCalendarWakeup } from "@uredan/db";
+
+import { dueWorkWakeup, signalDueWork } from "@/lib/due-work-wakeup";
 import { resolveCalendarIntegrationRolloutState } from "@/lib/calendar-integration-config";
 import { createCalendarIntegrationService } from "@/lib/calendar-integration-service";
 import { calendarRouteError, noStoreCalendarResponse } from "@/lib/calendar-integration-route";
-import { withRouteTelemetry } from "@/lib/route-telemetry";
+import {
+  DISCOVERY_INTERVAL_MILLISECONDS,
+  WATCH_RENEWAL_MILLISECONDS
+} from "@/lib/calendar-integration-service/shared";
+import { annotateRouteTelemetry, withRouteTelemetry } from "@/lib/route-telemetry";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 
 export const maxDuration = 60;
@@ -79,12 +86,42 @@ function calendarCronAlertReasons(results: CalendarCronResults): string[] {
   return reasons;
 }
 
+type Maintenance = Awaited<
+  ReturnType<ReturnType<typeof createCalendarIntegrationService>["maintenance"]>
+>;
+
+function maintenanceNeedsAnotherPass(maintenance: Maintenance): boolean {
+  return (
+    maintenance.retention.hasMore ||
+    (maintenance.keyRotation.configured && maintenance.keyRotation.rotation.attempted > 0)
+  );
+}
+
+function maintenanceIsEmpty(maintenance: Maintenance): boolean {
+  const {
+    observations,
+    watchChannels,
+    oauthTransactions,
+    providerSubjectQuarantines,
+    staleSources,
+    orphanEvents
+  } = maintenance.retention;
+  return (
+    observations === 0 &&
+    watchChannels === 0 &&
+    oauthTransactions === 0 &&
+    providerSubjectQuarantines === 0 &&
+    staleSources === 0 &&
+    orphanEvents === 0 &&
+    !maintenanceNeedsAnotherPass(maintenance)
+  );
+}
+
 async function handleRequest(request: Request): Promise<Response> {
   try {
     if (!authorized(request)) {
       return noStoreCalendarResponse(Response.json({ error: "Unauthorized." }, { status: 401 }));
     }
-    await enforceRateLimit({ request, policy: rateLimitPolicies.calendarSyncCron });
     const retirementValues = new URL(request.url).searchParams.getAll("key-retirement");
     const retirementScope = retirementValues[0] as KeyRetirementScope | undefined;
     if (
@@ -95,9 +132,21 @@ async function handleRequest(request: Request): Promise<Response> {
         Response.json({ error: "Invalid key retirement check." }, { status: 400 })
       );
     }
+    const wakeup: Awaited<ReturnType<typeof dueWorkWakeup>> = retirementScope
+      ? { kind: "direct" as const }
+      : await dueWorkWakeup("sync-calendar-integrations");
+    if (wakeup.kind === "idle") {
+      annotateRouteTelemetry({ database: "skipped", phase: "idle" });
+      return noStoreCalendarResponse(Response.json({ skipped: true }));
+    }
+    annotateRouteTelemetry({ database: "attempted", phase: wakeup.kind });
+    await enforceRateLimit({ request, policy: rateLimitPolicies.calendarSyncCron });
     const service = createCalendarIntegrationService();
     if (retirementScope) {
       const maintenance = await service.keyRetirement();
+      if (maintenance.retention.staleSources > 0) {
+        await signalDueWork("sync-calendar-integrations", new Date());
+      }
       const keyRotation = maintenance.keyRotation;
       const ready = retirementReady(keyRotation, retirementScope);
       return noStoreCalendarResponse(
@@ -111,6 +160,7 @@ async function handleRequest(request: Request): Promise<Response> {
     const rollout = resolveCalendarIntegrationRolloutState();
     if (!rollout.available) {
       const maintenance = await maintenancePromise;
+      if (!maintenanceNeedsAnotherPass(maintenance)) await wakeup.checkpoint?.(async () => null);
       return noStoreCalendarResponse(Response.json({ sync: { skipped: true }, maintenance }));
     }
     // Atomic discovery claims, two just-in-time sync waves, and renewal run
@@ -126,6 +176,23 @@ async function handleRequest(request: Request): Promise<Response> {
     const results = { discovery, sync, watches, maintenance, operational };
     const reasons = calendarCronAlertReasons(results);
     const health = { healthy: reasons.length === 0, reasons };
+    const attempted = discovery.claimed + sync.claimed + watches.due;
+    annotateRouteTelemetry({
+      attempted,
+      idleBatch: attempted === 0 && maintenanceIsEmpty(maintenance),
+      calendarP95FreshnessSeconds: operational.p95FreshnessAgeSeconds ?? undefined
+    });
+    if (
+      health.healthy &&
+      discovery.claimed < 4 &&
+      sync.claimed < 8 &&
+      watches.due < 2 &&
+      !maintenanceNeedsAnotherPass(maintenance)
+    ) {
+      await wakeup.checkpoint?.(() =>
+        nextCalendarWakeup(DISCOVERY_INTERVAL_MILLISECONDS, WATCH_RENEWAL_MILLISECONDS)
+      );
+    }
     const log = {
       event: "calendar_integration_cron_health",
       ...health,
