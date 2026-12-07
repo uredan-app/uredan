@@ -17,7 +17,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.29.0",
     "@uredan/application": "workspace:*",
-    "jose": "6.2.19",
+    "jose": "6.3.0",
     "mcp-handler": "1.1.0",
     "zod": "catalog:"
   },
