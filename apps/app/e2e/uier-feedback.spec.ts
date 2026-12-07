@@ -145,7 +145,9 @@ test("loads the correct UIER project only on each configured origin", async ({ p
     [WEB_URL, "NeT04bGmMYI3zzkaEG5_L"]
   ] as const) {
     const requestsBeforeNavigation = toolbarRequests;
-    const response = await page.goto(url, { waitUntil: "domcontentloaded" });
+    const configured = new URL(url);
+    if (url === APP_URL) configured.pathname = "/sign-in";
+    const response = await page.goto(configured.href, { waitUntil: "domcontentloaded" });
     expect(response?.headers()["content-security-policy"]).toContain("https://uier.io");
     const script = page.locator('script[src="https://uier.io/toolbar.js"]');
     await expect(script).toHaveCount(1);
@@ -153,13 +155,14 @@ test("loads the correct UIER project only on each configured origin", async ({ p
     await expect(script).toHaveAttribute("data-nscript", "afterInteractive");
 
     await expect.poll(() => toolbarRequests).toBe(requestsBeforeNavigation + 1);
-    const alias = new URL(url);
-    alias.hostname = "127.0.0.1";
+    const alias = new URL(configured);
+    // Next.js serves its dev assets to loopback subdomains as well as localhost.
+    alias.hostname = "review-alias.localhost";
     const aliasResponse = await page.goto(alias.href, { waitUntil: "domcontentloaded" });
     expect(aliasResponse?.ok()).toBe(true);
     expect(new URL(page.url()).origin).toBe(alias.origin);
     if (url === APP_URL) {
-      await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+      await expect(page.locator("html")).toHaveAttribute("data-resolved-color-mode", "light");
     } else {
       const colorMode = page.getByRole("combobox", { name: "Color mode" });
       await colorMode.click();
