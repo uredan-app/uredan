@@ -22,7 +22,8 @@ import {
   type PlannerReplicaTaskCreationDraftRecord,
   type ReplicaBroadcastMessage,
   type ReplicaEntitlement,
-  type ReplicaMetaRecord
+  type ReplicaMetaRecord,
+  transactionTables
 } from "./storage";
 
 export function hasValidBootstrap(
@@ -80,7 +81,8 @@ export async function clearReplicaForSessionEnd(
       database.calendarEventRanges,
       database.attachmentThumbnails
     ],
-    async () => {
+    async (transaction) => {
+      const tables = transactionTables(transaction);
       const [
         meta,
         active,
@@ -90,13 +92,13 @@ export async function clearReplicaForSessionEnd(
         calendarRangeCount,
         attachmentThumbnailCount
       ] = await Promise.all([
-        database.meta.get(ownerId),
-        database.meta.get(ACTIVE_REPLICA_META_KEY),
-        database.tasks.where("ownerId").equals(ownerId).count(),
-        database.outbox.where("ownerId").equals(ownerId).count(),
-        database.conflicts.where("ownerId").equals(ownerId).count(),
-        database.calendarEventRanges.where("ownerId").equals(ownerId).count(),
-        database.attachmentThumbnails.where("ownerId").equals(ownerId).count()
+        tables.meta.get(ownerId),
+        tables.meta.get(ACTIVE_REPLICA_META_KEY),
+        tables.tasks.where("ownerId").equals(ownerId).count(),
+        tables.outbox.where("ownerId").equals(ownerId).count(),
+        tables.conflicts.where("ownerId").equals(ownerId).count(),
+        tables.calendarEventRanges.where("ownerId").equals(ownerId).count(),
+        tables.attachmentThumbnails.where("ownerId").equals(ownerId).count()
       ]);
       if (!discardPending && (pendingCount > 0 || conflictCount > 0)) {
         return { status: "blocked", pendingCount, conflictCount };
@@ -104,19 +106,19 @@ export async function clearReplicaForSessionEnd(
 
       const fenceBinding = retainFence ? (sessionBinding ?? meta?.sessionBinding) : undefined;
       await Promise.all([
-        database.tasks.where("ownerId").equals(ownerId).delete(),
-        database.outbox.where("ownerId").equals(ownerId).delete(),
-        database.conflicts.where("ownerId").equals(ownerId).delete(),
-        database.calendarEventRanges.where("ownerId").equals(ownerId).delete(),
-        database.attachmentThumbnails.where("ownerId").equals(ownerId).delete(),
+        tables.tasks.where("ownerId").equals(ownerId).delete(),
+        tables.outbox.where("ownerId").equals(ownerId).delete(),
+        tables.conflicts.where("ownerId").equals(ownerId).delete(),
+        tables.calendarEventRanges.where("ownerId").equals(ownerId).delete(),
+        tables.attachmentThumbnails.where("ownerId").equals(ownerId).delete(),
         fenceBinding
-          ? database.meta.put(sessionEndingMeta(ownerId, fenceBinding))
-          : database.meta.delete(ownerId),
+          ? tables.meta.put(sessionEndingMeta(ownerId, fenceBinding))
+          : tables.meta.delete(ownerId),
         retainFence
-          ? database.meta.put(sessionActivationMeta(crypto.randomUUID(), "cancelled"))
+          ? tables.meta.put(sessionActivationMeta(crypto.randomUUID(), "cancelled"))
           : Promise.resolve(),
         retainFence || active?.activeOwnerId === ownerId
-          ? database.meta.delete(ACTIVE_REPLICA_META_KEY)
+          ? tables.meta.delete(ACTIVE_REPLICA_META_KEY)
           : Promise.resolve()
       ]);
       return {
@@ -265,10 +267,11 @@ export async function savePlannerReplicaTaskCreationDraft(
   const database = new ReplicaDatabase(databaseName, options.indexedDB, options.IDBKeyRange);
   try {
     await database.open();
-    await database.transaction("rw", database.meta, async () => {
+    await database.transaction("rw", database.meta, async (transaction) => {
+      const tables = transactionTables(transaction);
       const [meta, active] = await Promise.all([
-        database.meta.get(ownerId),
-        database.meta.get(ACTIVE_REPLICA_META_KEY)
+        tables.meta.get(ownerId),
+        tables.meta.get(ACTIVE_REPLICA_META_KEY)
       ]);
       if (!activeDraftSession(ownerId, sessionBinding, meta, active)) {
         throw new Error("The active planner session changed before the task draft was saved.");
@@ -276,7 +279,7 @@ export async function savePlannerReplicaTaskCreationDraft(
       const taskCreationDrafts = { ...(meta.taskCreationDrafts ?? {}) };
       if (draft === null) delete taskCreationDrafts[key];
       else taskCreationDrafts[key] = draft;
-      await database.meta.put({
+      await tables.meta.put({
         ...meta,
         ...(Object.keys(taskCreationDrafts).length > 0
           ? { taskCreationDrafts }
@@ -359,10 +362,11 @@ async function activateVerifiedPlannerReplicaSession(
   let previousAttempt: ReplicaMetaRecord | undefined;
   try {
     await database.open();
-    await database.transaction("rw", database.meta, async () => {
+    await database.transaction("rw", database.meta, async (transaction) => {
+      const tables = transactionTables(transaction);
       const [attempt, active] = await Promise.all([
-        database.meta.get(SESSION_ACTIVATION_META_KEY),
-        database.meta.get(ACTIVE_REPLICA_META_KEY)
+        tables.meta.get(SESSION_ACTIVATION_META_KEY),
+        tables.meta.get(ACTIVE_REPLICA_META_KEY)
       ]);
       if (
         attempt?.activationState === "pending" &&
@@ -375,11 +379,11 @@ async function activateVerifiedPlannerReplicaSession(
         return;
       }
       previousAttempt = attempt;
-      await database.meta.put(
+      await tables.meta.put(
         sessionActivationMeta(activationAttemptId, "pending", ownerId, sessionBinding)
       );
       if (active?.activeOwnerId !== ownerId || active.activeSessionBinding !== sessionBinding) {
-        await database.meta.delete(ACTIVE_REPLICA_META_KEY);
+        await tables.meta.delete(ACTIVE_REPLICA_META_KEY);
         quarantined = true;
       }
     });
@@ -422,36 +426,37 @@ async function activateVerifiedPlannerReplicaSession(
         database.calendarEventRanges,
         database.attachmentThumbnails
       ],
-      async () => {
-        const attempt = await database.meta.get(SESSION_ACTIVATION_META_KEY);
+      async (transaction) => {
+        const tables = transactionTables(transaction);
+        const attempt = await tables.meta.get(SESSION_ACTIVATION_META_KEY);
         if (
           attempt?.activationAttemptId !== activationAttemptId ||
           !["pending", "failed"].includes(attempt.activationState ?? "")
         ) {
-          const active = await database.meta.get(ACTIVE_REPLICA_META_KEY);
+          const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
           if (active?.activeOwnerId === ownerId && active.activeSessionBinding === sessionBinding) {
             activated = true;
             return;
           }
           throw new Error("The planner session activation was superseded.");
         }
-        const meta = await database.meta.get(ownerId);
+        const meta = await tables.meta.get(ownerId);
         if (meta?.sessionEnding) {
           if (!recoverEndingSession && meta.sessionBinding === sessionBinding) {
             throw new Error("The planner session is ending.");
           }
           await Promise.all([
-            database.tasks.where("ownerId").equals(ownerId).delete(),
-            database.outbox.where("ownerId").equals(ownerId).delete(),
-            database.conflicts.where("ownerId").equals(ownerId).delete(),
-            database.calendarEventRanges.where("ownerId").equals(ownerId).delete(),
-            database.attachmentThumbnails.where("ownerId").equals(ownerId).delete(),
-            database.meta.delete(ownerId)
+            tables.tasks.where("ownerId").equals(ownerId).delete(),
+            tables.outbox.where("ownerId").equals(ownerId).delete(),
+            tables.conflicts.where("ownerId").equals(ownerId).delete(),
+            tables.calendarEventRanges.where("ownerId").equals(ownerId).delete(),
+            tables.attachmentThumbnails.where("ownerId").equals(ownerId).delete(),
+            tables.meta.delete(ownerId)
           ]);
         }
         await Promise.all([
-          database.meta.put(activeReplicaMeta(ownerId, sessionBinding)),
-          database.meta.delete(SESSION_ACTIVATION_META_KEY)
+          tables.meta.put(activeReplicaMeta(ownerId, sessionBinding)),
+          tables.meta.delete(SESSION_ACTIVATION_META_KEY)
         ]);
         activated = true;
       }
@@ -465,16 +470,17 @@ async function activateVerifiedPlannerReplicaSession(
     const retryable = isRetryablePlannerReplicaActivationError(error);
     if (ownsAttempt || !retryable) {
       await database
-        .transaction("rw", database.meta, async () => {
-          const attempt = await database.meta.get(SESSION_ACTIVATION_META_KEY);
+        .transaction("rw", database.meta, async (transaction) => {
+          const { meta } = transactionTables(transaction);
+          const attempt = await meta.get(SESSION_ACTIVATION_META_KEY);
           if (attempt?.activationAttemptId !== activationAttemptId) return;
           if (ownsAttempt && retryable && !quarantined) {
             if (attempt.activationState !== "pending") return;
-            if (previousAttempt) await database.meta.put(previousAttempt);
-            else await database.meta.delete(SESSION_ACTIVATION_META_KEY);
+            if (previousAttempt) await meta.put(previousAttempt);
+            else await meta.delete(SESSION_ACTIVATION_META_KEY);
             return;
           }
-          await database.meta.put(
+          await meta.put(
             sessionActivationMeta(activationAttemptId, "failed", ownerId, sessionBinding)
           );
         })
@@ -517,28 +523,34 @@ export async function reconcilePlannerReplicaCalendarProjectionEpoch(
   const reconcileWithFence = async (
     verifiedCurrentSession: boolean
   ): Promise<"changed" | "current" | "stale" | "empty" | "verification-required"> =>
-    await database.transaction("rw", database.calendarEventRanges, database.meta, async () => {
-      const [rangeCount, meta, active] = await Promise.all([
-        database.calendarEventRanges.where("ownerId").equals(ownerId).count(),
-        database.meta.get(ownerId),
-        database.meta.get(ACTIVE_REPLICA_META_KEY)
-      ]);
-      if (!meta && rangeCount === 0) return "empty";
-      if (!meta || meta.sessionEnding) throw new Error("The planner session is ending.");
-      const activeSessionMatches =
-        active?.activeOwnerId === ownerId &&
-        (sessionBinding === null || active.activeSessionBinding === sessionBinding);
-      const storedSessionMatches =
-        sessionBinding === null || meta.sessionBinding === sessionBinding;
-      if (!activeSessionMatches || (!verifiedCurrentSession && !storedSessionMatches)) {
-        return "verification-required";
+    await database.transaction(
+      "rw",
+      database.calendarEventRanges,
+      database.meta,
+      async (transaction) => {
+        const tables = transactionTables(transaction);
+        const [rangeCount, meta, active] = await Promise.all([
+          tables.calendarEventRanges.where("ownerId").equals(ownerId).count(),
+          tables.meta.get(ownerId),
+          tables.meta.get(ACTIVE_REPLICA_META_KEY)
+        ]);
+        if (!meta && rangeCount === 0) return "empty";
+        if (!meta || meta.sessionEnding) throw new Error("The planner session is ending.");
+        const activeSessionMatches =
+          active?.activeOwnerId === ownerId &&
+          (sessionBinding === null || active.activeSessionBinding === sessionBinding);
+        const storedSessionMatches =
+          sessionBinding === null || meta.sessionBinding === sessionBinding;
+        if (!activeSessionMatches || (!verifiedCurrentSession && !storedSessionMatches)) {
+          return "verification-required";
+        }
+        const next = reconcileCalendarProjectionEpochMeta(meta, projectionEpoch);
+        if (next.status !== "changed") return next.status;
+        await tables.calendarEventRanges.where("ownerId").equals(ownerId).delete();
+        await tables.meta.put(next.meta);
+        return next.status;
       }
-      const next = reconcileCalendarProjectionEpochMeta(meta, projectionEpoch);
-      if (next.status !== "changed") return next.status;
-      await database.calendarEventRanges.where("ownerId").equals(ownerId).delete();
-      await database.meta.put(next.meta);
-      return next.status;
-    });
+    );
 
   let result: "changed" | "current" | "stale" | "empty" | "verification-required";
   try {
@@ -589,25 +601,31 @@ export async function purgePlannerReplicaCalendarEventRanges(
   const clearWithFence = async (
     verifiedCurrentSession: boolean
   ): Promise<"cleared" | "empty" | "verification-required"> =>
-    await database.transaction("rw", database.calendarEventRanges, database.meta, async () => {
-      const [rangeCount, meta, active] = await Promise.all([
-        database.calendarEventRanges.where("ownerId").equals(ownerId).count(),
-        database.meta.get(ownerId),
-        database.meta.get(ACTIVE_REPLICA_META_KEY)
-      ]);
-      if (rangeCount === 0) return "empty";
-      if (meta?.sessionEnding) throw new Error("The planner session is ending.");
-      const activeSessionMatches =
-        active?.activeOwnerId === ownerId &&
-        (sessionBinding === null || active.activeSessionBinding === sessionBinding);
-      const storedSessionMatches =
-        sessionBinding === null || meta?.sessionBinding === sessionBinding;
-      if (!activeSessionMatches || (!verifiedCurrentSession && !storedSessionMatches)) {
-        return "verification-required";
+    await database.transaction(
+      "rw",
+      database.calendarEventRanges,
+      database.meta,
+      async (transaction) => {
+        const tables = transactionTables(transaction);
+        const [rangeCount, meta, active] = await Promise.all([
+          tables.calendarEventRanges.where("ownerId").equals(ownerId).count(),
+          tables.meta.get(ownerId),
+          tables.meta.get(ACTIVE_REPLICA_META_KEY)
+        ]);
+        if (rangeCount === 0) return "empty";
+        if (meta?.sessionEnding) throw new Error("The planner session is ending.");
+        const activeSessionMatches =
+          active?.activeOwnerId === ownerId &&
+          (sessionBinding === null || active.activeSessionBinding === sessionBinding);
+        const storedSessionMatches =
+          sessionBinding === null || meta?.sessionBinding === sessionBinding;
+        if (!activeSessionMatches || (!verifiedCurrentSession && !storedSessionMatches)) {
+          return "verification-required";
+        }
+        await tables.calendarEventRanges.where("ownerId").equals(ownerId).delete();
+        return "cleared";
       }
-      await database.calendarEventRanges.where("ownerId").equals(ownerId).delete();
-      return "cleared";
-    });
+    );
 
   let result: "cleared" | "empty" | "verification-required";
   try {

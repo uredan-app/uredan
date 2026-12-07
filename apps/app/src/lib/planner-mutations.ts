@@ -340,6 +340,58 @@ export function failPlannerMutation(
   };
 }
 
+const replicaGroupViews = new WeakMap<readonly PlannerTask[], Map<string, PlannerTask[]>>();
+
+/**
+ * One Planner group read from a replica placement group, with the Planner's own rules: checklist
+ * child tasks without a placement belong only to their parent, and a day lists scheduled tasks
+ * chronologically. The result is the same array for as long as the replica group is.
+ */
+function plannerGroupFromReplica(source: readonly PlannerTask[], group: string): PlannerTask[] {
+  const views = replicaGroupViews.get(source) ?? new Map<string, PlannerTask[]>();
+  const cached = views.get(group);
+  if (cached) return cached;
+  const projected = source.filter((task) => taskProjectionGroups(task)[0] === group);
+  const view =
+    group === BRAINDUMP_GROUP || isWeeklyBacklogGroup(group)
+      ? projected
+      : orderScheduledTasksChronologically(projected);
+  views.set(group, view);
+  replicaGroupViews.set(source, views);
+  return view;
+}
+
+/**
+ * The Planner's groups as a projection of the replica (LF-37): the replica is the only read
+ * model, so no task is merged in from memory. A group and its tasks keep their identity until
+ * the replica changes them, so views of unchanged days skip their work.
+ */
+export function plannerGroupsFromReplica(
+  replica: {
+    tasks: readonly PlannerTask[];
+    group(placement: {
+      plannedDate: string | null;
+      backlogWeekStart: string | null;
+    }): readonly PlannerTask[];
+  },
+  dates: readonly string[]
+): PlannerTaskGroups {
+  const names = new Set<string>([BRAINDUMP_GROUP, ...dates]);
+  for (const date of dates) names.add(weeklyBacklogGroup(date));
+  let previousPlacement: string | null = null;
+  for (const task of replica.tasks) {
+    const placement = `${task.plannedDate}|${task.backlogWeekStart}`;
+    if (placement === previousPlacement) continue;
+    previousPlacement = placement;
+    names.add(taskGroup(task));
+  }
+  const groups: PlannerTaskGroups = {};
+  for (const name of names) {
+    groups[name] = plannerGroupFromReplica(replica.group(placementForGroup(name)), name);
+  }
+  return groups;
+}
+
 export function mergePlannerRange(
   state: PlannerMutationState,
   tasks: PlannerTask[],

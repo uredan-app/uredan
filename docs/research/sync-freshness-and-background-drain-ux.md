@@ -8,6 +8,10 @@ Reviewed: 2026-11-08
 
 Backlog item: LF-33.
 
+Implementation note (2026-11-28): the leader tab of decision A.1 shipped with LF-30 at today's
+fixed 30-second cadence. Its visible details and verification are in the
+[local-first shell amendment](./local-first-authenticated-shell-ux.md#amendment-replica-cost-one-sync-leader-and-atomic-commands-2026-11-28).
+
 ## User outcome and frequency
 
 - **Fresher remote changes.** While Uredan is visible, a change from another
