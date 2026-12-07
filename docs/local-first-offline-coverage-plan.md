@@ -1,6 +1,7 @@
 # Offline coverage implementation plan
 
-Status: proposed. This plan depends on the owner accepting the decisions in
+Status: accepted on 2026-11-28. The owner accepted every recommended decision,
+with B3 at 240 pull-only requests per minute per owner, in
 [ADR 0055](./adr/0055-multi-entity-offline-replica-and-outbox.md),
 [ADR 0056](./adr/0056-offline-task-attachments.md),
 [ADR 0057](./adr/0057-sync-change-notification-and-background-drain.md), and

@@ -1,6 +1,6 @@
 # Offline checklist operations UX impact
 
-Status: design gate for the 2026-11-08 Proposed amendment to
+Status: design gate for the 2026-11-08 amendment, accepted 2026-11-28, to
 [ADR 0034](../adr/0034-canonical-checklist-tasks-and-expandable-cards.md)
 
 Reviewed: 2026-11-08

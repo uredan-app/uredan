@@ -118,13 +118,13 @@ migration repairs defects without dropping the new column.
 - The previous ADR 0014 statement that every label is global is superseded only
   by this bounded one-List scope; labels remain flat and owner-only.
 
-## 2026-11-08 proposed amendment: offline List label assignment
+## 2026-11-08 amendment: offline List label assignment
 
-- Status: Proposed. It is not accepted. Until the owner accepts it, the
-  paragraph above that keeps List-label creation and assignment online-only
-  stays in force.
+- Status: Accepted on 2026-11-28. It replaces the paragraph above that keeps
+  List-label creation and assignment online-only. Permanent List-label removal
+  stays online, as ADR 0055 decides for all removals.
 - Backlog item: LF-14. Framework:
-  [ADR 0055](./0055-multi-entity-offline-replica-and-outbox.md) (Proposed).
+  [ADR 0055](./0055-multi-entity-offline-replica-and-outbox.md).
 - UX brief:
   [Offline status and List label assignment](../research/offline-status-and-list-label-assignment-ux.md).
 
@@ -196,9 +196,12 @@ keep today's online path. Turning it off leaves queued assignments unsettled
 until it returns. This amendment adds no column. The data-compatibility
 barrier for rollback described above is unchanged.
 
-### Decision for acceptance
+### Accepted decision
 
-- **L1 Offline List labels.** Recommended: a separate `set-list-labels`
-  mutation that requires the task's current List to match. Alternative: widen
+The owner accepted every recommended option on 2026-11-28. Each alternative
+below is recorded as rejected.
+
+- **L1 Offline List labels.** Accepted: a separate `set-list-labels` mutation
+  that requires the task's current List to match. Rejected alternative: widen
   `set-labels` to carry both scopes, which changes its global-only contract and
   breaks older servers that receive a List label in it.
