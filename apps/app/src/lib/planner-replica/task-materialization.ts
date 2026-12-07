@@ -286,7 +286,12 @@ export const MULTI_ROW_MUTATION_EFFECTS: Partial<Record<string, MultiRowMutation
 
 /** Task rows a queued mutation writes. */
 export function mutationRowIds(mutation: SyncMutation): readonly string[] {
-  return MULTI_ROW_MUTATION_EFFECTS[mutation.kind]?.rows(mutation) ?? [mutation.taskId];
+  const effects = MULTI_ROW_MUTATION_EFFECTS[mutation.kind];
+  if (effects) return effects.rows(mutation);
+  // An entity-addressed mutation (ADR 0055), which a newer tab may queue on this database,
+  // writes no task row.
+  const taskId: unknown = (mutation as { taskId?: unknown }).taskId;
+  return typeof taskId === "string" ? [taskId] : [];
 }
 
 /** Applies a mutation to one of the rows it writes; other rows are returned unchanged. */
@@ -318,6 +323,9 @@ export function mutationFields(mutation: SyncMutation): string[] {
       return ["listId"];
     case "set-labels":
       return ["labels"];
+    default:
+      // A kind a newer build queued on this database.
+      return [];
   }
 }
 

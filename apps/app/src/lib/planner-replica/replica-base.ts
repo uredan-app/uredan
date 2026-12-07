@@ -1,7 +1,7 @@
 import { parseCalendarEventsResponse } from "../calendar-events-client";
 import type { PlannerTask } from "../planner";
 import { positionKeyFromLegacySortKey } from "../planner-position";
-import type { SyncTask } from "../planner-sync-protocol";
+import type { SyncEntityKind, SyncTask } from "../planner-sync-protocol";
 import {
   readPersistedStorage,
   readStorageEstimate,
@@ -49,16 +49,20 @@ import {
   type ReplicaCalendarEventRangeRecord,
   type PlannerReplicaConflict,
   type PlannerReplicaQueuedChange,
+  type ReplicaEntityRecord,
   type ReplicaMetaRecord,
   type ReplicaOutboxRecord,
   type ReplicaProjectionBroadcastMessage,
   type ReplicaSessionBroadcastMessage,
   type ReplicaTaskRecord,
   type ReplicaTransactionTables,
+  taskEntityKey,
   taskRowsKey,
   transactionTables
 } from "./storage";
 import { ReplicaTaskProjection } from "./projection";
+import { readEntities, resetEntityHistory } from "./entities";
+import { heldOutboxRecords } from "./entity-dependencies";
 import {
   emptySnapshot,
   isSyncTask,
@@ -123,6 +127,23 @@ let browserPersistentStorageRequest: Promise<PersistentStorageResult> | null = n
 
 function storedProjectionVersion(meta: Pick<ReplicaMetaRecord, "taskProjectionVersion">): number {
   return meta.taskProjectionVersion ?? 0;
+}
+
+/** Keys queued records and conflicts that an older build wrote without `entityKey`. */
+async function backfillEntityKeys(tables: ReplicaTransactionTables, ownerId: string) {
+  const key = (record: { entityKey?: string; taskId: string }) => {
+    record.entityKey = taskEntityKey(record.taskId);
+  };
+  await tables.outbox
+    .where("ownerId")
+    .equals(ownerId)
+    .filter((record) => !record.entityKey)
+    .modify(key);
+  await tables.conflicts
+    .where("ownerId")
+    .equals(ownerId)
+    .filter((record) => !record.entityKey)
+    .modify(key);
 }
 
 export abstract class PlannerReplicaBase {
@@ -859,97 +880,111 @@ export abstract class PlannerReplicaBase {
           : false;
       const at = this.now();
       let activatedSession = false;
-      await this.db.transaction("rw", this.db.tasks, this.db.meta, async (transaction) => {
-        const tables = transactionTables(transaction);
-        let meta = await tables.meta.get(this.options.ownerId);
-        const existingMeta = Boolean(meta);
-        const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
-        if (meta?.sessionEnding) throw new Error("The planner session is ending.");
-        if (this.options.mode === "live") {
-          if (!this.options.syncScopeToken) {
-            if (active?.activeOwnerId !== this.options.ownerId) {
+      await this.db.transaction(
+        "rw",
+        [this.db.tasks, this.db.meta, this.db.outbox, this.db.conflicts, ...this.entityTables()],
+        async (transaction) => {
+          const tables = transactionTables(transaction);
+          let meta = await tables.meta.get(this.options.ownerId);
+          const existingMeta = Boolean(meta);
+          const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
+          if (meta?.sessionEnding) throw new Error("The planner session is ending.");
+          if (this.options.mode === "live") {
+            if (!this.options.syncScopeToken) {
+              if (active?.activeOwnerId !== this.options.ownerId) {
+                throw new Error("The authenticated planner session must be activated online.");
+              }
+            } else if (
+              active?.activeOwnerId !== this.options.ownerId ||
+              active.activeSessionBinding !== this.options.syncScopeToken
+            ) {
               throw new Error("The authenticated planner session must be activated online.");
             }
-          } else if (
-            active?.activeOwnerId !== this.options.ownerId ||
-            active.activeSessionBinding !== this.options.syncScopeToken
-          ) {
-            throw new Error("The authenticated planner session must be activated online.");
           }
-        }
-        if (!meta) {
-          meta = {
-            ownerId: this.options.ownerId,
-            clientId: this.randomUUID(),
-            clientSequence: "0",
-            cursor: this.options.cursor ?? null,
-            continuation: null,
-            stagedChanges: [],
-            seeded: false,
-            fullySynced: this.options.mode === "mock",
-            lastSyncedAt: null,
-            lastError: null,
-            entitlement: normalizeEntitlement(this.options.entitlement),
-            taskProjectionVersion: TASK_PROJECTION_VERSION
-          };
-        }
-        const projectionVersion = storedProjectionVersion(meta);
-        // A newer tab owns a newer projection: leave it alone. This tab stays
-        // readable, and assertActiveSession stops its writes until it reloads.
-        // Without an open newer tab (for example after a rollback), this code's
-        // projection replaces the newer one exactly like an upgrade.
-        const supersededByOpenTab =
-          projectionVersion > TASK_PROJECTION_VERSION && newerProjectionTabOpen;
-        if (existingMeta && projectionVersion !== TASK_PROJECTION_VERSION && !supersededByOpenTab) {
-          if (this.options.mode === "live") {
-            const records = await tables.tasks
-              .where("ownerId")
-              .equals(this.options.ownerId)
-              .toArray();
-            if (records.length > 0) {
-              await tables.tasks.bulkPut(
-                records.map((record) => ({ ...record, seededFromInitial: true }))
-              );
-            }
-            meta.cursor = null;
-            meta.continuation = null;
-            meta.stagedChanges = [];
-            meta.initialSnapshotTaskIds = [];
-            meta.lastError = null;
-            meta.taskProjectionRefreshPending = true;
-          }
-          meta.taskProjectionVersion = TASK_PROJECTION_VERSION;
-        }
-        if (this.options.syncScopeToken) meta.sessionBinding = this.options.syncScopeToken;
-        meta.sessionEnding = false;
-        const bootstrap = this.bootstrapOverride ?? this.options.bootstrap;
-        if (bootstrap) {
-          meta.bootstrap = bootstrap;
-          meta.lastOpenedAt = at;
-        }
-        if (this.options.mode === "mock") meta.fullySynced = true;
-        if (!meta.seeded) {
-          const records = (this.options.initialTasks ?? []).map((input) => {
-            const task = this.normalizeSeed(input, at);
-            return {
+          if (!meta) {
+            meta = {
               ownerId: this.options.ownerId,
-              id: task.id,
-              serverTask: task,
-              task,
-              seededFromInitial: this.options.mode === "live" && !isSyncTask(input)
+              clientId: this.randomUUID(),
+              clientSequence: "0",
+              cursor: this.options.cursor ?? null,
+              continuation: null,
+              stagedChanges: [],
+              seeded: false,
+              fullySynced: this.options.mode === "mock",
+              lastSyncedAt: null,
+              lastError: null,
+              entitlement: normalizeEntitlement(this.options.entitlement),
+              taskProjectionVersion: TASK_PROJECTION_VERSION
             };
-          });
-          if (records.length) await tables.tasks.bulkPut(records);
-          meta.seeded = true;
+          }
+          const projectionVersion = storedProjectionVersion(meta);
+          // A newer tab owns a newer projection: leave it alone. This tab stays
+          // readable, and assertActiveSession stops its writes until it reloads.
+          // Without an open newer tab (for example after a rollback), this code's
+          // projection replaces the newer one exactly like an upgrade.
+          const supersededByOpenTab =
+            projectionVersion > TASK_PROJECTION_VERSION && newerProjectionTabOpen;
+          if (
+            existingMeta &&
+            projectionVersion !== TASK_PROJECTION_VERSION &&
+            !supersededByOpenTab
+          ) {
+            if (this.options.mode === "live") {
+              const records = await tables.tasks
+                .where("ownerId")
+                .equals(this.options.ownerId)
+                .toArray();
+              if (records.length > 0) {
+                await tables.tasks.bulkPut(
+                  records.map((record) => ({ ...record, seededFromInitial: true }))
+                );
+              }
+              meta.cursor = null;
+              meta.continuation = null;
+              meta.stagedChanges = [];
+              meta.initialSnapshotTaskIds = [];
+              meta.lastError = null;
+              meta.taskProjectionRefreshPending = true;
+              // The re-pull is a task snapshot at the head. Entity changes behind it would never
+              // arrive, so every entity kind needs a fresh snapshot too (ADR 0055).
+              Object.assign(meta, await resetEntityHistory(tables, this.options.ownerId));
+            }
+            meta.taskProjectionVersion = TASK_PROJECTION_VERSION;
+          }
+          // An older build can open this schema and queue records without an entity key; key them
+          // here so the `[ownerId+entityKey]` index stays complete.
+          await backfillEntityKeys(tables, this.options.ownerId);
+          if (this.options.syncScopeToken) meta.sessionBinding = this.options.syncScopeToken;
+          meta.sessionEnding = false;
+          const bootstrap = this.bootstrapOverride ?? this.options.bootstrap;
+          if (bootstrap) {
+            meta.bootstrap = bootstrap;
+            meta.lastOpenedAt = at;
+          }
+          if (this.options.mode === "mock") meta.fullySynced = true;
+          if (!meta.seeded) {
+            const records = (this.options.initialTasks ?? []).map((input) => {
+              const task = this.normalizeSeed(input, at);
+              return {
+                ownerId: this.options.ownerId,
+                id: task.id,
+                serverTask: task,
+                task,
+                seededFromInitial: this.options.mode === "live" && !isSyncTask(input)
+              };
+            });
+            if (records.length) await tables.tasks.bulkPut(records);
+            meta.seeded = true;
+          }
+          await tables.meta.put(meta);
+          if (bootstrap && (this.options.mode !== "live" || this.options.syncScopeToken)) {
+            await tables.meta.put(
+              activeReplicaMeta(this.options.ownerId, this.options.syncScopeToken)
+            );
+            activatedSession = true;
+          }
         }
-        await tables.meta.put(meta);
-        if (bootstrap && (this.options.mode !== "live" || this.options.syncScopeToken)) {
-          await tables.meta.put(
-            activeReplicaMeta(this.options.ownerId, this.options.syncScopeToken)
-          );
-          activatedSession = true;
-        }
-      });
+      );
       this.initialized = true;
       if (activatedSession) {
         this.notifySessionPeers(this.options.ownerId, this.options.syncScopeToken ?? null);
@@ -1438,16 +1473,21 @@ export abstract class PlannerReplicaBase {
         Date.parse(left.createdAt) - Date.parse(right.createdAt) ||
         left.mutationId.localeCompare(right.mutationId)
     );
-    const queuedChanges: PlannerReplicaQueuedChange[] = outbox.map((pending) => ({
-      mutationId: pending.mutationId,
-      taskId: pending.taskId,
-      taskTitle:
-        this.projection.syncTask(pending.taskId)?.title ??
-        this.serverTitles.get(pending.taskId) ??
-        (pending.mutation.kind === "create" ? pending.mutation.task.title : "Task"),
-      mutation: pending.mutation,
-      failed: pending.mutationId === meta.lastFailedMutationId
-    }));
+    const held = heldOutboxRecords(outbox, conflicts);
+    const queuedChanges: PlannerReplicaQueuedChange[] = outbox.map((pending) => {
+      const heldBy = held.get(pending.mutationId);
+      return {
+        mutationId: pending.mutationId,
+        taskId: pending.taskId,
+        taskTitle:
+          this.projection.syncTask(pending.taskId)?.title ??
+          this.serverTitles.get(pending.taskId) ??
+          (pending.mutation.kind === "create" ? pending.mutation.task.title : "Task"),
+        mutation: pending.mutation,
+        failed: pending.mutationId === meta.lastFailedMutationId,
+        ...(heldBy === undefined ? {} : { heldBy })
+      };
+    });
     const pendingTaskIds = [...new Set(outbox.map(({ taskId }) => taskId))].sort();
     const previous = this.snapshot;
     const tasks = this.projection.tasks();
@@ -1472,13 +1512,56 @@ export abstract class PlannerReplicaBase {
       storageError: this.currentStorageError(meta),
       entitlement: meta.entitlement,
       durabilityWarning: this.durabilityWarning(),
-      storageDiagnostics: this.storageDiagnostics
+      storageDiagnostics: this.storageDiagnostics,
+      syncFeatures: meta.syncFeatures ?? null,
+      entityStoresStale: meta.entityStoresStale ?? false
     };
     this.emit();
     if (outbox.length > 0 || meta.fullySynced === true || meta.lastSyncedAt !== null) {
       this.maintainStorageDurability();
     }
     return this.snapshot;
+  }
+
+  /** The entity stores (ADR 0055) a transaction that resets or applies entity state includes. */
+  protected entityTables() {
+    return [
+      this.db.lists,
+      this.db.labels,
+      this.db.savedViews,
+      this.db.plannerPreferences,
+      this.db.trashedTasks,
+      this.db.entityStages
+    ];
+  }
+
+  /**
+   * Every stored row of one entity kind (ADR 0055), read in one transaction behind the session
+   * fence. Rows exist only for kinds the server advertised and snapshotted; rows marked
+   * provisional were kept from a replaced history until the next snapshot of their kind.
+   */
+  async readEntities<Kind extends SyncEntityKind>(
+    kind: Kind
+  ): Promise<ReplicaEntityRecord<Kind>[]> {
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized || this.purged) return [];
+    return await this.db.transaction(
+      "r",
+      [
+        this.db.meta,
+        this.db.lists,
+        this.db.labels,
+        this.db.savedViews,
+        this.db.plannerPreferences,
+        this.db.trashedTasks
+      ],
+      async (transaction) => {
+        const tables = transactionTables(transaction);
+        const meta = await this.boundMeta(tables);
+        this.assertSessionFence(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+        return readEntities(tables, this.options.ownerId, kind);
+      }
+    );
   }
 
   /** Projected task by ID from memory, or undefined before the first load. */

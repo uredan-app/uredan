@@ -72,7 +72,12 @@ import {
   type TaskMutationOptions,
   type TaskVersionsOptions
 } from "../task-system-inputs";
-import { allocateOwnerTaskRevision, lockTaskSyncOwner, recordOwnerTaskChanges } from "../task-sync";
+import {
+  allocateOwnerTaskRevision,
+  lockTaskSyncOwner,
+  recordOwnerEntityWrite,
+  recordOwnerTaskChanges
+} from "../task-sync";
 import {
   createTaskInputSchema,
   moveTaskInputSchema,
@@ -1517,6 +1522,13 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
         { taskId, changeKind: "delete", changedAt: updated.updatedAt }
       ]);
+      // The task leaves the active replica and enters the Trash view in one revision.
+      await recordOwnerEntityWrite(
+        taskDatabase,
+        ownerId,
+        [{ entityKind: "trashed-task", entityId: taskId, changeKind: "upsert" }],
+        { revision, changedAt: updated.updatedAt }
+      );
       await bumpLinkedCalendarProjectionEpoch(taskDatabase, ownerId, current, now);
 
       const trashed = await getTrashedTaskView(taskDatabase, ownerId, taskId);
@@ -4283,6 +4295,12 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
         await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
           { taskId, changeKind: "upsert", changedAt: updated.updatedAt }
         ]);
+        await recordOwnerEntityWrite(
+          taskDatabase,
+          ownerId,
+          [{ entityKind: "trashed-task", entityId: taskId, changeKind: "delete" }],
+          { revision, changedAt: updated.updatedAt }
+        );
         await bumpLinkedCalendarProjectionEpoch(taskDatabase, ownerId, current, now);
         return getRequiredActiveView(taskDatabase, ownerId, taskId);
       });
@@ -4380,6 +4398,13 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
         await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
           { taskId, changeKind: "delete" }
         ]);
+        // Deleting the task row also removed its Trash row.
+        await recordOwnerEntityWrite(
+          taskDatabase,
+          ownerId,
+          [{ entityKind: "trashed-task", entityId: taskId, changeKind: "delete" }],
+          { revision }
+        );
         await bumpLinkedCalendarProjectionEpoch(taskDatabase, ownerId, current, new Date());
       });
     },

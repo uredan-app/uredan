@@ -212,7 +212,7 @@ describe("planner sync route", () => {
     expect(response.headers.get("x-uredan-sync-cursor-anchor")).toBe(
       "fedcba9876543210fedcba9876543210"
     );
-    expect(response.headers.get("x-uredan-sync-server")).toBe("2");
+    expect(response.headers.get("x-uredan-sync-server")).toBe("3");
     // Anchors travel in headers so revision-1 strict response parsers never see them.
     expect(await response.json()).not.toHaveProperty("cursorAnchor");
     expect(routeMocks.syncPlanner).toHaveBeenNthCalledWith(
@@ -410,7 +410,7 @@ describe("planner sync route", () => {
 
     expect(response.status).toBe(409);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(response.headers.get("x-uredan-sync-server")).toBe("2");
+    expect(response.headers.get("x-uredan-sync-server")).toBe("3");
     expect(await response.json()).toEqual({
       error: "The synchronization cursor is not valid for this planner.",
       code: "cursor-reset"

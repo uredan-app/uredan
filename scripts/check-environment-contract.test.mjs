@@ -397,6 +397,19 @@ describe("URL and mode formats", () => {
     ]);
   });
 
+  it("accepts only known, distinct offline entity kinds", () => {
+    const inventory = compliantApp();
+    inventory.production.UREDAN_SYNC_ENTITY_KINDS = "";
+    inventory.preview.UREDAN_SYNC_ENTITY_KINDS = "list,label";
+    expect(evaluateApp(inventory).violations).toEqual([]);
+
+    inventory.production.UREDAN_SYNC_ENTITY_KINDS = "list,lists";
+    inventory.preview.UREDAN_SYNC_ENTITY_KINDS = "label,label";
+    const message = (target) =>
+      `UREDAN_SYNC_ENTITY_KINDS must be empty or a comma-separated list of distinct entity kinds (list, label, saved-view, planner-preferences, trashed-task) without spaces in ${target}.`;
+    expect(evaluateApp(inventory).violations).toEqual([message("production"), message("preview")]);
+  });
+
   it("rejects a deployed mock provider mode", () => {
     const inventory = compliantApp();
     inventory.preview.UREDAN_GITHUB_MODE = "mock";

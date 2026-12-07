@@ -10,10 +10,21 @@ import {
   syncPlanner
 } from "@/lib/planner-sync-server";
 import {
+  enabledSyncEntityKinds,
+  servedSyncEntityKinds
+} from "@/lib/planner-sync-server/entity-reads";
+import {
+  formatSyncFeaturesHeader,
+  parseSyncEntityKindsHeader,
+  parseSyncEntitySnapshotHeader,
   PLANNER_SYNC_CLIENT_REVISION,
   PLANNER_SYNC_CLIENT_REVISION_HEADER,
   PLANNER_SYNC_CURSOR_ANCHOR_HEADER,
+  PLANNER_SYNC_ENTITIES_HEADER,
+  PLANNER_SYNC_ENTITY_CLIENT_REVISION,
+  PLANNER_SYNC_ENTITY_SNAPSHOT_HEADER,
   PLANNER_SYNC_ERROR_CODES,
+  PLANNER_SYNC_FEATURES_HEADER,
   PLANNER_SYNC_MAX_REQUEST_BYTES,
   PLANNER_SYNC_MINIMUM_CLIENT_REVISION,
   PLANNER_SYNC_SERVER_REVISION_HEADER,
@@ -23,6 +34,7 @@ import {
   SYNC_MUTATION_KINDS,
   syncMutationSchema,
   type PlannerSyncRequestEnvelope,
+  type PlannerSyncEntityResponse,
   type PlannerSyncResponse
 } from "@/lib/planner-sync-protocol";
 import { validPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
@@ -67,7 +79,10 @@ function requestMetadata(input: PlannerSyncRequestEnvelope | null, clientRevisio
     : { clientRevision, mutationCount: null, mutationKinds: {} };
 }
 
-function responseMetadata(response: PlannerSyncResponse, input: PlannerSyncRequestEnvelope) {
+function responseMetadata(
+  response: PlannerSyncResponse | PlannerSyncEntityResponse,
+  input: PlannerSyncRequestEnvelope
+) {
   return {
     // Mutations a newer client sent that this server left for a later server.
     deferredMutationCount: Math.max(0, input.mutations.length - response.results.length),
@@ -199,7 +214,31 @@ function errorResponse(message: string, status: number, code?: string): Response
   );
 }
 
+/**
+ * Every response to a revision-3 client, errors included, advertises the
+ * kinds this server accepts now (ADR 0055, "Feature advertisement"). A
+ * revision-3 client reads a response without it as a rollback, so only a
+ * server that serves no entity kinds leaves it out. Earlier clients never
+ * receive it.
+ */
 export async function POST(request: Request): Promise<Response> {
+  const response = await handlePlannerSync(request);
+  const clientRevision = parsePlannerSyncProtocolRevision(
+    request.headers.get(PLANNER_SYNC_CLIENT_REVISION_HEADER)
+  );
+  if (clientRevision >= PLANNER_SYNC_ENTITY_CLIENT_REVISION) {
+    response.headers.set(
+      PLANNER_SYNC_FEATURES_HEADER,
+      formatSyncFeaturesHeader({
+        entityKinds: enabledSyncEntityKinds(),
+        mutationKinds: SYNC_MUTATION_KINDS
+      })
+    );
+  }
+  return response;
+}
+
+async function handlePlannerSync(request: Request): Promise<Response> {
   const startedAt = Date.now();
   const correlationId = requestId(request);
   let phase: SyncRoutePhase = "origin";
@@ -259,6 +298,13 @@ export async function POST(request: Request): Promise<Response> {
 
     phase = "context";
     const context = await getReadablePlannerContextForSession(request.headers, session);
+    // Revision 3 negotiates entity kinds in headers (ADR 0055, Release B).
+    const enabledEntityKinds = enabledSyncEntityKinds();
+    const entityKinds = servedSyncEntityKinds(
+      clientRevision,
+      parseSyncEntityKindsHeader(request.headers.get(PLANNER_SYNC_ENTITIES_HEADER)),
+      enabledEntityKinds
+    );
     phase = "sync";
     const { response, cursorAnchor } = await syncPlanner(
       {
@@ -270,7 +316,17 @@ export async function POST(request: Request): Promise<Response> {
           request.headers.get(PLANNER_SYNC_CURSOR_ANCHOR_HEADER)
         ),
         clientRevision,
-        admitCostlyPull
+        admitCostlyPull,
+        // Earlier clients get no entity context, so their sync is unchanged.
+        ...(clientRevision >= PLANNER_SYNC_ENTITY_CLIENT_REVISION
+          ? {
+              enabledEntityKinds,
+              entityKinds,
+              entitySnapshots: parseSyncEntitySnapshotHeader(
+                request.headers.get(PLANNER_SYNC_ENTITY_SNAPSHOT_HEADER)
+              ).filter(({ entityKind }) => entityKinds.includes(entityKind))
+            }
+          : {})
       },
       input
     );

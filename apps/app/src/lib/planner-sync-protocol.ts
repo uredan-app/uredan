@@ -10,6 +10,11 @@ import {
   SYNC_ENTITY_KIND_PATTERN,
   type SchemaMode
 } from "./planner-sync-protocol/primitives";
+import {
+  SYNC_ENTITY_KINDS,
+  syncEntityChangeSchemaFor,
+  syncEntitySnapshotPageSchemaFor
+} from "./planner-sync-protocol/entity-sync";
 import { syncMutationSchema } from "./planner-sync-protocol/registry";
 import { type syncTaskSchema, syncTaskSchemaFor } from "./planner-sync-protocol/task";
 
@@ -24,6 +29,33 @@ export {
 } from "./planner-sync-protocol/primitives";
 export { SYNC_MUTATION_KINDS, syncMutationSchema } from "./planner-sync-protocol/registry";
 export { syncTaskPlacementSchema, syncTaskSchema } from "./planner-sync-protocol/task";
+export {
+  entityMutationBase,
+  isSyncEntityKind,
+  SYNC_ENTITY_KINDS,
+  SYNC_SINGLETON_ENTITY_ID,
+  syncEntityChangeSchema,
+  syncEntityMutationReceiptIdentitySchema,
+  syncEntitySnapshotPageSchema,
+  type SyncEntityChange,
+  type SyncEntityKind,
+  type SyncEntityPayloads,
+  type SyncEntitySnapshotPage
+} from "./planner-sync-protocol/entity-sync";
+export {
+  formatSyncEntitySnapshotItem,
+  formatSyncFeaturesHeader,
+  parseSyncEntityKindsHeader,
+  parseSyncEntitySnapshotHeader,
+  parseSyncFeaturesHeader,
+  PLANNER_SYNC_ENTITIES_HEADER,
+  PLANNER_SYNC_ENTITY_SNAPSHOT_HEADER,
+  PLANNER_SYNC_FEATURES_HEADER,
+  PLANNER_SYNC_FEATURES_VERSION,
+  type SyncEntitySnapshotPosition,
+  type SyncEntitySnapshotRequest,
+  type SyncFeatures
+} from "./planner-sync-protocol/entity-headers";
 
 export const PLANNER_SYNC_BATCH_LIMIT = 25;
 export const PLANNER_SYNC_CHANGE_LIMIT = 100;
@@ -33,9 +65,11 @@ export const PLANNER_SYNC_MAX_REQUEST_BYTES = 384 * 1024;
  * Additive protocol revision inside schema version 1. Revision 1 is every
  * browser that predates this header: it parses responses strictly and treats
  * any non-2xx answer as fatal. Revision 2 parses responses tolerantly, settles
- * per-mutation validation results, and understands typed recovery codes.
+ * per-mutation validation results, and understands typed recovery codes. Revision 3
+ * (ADR 0055, Release C) negotiates entity kinds in headers, applies entity changes and
+ * snapshots, and follows the feature advertisement.
  */
-export const PLANNER_SYNC_CLIENT_REVISION = 2;
+export const PLANNER_SYNC_CLIENT_REVISION = 3;
 /**
  * The first client revision that can receive entity changes and continuations
  * that page inside a revision group's entity rows (ADR 0055). A server sends
@@ -43,6 +77,13 @@ export const PLANNER_SYNC_CLIENT_REVISION = 2;
  * schema is strict in every earlier browser.
  */
 export const PLANNER_SYNC_ENTITY_CLIENT_REVISION = 3;
+/**
+ * The newest client revision this server understands; only a client above it is
+ * treated as newer. The server announces `PLANNER_SYNC_CLIENT_REVISION`, the
+ * revision this build's browser sends, in `x-uredan-sync-server`, so the two stay
+ * separate constants: a server may accept a revision before its browser sends it.
+ */
+export const PLANNER_SYNC_SERVER_ACCEPTED_REVISION = 3;
 /** The oldest client revision this server still serves. Raise only with a reload path. */
 export const PLANNER_SYNC_MINIMUM_CLIENT_REVISION = 1;
 export const PLANNER_SYNC_CLIENT_REVISION_HEADER = "x-uredan-sync-client";
@@ -237,6 +278,36 @@ const tolerantPlannerSyncResponseSchema = plannerSyncResponseSchemaFor(
   z.string().max(64)
 );
 
+/**
+ * The response a revision-3 client receives (ADR 0055, Release B): entity
+ * changes for the kinds it listed share `changes` with task changes, and an
+ * `entitySnapshots` field carries the snapshot pages it asked for. Earlier
+ * clients keep `plannerSyncResponseSchema`; the server never sends them either.
+ */
+function plannerSyncEntityResponseSchemaFor<State extends z.ZodType<string>>(
+  mode: SchemaMode,
+  entitlementState: State
+) {
+  return plannerSyncResponseSchemaFor(mode, entitlementState).extend({
+    changes: z
+      .array(z.union([syncChangeSchemaFor(mode), syncEntityChangeSchemaFor(mode)]))
+      .max(PLANNER_SYNC_CHANGE_LIMIT),
+    entitySnapshots: z
+      .array(syncEntitySnapshotPageSchemaFor(mode))
+      .max(SYNC_ENTITY_KINDS.length)
+      .optional()
+  });
+}
+
+export const plannerSyncEntityResponseSchema = plannerSyncEntityResponseSchemaFor(
+  "strict",
+  entitlementStateSchema
+);
+const tolerantPlannerSyncEntityResponseSchema = plannerSyncEntityResponseSchemaFor(
+  "tolerant",
+  z.string().max(64)
+);
+
 export type PlannerSyncResponseParseResult =
   | {
       status: "compatible";
@@ -256,12 +327,36 @@ export type PlannerSyncResponseParseResult =
  * cannot apply is reported as incompatible instead of throwing.
  */
 export function parsePlannerSyncResponse(value: unknown): PlannerSyncResponseParseResult {
+  return parseTolerantly<PlannerSyncResponse>(tolerantPlannerSyncResponseSchema, value);
+}
+
+export type PlannerSyncEntityResponseParseResult =
+  | { status: "compatible"; response: PlannerSyncEntityResponse; degraded: string[] }
+  | { status: "incompatible"; issueCount: number };
+
+/** `parsePlannerSyncResponse` for a revision-3 client, which also applies entity changes. */
+export function parsePlannerSyncEntityResponse(
+  value: unknown
+): PlannerSyncEntityResponseParseResult {
+  return parseTolerantly<PlannerSyncEntityResponse>(tolerantPlannerSyncEntityResponseSchema, value);
+}
+
+/**
+ * The tolerant parse both response revisions share. Each schema's output has
+ * the `Response` shape once an unknown entitlement state is relabelled.
+ */
+function parseTolerantly<Response>(
+  schema: z.ZodType,
+  value: unknown
+):
+  | { status: "compatible"; response: Response; degraded: string[] }
+  | { status: "incompatible"; issueCount: number } {
   const degraded: string[] = [];
   setDegradationSink(degraded);
   try {
-    let parsed: ReturnType<typeof tolerantPlannerSyncResponseSchema.safeParse>;
+    let parsed: ReturnType<typeof schema.safeParse>;
     try {
-      parsed = tolerantPlannerSyncResponseSchema.safeParse(value);
+      parsed = schema.safeParse(value);
     } catch {
       // A refinement that throws is still an unreadable response, never a crash.
       return { status: "incompatible", issueCount: 1 };
@@ -269,17 +364,21 @@ export function parsePlannerSyncResponse(value: unknown): PlannerSyncResponsePar
     if (!parsed.success) {
       return { status: "incompatible", issueCount: parsed.error.issues.length };
     }
-    const entitlement = parsed.data.entitlement;
+    const data = parsed.data as { entitlement: { state: string; canWrite: boolean } };
+    const entitlement = data.entitlement;
     const state = entitlementStateSchema.safeParse(entitlement.state);
     if (!state.success) degraded.push("entitlement.state");
-    const response: PlannerSyncResponse = {
-      ...parsed.data,
-      entitlement: {
-        ...entitlement,
-        state: state.success ? state.data : entitlement.canWrite ? "active" : "read_only"
-      }
+    return {
+      status: "compatible",
+      response: {
+        ...data,
+        entitlement: {
+          ...entitlement,
+          state: state.success ? state.data : entitlement.canWrite ? "active" : "read_only"
+        }
+      } as Response,
+      degraded: [...new Set(degraded)].sort()
     };
-    return { status: "compatible", response, degraded: [...new Set(degraded)].sort() };
   } finally {
     setDegradationSink(null);
   }
@@ -292,5 +391,6 @@ export type PlannerSyncRequestEnvelope = z.infer<typeof plannerSyncRequestEnvelo
 export type SyncChange = z.infer<typeof syncChangeSchema>;
 export type SyncMutationResult = z.infer<typeof syncMutationResultSchema>;
 export type PlannerSyncResponse = z.infer<typeof plannerSyncResponseSchema>;
+export type PlannerSyncEntityResponse = z.infer<typeof plannerSyncEntityResponseSchema>;
 export type SyncContinuation = z.infer<typeof syncContinuationSchema>;
 export type SyncRevision = z.infer<typeof revisionSchema>;

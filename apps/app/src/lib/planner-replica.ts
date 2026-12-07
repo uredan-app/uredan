@@ -76,5 +76,6 @@ export type {
   PlannerReplicaTaskMetadataCatalog,
   PlannerReplicaTaskMetadataCatalogUpdate,
   PlannerReplicaTaskMetadataLabel,
-  PlannerReplicaTaskMetadataList
+  PlannerReplicaTaskMetadataList,
+  ReplicaEntityRecord
 } from "./planner-replica/storage";

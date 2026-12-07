@@ -3,7 +3,12 @@ import type { PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 import { positionKeyFromLegacySortKey } from "../position";
 import { tasks, type Task } from "../schema";
-import { allocateOwnerTaskRevision, lockTaskSyncOwner, recordOwnerTaskChanges } from "../task-sync";
+import {
+  allocateOwnerTaskRevision,
+  lockTaskSyncOwner,
+  recordOwnerEntityWrite,
+  recordOwnerTaskChanges
+} from "../task-sync";
 import {
   activeTaskCondition,
   expectedTaskVersionCondition,
@@ -83,12 +88,20 @@ export async function requireOwnedTask<TQueryResult extends PgQueryResultHKT>(
   return { ...task, version: taskVersion(task) };
 }
 
+/**
+ * Records a metadata change of one task: a new task version at an owner
+ * revision. `revision` lets a write that also changes other tasks or entities
+ * keep everything in one revision group (ADR 0055 D2); each task may be
+ * bumped at most once per revision. A task in Trash records its task change
+ * as a delete and, in the same revision, a `trashed-task` upsert, so the
+ * replicated Trash view shows the new metadata.
+ */
 export async function bumpOwnedTaskVersion<TQueryResult extends PgQueryResultHKT>(
   database: TaskRepositoryDatabase<TQueryResult>,
   ownerId: string,
   taskId: string,
   expectedVersion?: number,
-  options: { activeOnly?: boolean } = {}
+  options: { activeOnly?: boolean; revision?: bigint } = {}
 ): Promise<number> {
   await lockTaskSyncOwner(database, ownerId);
   const activeCurrent = await getActiveTaskView(database, ownerId, taskId);
@@ -100,7 +113,7 @@ export async function bumpOwnedTaskVersion<TQueryResult extends PgQueryResultHKT
     throw new TaskVersionConflictError(expectedVersion, current);
   }
 
-  const revision = await allocateOwnerTaskRevision(database, ownerId);
+  const revision = options.revision ?? (await allocateOwnerTaskRevision(database, ownerId));
   const updatedAt = new Date();
   const [updated] = await database
     .update(tasks)
@@ -132,5 +145,13 @@ export async function bumpOwnedTaskVersion<TQueryResult extends PgQueryResultHKT
       changedAt: updated.updatedAt
     }
   ]);
+  if (!activeCurrent) {
+    await recordOwnerEntityWrite(
+      database,
+      ownerId,
+      [{ entityKind: "trashed-task", entityId: updated.id, changeKind: "upsert" }],
+      { revision, changedAt: updated.updatedAt }
+    );
+  }
   return taskVersion(updated);
 }

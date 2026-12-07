@@ -233,6 +233,48 @@ export async function recordOwnerEntityChanges<TQueryResult extends PgQueryResul
   );
 }
 
+/** Entity kinds whose writers record changes (ADR 0055, "Every writer records a change"). */
+export const OWNER_ENTITY_KINDS = [
+  "list",
+  "label",
+  "saved-view",
+  "planner-preferences",
+  "trashed-task"
+] as const;
+export type OwnerEntityKind = (typeof OWNER_ENTITY_KINDS)[number];
+
+/** The `entityId` of the owner's planner preferences, a singleton entity. */
+export const PLANNER_PREFERENCES_ENTITY_ID = "00000000-0000-0000-0000-000000000000";
+
+/**
+ * Records one catalog, preference, or Trash write at a new owner revision
+ * (ADR 0055, Release B). Every writer of `task_lists`, `task_labels`,
+ * `task_saved_views`, the planning-preference columns of `profiles`, or
+ * `task_trash` calls it in the same transaction, which must be READ COMMITTED
+ * and hold the owner lock. When one write touches an entity twice, its last
+ * change wins. Writers that already allocated a task revision in the same
+ * transaction pass it as `revision`, so the write stays one revision group.
+ */
+export async function recordOwnerEntityWrite<TQueryResult extends PgQueryResultHKT>(
+  database: TaskSyncDatabase<TQueryResult>,
+  ownerId: string,
+  changes: ReadonlyArray<OwnerEntityChangeInput & { entityKind: OwnerEntityKind }>,
+  options: { revision?: bigint; changedAt?: Date } = {}
+): Promise<bigint | null> {
+  const latest = new Map<string, OwnerEntityChangeInput>();
+  for (const change of changes) latest.set(`${change.entityKind}:${change.entityId}`, change);
+  if (latest.size === 0) return null;
+  const revision = options.revision ?? (await allocateOwnerRevision(database, ownerId));
+  await recordOwnerEntityChanges(
+    database,
+    ownerId,
+    revision,
+    [...latest.values()],
+    options.changedAt ?? new Date()
+  );
+  return revision;
+}
+
 export type OwnerChangeKind = "upsert" | "delete";
 
 /** One row of the owner's union change log, in pull order. */

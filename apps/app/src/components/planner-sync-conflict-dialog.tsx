@@ -257,7 +257,11 @@ export function PlannerSyncConflictDialog({
                         change.failed ? "font-medium text-foreground" : "text-muted-foreground"
                       }
                     >
-                      {change.failed ? "Could not sync this change" : "Waiting to sync"}
+                      {change.failed
+                        ? "Could not sync this change"
+                        : change.heldBy
+                          ? "Waiting for a List or label that needs attention"
+                          : "Waiting to sync"}
                     </span>
                     <p className="mt-1 whitespace-pre-wrap break-words">
                       {attemptedChange(change)}

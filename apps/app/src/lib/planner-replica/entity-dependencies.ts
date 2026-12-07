@@ -1,0 +1,81 @@
+import { outboxEntityKey, type PlannerReplicaConflict, type ReplicaOutboxRecord } from "./storage";
+
+/**
+ * ADR 0055, "Ordering and dependencies", on the client: a queued mutation that references an
+ * entity whose create needs attention is held back and not uploaded, and so is every later
+ * mutation of a held record. Queue review lists it under that create; removing the create from
+ * the queue sets its dependents aside too.
+ */
+
+type MutationShape = {
+  kind: string;
+  taskId?: unknown;
+  entityKind?: unknown;
+  entityId?: unknown;
+  listId?: unknown;
+  labels?: unknown;
+};
+
+/**
+ * The records a mutation references besides the one it addresses. Tracks B to D extend this
+ * with `set-list-labels`, a List-scoped `label-create`, and saved-view definitions.
+ */
+export function referencedEntityKeys(mutation: MutationShape): string[] {
+  if (mutation.kind === "assign-list" && typeof mutation.listId === "string") {
+    return [`list:${mutation.listId}`];
+  }
+  if (mutation.kind === "set-labels" && Array.isArray(mutation.labels)) {
+    return mutation.labels.flatMap((label: unknown) =>
+      typeof label === "object" &&
+      label !== null &&
+      typeof (label as { id?: unknown }).id === "string"
+        ? [`label:${(label as { id: string }).id}`]
+        : []
+    );
+  }
+  return [];
+}
+
+/** An entity-addressed create, such as Track B's `list-create`. */
+export function isEntityCreate(mutation: MutationShape): boolean {
+  return typeof mutation.entityKind === "string" && mutation.kind.endsWith("-create");
+}
+
+function conflictEntityKey(conflict: PlannerReplicaConflict): string {
+  const mutation = conflict.mutation as unknown as MutationShape;
+  if (conflict.entityKey) return conflict.entityKey;
+  if (typeof mutation.entityKind === "string" && typeof mutation.entityId === "string") {
+    return `${mutation.entityKind}:${mutation.entityId}`;
+  }
+  return `task:${conflict.taskId}`;
+}
+
+/**
+ * Queued records held back from upload, each mapped to the mutation ID of the entity create it
+ * waits for. A create needs attention while it is a conflict, a rejection, or set aside.
+ */
+export function heldOutboxRecords(
+  outbox: readonly ReplicaOutboxRecord[],
+  conflicts: readonly PlannerReplicaConflict[]
+): Map<string, string> {
+  const blockers = new Map<string, string>();
+  for (const conflict of conflicts) {
+    if (!isEntityCreate(conflict.mutation as unknown as MutationShape)) continue;
+    blockers.set(conflictEntityKey(conflict), conflict.mutationId);
+  }
+  const held = new Map<string, string>();
+  if (blockers.size === 0) return held;
+  const ordered = [...outbox].sort((left, right) =>
+    left.sequenceKey.localeCompare(right.sequenceKey)
+  );
+  for (const record of ordered) {
+    const own = outboxEntityKey(record);
+    const keys = [own, ...referencedEntityKeys(record.mutation as unknown as MutationShape)];
+    const blocker = keys.map((key) => blockers.get(key)).find((value) => value !== undefined);
+    if (blocker === undefined) continue;
+    held.set(record.mutationId, blocker);
+    // Later mutations of a held record's own entity wait with it.
+    if (!blockers.has(own)) blockers.set(own, blocker);
+  }
+  return held;
+}

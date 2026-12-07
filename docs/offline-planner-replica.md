@@ -399,6 +399,87 @@ are unchanged, the replica included.
   - `sync-dispatch-characterization.integration.test.ts` drives every kind's
     outcomes through PostgreSQL.
 
+## Entity changes, snapshots, and switches (ADR 0055 Release B)
+
+Release B is the server half of step A3 of the
+[offline coverage plan](./local-first-offline-coverage-plan.md). It must be
+deployed only after Release A (the union allocator, head, anchor, and pull)
+is in production. From this release on, catalog, preference, and Trash writers
+add rows to `owner_entity_changes`. A rollback to a build that predates
+Release A could then reuse a revision, so it is unsupported. A rollback to
+Release A stays safe.
+
+- **Entity kinds.** `list`, `label`, `saved-view`, `planner-preferences`
+  (one row per owner, entity ID the nil UUID), and `trashed-task`. Their wire
+  payloads live in `planner-sync-protocol/entity-sync.ts`, and the headers in
+  `planner-sync-protocol/entity-headers.ts`. Track B owns `entities.ts` on both
+  sides for the entity mutation kinds.
+- **Writers.** Every writer of `task_lists`, `task_labels`,
+  `task_saved_views`, the four planning-preference columns of `profiles`, or
+  `task_trash` calls `recordOwnerEntityWrite` in its READ COMMITTED,
+  owner-locked transaction.
+  - A write allocates one revision for all of its rows, in both logs
+    (decision D2). `bumpOwnedTaskVersion` accepts that revision, so a write
+    that also bumps tasks keeps them in the same group. Each task can be bumped
+    at most once per revision.
+  - Trash, restore, and permanent delete record their `trashed-task` change at
+    the revision of their task change.
+  - A metadata bump of a task in Trash also records a `trashed-task` upsert,
+    so the replicated Trash view sees the change.
+  - A List removal is one revision. It covers the List delete, its promoted
+    children, its deleted List labels, and every task it unassigns. A label
+    rename, recolour, icon change, or removal is likewise one revision with
+    the tasks that show the label.
+  - `task-change-log-contract.test.ts` enforces this for every workspace
+    source.
+- **Negotiation.**
+  - A revision-3 client lists the kinds it applies in
+    `x-uredan-sync-entities`, and the kinds it still needs to bootstrap in
+    `x-uredan-sync-entity-snapshot`.
+  - The server serves a kind only when the client lists it and the deployment
+    switches it on. `UREDAN_SYNC_ENTITY_KINDS` holds the switched-on kinds, and
+    is empty by default.
+  - Every response to a revision-3 client advertises the kinds in
+    `x-uredan-sync-features`: `v1`, then `entity:<kind>` and `mutation:<kind>`
+    items. This includes error responses.
+  - Revision-1 and revision-2 requests receive neither entity data nor the
+    advertisement, and their pulls run unchanged.
+  - The server accepts revision 3 through `PLANNER_SYNC_SERVER_ACCEPTED_REVISION`
+    and announces `PLANNER_SYNC_CLIENT_REVISION`, the revision its own browser sends,
+    in `x-uredan-sync-server`. With Release C (below) both are 3.
+- **Entity changes.** `entity-upsert` carries the entity's current payload,
+  and `entity-delete` carries its kind and ID. Within a revision group they
+  follow the task changes, ordered by kind in byte order and then by ID, and
+  the `afterEntity` continuation pages them.
+- **Snapshots.** `entitySnapshots` pages hold at most the change limit of
+  entities per response, in request order. A kind's first page takes the
+  current head as its `revision`, which becomes the kind's floor once every
+  page is applied.
+  - `next` is the item to send back. Its form is `kind@revision:afterEntityId`.
+  - A position above the head restarts the kind at the head. The client
+    discards what it staged when a page's revision changes.
+  - Each entity carries its latest recorded change revision, or `0` if it
+    predates the entity log. Applying a staged entity therefore never replaces
+    a newer row that a pull delivered in the meantime.
+  - A row missing from a completed snapshot is removed only when its stored
+    revision is at or below the floor.
+  - While pages remain, `hasMore` stays true.
+- **Unsettled kinds.**
+  - These stay unsettled, with no receipt, and so do the later mutations of
+    the same record:
+    - an entity-addressed mutation whose entity kind is switched off;
+    - from a client at revision 3 or later, any well-formed kind token
+      (`^[a-z][a-z0-9-]{0,39}$`) this build does not know. A rollback from a
+      build that added the kind therefore keeps the user's queued intent.
+  - A kind that is not such a token can never be registered, so it is settled
+    `rejected/invalid`. Otherwise it would hold back the record's later
+    mutations forever.
+  - A known kind that fails validation is settled `rejected/invalid`. An
+    entity-addressed one stores its receipt under its entity ID, with
+    `entity_kind` set.
+  - Earlier clients only send kinds this build knows, so for them an unknown
+    kind is still `rejected/invalid`.
+
 ## Incremental projection, one replica per tab, and the sync leader
 
 Added on 2026-11-28 for backlog items LF-29, LF-30, and LF-37 and the Wave 2 atomic
@@ -584,3 +665,92 @@ every `create` read every row.
 In Chromium, `sync-leader-tabs.spec.ts` observes one `/api/sync` request for a capture with three
 Planner tabs open. A `create` or `place` replaces the tasks whose position in their group shifted,
 because `sortKey` is their index; the 31 above are the rest of that day.
+
+## Entity stores in the replica (ADR 0055 Release C)
+
+The client half of step A3. Browsers send protocol revision 3 and keep
+Lists, labels, saved views, planner preferences, and Trash in their own
+stores. While the server advertises no kind, which is the default, nothing
+fills those stores and every surface keeps its current reads and online
+paths. Track B moves surfaces to the stores and adds the entity mutation
+kinds.
+
+- **Storage.** Dexie schema 5 adds the following stores, each row holding its
+  payload and the revision of the last change applied:
+  - `lists`, `savedViews`, and `trashedTasks`, keyed `[ownerId+id]`;
+  - `labels`, also indexed `[ownerId+listId]`, with an empty string for a
+    global label;
+  - `plannerPreferences`, one row per owner.
+
+  `entityStages` holds snapshot pages until each kind is complete. The outbox
+  and conflict stores gain an `[ownerId+entityKey]` index (`task:<id>` for task
+  mutations). The upgrade backfills existing records. The entity stores start
+  empty and fill only from snapshots of kinds the server advertises; the
+  `taskMetadataCatalog` blob stays and is still written. Opening the replica
+  backfills the key again, for records an older build queued after the
+  upgrade.
+
+- **Owner sweep.** Session activation deletes the entity rows and staged pages
+  of every owner with no metadata or with a session-ending one. A build that
+  predates these stores clears only its own stores at sign-out, so this removes
+  what it left behind.
+
+- **Projection version 4.** An older tab is refused writes as superseded while
+  a version-4 tab is open, so it cannot advance the shared cursor without asking
+  for entity changes. The first version-4 tab re-pulls its tasks once. Any
+  change of the stored projection version also resets entity history, as a
+  cursor reset does (below), because the task re-pull skips the entity changes
+  in between.
+- **Requests.**
+  - Every request names all five kinds in `x-uredan-sync-entities`.
+  - It names in `x-uredan-sync-entity-snapshot` each advertised kind that has
+    no floor yet. A kind being staged is sent as its last page's `next`.
+- **Responses.** The rebase applies the following in its one transaction, in
+  the projection queue, on bound tables:
+  1. **The advertisement.** It is stored in metadata (`syncFeatures`) and
+     exposed on the snapshot.
+  2. **Snapshot pages.** They are staged; a kind's last page applies them all
+     and sets its floor.
+  3. **Entity changes.** These are the changes of completed revision groups;
+     a group's entity changes are staged like its task changes until its final
+     page.
+
+  A write that changes entity rows also replaces `taskRowsStamp`.
+
+- **Ordering rules.**
+  - A change at or below its kind's floor is ignored, and a row with a newer
+    revision is never replaced.
+  - A delete that arrives while a snapshot of its kind is staging is staged
+    too, so completing the snapshot cannot bring the entity back.
+  - A page whose revision differs from the staged one restarted the snapshot,
+    and earlier staged rows are dropped.
+  - A completed snapshot removes the stored rows it does not contain, unless a
+    change newer than the snapshot wrote them. Provisional rows always yield.
+- **Rollback and switches.**
+  - A revision-3 response without `x-uredan-sync-features`, after one that
+    had it, means the server rolled back. The stores are kept, but the snapshot
+    reports `entityStoresStale` and every floor is dropped, so snapshots are
+    requested when the header returns.
+  - A kind the server stops advertising loses its floor too.
+  - A cursor reset drops every floor, snapshot position, staged page, and
+    staged entity change, and marks every stored entity row provisional. The
+    server may have been restored to an earlier point, so a row's revision
+    proves nothing about the new history; the next complete snapshot replaces
+    or removes each row.
+- **Dependencies in queue review.**
+  - These queued records are held, which means they are not uploaded and do
+    not keep the sync looping:
+    - a record that references an entity whose create needs attention (a
+      conflict, a rejection, or a set-aside create);
+    - every later record of a held record's own entity.
+  - `queuedChanges[].heldBy` names the create, and queue review says the
+    change waits for a List or label.
+  - Discarding the create sets its dependents aside, where **Restore to
+    queue** brings them back.
+  - Until Track B registers entity creates, nothing can be held.
+- **Reads and commands.**
+  - `replica.readEntities(kind)` reads one kind's rows.
+  - `lib/task-commands/` holds the shared command context and
+    `taskCommandRoute`. A newer kind uses the outbox only while advertised.
+    Otherwise it takes the online path, or shows "needs a connection" offline.
+    Each track adds its own command modules there.

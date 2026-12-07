@@ -371,6 +371,7 @@ optional isolated development configuration.
 | Work-source credential keyring               | production-only keys            | separate nonproduction keys           |
 | Work-source provider-identity keyring        | production-only keys            | separate nonproduction keys           |
 | `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | required dedicated key          | optional separate nonproduction key   |
+| `UREDAN_SYNC_ENTITY_KINDS`                   | empty until Release C rollout   | empty unless isolated verification    |
 | `UREDAN_WEB_PUSH_ENABLED`                    | `true`                          | `false`                               |
 | `UREDAN_REMINDER_DELIVERY_SCHEDULED`         | `true`                          | `false`                               |
 | `UREDAN_REMINDER_DELIVERY_MANUAL`            | `false`                         | `false`                               |

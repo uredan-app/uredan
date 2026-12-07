@@ -201,7 +201,32 @@ describe("profile preferences", () => {
       profileUpdate = update;
       return { where };
     });
-    const database = { update: vi.fn(() => ({ set })) } as unknown as Database;
+    const entityChanges: Record<string, unknown>[] = [];
+    const execute = vi.fn(async () => undefined);
+    const transaction = {
+      execute,
+      update: vi.fn(() => ({ set })),
+      // The owner revision allocator reads the union head and the isolation level.
+      select: vi.fn(() => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => [{ revision: "6", isolation: "read committed" }]
+          })
+        })
+      })),
+      insert: vi.fn(() => ({
+        values: async (values: Record<string, unknown>[]) => {
+          entityChanges.push(...values);
+        }
+      }))
+    };
+    const transactionOptions: unknown[] = [];
+    const database = {
+      transaction: vi.fn(async (run: (value: typeof transaction) => unknown, options: unknown) => {
+        transactionOptions.push(options);
+        return run(transaction);
+      })
+    } as unknown as Database;
 
     const profile = await createProfileRepository(database).updatePreferences(
       existingProfile.userId,
@@ -212,6 +237,21 @@ describe("profile preferences", () => {
     expect(profileUpdate).not.toHaveProperty("workingHoursStartMinutes");
     expect(profileUpdate).not.toHaveProperty("workingHoursEndMinutes");
     expect(profile.dailyCapacityMinutes).toBe(420);
+    // A planning preference is a replicated entity (ADR 0055): one owner
+    // revision under the owner lock, in a READ COMMITTED transaction.
+    expect(transactionOptions).toEqual([
+      { isolationLevel: "read committed", accessMode: "read write" }
+    ]);
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(entityChanges).toEqual([
+      expect.objectContaining({
+        ownerId: existingProfile.userId,
+        revision: 7n,
+        entityKind: "planner-preferences",
+        entityId: "00000000-0000-0000-0000-000000000000",
+        changeKind: "upsert"
+      })
+    ]);
   });
 
   it("validates and writes only a Monday weekly review completion", async () => {

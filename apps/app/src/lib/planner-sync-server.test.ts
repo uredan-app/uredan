@@ -6,7 +6,7 @@ import { positionKeyFromLegacySortKey, type Task } from "@uredan/db";
 import { describe, expect, it, vi } from "vitest";
 
 import { serializeSyncEntitlement, serializeSyncTask } from "./planner-server";
-import type { SyncMutation } from "./planner-sync-protocol";
+import { PLANNER_SYNC_SERVER_ACCEPTED_REVISION, type SyncMutation } from "./planner-sync-protocol";
 import {
   canonicalMutationRequestHash,
   canonicalSyncTaskProfile,
@@ -781,7 +781,8 @@ describe("planner sync with a client newer than the server", () => {
         entitlement: { state: "active", canWrite: true, writeEndsAt: null },
         now,
         localToday: "2026-07-28",
-        clientRevision: 3
+        // Newer than every revision this server accepts.
+        clientRevision: PLANNER_SYNC_SERVER_ACCEPTED_REVISION + 1
       },
       {
         schemaVersion: 1,
@@ -892,7 +893,8 @@ describe("planner sync with a client newer than the server", () => {
         entitlement: { state: "active", canWrite: true, writeEndsAt: null },
         now,
         localToday: "2026-07-28",
-        clientRevision: 3
+        // Newer than every revision this server accepts.
+        clientRevision: PLANNER_SYNC_SERVER_ACCEPTED_REVISION + 1
       },
       {
         schemaVersion: 1,

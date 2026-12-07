@@ -28,6 +28,15 @@ export class EnvironmentContractError extends Error {
   }
 }
 
+/** The offline planner entity kinds of ADR 0055; the app ignores any other token. */
+const SYNC_ENTITY_KINDS = Object.freeze([
+  "list",
+  "label",
+  "saved-view",
+  "planner-preferences",
+  "trashed-task"
+]);
+
 function variable(name, descriptor = {}) {
   return Object.freeze({
     name,
@@ -115,6 +124,7 @@ const APP_VARIABLES = Object.freeze([
     format: "enum",
     allowed: { production: ["live"], preview: ["live"], development: ["live", "mock"] }
   }),
+  variable("UREDAN_SYNC_ENTITY_KINDS", { format: "sync-entity-kinds" }),
   variable("UREDAN_WEB_PUSH_ENABLED", { requiredIn: DEPLOYED_TARGETS, format: "flag" }),
   variable("UREDAN_DUE_WORK_WAKEUPS_DISABLED", { format: "flag" }),
   variable("UREDAN_REMINDER_DELIVERY_SCHEDULED", { format: "flag" }),
@@ -455,6 +465,17 @@ function decodedBase64Url(value, expectedBytes) {
 }
 
 const FORMATS = Object.freeze({
+  "sync-entity-kinds"(value, { name, target }) {
+    if (value === "") return null;
+    const kinds = value.split(",");
+    if (
+      kinds.some((kind) => !SYNC_ENTITY_KINDS.includes(kind)) ||
+      new Set(kinds).size !== kinds.length
+    ) {
+      return `${name} must be empty or a comma-separated list of distinct entity kinds (${SYNC_ENTITY_KINDS.join(", ")}) without spaces in ${target}.`;
+    }
+    return null;
+  },
   flag(value, { name, target }) {
     if (value === "true" || value === "false") return null;
     return `${name} must be exactly "true" or "false" in ${target}.`;
