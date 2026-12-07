@@ -229,6 +229,15 @@ disposable PostgreSQL container. Local development defaults to mock auth.
 Use a separately provisioned database and Auth project with synthetic data if
 local live-integration testing requires them.
 
+The managed Production connection supplies `DATABASE_URL`,
+`DATABASE_URL_UNPOOLED`, and `NEON_AUTH_BASE_URL`. After a Marketplace
+resync or credential rotation, check the project environment inventory for
+provider-generated aliases outside the environment contract. Remove unused
+project bindings individually after confirming their source and checking
+consumers. Keep the three required bindings on the connected resource.
+Stage a fresh Git build after changing the bindings so the release verifies
+an artifact built with the current environment.
+
 ### Account deletion management access
 
 [ADR 0054](./adr/0054-neon-management-account-deletion.md) records the owner's
