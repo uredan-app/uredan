@@ -1,5 +1,5 @@
 {
-  "id": "32fee249-721f-4fee-b419-1653fb449035",
+  "id": "d5d5ffe0-d959-4a72-81e3-584f0080f143",
   "prevId": "6c5fb07e-f357-4e76-a5b8-e7b336ca6ed0",
   "version": "7",
   "dialect": "postgresql",
@@ -8253,114 +8253,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.owner_entity_changes": {
-      "name": "owner_entity_changes",
-      "schema": "",
-      "columns": {
-        "owner_id": {
-          "name": "owner_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "revision": {
-          "name": "revision",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "entity_kind": {
-          "name": "entity_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "entity_id": {
-          "name": "entity_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "change_kind": {
-          "name": "change_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "changed_at": {
-          "name": "changed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "owner_entity_changes_owner_entity_revision_idx": {
-          "name": "owner_entity_changes_owner_entity_revision_idx",
-          "columns": [
-            {
-              "expression": "owner_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "entity_kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "entity_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "revision",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "owner_entity_changes_owner_id_profiles_user_id_fk": {
-          "name": "owner_entity_changes_owner_id_profiles_user_id_fk",
-          "tableFrom": "owner_entity_changes",
-          "tableTo": "profiles",
-          "columnsFrom": ["owner_id"],
-          "columnsTo": ["user_id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "owner_entity_changes_owner_revision_pk": {
-          "name": "owner_entity_changes_owner_revision_pk",
-          "columns": ["owner_id", "revision", "entity_kind", "entity_id"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "owner_entity_changes_revision_valid": {
-          "name": "owner_entity_changes_revision_valid",
-          "value": "\"owner_entity_changes\".\"revision\" > 0"
-        },
-        "owner_entity_changes_kind_valid": {
-          "name": "owner_entity_changes_kind_valid",
-          "value": "\"owner_entity_changes\".\"change_kind\" in ('upsert', 'delete')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.profiles": {
       "name": "profiles",
       "schema": "",
@@ -9695,12 +9587,6 @@
         },
         "canonical_request_hash": {
           "name": "canonical_request_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "entity_kind": {
-          "name": "entity_kind",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -14266,6 +14152,18 @@
         "retry_not_before": {
           "name": "retry_not_before",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "webhook_refresh_requested_at": {
+          "name": "webhook_refresh_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "webhook_refresh_urgent": {
+          "name": "webhook_refresh_urgent",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },

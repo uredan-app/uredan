@@ -68,23 +68,19 @@ Keep source files outside each root directory available because both
 applications consume workspace packages. Enable Corepack so the
 `packageManager` pin in the root `package.json` controls installs.
 
-Both project-level `vercel.json` files enable Vercel Git deployment from
-`main`, and feature branches remain eligible for Preview deployments. In both
-Vercel projects, disable automatic custom-production-domain assignment and
-affected-project deployment skipping. This makes every `main` commit produce
-an exact-SHA staged Production pair without changing public traffic. The
-protected controller below remains the only authority that can promote that
-pair after migrations and verification.
+[ADR 0058](./adr/0058-production-only-vercel-deployments.md) limits Vercel to
+Production. Set **Preview Deployments** to disabled on both projects and keep
+`apps/app/vercel.mjs` and `apps/web/vercel.json` restricted to Git deployments from `main`.
+Keep the existing project IDs connected to `uredan-app/uredan`, with automatic
+custom-production-domain assignment and affected-project deployment skipping
+disabled. Each `main` commit produces an exact-SHA staged Production pair
+without changing public traffic. The protected release controller promotes
+that pair after migration and verification.
 
-Keep both existing project IDs connected to the GitHub repository
-`uredan-app/uredan`. An affected pull request must publish the exact-head
-`Vercel – uredan-app` or `Vercel – uredan-web` status before GitHub CI treats
-the corresponding Preview as build proof. If the repository connection or
-status is absent, the required GitHub job builds that affected product itself;
-missing Preview automation is never treated as success. After reconnecting the
-Vercel GitHub App, verify the repository owner, repository name, commit SHA,
-project root, and the app's branch-per-Preview Neon isolation on a live pull
-request before relying on the external build.
+Pull-request CI compiles each affected product using synthetic configuration.
+After reconnecting the Vercel GitHub App, check the project roots and Git
+connection, verify that a feature branch creates no deployments, and confirm
+that `main` produces both exact-SHA Production statuses.
 
 ### Service-worker build stamp and Skew Protection
 
@@ -160,7 +156,7 @@ both projects while the database remains in the United States.
 - Convert routes to the Edge runtime: rejected because Uredan's authenticated
   application uses the Node.js runtime and server-only database, auth,
   and application packages.
-- Configure only `iad1` in both project `vercel.json` files: chosen so the two
+- Configure only `iad1` in both Vercel project configurations: chosen so the two
   public surfaces share one reviewable US Function topology while static
   delivery remains global.
 
@@ -183,7 +179,7 @@ reach US compute, while static assets continue to use Vercel's global CDN.
 
 #### Verification plan
 
-- Parse both `vercel.json` files in `pnpm check:architecture` and require the
+- Check both Vercel project configurations with `pnpm check:architecture` and require the
   exact reviewed region set plus the enabled-`main` staged-build guard.
 - Require each staged Production deployment's Vercel metadata to report only
   `iad1` before any alias is promoted.
@@ -226,19 +222,21 @@ verified with valid configuration before setting `NEXT_PUBLIC_APP_URL` to
 
 ## Neon isolation
 
-Connect two Vercel-managed Neon resources to `uredan-app`:
+Connect the Vercel-managed production Neon resource to `uredan-app` in
+Production only. Enable Neon Auth and configure the Uredan-owned Google OAuth
+client with the exact callback and trusted domains. GitHub uses its own
+disposable PostgreSQL container. Local development defaults to mock auth.
+Use a separately provisioned database and Auth project with synthetic data if
+local live-integration testing requires them.
 
-- a production resource scoped only to Vercel Production;
-- a development resource scoped only to Preview and Development.
-
-Enable Neon Auth on both. On the development resource, enable a database branch
-and branchable Auth endpoint for every Preview deployment. Never clone
-production data or identities into that resource.
-
-Use Neon's shared Google credentials only for isolated development while the
-product is being prepared. Before production, configure a Uredan-owned Google
-OAuth client on the production Neon project and verify its exact callback and
-trusted domains.
+The managed Production connection supplies `DATABASE_URL`,
+`DATABASE_URL_UNPOOLED`, and `NEON_AUTH_BASE_URL`. After a Marketplace
+resync or credential rotation, check the project environment inventory for
+provider-generated aliases outside the environment contract. Remove unused
+project bindings individually after confirming their source and checking
+consumers. Keep the three required bindings on the connected resource.
+Stage a fresh Git build after changing the bindings so the release verifies
+an artifact built with the current environment.
 
 ### Account deletion management access
 
@@ -254,36 +252,15 @@ recovery data-plane isolation remain required. No broader runtime management
 or automated recovery use is authorized.
 
 Use a dedicated **project-scoped** organization key for
-`lively-firefly-04728120` only in Production, and a different dedicated key for
-`frosty-sunset-76415945` in Preview/Development. It excludes personal or
-organization-wide keys, the preview-cleanup key and CLI OAuth tokens from
-application runtime. No other management credential may be configured there.
-CI and human operations retain their separately authorized credentials; actual
-recovery actions remain human-only. Configure
+`lively-firefly-04728120` only in Production. Configure
 `UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID` and the server-only
-`UREDAN_ACCOUNT_DELETION_NEON_API_KEY`. The environment contract pins the
-project per target and requires distinct readable production/nonproduction
-secret digests. Store the key using Vercel's encrypted value type so the
-private hosted audit can compare digests; an unreadable sensitive value fails
-that audit and must not weaken it. Never print the value or put it in a public
-variable.
-
-Historical conformance setup on 2026-11-08 configured Preview first, allowing
-older release controllers to fail closed on the unknown names. Disposable
-Preview proof then passed, followed by read-only Production binding and strict
-hosted-isolation verification. After the recovery-contract conflict was found,
-both newly created purpose keys were revoked and all four new Production and
-Preview API-key/project-ID entries were removed. Neither initial key is
-currently configured; preexisting keys and configuration were preserved. No production
-identity or planner data was mutated. The owner subsequently approved this
-explicit broader-authority exception. After review and an idle-release lease,
-fresh distinct replacement keys and their matching Production/Preview pairs
-were configured, then passed scope/binding readback and independently repeated
-strict hosted audit. See the [replacement receipt](./account-deletion.md#replacement-credential-rollout--2026-11-08).
-Final promotion still requires exact-head CI and the normal guarded release.
-Future setup must likewise wait until any older-contract release is idle.
-Never bypass unknown-variable, required secret-distinctness or recovery
-data-plane guards.
+`UREDAN_ACCOUNT_DELETION_NEON_API_KEY`. Local live-integration testing needs a
+different project and dedicated key. The environment contract pins the
+Production project and requires distinct readable secret digests when
+nonproduction entries exist. Store the key using Vercel's encrypted value type
+so the private hosted audit can compare digests. Keep the key private.
+[Account deletion credential conformance](./account-deletion.md#replacement-credential-rollout--2026-11-08)
+records the historical rollout.
 
 No branch ID is configured. Before cleanup, the adapter resolves the exact
 integration-provisioned Auth endpoint inside the pinned project, matches its
@@ -296,7 +273,7 @@ sign-out/Google-sign-in instruction. See [deletion and uncertainty recovery](./a
 Provision through Neon's organization API-key interface with `project_id`
 explicitly set. Keep the one-time token private. Validate metadata access and
 an attempted read of the opposite project (must be denied), then test new
-synthetic owners in the disposable Preview. Production provisioning follows
+synthetic owners in an isolated development project. Production provisioning follows
 review of that evidence and the exact release configuration. Rotation creates
 a replacement scoped key, updates only its matching environment, validates the
 adapter, then revokes the old key; exposure revokes first. The Vercel team
@@ -320,8 +297,8 @@ restore cannot undo.
 Two rules bind this guide. A drill restores into a new recovery branch created
 from history, never over the production branch, and that branch lives in the
 production project. No deployment database/Auth URL or app data-plane route
-may target that branch; previews receive branch-per-deployment resources and
-a separate project key from the synthetic development project.
+may target that branch. Keep any local live-integration resources separate
+from Production and recovery.
 `pnpm recovery:audit:hosted` proves the configured database/Auth endpoint
 exclusion, not absence of control-plane authority. Drill database roles are
 ephemeral and revoked at teardown. ADR 0054's dedicated production Editor key
@@ -332,22 +309,21 @@ its recovery powers or exposing the recovery branch to an app.
 
 `uredan-app`:
 
-The two `UREDAN_ACCOUNT_DELETION_NEON_*` rows implement the accepted ADR 0054
-exception. Initial test keys remain revoked; fresh replacement provisioning
-and scope/binding/hosted-audit evidence are complete. Replacement keys are
-configured only in Production and Preview; final normal release remains gated.
+Production is the only required hosted target. The Development column covers
+optional isolated development configuration.
 
-| Variable                                     | Production                      | Preview/Development                   |
+| Variable                                     | Production                      | Development                           |
 | -------------------------------------------- | ------------------------------- | ------------------------------------- |
-| Neon connection variables                    | production resource             | development resource or its branch    |
-| `UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID`    | pinned production project       | pinned synthetic project              |
+| Neon connection variables                    | production resource             | isolated synthetic resource if needed |
+| `UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID`    | pinned production project       | isolated synthetic project            |
 | `UREDAN_ACCOUNT_DELETION_NEON_API_KEY`       | dedicated production scoped key | distinct nonproduction scoped key     |
-| `NEON_AUTH_BASE_URL`                         | production Auth                 | branchable development Auth           |
+| `NEON_AUTH_BASE_URL`                         | production Auth                 | isolated synthetic Auth if needed     |
 | `NEON_AUTH_COOKIE_SECRET`                    | production-only secret          | separate nonproduction secret         |
 | `RATE_LIMIT_SECRET`                          | production-only secret          | separate nonproduction secret         |
-| `CRON_SECRET`                                | production-only secret          | separate Preview test secret          |
+| `CRON_SECRET`                                | production-only secret          | separate nonproduction secret         |
+| `UREDAN_DUE_WORK_WAKEUPS_DISABLED`           | optional rollback switch        | omit                                  |
 | `BLOB_READ_WRITE_TOKEN`                      | private production store        | separate private nonproduction store  |
-| `UREDAN_AUTH_MODE`                           | `live`                          | `live` for hosted previews            |
+| `UREDAN_AUTH_MODE`                           | `live`                          | `mock` by default                     |
 | `UREDAN_MCP_ENABLED`                         | protected cohort only           | `false` unless isolated smoke enabled |
 | `UREDAN_MCP_ROLLOUT_OWNER_IDS`               | protected owner IDs             | isolated owner IDs only               |
 | `UREDAN_CALENDAR_PLATFORM_ENABLED`           | `false` until rollout           | `false` unless isolated smoke enabled |
@@ -394,13 +370,12 @@ configured only in Production and Preview; final normal release remains gated.
 | Work-source provider-identity keyring        | production-only keys            | separate nonproduction keys           |
 | `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | required dedicated key          | optional separate nonproduction key   |
 | `UREDAN_SYNC_ENTITY_KINDS`                   | empty until Release C rollout   | empty unless isolated verification    |
-| `UREDAN_WEB_PUSH_ENABLED`                    | `true`                          | `true`                                |
+| `UREDAN_WEB_PUSH_ENABLED`                    | `true`                          | `false`                               |
 | `UREDAN_REMINDER_DELIVERY_SCHEDULED`         | `true`                          | `false`                               |
-| `UREDAN_REMINDER_DELIVERY_MANUAL`            | `false`                         | `true`                                |
-| `WEB_PUSH_VAPID_PUBLIC_KEY`                  | production key                  | separate Preview key                  |
-| `WEB_PUSH_VAPID_PRIVATE_KEY`                 | production-only secret          | separate Preview secret               |
+| `UREDAN_REMINDER_DELIVERY_MANUAL`            | `false`                         | `false`                               |
+| `WEB_PUSH_VAPID_PUBLIC_KEY`                  | production key                  | separate nonproduction key            |
+| `WEB_PUSH_VAPID_PRIVATE_KEY`                 | production-only secret          | separate nonproduction secret         |
 | `WEB_PUSH_VAPID_SUBJECT`                     | Uredan contact URI              | Uredan contact URI                    |
-| `UREDAN_PREVIEW_DATABASE_ISOLATED`           | omit                            | `true` only after branch verification |
 | both `NEXT_PUBLIC_*_URL`s                    | public canonical URLs           | public canonical URLs                 |
 
 `uredan-web` receives only both public URLs.
@@ -409,7 +384,7 @@ Connect a private Vercel Blob store to `uredan-app` in each environment before
 enabling task attachments. Production and nonproduction must use separate
 stores. The injected `BLOB_READ_WRITE_TOKEN` is server-only and must never be
 copied into a public variable, log, browser payload, or another environment;
-in particular, the production token must never be used in Preview.
+use an isolated store for any live development tests.
 Missing Blob configuration fails attachment upload, ingestion, delivery, and
 cleanup closed without affecting ordinary task capture.
 
@@ -465,10 +440,8 @@ URL formats in the map:
 - no environment-specific variable shares a single Vercel entry between
   Production and a nonproduction target, and no target carries two
   contradictory entries for one name;
-- `UREDAN_PREVIEW_DATABASE_ISOLATED` exists only in Preview and is `true`
-  there. Preview database and Auth variables may then be injected per
-  deployment by Neon branch-per-preview; otherwise they must be configured and
-  distinct from Production;
+- only Production has required values and rollout checks. If existing
+  nonproduction entries are present, format and isolation checks still apply;
 - a rollout flag is only accepted with the credentials, keyrings, and provider
   mode it depends on, and no hosted value reuses a checked-in `.env.example`
   placeholder.
@@ -557,7 +530,7 @@ landed and the isolated environment has all of the following:
 5. a public HTTPS notification endpoint on the same application origin, with
    content-free channel health and alerting;
 6. personal Google and Workspace smoke accounts that contain no production
-   calendar data in Preview; and
+   calendar data in the isolated test environment; and
 7. verified first connect, Add another account, primary-calendar default,
    selection rollback, exact shared-event deduplication, incremental reset,
    wrong-account reconnect, per-account disconnect, and all-connections account
@@ -594,7 +567,8 @@ deployment. Do not activate a Calendar flag with a direct `vercel --prod` or
 production redeploy that bypasses the serialized release and rollback ledger.
 
 `GET /api/cron/sync-calendar-integrations` runs every minute under
-`CRON_SECRET`. It performs retention, up to four atomically claimed CalendarList
+`CRON_SECRET`. When a persisted deadline is due or the wakeup record needs repair, it
+performs retention, up to four atomically claimed CalendarList
 rediscoveries, up to eight owner-fair due-calendar claims in two just-in-time
 waves of four workers, and two watch renewals. Those provider groups run
 concurrently. Google requests abort after four seconds, each event claim accepts
@@ -606,7 +580,7 @@ open circuits, and repeated discovery/sync/renewal failures are alerted and
 scaling is ready; never log provider response bodies, calendar labels, event
 titles, or credentials.
 
-Each available-provider cron run records one content-free
+Each available-provider database sweep records one content-free
 `calendar_integration_cron_health` event and returns the same aggregate health
 snapshot. The snapshot contains counts and ages only: selected/due/unconfirmed
 sources, p50/p95 freshness, open circuits, status totals, storage-limit parking,
@@ -634,7 +608,7 @@ Before enabling the provider, inspect the Vercel alert rules for `uredan-app`
 and confirm that an active rule notifies project owners/admins for `error` or
 `critical` runtime events. The default Vercel rule is sufficient when it keeps
 `autosubscribeOwnersInKnock` and `autosubscribeProjectAdminsInKnock` enabled.
-After deployment, confirm at least two consecutive minute-cron runs are HTTP
+After deployment, confirm at least two consecutive database sweeps are HTTP
 `200`, have `health.healthy=true`, and contain no nonzero alert reason. Teams
 with custom-alert capacity may additionally alert on repeated HTTP `5xx`
 responses for `/api/cron/sync-calendar-integrations`; this is defense in depth,
@@ -715,10 +689,10 @@ session binding, and the late-revocation quarantine. No raw issuer or subject is
 stored to make eager identity rehashing possible. `?key-retirement=all` requires
 both independent inventories to be ready.
 
-Production and every hosted Preview use `UREDAN_GOOGLE_CALENDAR_MODE=live`.
+Production uses `UREDAN_GOOGLE_CALENDAR_MODE=live`.
 Mock mode is local/test only and fails closed when `VERCEL_ENV` is present or
 `NODE_ENV=production`. Never copy production OAuth clients, encrypted tokens,
-event projections, credential keys, or provider-identity keys to Preview.
+event projections, credential keys, or provider-identity keys to nonproduction.
 
 ### Read-only GitHub work-source rollout gate
 
@@ -773,20 +747,34 @@ recomputed because raw GitHub identities are not retained; keep historical
 identity keys until affected accounts reconnect or disconnect. Never replace
 bytes under an existing key ID.
 
-Production and every hosted Preview use `UREDAN_GITHUB_MODE=live`. Mock mode is
+Production uses `UREDAN_GITHUB_MODE=live`. Mock mode is
 local/test only and fails closed when `VERCEL_ENV` is present or
 `NODE_ENV=production`. Production App credentials, encrypted tokens,
-projections, webhook secrets, and keyrings are never copied to Preview.
+projections, webhook secrets, and keyrings are never copied to nonproduction.
+
+Signed Issue, Pull Request, and Discussion deliveries atomically record the
+deduplication receipt and at most one pending refresh per matching connection.
+Installation, repository-access, and authorization revocation deliveries
+promote the pending hint and may kick an immediate refresh for up to eight
+targets. Both paths use the same claim eligibility and provider retry backoff.
 
 `GET /api/cron/sync-github-work-sources` runs every five minutes under
-`Authorization: Bearer $CRON_SECRET`. It claims at most one oldest-due
-connection per owner before taking additional work, recovers abandoned claims,
-refreshes at most eight accounts per invocation, and reports only aggregate
-counts. The same run removes expired 30-day webhook delivery and mutation
-receipts plus unlinked projections not confirmed for seven days. Alert on a
-nonzero failed-refresh count or repeated HTTP 503 responses; logs must remain
-free of owner IDs, GitHub identities, repositories, titles, URLs, and provider
-errors.
+`Authorization: Bearer $CRON_SECRET`. It claims at most one connection per
+owner and eight accounts per invocation. Pending hints can advance a
+connection's priority by up to 10 minutes for ordinary work and 15 minutes
+for urgent work. Older scheduled work stays eligible without a webhook.
+A claim covers hints already committed for that connection. A later hint
+survives the claim, and the cron recovers abandoned claims and transient
+failures. Ordinary changes can appear after the next eligible run depending
+on backlog and provider backoff.
+
+The same job removes expired 30-day webhook and mutation receipts plus unlinked
+projections not confirmed for seven days. The two nullable hint columns are
+safe to retain on application rollback. Older application builds use the
+existing authoritative schedule and leave pending hints available to drain
+after a forward fix. Alert on a nonzero failed-refresh count or repeated HTTP
+503 responses. Keep owner IDs, GitHub identities, repositories, titles, URLs,
+and provider errors out of these logs.
 
 Discussions follow `UREDAN_GITHUB_ENABLED`. Installations that have not accepted
 Discussions read, repositories with Discussions disabled, or GraphQL `FORBIDDEN`
@@ -1142,9 +1130,12 @@ task or Azure DevOps resource is mutated.
 
 ### Azure DevOps scheduled work observation
 
-Vercel invokes `GET /api/cron/sync-azure-devops-work-sources` every two
-minutes. It accepts only the exact environment-specific Bearer `CRON_SECRET`
-(at least 32 characters) and no query parameters. The trusted
+Vercel registers `GET /api/cron/sync-azure-devops-work-sources` every two
+minutes when `UREDAN_WORK_SOURCES_ENABLED`, `UREDAN_AZURE_DEVOPS_ENABLED` and
+at least one of `UREDAN_AZURE_DEVOPS_BOARDS_ENABLED` or
+`UREDAN_AZURE_DEVOPS_REPOS_ENABLED` are true in the staged Production build. The handler accepts only the exact
+environment-specific Bearer `CRON_SECRET` (at least 32 characters) and no query
+parameters. The trusted
 `azure_devops.work_sync.run_v1` capability accepts no caller-selected owner,
 connection or batch. It does nothing unless the shared platform, provider and
 at least one of the Boards/Repos gates are on with valid configuration; when
@@ -1175,9 +1166,11 @@ a one-hour cap with ±20% jitter, in the separate
 Responses and `job: sync-azure-devops-work-sources` records expose only
 aggregate counts (attempted, processed, skipped, failed) and `healthy`; no
 tenant, organization, project, repository, item, title, URL, WIQL or provider
-body is logged. Rollback turns off Boards, Repos or the provider gate; the cron
-then exits as not configured, and retained observations expire from Available
-work after their seven-day retention deadline without touching tasks.
+body is logged. To retire the schedule, disable both Boards and Repos, or
+disable the provider and all of its dependent capability gates. Release a
+fresh Production build. An authorized call then exits as not configured.
+Retained observations expire from Available work after their seven-day
+retention deadline without touching tasks.
 
 ### Linear protected account-administration gate
 
@@ -1283,13 +1276,10 @@ Prepare the isolated test application's public configuration with:
 pnpm linear:oauth:manifest --environment development --origin http://localhost:3000 --output /tmp/uredan-development-oauth.json
 ```
 
-For a dedicated hosted Preview, pass its exact `NEXT_PUBLIC_APP_URL` with
-`--environment preview`. Confirm that the hostname belongs to an isolated
-nonproduction deployment; the helper's environment argument does not certify
-that. Development/Preview modes reject Uredan's canonical production hostnames and register
-only `/api/integrations/linear/callback` on the selected origin. Use a separate
-OAuth application for each environment. Existing output files are never
-overwritten.
+Development mode rejects Uredan's canonical production hostnames and
+registers only `/api/integrations/linear/callback` on the selected origin. Use
+a separate OAuth application for each environment. Existing output files are
+never overwritten.
 
 For the accepted identified synthetic production cohort, prepare a separate
 production application's public configuration:
@@ -1460,9 +1450,11 @@ observation, capture and publication retain browser/MCP parity requirements.
 
 ### Linear scheduled read reconciliation
 
-Vercel invokes `GET /api/cron/sync-linear-work-sources` every minute. It accepts
-only the exact environment-specific Bearer `CRON_SECRET` (at least 32
-characters), with no query parameters. The separate trusted
+Vercel registers `GET /api/cron/sync-linear-work-sources` every minute when
+`UREDAN_WORK_SOURCES_ENABLED` and `UREDAN_LINEAR_ENABLED` are true in the staged
+Production build. The handler accepts only the exact environment-specific
+Bearer `CRON_SECRET` (at least 32 characters), with no query parameters. The
+separate trusted
 `linear.reconciliation.run_v1` capability accepts no caller-selected owner,
 connection or batch. Exact Linear manifest registration, both read flags, valid
 Linear configuration and one to 25 unique `UREDAN_LINEAR_ROLLOUT_OWNER_IDS` are
@@ -1524,10 +1516,14 @@ policy in the hosted log drain before enabling, then prove cadence and recovery
 against a synthetic Linear workspace. Local tests prove neither live GraphQL
 conformance nor production monitoring configuration.
 
-To roll back, disable `UREDAN_LINEAR_ENABLED` or
-`UREDAN_WORK_SOURCES_ENABLED`; authenticated ticks become inert, and local task
-access/retained provenance continues. Do not roll a watermark forward, bypass
-backoff, or delete a retained source to clear an alert. Stop scheduling while
+To roll back Linear, disable `UREDAN_LINEAR_ENABLED` and its dependent
+`UREDAN_LINEAR_ISSUE_CREATE_ENABLED` gate, then release a fresh Production
+build. To roll back the entire work-source platform, disable its dependent
+provider and capability gates along with `UREDAN_WORK_SOURCES_ENABLED`.
+Authorized calls become inert, and local task access and retained provenance
+continue.
+Do not roll a watermark forward, bypass backoff, or delete a retained source
+to clear an alert. Stop scheduling while
 investigating oversized scopes, reduce the explicit cohort or selected read
 scope through its supported controls, and retry after gates/permissions recover.
 A new grant/scope receives a complete read. Migration
@@ -1626,7 +1622,7 @@ provider certification remain separate LIN-11/LIN-12 work.
 Manual duration, existing-label, grouping-title, and automatic new-task
 duration suggestions use `openai/gpt-6-luna` through Vercel AI Gateway whenever
 the dedicated server-only `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` is
-configured. Production requires this credential; Development and Preview may
+configured. Production requires this credential; Development may
 omit it and retain complete manual controls. Use separate scoped keys, an
 OpenAI-only provider route, bounded budget, provider-default API no-training
 policy with data sharing off, and content-free application and Gateway logs.
@@ -1659,33 +1655,29 @@ by its independent cohort, consent, and provider-policy gates.
 Reminder rules and delivery state may be deployed before Web Push, but the
 notification channel stays unavailable unless `UREDAN_WEB_PUSH_ENABLED=true`
 and exactly one delivery mode is active. Production uses
-`UREDAN_REMINDER_DELIVERY_SCHEDULED=true`; Preview uses
-`UREDAN_REMINDER_DELIVERY_MANUAL=true` and must not set the scheduled flag.
-Both modes require `CRON_SECRET` and a separate `RATE_LIMIT_SECRET`, each at
+`UREDAN_REMINDER_DELIVERY_SCHEDULED=true` and leaves manual smoke delivery
+disabled. Scheduled delivery requires `CRON_SECRET` and a separate `RATE_LIMIT_SECRET`, each at
 least 32 characters, plus a valid matching VAPID key pair and contact subject.
 Generate dedicated, environment-specific pairs with `pnpm push:keys`; never
-copy a private key between Preview and Production or into logs. Rotation is a
+copy a private key between environments or into logs. Rotation is a
 delivery migration: disable the relevant mode, replace the pair, deploy, and
 let each browser explicitly enable notifications again. Subscriptions record
 the public key they were created with, so stale-key subscriptions never count
 as available delivery channels.
 
 The authorized endpoint is `GET /api/cron/deliver-reminders`. In Production,
-`apps/app/vercel.json` registers it once per minute and Vercel supplies
+`apps/app/vercel.mjs` registers it once per minute and Vercel supplies
 `Authorization: Bearer $CRON_SECRET`; each invocation claims at most ten due
-reminders and retries failed browser handoffs only within one hour. The
+reminders on a due or repair sweep and retries failed browser handoffs only within one hour. The
 authenticated scheduler rate limit allows three times the nominal cadence so
 provider retries or overlapping invocations do not block the next minute.
-Vercel does not invoke Cron Jobs for Preview deployments, so Preview delivery
-is an explicit authorized manual smoke and the Settings UI says so. Preview is
-not evidence of automatic background cadence.
 
 The batch remains bounded at ten. Its first pass claims at most one oldest due
 reminder per owner, then fills spare capacity with the remaining globally
 oldest eligible reminders. `task_reminders_due_schedule_idx` covers the global
 scan. Production prepares that exact index concurrently before the ordinary
-hash-verified migration records it; disposable CI and isolated Preview
-databases create it transactionally. ADR 0025 records the fairness,
+hash-verified migration records it; disposable CI databases create it
+transactionally. ADR 0025 records the fairness,
 query-plan, rollback, and environment-isolation decisions.
 
 Subscription endpoints are restricted to the browser push-service hosts
@@ -1706,10 +1698,40 @@ desktop browsers and installed mobile PWAs over production HTTPS. Push-service,
 browser, and operating-system acceptance can still delay or suppress a
 notification; the UI states this explicitly.
 
+### Calendar and reminder database wakeups
+
+Production checks two tiny private Blob records under `internal/due-work/v1/`
+using the existing attachment store token. Each record contains an opaque write
+generation, deployment identity, and next due and repair times. Reads bypass
+the Blob cache and writes use an ETag precondition. The cron authenticates first.
+A valid future deadline suppresses the database-backed rate limiter and worker
+on that invocation. Absent or malformed records trigger repair. Read failures
+use the ordinary authorized minute sweep while storage is unavailable. The
+database remains the source of all claim decisions, cancellation, delivery
+receipts, leases, and Calendar work eligibility.
+
+A full sweep rechecks the earliest due work and schedules repair on the tenth
+minute from the previous sweep. A missed mutation signal can delay a due
+reminder or a newly due Calendar job until that sweep, plus platform cron
+jitter. Normal writes advance the wakeup before the next minute. The reminder
+writer holds a shared transaction lock while it publishes, so a cron snapshot
+cannot make a record dormant while the new schedule is uncommitted. Calendar
+mutations signal after persistence, including push only after existing
+validation and a successful due-state update. Due jobs run the existing
+bounded Calendar maintenance as well. If it reports retention or credential
+rotation backlog, the next minute runs another sweep. Manual Preview delivery
+and explicit Calendar key retirement use the ordinary direct worker path.
+
+For rollback set `UREDAN_DUE_WORK_WAKEUPS_DISABLED=true` on Production and
+deploy through the protected exact-SHA flow. The cron registrations keep their
+one-minute schedules. Confirm runtime database attempts and the existing job
+health signals. Remove the flag through the same release path to resume Blob
+gating. No reminder, Calendar, or watched-channel record needs migration.
+
 ### Import staging cleanup
 
 `GET /api/cron/purge-import-previews` is a direct internal operation protected
-by `Authorization: Bearer $CRON_SECRET`. `apps/app/vercel.json` registers it
+by `Authorization: Bearer $CRON_SECRET`. `apps/app/vercel.mjs` registers it
 once per day. Each invocation removes a
 bounded, deterministic oldest-first set of expired `preview_ready` staging
 rows and returns content-free counts only. Repeated and overlapping
@@ -1728,7 +1750,7 @@ content from application code.
 ### Sync history retention
 
 `GET /api/cron/purge-sync-history` is a direct internal operation protected by
-`Authorization: Bearer $CRON_SECRET`. `apps/app/vercel.json` registers it
+`Authorization: Bearer $CRON_SECRET`. `apps/app/vercel.mjs` registers it
 hourly at minute 25, and `pnpm check:architecture` requires that schedule. It
 implements the retention rules of the
 [2026-11-08 amendment to ADR 0010](./adr/0010-offline-first-task-sync.md#2026-11-08-sync-server-cost-and-retention-amendment):
@@ -1758,7 +1780,7 @@ replicas. A restore rewinds this state together with the data; see
 ### Task attachment cleanup
 
 `GET /api/cron/purge-task-attachments` is a direct internal operation protected
-by `Authorization: Bearer $CRON_SECRET`. `apps/app/vercel.json` registers one
+by `Authorization: Bearer $CRON_SECRET`. `apps/app/vercel.mjs` registers one
 daily bounded sweep. Permanent attachment or task deletion removes metadata in
 the database transaction and enqueues the private Blob pathname; the sweep
 retries failed object deletion without restoring task data. It returns only
@@ -1777,85 +1799,12 @@ monitor failures through aggregate counts, retain the queue until Blob deletion
 succeeds, and verify the private store and environment token before clearing a
 deployment incident.
 
-## Preview database cleanup
-
-The Vercel-managed Neon integration creates `preview/<git-ref>` branches, but
-deletes them only after their last associated Vercel deployment is deleted.
-Closing a PR or deleting its Git branch does not itself delete the database.
-Deployment retention exceptions can delay that cleanup beyond the configured
-retention period. Archived and suspended branches still count toward Neon's
-included branch allowance. See [Neon's cleanup guidance](https://neon.com/docs/guides/vercel-branch-cleanup)
-and [branch pricing](https://neon.com/pricing).
-
-`.github/workflows/cleanup-neon-previews.yml` reconciles on PR closure, Git
-branch deletion, and daily at 03:17 UTC. A manual dispatch defaults to a dry
-run; choose `apply` to delete. The job executes only trusted `main` code, uses
-read-only GitHub permissions, and serializes runs without canceling cleanup.
-The daily reconciliation also catches missed events and branches recreated by
-late preview deployments.
-
-The cleanup is deliberately pinned to synthetic project
-`frosty-sunset-76415945` (`neon-copper-globe`) and its default parent
-`br-mute-sea-auaj8t0t`. Production project `lively-firefly-04728120` is outside
-its authority. A branch is eligible only when it is an unprotected direct
-`preview/` child, has no children, has a same-repository closed PR, has no
-remaining Git ref, and is neither the head nor base of an open PR. Retained
-Git refs, unknown branches, the default parent, and recovery branches are
-preserved. Revalidation immediately before each deletion catches reopened
-PRs, reused refs, new children, and protection changes. API or inventory
-failures stop cleanup; they never count as proof that work is obsolete.
-
-CI environment map (these are not application environment variables):
-
-| Variable                       | Location                                    | Authority                                                |
-| ------------------------------ | ------------------------------------------- | -------------------------------------------------------- |
-| `NEON_PREVIEW_CLEANUP_API_KEY` | GitHub `preview-cleanup` environment secret | Neon API key restricted to the synthetic preview project |
-| `GITHUB_TOKEN`                 | Per-job GitHub token                        | Read repository refs and PR state                        |
-
-Restrict the `preview-cleanup` environment to the `main` branch. Create its
-Neon key with project scope, never account-wide or organization-wide scope.
-Do not reuse production release credentials or place the key in Vercel.
-For a local dry run, supply the same two credentials securely and execute
-`node scripts/cleanup-neon-previews.mjs`; add `--apply` only to enact the
-reported policy. Logs contain branch metadata and counts, never credentials,
-database contents, connection strings, or raw upstream error bodies.
-
-Deletion retires the database and Auth state behind old preview URLs; those
-URLs can no longer serve a working planner. Reopen the PR and redeploy to
-create a fresh synthetic preview. Cleanup does not recover deleted preview
-data. To stop automatic cleanup, disable the workflow and revoke its scoped
-key; production, the shared development branch, and active feature previews
-remain unaffected. Inspect failed Actions runs and their aggregate summaries.
-
-This is an internal infrastructure lifecycle change with no product journey,
-browser/MCP capability, UI, or schema change. Verification covers selection
-safety, pagination, dry runs, races during deletion, upstream failures, and
-readback of the Neon inventory. No UX feature gate or Storybook change applies.
-
 ## Migrations
 
-The app build script applies checked-in migrations only when
-`VERCEL_ENV=preview`. It first requires
-`UREDAN_PREVIEW_DATABASE_ISOLATED=true`, then verifies that Neon Auth owns
-`neon_auth."user"`, migrates the disposable branch, and runs `next build`.
-Leave that flag absent until a Preview deployment has been proven to receive
-its own Neon database branch and branchable Auth endpoint. This makes an
-accidental Preview fail before it can mutate the shared development database.
-
-Configure the Vercel Marketplace Neon connection for `uredan-app` with
-Preview and Development selected, **Require Active Resource Before Deploy** set
-to **Required**, **Create Database Branch For Deployment** enabled for Preview,
-and no environment-variable prefix. The managed connection must own the
-canonical database and Auth variables in Preview and Development; do not leave
-static values targeting those environments. Production remains on its separate
-production-only variables, and a custom environment keeps its own explicitly
-scoped values.
-
-Before setting `UREDAN_PREVIEW_DATABASE_ISOLATED=true` for Preview, trigger a
-Preview deployment and verify in Neon that Vercel created a
-`preview/<git-ref>` child branch from the expected nonproduction parent. A
-successful build or the presence of injected variables alone is not proof of
-branch isolation.
+Vercel builds never run migrations. The app build rejects Preview deployments.
+GitHub CI validates the chain against disposable PostgreSQL. The protected
+production release applies the chain after both staged builds are ready and
+before either application is promoted.
 
 Every migration command uses
 `packages/db/scripts/migrations.mjs`. Before connecting, it requires an exact,
@@ -1940,7 +1889,7 @@ requires both staged builds. The protected workflow is serialized with
 `cancel-in-progress: false`, checks out the exact current SHA, and ignores a
 release if a newer `main` commit has superseded it.
 
-Keep Git deployment from `main` enabled in both project `vercel.json` files.
+Keep Git deployment from `main` enabled in both Vercel project configurations.
 Keep automatic custom-production-domain assignment and affected-project
 deployment skipping disabled in both Vercel projects. The Git integration
 builds artifacts; the protected release workflow remains the only normal
@@ -2085,11 +2034,10 @@ rules, the health endpoints, the initial availability and latency objectives,
 the alert policy, and the runbooks. Two parts of it are deployment work rather
 than application code:
 
-1. Configure the six alerts in
-   `apps/app/src/lib/telemetry-alert-policy.json` in the Vercel log drain or
-   the equivalent monitor, with the `uredan-operations` role as the recipient.
-   The repository can prove the policy is coherent; it cannot prove a monitor
-   exists.
+1. Configure the alerts in `apps/app/src/lib/telemetry-alert-policy.json` in
+   the Vercel log drain or the equivalent monitor, with `uredan-operations`
+   as the recipient. For changes to the Linear or Azure rollout, use the
+   [schedule and alert verification](#work-source-schedule-registration) below.
 2. Point the uptime monitor at `/api/health/live` for liveness and
    `/api/health/ready` for dependency readiness. Neither creates customer
    data. Readiness depends on Neon Auth, so page on it but never roll back a
@@ -2098,12 +2046,51 @@ than application code:
 Verify both before a paid launch and whenever the alerting tool changes. Keep
 the role holder's contact details in the alerting tool, not in this repository.
 
+### Work-source schedule registration
+
+Vercel builds the app from `apps/app` and evaluates
+[`vercel.mjs`](../apps/app/vercel.mjs) using the `uredan-app` project's
+Production environment on a Production-target Git build. Set the existing
+rollout variables there. The serialized GitHub release verifies the exact-SHA
+staged deployment and promotes it. An environment edit requires a fresh
+staged build with that configuration. Rerunning promotion alone reuses the
+existing deployment. Follow [hosted environment reconciliation](#hosted-environment-reconciliation)
+and land a reviewed `main` merge for rollout or rollback.
+
+For Linear or Azure rollout, use the existing hosted environment checks for
+credentials, capability gates and cohorts. Prepare the log-drain monitors
+before rollout. Review the scheduled paths in the staged deployment metadata
+and verify the active list after promotion using the project's Cron Jobs
+inventory. The following read-only command renders the applicable policy for
+the active deployment from that inventory:
+
+```sh
+pnpm exec vercel api /v9/projects/uredan-app --raw --scope uredan |
+  jq -e '.crons.definitions' |
+  node scripts/render-telemetry-alerts.mjs
+```
+
+For the staged deployment, use `/v13/deployments/<deployment-id>` and
+`jq -e '.crons'` in the same pipeline. Reconcile the hosted monitors against
+the rendered alerts and `scheduledJobs`: each scheduled provider needs its
+missed-run and failure monitor at the listed cadence, and scheduled Linear
+also needs its reconciliation backlog monitor. Remove those expectations
+when the corresponding schedule is retired. The Linear retention monitor
+is independent. Verify enabled jobs against a synthetic cohort before
+expanding rollout. The renderer produces monitor configuration for the
+operator to apply in the external alerting tool.
+
+A deployment rollback restores the schedule and environment snapshot of the
+restored build. Reconcile monitors with that deployment's active inventory
+too, including if recovery restores an older deployment with both schedules.
+See [Vercel's rollback behavior](https://vercel.com/docs/deployments/instant-rollback).
+
 ## Merge-to-production checklist
 
 1. Review migration SQL, tests, and forward-fix notes in the pull request.
-2. Let GitHub CI and both isolated Vercel Previews finish.
+2. Let required GitHub CI finish, including any affected app and website builds.
 3. Verify affected desktop, mobile, authentication, persistence, rate-limit,
-   and account behavior in Preview.
+   and account behavior with CI or isolated local fixtures.
 4. Merge the reviewed commit into `main`.
 5. No release action is required. Follow both exact-SHA Vercel Production
    statuses and the automatically created `Release production` run: confirm a

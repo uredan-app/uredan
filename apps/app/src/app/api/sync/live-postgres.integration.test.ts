@@ -12,7 +12,7 @@ import {
   tasks
 } from "@uredan/db";
 import { createPostgresTestHarness, type PostgresTestHarness } from "@uredan/db/testing";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TEST_NOW_HEADER } from "@/lib/clock";
 import { TEST_SESSION_HEADER, TEST_SESSION_SIGNATURE_HEADER } from "@/lib/runtime";
@@ -89,9 +89,6 @@ function mutationBase(mutationId: string, clientSequence: string, baseRevision: 
 
 describePostgres("planner sync route with disposable PostgreSQL", () => {
   beforeAll(async () => {
-    vi.stubEnv("UREDAN_AUTH_MODE", "test");
-    vi.stubEnv("UREDAN_TEST_AUTH_SECRET", authSecret);
-    vi.stubEnv("RATE_LIMIT_SECRET", rateLimitSecret);
     harness = await createPostgresTestHarness();
     await harness.assertMigrationsApplied();
   }, 30_000);
@@ -104,13 +101,61 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
         await harness.close();
       }
     }
-    vi.unstubAllEnvs();
   });
 
   beforeEach(async () => {
-    vi.restoreAllMocks();
+    vi.stubEnv("UREDAN_AUTH_MODE", "test");
+    vi.stubEnv("UREDAN_TEST_AUTH_SECRET", authSecret);
+    vi.stubEnv("RATE_LIMIT_SECRET", rateLimitSecret);
     await harness.reset();
     await harness.seedAuthUsers([ownerId]);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it("calls Neon Auth get-session once for a successful live sync", async () => {
+    const authUrl = "https://auth.uredan.test";
+    const cookie = "__Secure-neon-auth.session_token=sync-test-token";
+    vi.stubEnv("UREDAN_AUTH_MODE", "live");
+    vi.stubEnv("NEON_AUTH_BASE_URL", authUrl);
+    vi.stubEnv("NEON_AUTH_COOKIE_SECRET", authSecret);
+    const fetchSession = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({
+        user: { id: ownerId, email: "sync-owner@example.test", emailVerified: true },
+        session: { id: sessionId, expiresAt: "2027-01-01T00:00:00.000Z" }
+      })
+    );
+
+    const response = await POST(
+      new Request(`${applicationOrigin}/api/sync`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie,
+          origin: applicationOrigin,
+          [TEST_NOW_HEADER]: initialNow.toISOString()
+        },
+        body: JSON.stringify({
+          schemaVersion: 1,
+          scopeToken,
+          cursor: null,
+          continuation: null,
+          mutations: []
+        })
+      })
+    );
+
+    expect(response.status).toBe(200);
+    const body = plannerSyncResponseSchema.parse(await response.json());
+    expect(body.entitlement.canWrite).toBe(true);
+    expect(fetchSession).toHaveBeenCalledExactlyOnceWith(`${authUrl}/get-session`, {
+      method: "GET",
+      headers: expect.any(Headers)
+    });
+    expect(new Headers(fetchSession.mock.calls[0]?.[1]?.headers).get("cookie")).toBe(cookie);
   });
 
   it("pulls nonempty work-session history without internal fields, past a legacy trial end", async () => {

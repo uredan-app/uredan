@@ -9,7 +9,6 @@ import {
   createTaskLabelRepository,
   createTaskListRepository,
   createTaskRecurrenceRepository,
-  createTaskReminderRepository,
   createTaskRepository,
   type TaskRepositoryDatabase
 } from "@uredan/db";
@@ -20,6 +19,8 @@ import {
   createAdvancedTaskPersistencePort
 } from "../advanced-task-persistence";
 import type { SyncMutation } from "../planner-sync-protocol";
+// Reminder writes through sync signal the due-work scheduler (main, 9537c57c).
+import { createTaskReminderRepository } from "../reminder-wakeup";
 import { createBrowserTaskApplication } from "../task-application-server";
 import type { TaskSystemContext } from "../task-system-server";
 

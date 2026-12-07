@@ -385,6 +385,32 @@ describePostgres("calendar integration persistence", () => {
       connectionFailover.events.find(({ source }) => source.availableViaAccounts === 2)
     ).toMatchObject({ title: "Planning updated", stale: false });
 
+    const confirmedAt = new Date(now.getTime() + 3_900);
+    await repository.markCalendarDue(
+      ownerId,
+      secondConnectionId,
+      calendarExternalIdHash("calendar", "shared@example.com"),
+      confirmedAt
+    );
+    const [unchangedClaim] = await repository.claimDueCalendars({ now: confirmedAt });
+    await repository.completeSyncCohort(ownerId, secondConnectionId, "shared@example.com", {
+      cohortId: secondCohortId,
+      claimToken: unchangedClaim!.claimToken,
+      syncToken: "sync-work-fresh",
+      unchangedFrom: { syncToken: "sync-work", queryFingerprint: "f".repeat(64) },
+      lastConfirmedAt: confirmedAt
+    });
+    const recovered = await repository.listEvents(ownerId, {
+      startDate: "2026-08-10",
+      endDate: "2026-08-10",
+      now: confirmedAt
+    });
+    expect(recovered.events.find(({ source }) => source.availableViaAccounts === 2)).toMatchObject({
+      title: "Planning via work",
+      stale: false,
+      lastConfirmedAt: confirmedAt.toISOString()
+    });
+
     const resetAt = new Date(now.getTime() + 4_000);
     await repository.markCalendarDue(
       ownerId,
@@ -1101,8 +1127,12 @@ describePostgres("calendar integration persistence", () => {
     expect(remaining?.count).toBe("0");
   }, 30_000);
 
-  it("refreshes carried observations after an empty incremental sync", async () => {
+  it("confirms an empty incremental sync without writing observations and retains cohort freshness", async () => {
     const repository = createCalendarTestRepository();
+    const externalCalendarId = "primary@example.com";
+    const calendarHash = calendarExternalIdHash("calendar", externalCalendarId);
+    const queryFingerprint = "2".repeat(64);
+    const tombstoneExpiresAt = new Date(now.getTime() + 7 * 86_400_000);
     await repository.confirmConnection(ownerId, {
       id: firstConnectionId,
       provider: "google",
@@ -1117,7 +1147,7 @@ describePostgres("calendar integration persistence", () => {
       firstConnectionId,
       [
         {
-          externalCalendarId: "primary@example.com",
+          externalCalendarId,
           label: "Primary",
           timezone: "Europe/Zagreb",
           accessRole: "owner",
@@ -1126,46 +1156,145 @@ describePostgres("calendar integration persistence", () => {
       ],
       now
     );
-    await repository.beginSyncCohort(ownerId, firstConnectionId, "primary@example.com", {
+    await repository.beginSyncCohort(ownerId, firstConnectionId, externalCalendarId, {
       cohortId: firstCohortId,
-      queryFingerprint: "2".repeat(64),
+      queryFingerprint,
       full: true,
       now
     });
     await repository.upsertObservationPage(
       ownerId,
       firstConnectionId,
-      "primary@example.com",
+      externalCalendarId,
       firstCohortId,
-      [event("old-event", "Still here", now)],
+      [
+        event("old-event", "Still here", now),
+        {
+          ...event("cancelled-event", "Cancelled", now),
+          status: "cancelled",
+          interval: null,
+          tombstoneExpiresAt
+        }
+      ],
       now
     );
-    await repository.completeSyncCohort(ownerId, firstConnectionId, "primary@example.com", {
+    await repository.completeSyncCohort(ownerId, firstConnectionId, externalCalendarId, {
       cohortId: firstCohortId,
       syncToken: "sync-old",
       lastConfirmedAt: now
     });
 
-    const incrementalAt = new Date(now.getTime() + 31 * 86_400_000);
-    await repository.beginSyncCohort(ownerId, firstConnectionId, "primary@example.com", {
-      cohortId: incrementalCohortId,
-      queryFingerprint: "2".repeat(64),
-      full: false,
-      now: incrementalAt
+    const failedAt = new Date(now.getTime() + 29 * 86_400_000);
+    await repository.markCalendarDue(ownerId, firstConnectionId, calendarHash, failedAt);
+    const [failedClaim] = await repository.claimDueCalendars({ now: failedAt });
+    const retryAt = new Date(failedAt.getTime() + 10_000);
+    await repository.markCalendarSyncFailure(ownerId, firstConnectionId, calendarHash, {
+      claimToken: failedClaim!.claimToken,
+      status: "stale",
+      reason: "sync_failed",
+      nextSyncAt: retryAt,
+      now: failedAt
     });
-    await repository.completeSyncCohort(ownerId, firstConnectionId, "primary@example.com", {
-      cohortId: incrementalCohortId,
-      syncToken: "sync-fresh",
-      lastConfirmedAt: incrementalAt
+    const range = { startDate: "2026-08-10", endDate: "2026-08-10" };
+    await expect(
+      repository.listEvents(ownerId, { ...range, now: failedAt })
+    ).resolves.toMatchObject({
+      events: [{ title: "Still here", stale: true, lastConfirmedAt: now.toISOString() }]
     });
 
+    const [expiredClaim] = await repository.claimDueCalendars({
+      now: retryAt,
+      leaseMilliseconds: 10_000
+    });
+    const confirmedAt = new Date(retryAt.getTime() + 10_000);
+    const nextSyncAt = new Date(confirmedAt.getTime() + 15 * 60_000);
+    const completion = {
+      cohortId: firstCohortId,
+      claimToken: expiredClaim!.claimToken,
+      syncToken: "sync-fresh",
+      unchangedFrom: { syncToken: "sync-old", queryFingerprint },
+      now: confirmedAt,
+      nextSyncAt
+    };
+    const epoch = await repository.getCalendarProjectionEpoch(ownerId);
+    await harness.queryRows(`
+      create function reject_calendar_observation_writes() returns trigger
+      language plpgsql as $$
+      begin
+        raise exception 'Unexpected write to calendar_event_observations';
+      end;
+      $$
+    `);
+    try {
+      // Statement-level instrumentation also rejects writes that affect zero rows.
+      await harness.queryRows(`
+        create trigger reject_calendar_observation_writes
+        before insert or update or delete on calendar_event_observations
+        for each statement execute function reject_calendar_observation_writes()
+      `);
+      await expect(
+        repository.completeSyncCohort(ownerId, firstConnectionId, externalCalendarId, completion)
+      ).rejects.toBeInstanceOf(CalendarIntegrationConflictError);
+      const [claim] = await repository.claimDueCalendars({ now: confirmedAt });
+      await expect(
+        repository.completeSyncCohort(ownerId, firstConnectionId, externalCalendarId, completion)
+      ).rejects.toBeInstanceOf(CalendarIntegrationConflictError);
+      const current = { ...completion, claimToken: claim!.claimToken };
+      for (const mismatched of [
+        { ...current, cohortId: incrementalCohortId },
+        { ...current, unchangedFrom: { syncToken: "wrong-cursor", queryFingerprint } },
+        { ...current, unchangedFrom: { syncToken: "sync-old", queryFingerprint: "3".repeat(64) } }
+      ]) {
+        await expect(
+          repository.completeSyncCohort(ownerId, firstConnectionId, externalCalendarId, mismatched)
+        ).rejects.toBeInstanceOf(CalendarIntegrationConflictError);
+      }
+      await expect(
+        repository.completeSyncCohort(otherOwnerId, firstConnectionId, externalCalendarId, current)
+      ).rejects.toBeInstanceOf(CalendarIntegrationConflictError);
+      await expect(repository.listCalendars(ownerId, firstConnectionId)).resolves.toMatchObject([
+        { syncToken: "sync-old", lastConfirmedAt: now }
+      ]);
+      await expect(
+        repository.completeSyncCohort(ownerId, firstConnectionId, externalCalendarId, current)
+      ).resolves.toMatchObject({
+        activeCohortId: firstCohortId,
+        pendingCohortId: null,
+        syncToken: "sync-fresh",
+        syncClaimToken: null,
+        syncClaimExpiresAt: null,
+        status: "healthy",
+        retryCount: 0,
+        lastConfirmedAt: confirmedAt,
+        nextSyncAt
+      });
+    } finally {
+      await harness.queryRows("drop function reject_calendar_observation_writes() cascade");
+    }
+
+    await expect(repository.getCalendarProjectionEpoch(ownerId)).resolves.toBe(epoch);
     await expect(
-      repository.listEvents(ownerId, {
-        startDate: "2026-08-10",
-        endDate: "2026-08-10",
-        now: new Date(incrementalAt.getTime() + 1_000)
-      })
-    ).resolves.toMatchObject({ events: [{ title: "Still here", stale: false }] });
+      harness.queryRows(
+        "select tombstone_expires_at from calendar_event_observations where status = 'cancelled'"
+      )
+    ).resolves.toEqual([{ tombstone_expires_at: tombstoneExpiresAt }]);
+    const readAt = new Date(now.getTime() + 31 * 86_400_000);
+    await expect(repository.pruneRetainedData({ now: readAt })).resolves.toMatchObject({
+      staleSources: 0,
+      observations: 1
+    });
+
+    await expect(repository.listEvents(ownerId, { ...range, now: readAt })).resolves.toMatchObject({
+      events: [{ title: "Still here", stale: false, lastConfirmedAt: confirmedAt.toISOString() }]
+    });
+    const cutoff = new Date(confirmedAt.getTime() + 30 * 86_400_000);
+    await expect(repository.listEvents(ownerId, { ...range, now: cutoff })).resolves.toMatchObject({
+      events: []
+    });
+    await expect(repository.pruneRetainedData({ now: cutoff })).resolves.toMatchObject({
+      staleSources: 1,
+      observations: 1
+    });
   });
 
   it("keeps the retained active cohort visibly stale during a full shadow refresh", async () => {

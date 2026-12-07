@@ -265,7 +265,7 @@ brief are in [docs/pwa.md](./pwa.md#local-first-durability-and-update-extension-
 
 ## Server change log across entity kinds (ADR 0055 Release A)
 
-Migration `0061` adds `owner_entity_changes` and the nullable
+Migration `0062` adds `owner_entity_changes` and the nullable
 `sync_mutation_receipts.entity_kind`. Release A reads both change logs as one
 owner history but serves and writes no entity change. The replica needs no
 change, and existing clients see no new response field or value.

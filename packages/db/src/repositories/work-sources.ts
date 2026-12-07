@@ -131,15 +131,24 @@ type ConfirmedSourceIdentity = ExactSourceIdentity &
     sourceIdentityDigest: string;
   }>;
 
-type RetainedExternalWorkItemIdentity = Readonly<{
-  id: string;
-  providerInstance: string | null;
-  resourceType: string | null;
-  providerResourceId: string | null;
-  itemNodeId: string;
-  itemKind: "issue" | "pull_request" | "discussion";
-  providerUpdatedAt: Date;
-}>;
+type RetainedExternalWorkItem = Pick<
+  ExternalWorkItem,
+  | "id"
+  | "providerInstance"
+  | "resourceType"
+  | "providerResourceId"
+  | "itemNodeId"
+  | "itemKind"
+  | "repositoryOwner"
+  | "repositoryName"
+  | "itemNumber"
+  | "title"
+  | "lifecycleState"
+  | "externalUrl"
+  | "providerUpdatedAt"
+  | "lastConfirmedAt"
+  | "stale"
+>;
 
 function exactSourceIdentityKey(identity: ExactSourceIdentity): string {
   return JSON.stringify([
@@ -266,6 +275,67 @@ function postgresErrorCode(error: unknown): string | null {
   return "cause" in error ? postgresErrorCode((error as { cause?: unknown }).cause) : null;
 }
 
+type GithubRefreshTarget = { ownerId: string; connectionId: string };
+
+type GithubWebhookTarget =
+  | { kind: "installation"; installationId: string; installationHashes: readonly string[] }
+  | { kind: "authorization"; subjectHashes: readonly WorkSourceProviderIdentityHash[] };
+
+const githubRefreshLeaseMs = 5 * 60_000;
+
+function connectionCanRefresh(now: Date, abandonedBefore: Date): SQL {
+  const connection = workSourceConnections;
+  return and(
+    or(isNull(connection.retryNotBefore), lte(connection.retryNotBefore, now)),
+    or(
+      inArray(connection.status, ["healthy", "stale"]),
+      and(eq(connection.status, "syncing"), lte(connection.updatedAt, abandonedBefore)),
+      and(
+        eq(connection.webhookRefreshUrgent, true),
+        inArray(connection.status, ["needs_reconnect", "unavailable"])
+      )
+    )
+  )!;
+}
+
+async function claimGithubRefreshTarget(
+  database: Database,
+  target: GithubRefreshTarget,
+  now: Date,
+  abandonedBefore: Date,
+  urgentOnly = false
+): Promise<boolean> {
+  const connection = workSourceConnections;
+  const scope = and(eq(connection.ownerId, target.ownerId), eq(connection.id, target.connectionId));
+  const [current] = await database
+    .select({ id: connection.id })
+    .from(connection)
+    .where(
+      and(
+        scope,
+        connectionCanRefresh(now, abandonedBefore),
+        urgentOnly ? eq(connection.webhookRefreshUrgent, true) : undefined
+      )
+    )
+    .for("update", { skipLocked: true })
+    .limit(1);
+  if (!current) return false;
+
+  // Clear only the hint covered by this claim. Intake waits on the same row
+  // and a delivery committed after the claim leaves a hint for the next run.
+  await database
+    .update(connection)
+    .set({
+      status: "syncing",
+      statusReason: null,
+      updatedAt: now,
+      webhookRefreshRequestedAt: null,
+      webhookRefreshUrgent: null
+    })
+    .where(scope);
+  return true;
+}
+
 const projectionContentionMessage = "Another work-source update is already in progress.";
 
 async function beginOwnerProjectionUpdate(database: Database, ownerId: string): Promise<void> {
@@ -390,19 +460,27 @@ async function refreshOwnerProjectionState(
   // wins by making this transaction roll back for a later retry.
   await acquireOwnerTaskProjectionLock(database, ownerId);
   await database.execute(sql`
+    with next_state as (
+      select item.id, not exists (
+        select 1 from ${externalWorkItemObservations} observation
+         join ${githubInstallationObservations} installation
+           on installation.owner_id = observation.owner_id
+          and installation.connection_id = observation.connection_id
+          and installation.installation_hash = observation.installation_hash
+        where observation.owner_id = item.owner_id
+          and observation.item_id = item.id
+          and observation.stale = false
+          and installation.status = 'healthy'
+      ) as stale
+      from ${externalWorkItems} item
+      where item.owner_id = ${ownerId}
+    )
     update ${externalWorkItems} item
-       set stale = not exists (
-         select 1 from ${externalWorkItemObservations} observation
-          join ${githubInstallationObservations} installation
-            on installation.owner_id = observation.owner_id
-           and installation.connection_id = observation.connection_id
-           and installation.installation_hash = observation.installation_hash
-         where observation.owner_id = item.owner_id
-           and observation.item_id = item.id
-           and observation.stale = false
-           and installation.status = 'healthy'
-       ), updated_at = ${now}
+       set stale = next_state.stale, updated_at = ${now}
+      from next_state
      where item.owner_id = ${ownerId}
+       and item.id = next_state.id
+       and item.stale is distinct from next_state.stale
   `);
 
   const item = externalWorkItems;
@@ -743,7 +821,7 @@ export function createWorkSourceRepository(database: Database = getDb()) {
 
     async claimScheduledRefreshTargets(
       input: { now?: Date; limit?: number; leaseMilliseconds?: number } = {}
-    ): Promise<Array<{ ownerId: string; connectionId: string }>> {
+    ): Promise<GithubRefreshTarget[]> {
       const now = z.date().parse(input.now ?? new Date());
       const limit = z
         .number()
@@ -756,97 +834,78 @@ export function createWorkSourceRepository(database: Database = getDb()) {
         .int()
         .min(30_000)
         .max(15 * 60_000)
-        .parse(input.leaseMilliseconds ?? 5 * 60_000);
+        .parse(input.leaseMilliseconds ?? githubRefreshLeaseMs);
       const abandonedBefore = new Date(now.getTime() - leaseMilliseconds);
       return database.transaction(async (transaction) => {
+        const connection = workSourceConnections;
+        // A hint advances priority by a bounded amount. An old enough
+        // authoritative refresh still wins even under sustained webhook traffic.
+        const priority = sql<Date | null>`case
+          when ${connection.lastConfirmedAt} is not null
+           and ${connection.webhookRefreshRequestedAt} is not null
+          then least(${connection.lastConfirmedAt},
+            greatest(${connection.lastConfirmedAt}, ${connection.webhookRefreshRequestedAt}) -
+              case when ${connection.webhookRefreshUrgent} then interval '15 minutes'
+                   else interval '10 minutes' end)
+          else ${connection.lastConfirmedAt}
+        end`;
         const rankedConnections = transaction
           .select({
-            ownerId: workSourceConnections.ownerId,
-            connectionId: workSourceConnections.id,
-            lastConfirmedAt: workSourceConnections.lastConfirmedAt,
+            ownerId: connection.ownerId,
+            connectionId: connection.id,
+            priority: priority.as("refresh_priority"),
             ownerRank: sql<number>`row_number() over (
-              partition by ${workSourceConnections.ownerId}
-              order by ${workSourceConnections.lastConfirmedAt} asc nulls first,
-                       ${workSourceConnections.updatedAt},
-                       ${workSourceConnections.id}
+              partition by ${connection.ownerId}
+              order by ${priority} asc nulls first, ${connection.updatedAt}, ${connection.id}
             )`.as("owner_rank")
           })
-          .from(workSourceConnections)
-          .where(
-            and(
-              or(
-                isNull(workSourceConnections.retryNotBefore),
-                lte(workSourceConnections.retryNotBefore, now)
-              ),
-              or(
-                inArray(workSourceConnections.status, ["healthy", "stale"]),
-                and(
-                  eq(workSourceConnections.status, "syncing"),
-                  lte(workSourceConnections.updatedAt, abandonedBefore)
-                )
-              )
-            )
-          )
+          .from(connection)
+          .where(connectionCanRefresh(now, abandonedBefore))
           .as("ranked_work_source_connections");
         const candidates = await transaction
-          .select()
+          .select({
+            ownerId: rankedConnections.ownerId,
+            connectionId: rankedConnections.connectionId
+          })
           .from(rankedConnections)
           .where(eq(rankedConnections.ownerRank, 1))
           .orderBy(
-            asc(rankedConnections.ownerRank),
-            sql`${rankedConnections.lastConfirmedAt} asc nulls first`,
+            sql`${rankedConnections.priority} asc nulls first`,
             asc(rankedConnections.ownerId),
             asc(rankedConnections.connectionId)
           )
           .limit(Math.min(limit * 4, 200));
-        const claimed: Array<{ ownerId: string; connectionId: string }> = [];
+        const claimed: GithubRefreshTarget[] = [];
         for (const candidate of candidates) {
           if (claimed.length >= limit) break;
-          const [current] = await transaction
-            .select({
-              ownerId: workSourceConnections.ownerId,
-              connectionId: workSourceConnections.id
-            })
-            .from(workSourceConnections)
-            .where(
-              and(
-                eq(workSourceConnections.ownerId, candidate.ownerId),
-                eq(workSourceConnections.id, candidate.connectionId),
-                and(
-                  or(
-                    isNull(workSourceConnections.retryNotBefore),
-                    lte(workSourceConnections.retryNotBefore, now)
-                  ),
-                  or(
-                    inArray(workSourceConnections.status, ["healthy", "stale"]),
-                    and(
-                      eq(workSourceConnections.status, "syncing"),
-                      lte(workSourceConnections.updatedAt, abandonedBefore)
-                    )
-                  )
-                )
-              )
+          if (
+            await claimGithubRefreshTarget(
+              transaction as unknown as Database,
+              candidate,
+              now,
+              abandonedBefore
             )
-            .for("update", { skipLocked: true })
-            .limit(1);
-          if (!current) continue;
-          const [updated] = await transaction
-            .update(workSourceConnections)
-            .set({ status: "syncing", statusReason: null, updatedAt: now })
-            .where(
-              and(
-                eq(workSourceConnections.ownerId, current.ownerId),
-                eq(workSourceConnections.id, current.connectionId)
-              )
-            )
-            .returning({
-              ownerId: workSourceConnections.ownerId,
-              connectionId: workSourceConnections.id
-            });
-          if (updated) claimed.push(updated);
+          ) {
+            claimed.push(candidate);
+          }
         }
         return claimed;
       });
+    },
+
+    async claimUrgentWebhookRefreshTarget(
+      target: GithubRefreshTarget,
+      now = new Date()
+    ): Promise<boolean> {
+      return database.transaction(async (transaction) =>
+        claimGithubRefreshTarget(
+          transaction as unknown as Database,
+          target,
+          now,
+          new Date(now.getTime() - githubRefreshLeaseMs),
+          true
+        )
+      );
     },
 
     async hasUsableConnection(ownerId: string): Promise<boolean> {
@@ -954,6 +1013,7 @@ export function createWorkSourceRepository(database: Database = getDb()) {
         providerSubjectKeyVersion: string;
         providerSubjectCandidates?: readonly WorkSourceProviderIdentityHash[];
         requireExisting?: boolean;
+        preserveRefreshState?: boolean;
         displayLogin: string;
         secret: WorkSourceSecretEnvelope;
         accessTokenExpiresAt: Date | null;
@@ -1149,11 +1209,15 @@ export function createWorkSourceRepository(database: Database = getDb()) {
           secretKeyVersion: input.secret.keyVersion,
           accessTokenExpiresAt: input.accessTokenExpiresAt,
           refreshTokenExpiresAt: input.refreshTokenExpiresAt,
-          status: "healthy" as const,
-          statusReason: null,
-          consecutiveFailures: 0,
-          retryNotBefore: null,
-          lastConfirmedAt: now,
+          ...(input.preserveRefreshState
+            ? {}
+            : {
+                status: "healthy" as const,
+                statusReason: null,
+                consecutiveFailures: 0,
+                retryNotBefore: null,
+                lastConfirmedAt: now
+              }),
           updatedAt: now
         };
         const [connection] = existing
@@ -1449,6 +1513,8 @@ export function createWorkSourceRepository(database: Database = getDb()) {
       installations: readonly GithubInstallationInput[],
       now = new Date()
     ): Promise<void> {
+      const installation = githubInstallationObservations;
+      const observation = externalWorkItemObservations;
       await database.transaction(async (transaction) => {
         await beginOwnerProjectionUpdate(transaction as unknown as Database, ownerId);
         await transaction
@@ -1456,18 +1522,22 @@ export function createWorkSourceRepository(database: Database = getDb()) {
           .set({ status: "stale", updatedAt: now })
           .where(
             and(
-              eq(githubInstallationObservations.ownerId, ownerId),
-              eq(githubInstallationObservations.connectionId, connectionId)
+              eq(installation.ownerId, ownerId),
+              eq(installation.connectionId, connectionId),
+              sql`${installation.status} <> 'stale'`,
+              sql`${installation.installationHash} not in (
+                select jsonb_array_elements_text(${JSON.stringify(installations.map(({ installationHash }) => installationHash))}::jsonb)
+              )`
             )
           );
-        for (const installation of installations) {
+        for (const snapshot of installations) {
           await transaction
             .insert(githubInstallationObservations)
             .values({
               ownerId,
               connectionId,
-              ...installation,
-              status: installation.status ?? "healthy",
+              ...snapshot,
+              status: snapshot.status ?? "healthy",
               lastConfirmedAt: now,
               createdAt: now,
               updatedAt: now
@@ -1479,14 +1549,24 @@ export function createWorkSourceRepository(database: Database = getDb()) {
                 githubInstallationObservations.installationHash
               ],
               set: {
-                installationId: installation.installationId,
-                accountLabel: installation.accountLabel,
-                repositorySelection: installation.repositorySelection,
-                repositoryCount: installation.repositoryCount,
-                status: installation.status ?? "healthy",
-                lastConfirmedAt: now,
+                installationId: snapshot.installationId,
+                accountLabel: snapshot.accountLabel,
+                repositorySelection: snapshot.repositorySelection,
+                repositoryCount: snapshot.repositoryCount,
+                status: snapshot.status ?? "healthy",
+                lastConfirmedAt: sql`greatest(${installation.lastConfirmedAt}, excluded.last_confirmed_at)`,
                 updatedAt: now
-              }
+              },
+              setWhere: sql`
+                (${installation.installationId}, ${installation.accountLabel},
+                 ${installation.repositorySelection}, ${installation.repositoryCount},
+                 ${installation.status})
+                is distinct from
+                (excluded.installation_id, excluded.account_label,
+                 excluded.repository_selection, excluded.repository_count, excluded.status)
+                or ${installation.lastConfirmedAt} is null
+                or ${installation.lastConfirmedAt} < excluded.last_confirmed_at
+              `
             });
         }
         await transaction
@@ -1494,8 +1574,9 @@ export function createWorkSourceRepository(database: Database = getDb()) {
           .set({ stale: true, updatedAt: now })
           .where(
             and(
-              eq(externalWorkItemObservations.ownerId, ownerId),
-              eq(externalWorkItemObservations.connectionId, connectionId),
+              eq(observation.ownerId, ownerId),
+              eq(observation.connectionId, connectionId),
+              eq(observation.stale, false),
               sql`not exists (
                 select 1 from ${githubInstallationObservations} installation
                  where installation.owner_id = ${ownerId}
@@ -1596,6 +1677,12 @@ export function createWorkSourceRepository(database: Database = getDb()) {
       now = new Date(),
       repairAttemptedItemIds: readonly string[] = []
     ): Promise<void> {
+      const observationTable = externalWorkItemObservations;
+      const observationScope = and(
+        eq(observationTable.ownerId, ownerId),
+        eq(observationTable.connectionId, connectionId),
+        eq(observationTable.installationHash, installationHash)
+      );
       const confirmedObservations = normalizeConfirmedObservations(observations);
       const parsedRepairAttemptedItemIds = [
         ...new Set(z.array(z.uuid()).max(100).parse(repairAttemptedItemIds))
@@ -1607,18 +1694,35 @@ export function createWorkSourceRepository(database: Database = getDb()) {
           ownerId,
           confirmedObservations
         );
-        await transaction
-          .update(externalWorkItemObservations)
-          .set({ stale: true, updatedAt: now })
+        const installation = githubInstallationObservations;
+        const [activeInstallation] = await transaction
+          .select({ installationHash: installation.installationHash })
+          .from(installation)
           .where(
             and(
-              eq(externalWorkItemObservations.ownerId, ownerId),
-              eq(externalWorkItemObservations.connectionId, connectionId),
-              eq(externalWorkItemObservations.installationHash, installationHash)
+              eq(installation.ownerId, ownerId),
+              eq(installation.connectionId, connectionId),
+              eq(installation.installationHash, installationHash),
+              eq(installation.status, "healthy")
             )
-          );
+          )
+          .for("share");
+        if (!activeInstallation) {
+          throw new WorkSourceConflictError("The GitHub installation is no longer available.");
+        }
+        // A deployed older refresher can already hold observation locks
+        // before it tries to lock items. Keep that order during rollout.
+        await transaction.execute(sql`
+          select count(*) from (
+            select ${observationTable.itemId}
+              from ${observationTable}
+             where ${observationScope}
+             order by ${observationTable.itemId}
+             for no key update
+          ) locked_observations
+        `);
         await acquireOwnerItemProjectionLocks(transaction as unknown as Database, ownerId);
-        const retainedItemsByResourceId = new Map<string, RetainedExternalWorkItemIdentity[]>();
+        const retainedItemsByResourceId = new Map<string, RetainedExternalWorkItem[]>();
         const resourceIds = confirmedObservations.map(({ itemNodeId }) => itemNodeId);
         const retainedLookupBatchSize = 250;
         for (let offset = 0; offset < resourceIds.length; offset += retainedLookupBatchSize) {
@@ -1631,6 +1735,14 @@ export function createWorkSourceRepository(database: Database = getDb()) {
               providerResourceId: externalWorkItems.providerResourceId,
               itemNodeId: externalWorkItems.itemNodeId,
               itemKind: externalWorkItems.itemKind,
+              repositoryOwner: externalWorkItems.repositoryOwner,
+              repositoryName: externalWorkItems.repositoryName,
+              itemNumber: externalWorkItems.itemNumber,
+              title: externalWorkItems.title,
+              lifecycleState: externalWorkItems.lifecycleState,
+              externalUrl: externalWorkItems.externalUrl,
+              lastConfirmedAt: externalWorkItems.lastConfirmedAt,
+              stale: externalWorkItems.stale,
               providerUpdatedAt: externalWorkItems.providerUpdatedAt
             })
             .from(externalWorkItems)
@@ -1674,6 +1786,7 @@ export function createWorkSourceRepository(database: Database = getDb()) {
               )
             );
         }
+        const confirmationOnlyItemIds: string[] = [];
         const confirmedIdentities: ConfirmedSourceIdentity[] = [];
         const confirmedObservationRows: Array<typeof externalWorkItemObservations.$inferInsert> =
           [];
@@ -1699,63 +1812,78 @@ export function createWorkSourceRepository(database: Database = getDb()) {
               "source_identity_mismatch"
             );
           }
-          const confirmedItemValues = {
+          const identity = {
             providerInstance: "github.com" as const,
             resourceType: observation.itemKind,
-            providerResourceId: observation.itemNodeId,
-            lastConfirmedAt: now,
-            stale: false,
-            updatedAt: now
+            providerResourceId: observation.itemNodeId
           };
-          // The legacy repository node participates in the deployed unique key.
-          // Keep it stable for retained rows during the online transition; the
-          // exact canonical identity remains valid across a repository move.
-          const providerSnapshotValues =
-            !retainedItem || observation.providerUpdatedAt >= retainedItem.providerUpdatedAt
-              ? {
-                  repositoryOwner: observation.repositoryOwner,
-                  repositoryName: observation.repositoryName,
-                  itemNumber: observation.itemNumber,
-                  title: observation.title,
-                  lifecycleState: observation.lifecycleState,
-                  externalUrl: observation.externalUrl,
-                  providerUpdatedAt: observation.providerUpdatedAt
-                }
-              : {};
-          const [item] = retainedItem
-            ? await transaction
+          const snapshot = {
+            repositoryOwner: observation.repositoryOwner,
+            repositoryName: observation.repositoryName,
+            itemNumber: observation.itemNumber,
+            title: observation.title,
+            lifecycleState: observation.lifecycleState,
+            externalUrl: observation.externalUrl,
+            providerUpdatedAt: observation.providerUpdatedAt
+          };
+          let itemId: string;
+          if (retainedItem) {
+            itemId = retainedItem.id;
+            // Keep the legacy repository node stable across a repository move.
+            // Compare all mutable fields because GitHub may return metadata
+            // changes at the same provider timestamp.
+            const snapshotChanged =
+              observation.providerUpdatedAt >= retainedItem.providerUpdatedAt &&
+              (observation.providerUpdatedAt > retainedItem.providerUpdatedAt ||
+                snapshot.repositoryOwner !== retainedItem.repositoryOwner ||
+                snapshot.repositoryName !== retainedItem.repositoryName ||
+                snapshot.itemNumber !== retainedItem.itemNumber ||
+                snapshot.title !== retainedItem.title ||
+                snapshot.lifecycleState !== retainedItem.lifecycleState ||
+                snapshot.externalUrl !== retainedItem.externalUrl);
+            const identityChanged =
+              retainedItem.providerInstance === null ||
+              retainedItem.resourceType === null ||
+              retainedItem.providerResourceId === null;
+            const projectionChanged = snapshotChanged || identityChanged || retainedItem.stale;
+            const confirmationAdvanced = now > retainedItem.lastConfirmedAt;
+            if (projectionChanged) {
+              await transaction
                 .update(externalWorkItems)
-                .set({ ...confirmedItemValues, ...providerSnapshotValues })
-                .where(
-                  and(
-                    eq(externalWorkItems.ownerId, ownerId),
-                    eq(externalWorkItems.id, retainedItem.id)
-                  )
-                )
-                .returning({ id: externalWorkItems.id })
-            : await transaction
-                .insert(externalWorkItems)
-                .values({
-                  ...confirmedItemValues,
-                  ...providerSnapshotValues,
-                  ownerId,
-                  provider: "github",
-                  repositoryNodeId: observation.repositoryNodeId,
-                  itemNodeId: observation.itemNodeId,
-                  itemKind: observation.itemKind,
-                  repositoryOwner: observation.repositoryOwner,
-                  repositoryName: observation.repositoryName,
-                  itemNumber: observation.itemNumber,
-                  title: observation.title,
-                  lifecycleState: observation.lifecycleState,
-                  externalUrl: observation.externalUrl,
-                  providerUpdatedAt: observation.providerUpdatedAt,
-                  createdAt: now
+                .set({
+                  ...(identityChanged ? identity : {}),
+                  ...(snapshotChanged ? snapshot : {}),
+                  stale: retainedItem.stale ? false : undefined,
+                  lastConfirmedAt: confirmationAdvanced ? now : undefined,
+                  updatedAt: now
                 })
-                .returning({ id: externalWorkItems.id });
-          if (!item) throw new WorkSourceConflictError("A GitHub work item was not saved.");
+                .where(
+                  and(eq(externalWorkItems.ownerId, ownerId), eq(externalWorkItems.id, itemId))
+                );
+            } else if (confirmationAdvanced) {
+              confirmationOnlyItemIds.push(itemId);
+            }
+          } else {
+            const [item] = await transaction
+              .insert(externalWorkItems)
+              .values({
+                ...identity,
+                ...snapshot,
+                ownerId,
+                provider: "github",
+                repositoryNodeId: observation.repositoryNodeId,
+                itemNodeId: observation.itemNodeId,
+                itemKind: observation.itemKind,
+                lastConfirmedAt: now,
+                createdAt: now,
+                updatedAt: now
+              })
+              .returning({ id: externalWorkItems.id });
+            if (!item) throw new WorkSourceConflictError("A GitHub work item was not saved.");
+            itemId = item.id;
+          }
           confirmedIdentities.push({
-            itemId: item.id,
+            itemId,
             provider: "github",
             providerInstance: "github.com",
             resourceType: observation.itemKind,
@@ -1764,7 +1892,7 @@ export function createWorkSourceRepository(database: Database = getDb()) {
           });
           confirmedObservationRows.push({
             ownerId,
-            itemId: item.id,
+            itemId,
             connectionId,
             installationHash,
             relationship: observation.relationship,
@@ -1773,6 +1901,22 @@ export function createWorkSourceRepository(database: Database = getDb()) {
             createdAt: now,
             updatedAt: now
           });
+        }
+        // Keep exact confirmation times for retention and the available-work
+        // contracts. Most rows need only this batched timestamp update.
+        if (confirmationOnlyItemIds.length > 0) {
+          await transaction
+            .update(externalWorkItems)
+            .set({ lastConfirmedAt: now })
+            .where(
+              and(
+                eq(externalWorkItems.ownerId, ownerId),
+                sql`${externalWorkItems.id} in (
+                  select item_id::uuid
+                    from jsonb_array_elements_text(${JSON.stringify(confirmationOnlyItemIds)}::jsonb) as confirmed(item_id)
+                )`
+              )
+            );
         }
         const observationWriteBatchSize = 250;
         for (
@@ -1792,12 +1936,31 @@ export function createWorkSourceRepository(database: Database = getDb()) {
               ],
               set: {
                 relationship: sql`excluded.relationship`,
-                lastConfirmedAt: now,
+                lastConfirmedAt: sql`greatest(${observationTable.lastConfirmedAt}, excluded.last_confirmed_at)`,
                 stale: false,
-                updatedAt: now
-              }
+                updatedAt: sql`case
+                  when ${observationTable.stale} or ${observationTable.relationship} is distinct from excluded.relationship
+                  then excluded.updated_at else ${observationTable.updatedAt} end`
+              },
+              setWhere: sql`
+                ${observationTable.stale} or ${observationTable.relationship} is distinct from excluded.relationship
+                or ${observationTable.lastConfirmedAt} < excluded.last_confirmed_at
+              `
             });
         }
+        await transaction
+          .update(observationTable)
+          .set({ stale: true, updatedAt: now })
+          .where(
+            and(
+              observationScope,
+              eq(observationTable.stale, false),
+              sql`${observationTable.itemId} not in (
+                select item_id::uuid
+                  from jsonb_array_elements_text(${JSON.stringify(confirmedIdentities.map(({ itemId }) => itemId))}::jsonb) as confirmed(item_id)
+              )`
+            )
+          );
         await refreshOwnerProjectionState(
           transaction as unknown as Database,
           ownerId,
@@ -2110,25 +2273,66 @@ export function createWorkSourceRepository(database: Database = getDb()) {
     },
 
     async recordWebhookDelivery(
-      deliveryHash: string,
-      event: string,
-      action: string,
-      outcome: "accepted" | "ignored" | "failed",
+      input: {
+        deliveryHash: string;
+        event: string;
+        action: string;
+        outcome: "accepted" | "ignored";
+        target?: GithubWebhookTarget;
+        urgent: boolean;
+      },
       now = new Date()
-    ): Promise<boolean> {
-      const [inserted] = await database
-        .insert(githubWebhookDeliveries)
-        .values({
-          deliveryHash,
-          event,
-          action,
-          outcome,
-          createdAt: now,
-          expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60_000)
-        })
-        .onConflictDoNothing()
-        .returning({ deliveryHash: githubWebhookDeliveries.deliveryHash });
-      return Boolean(inserted);
+    ): Promise<{ recorded: boolean; urgentTargets: GithubRefreshTarget[] }> {
+      return database.transaction(async (transaction) => {
+        const { deliveryHash, event, action, outcome, target, urgent } = input;
+        const [inserted] = await transaction
+          .insert(githubWebhookDeliveries)
+          .values({
+            deliveryHash,
+            event,
+            action,
+            outcome,
+            createdAt: now,
+            expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60_000)
+          })
+          .onConflictDoNothing()
+          .returning({ deliveryHash: githubWebhookDeliveries.deliveryHash });
+        const urgentTargets: GithubRefreshTarget[] = [];
+        if (!inserted || outcome !== "accepted" || !target) {
+          return { recorded: Boolean(inserted), urgentTargets };
+        }
+
+        const repository = createWorkSourceRepository(transaction as unknown as Database);
+        const targets =
+          target.kind === "installation"
+            ? await repository.listRefreshTargetsByInstallationIdentity(target)
+            : await repository.listRefreshTargetsByProviderSubjectHashes(target.subjectHashes);
+        // Keep the lock order stable when multiple deliveries fan out to the
+        // same set of connections. Store no per-item webhook payload data.
+        targets.sort((left, right) => left.connectionId.localeCompare(right.connectionId));
+        const connection = workSourceConnections;
+        for (const candidate of targets) {
+          const [queued] = await transaction
+            .update(connection)
+            .set({ webhookRefreshRequestedAt: now, webhookRefreshUrgent: urgent })
+            .where(
+              and(
+                eq(connection.ownerId, candidate.ownerId),
+                eq(connection.id, candidate.connectionId),
+                eq(connection.provider, "github"),
+                urgent
+                  ? sql`${connection.webhookRefreshUrgent} is distinct from true`
+                  : and(
+                      isNull(connection.webhookRefreshRequestedAt),
+                      inArray(connection.status, ["healthy", "syncing", "stale"])
+                    )
+              )
+            )
+            .returning({ id: connection.id });
+          if (queued && urgent && urgentTargets.length < 8) urgentTargets.push(candidate);
+        }
+        return { recorded: true, urgentTargets };
+      });
     },
 
     async maintenance(now = new Date()): Promise<{

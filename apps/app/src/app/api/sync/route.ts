@@ -1,6 +1,6 @@
 import { assertSameOrigin, routeError } from "@/lib/http";
 import {
-  getReadablePlannerContext,
+  getReadablePlannerContextForSession,
   PlannerAuthenticationError,
   serializeSyncEntitlement
 } from "@/lib/planner-server";
@@ -297,7 +297,7 @@ async function handlePlannerSync(request: Request): Promise<Response> {
         : () => enforceRateLimit({ request, policy: rateLimitPolicies.taskSyncPull, ownerId });
 
     phase = "context";
-    const context = await getReadablePlannerContext(request.headers);
+    const context = await getReadablePlannerContextForSession(request.headers, session);
     // Revision 3 negotiates entity kinds in headers (ADR 0055, Release B).
     const enabledEntityKinds = enabledSyncEntityKinds();
     const entityKinds = servedSyncEntityKinds(
@@ -308,7 +308,7 @@ async function handlePlannerSync(request: Request): Promise<Response> {
     phase = "sync";
     const { response, cursorAnchor } = await syncPlanner(
       {
-        ownerId: context.session.user.id,
+        ownerId,
         entitlement: serializeSyncEntitlement(context.entitlement),
         now: context.now,
         localToday: context.today,

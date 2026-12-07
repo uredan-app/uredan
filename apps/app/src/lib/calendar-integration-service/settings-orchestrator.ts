@@ -15,6 +15,7 @@ import {
   type CalendarConnectionCalendar
 } from "./shared";
 import { createCalendarProviderAccess } from "./provider-access";
+import { signalDueWork } from "../due-work-wakeup";
 
 export function createCalendarSettingsOrchestrator(context: CalendarIntegrationContext) {
   const { repository, provider, clock, environment } = context;
@@ -158,6 +159,7 @@ export function createCalendarSettingsOrchestrator(context: CalendarIntegrationC
     if (!updated) throw new CalendarIntegrationServiceError("not_found", "Calendar not found.");
     if (input.selected) {
       await repository.markCalendarDue(input.ownerId, connectionId, calendarId, clock());
+      await signalDueWork("sync-calendar-integrations", clock());
     }
     const state = await accounts(input.ownerId, false);
     const account = state.accounts.find(({ id }) => id === connectionId);
@@ -192,6 +194,7 @@ export function createCalendarSettingsOrchestrator(context: CalendarIntegrationC
         "Calendar synchronization is already in progress."
       );
     }
+    await signalDueWork("sync-calendar-integrations", clock());
     const state = await accounts(input.ownerId, false);
     const account = state.accounts.find(({ id }) => id === connectionId);
     if (!account) throw new CalendarIntegrationServiceError("not_found", "Account not found.");

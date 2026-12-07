@@ -34,13 +34,13 @@ const APP_SERVER_ONLY_PATHS = [
   /^apps\/app\/src\/lib\/.*-server\.[cm]?[jt]sx?$/
 ];
 
-const APP_PREVIEW_PATHS = [
+const APP_BUILD_PATHS = [
   /^apps\/app\//,
   /^packages\/(?:application|auth|brand|db|mcp|ui)\//,
   /^scripts\/vercel-build-app\.mjs$/
 ];
 
-const WEB_PREVIEW_PATHS = [/^apps\/web\//, /^packages\/(?:brand|ui)\//];
+const WEB_BUILD_PATHS = [/^apps\/web\//, /^packages\/(?:brand|ui)\//];
 
 function matchesAny(path, patterns) {
   return patterns.some((pattern) => pattern.test(path));
@@ -92,7 +92,7 @@ export function classifyCiImpact(paths) {
     all: runAll,
     app:
       runAll ||
-      normalized.some((path) => !isReleaseNeutral(path) && matchesAny(path, APP_PREVIEW_PATHS)),
+      normalized.some((path) => !isReleaseNeutral(path) && matchesAny(path, APP_BUILD_PATHS)),
     browser: runAll || normalized.some((path) => isBrowserRelevant(path)),
     code: runAll || normalized.some((path) => !isDocumentationOnly(path)),
     database: runAll || normalized.some((path) => matchesAny(path, DATABASE_PATHS)),
@@ -100,7 +100,7 @@ export function classifyCiImpact(paths) {
     storybook: runAll || normalized.some((path) => matchesAny(path, STORYBOOK_PATHS)),
     web:
       runAll ||
-      normalized.some((path) => !isReleaseNeutral(path) && matchesAny(path, WEB_PREVIEW_PATHS))
+      normalized.some((path) => !isReleaseNeutral(path) && matchesAny(path, WEB_BUILD_PATHS))
   };
 }
 

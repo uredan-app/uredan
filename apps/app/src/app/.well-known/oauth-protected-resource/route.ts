@@ -1,4 +1,4 @@
-import { handleProtectedResourceMetadata } from "@/lib/mcp-server";
+import { handleProtectedResourceMetadata } from "@/lib/mcp-metadata";
 
 export function GET(request: Request): Promise<Response> {
   return handleProtectedResourceMetadata(request, "/.well-known/oauth-protected-resource");

@@ -5,7 +5,6 @@ import {
   createTaskAttachmentRepository,
   createTaskChecklistRepository,
   createTaskLabelRepository,
-  createTaskReminderRepository,
   createTaskRecurrenceRepository,
   createTaskRepository,
   createTaskStatusRepository,
@@ -82,6 +81,7 @@ import {
   serializeSyncTasksWithMetadata,
   type SyncEntitlementView
 } from "./planner-server";
+import { createTaskReminderRepository } from "./reminder-wakeup";
 
 /**
  * The sync route's server: receipts, replay protection, and pulls. Mutation
