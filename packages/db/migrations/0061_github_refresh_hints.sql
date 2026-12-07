@@ -1,0 +1,2 @@
+ALTER TABLE "work_source_connections" ADD COLUMN "webhook_refresh_requested_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "work_source_connections" ADD COLUMN "webhook_refresh_urgent" boolean;
