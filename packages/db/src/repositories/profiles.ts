@@ -449,7 +449,12 @@ export function createProfileRepository(database: Database = getDb()) {
           };
         },
         {
-          isolationLevel: "serializable",
+          // The owner advisory lock is the serialization boundary, shared with
+          // every task, reminder, and recurrence writer. Bumping a reminder's
+          // task allocates an owner revision, which is only correct under READ
+          // COMMITTED: a SERIALIZABLE snapshot is taken before the lock is
+          // granted and could miss the previous holder's revision (ADR 0055 D2).
+          isolationLevel: "read committed",
           accessMode: "read write"
         }
       );

@@ -168,7 +168,9 @@ describe("advanced recurrence completion anchor", () => {
       select: () => ({
         from: () => ({
           where: () => ({
-            orderBy: () => ({ limit: async () => [] })
+            orderBy: () => ({ limit: async () => [] }),
+            // The owner revision allocator reads the union head (ADR 0055).
+            limit: async () => []
           })
         })
       }),

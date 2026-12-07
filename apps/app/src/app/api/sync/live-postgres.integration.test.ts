@@ -1431,7 +1431,7 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
         return { revision, taskId: created.id };
       },
       {
-        isolationLevel: "serializable",
+        isolationLevel: "read committed",
         accessMode: "read write"
       }
     );

@@ -336,6 +336,13 @@ export const syncMutationReceipts = pgTable(
      * schema defaults. Null on receipts written before canonical hashing.
      */
     canonicalRequestHash: text("canonical_request_hash"),
+    /**
+     * Entity kind of an entity-addressed mutation (ADR 0055), whose entity ID
+     * is stored in `taskId`. Null means a task mutation. The application
+     * validates the token; there is deliberately no CHECK, so a later kind
+     * needs no constraint change.
+     */
+    entityKind: text("entity_kind"),
     status: text("status").notNull(),
     reason: text("reason"),
     conflictFields: text("conflict_fields")
@@ -405,6 +412,49 @@ export const taskChanges = pgTable(
     index("task_changes_owner_task_revision_idx").on(table.ownerId, table.taskId, table.revision),
     check("task_changes_revision_valid", sql`${table.revision} > 0`),
     check("task_changes_kind_valid", sql`${table.changeKind} in ('upsert', 'delete')`)
+  ]
+);
+
+/**
+ * Change log for owner-scoped entities other than tasks (ADR 0055): Lists,
+ * labels, saved views, planner preferences, and trashed tasks. It shares one
+ * owner revision sequence with `task_changes`, allocated under the same owner
+ * advisory lock, so a transaction that touches tasks and entities writes all
+ * of its rows at one revision. A separate table keeps deployed task
+ * reconciliation from reading an entity `upsert` as a task tombstone.
+ * `entity_kind` has no CHECK: the application validates it, so a later kind
+ * needs no constraint change.
+ */
+export const ownerEntityChanges = pgTable(
+  "owner_entity_changes",
+  {
+    ownerId: uuid("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    revision: bigint("revision", { mode: "bigint" }).notNull(),
+    entityKind: text("entity_kind").notNull(),
+    entityId: uuid("entity_id").notNull(),
+    changeKind: text("change_kind").notNull(),
+    changedAt: timestamp("changed_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.ownerId, table.revision, table.entityKind, table.entityId],
+      name: "owner_entity_changes_owner_revision_pk"
+    }),
+    index("owner_entity_changes_owner_entity_revision_idx").on(
+      table.ownerId,
+      table.entityKind,
+      table.entityId,
+      table.revision
+    ),
+    check("owner_entity_changes_revision_valid", sql`${table.revision} > 0`),
+    check("owner_entity_changes_kind_valid", sql`${table.changeKind} in ('upsert', 'delete')`)
   ]
 );
 
@@ -4746,6 +4796,8 @@ export type SyncMutationReceipt = typeof syncMutationReceipts.$inferSelect;
 export type NewSyncMutationReceipt = typeof syncMutationReceipts.$inferInsert;
 export type TaskChange = typeof taskChanges.$inferSelect;
 export type NewTaskChange = typeof taskChanges.$inferInsert;
+export type OwnerEntityChange = typeof ownerEntityChanges.$inferSelect;
+export type NewOwnerEntityChange = typeof ownerEntityChanges.$inferInsert;
 export type TaskList = typeof taskLists.$inferSelect;
 export type NewTaskList = typeof taskLists.$inferInsert;
 export type TaskListCustomIcon = typeof taskListCustomIcons.$inferSelect;
