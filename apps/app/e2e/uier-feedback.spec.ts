@@ -155,9 +155,16 @@ test("loads the correct UIER project only on each configured origin", async ({ p
     await expect.poll(() => toolbarRequests).toBe(requestsBeforeNavigation + 1);
     const alias = new URL(url);
     alias.hostname = "127.0.0.1";
-    const aliasResponse = await page.goto(alias.href, { waitUntil: "networkidle" });
+    const aliasResponse = await page.goto(alias.href, { waitUntil: "domcontentloaded" });
     expect(aliasResponse?.ok()).toBe(true);
     expect(new URL(page.url()).origin).toBe(alias.origin);
+    if (url === APP_URL) {
+      await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+    } else {
+      const colorMode = page.getByRole("combobox", { name: "Color mode" });
+      await colorMode.click();
+      await expect(colorMode).toHaveAttribute("aria-expanded", "true");
+    }
     await expect(script).toHaveCount(0);
     expect(toolbarRequests).toBe(requestsBeforeNavigation + 1);
   }
