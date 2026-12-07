@@ -1415,6 +1415,49 @@ export function mergeTasksInStableOrder(
   return newTaskPlacement === "prepend" ? [...added, ...retained] : [...retained, ...added];
 }
 
+/**
+ * Folds an offline capture the replica just synced into the current page. The callback runs
+ * after the sync settles, so the page may already hold a newer server version of the task; that
+ * record and its position win instead of reverting to the replica's older copy.
+ */
+export function mergeSyncedTaskIntoPage(
+  current: PlannerTask[],
+  synced: PlannerTask,
+  visible: boolean
+): PlannerTask[] {
+  const existing = current.find((task) => task.id === synced.id);
+  if (
+    existing?.version !== undefined &&
+    synced.version !== undefined &&
+    existing.version > synced.version
+  ) {
+    return current;
+  }
+  return visible
+    ? mergeTasksInStableOrder(current, [synced], "prepend")
+    : current.filter((task) => task.id !== synced.id);
+}
+
+/**
+ * The current List catalog when a refetch returned the same Lists, so that filters and loaders
+ * derived from it keep their identity and do not re-run against an unchanged catalog.
+ */
+export function retainUnchangedLists(
+  current: TaskLibraryList[],
+  loaded: TaskLibraryList[]
+): TaskLibraryList[] {
+  if (current.length !== loaded.length) return loaded;
+  const same = current.every((list, index) => {
+    const next = loaded[index]!;
+    const keys = Object.keys(list) as (keyof TaskLibraryList)[];
+    return (
+      keys.length === Object.keys(next).length &&
+      keys.every((key) => Object.hasOwn(next, key) && Object.is(list[key], next[key]))
+    );
+  });
+  return same ? current : loaded;
+}
+
 export function removeLabelAssignmentFromTask(task: PlannerTask, labelId: string): PlannerTask {
   const assignedIds = task.labelIds ?? [];
   if (!assignedIds.includes(labelId)) return task;
