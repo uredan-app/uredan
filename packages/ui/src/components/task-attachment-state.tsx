@@ -1,26 +1,36 @@
 "use client";
 
-import { CircleAlertIcon, CloudUploadIcon, LoaderCircleIcon } from "lucide-react";
+import { CircleAlertIcon, CloudCheckIcon, CloudUploadIcon, LoaderCircleIcon } from "lucide-react";
 
 import { cn } from "../lib/utils";
 import { TASK_ATTACHMENT_SAVED_ON_DEVICE_MESSAGE } from "./task-attachment-drafts";
 
 /**
- * How an attachment that has not reached the server yet appears (ADR 0056):
+ * How an attachment that has not reached the server yet appears, by its ADR 0056 local state:
  *
- * - `waiting`: the file is kept on this device and uploads when the connection returns;
+ * - `pending`: the file is kept on this device and uploads when the connection returns;
  * - `uploading`: the device is online and the file is on its way;
+ * - `uploaded`: the file is uploaded and adding it to the task is queued;
  * - `needs-attention`: the server refused it, and Review explains why.
  *
- * Saved attachments show no state. Healthy online uploads stay quiet: no progress bar.
+ * Saved (`synced`) attachments show no state, and a queued removal hides the attachment. Healthy
+ * online uploads stay quiet: no progress bar.
  */
-export type TaskAttachmentSyncState = "waiting" | "uploading" | "needs-attention";
+export type TaskAttachmentSyncState = "pending" | "uploading" | "uploaded" | "needs-attention";
 
 const STATE_LABELS: Record<TaskAttachmentSyncState, string> = {
-  waiting: TASK_ATTACHMENT_SAVED_ON_DEVICE_MESSAGE,
+  pending: TASK_ATTACHMENT_SAVED_ON_DEVICE_MESSAGE,
   uploading: "Uploading",
+  uploaded: "Finishing upload",
   "needs-attention": "Needs review"
 };
+
+const STATE_ICONS = {
+  pending: CloudUploadIcon,
+  uploading: LoaderCircleIcon,
+  uploaded: CloudCheckIcon,
+  "needs-attention": CircleAlertIcon
+} satisfies Record<TaskAttachmentSyncState, unknown>;
 
 export function taskAttachmentSyncStateLabel(state: TaskAttachmentSyncState): string {
   return STATE_LABELS[state];
@@ -33,12 +43,7 @@ export function TaskAttachmentState({
   state: TaskAttachmentSyncState;
   className?: string;
 }) {
-  const Icon =
-    state === "uploading"
-      ? LoaderCircleIcon
-      : state === "needs-attention"
-        ? CircleAlertIcon
-        : CloudUploadIcon;
+  const Icon = STATE_ICONS[state];
   return (
     <span
       data-slot="task-attachment-state"

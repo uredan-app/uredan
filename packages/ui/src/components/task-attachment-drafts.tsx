@@ -1,6 +1,7 @@
 "use client";
 
 import { FileIcon, ImageIcon, XIcon } from "lucide-react";
+import { useId, useRef } from "react";
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
@@ -96,6 +97,35 @@ export const TASK_ATTACHMENT_IMAGE_URL_OFFLINE_MESSAGE = "Images from links are 
 export const TASK_ATTACHMENT_SAVED_ON_DEVICE_MESSAGE = "Uploads when online";
 
 /**
+ * The secondary text of an image-URL draft while offline. The server fetches the image when the
+ * task is added, so it is never queued for later (ADR 0056); the draft waits for a connection.
+ */
+export const TASK_ATTACHMENT_IMAGE_URL_NEEDS_CONNECTION_MESSAGE = "Needs a connection";
+
+/** The refusal on an image-URL draft when an offline task is added with it. */
+export const TASK_ATTACHMENT_IMAGE_URL_RECONNECT_MESSAGE =
+  "Reconnect to add this image, or remove it";
+
+/** Whether text still holds an exact HTTPS URL, such as an image link pasted as text. */
+export function containsHttpsUrl(text: string): boolean {
+  return text.split(/\s+/).some((part) => exactHttpsUrl(part) !== null);
+}
+
+/**
+ * The refusals of image-URL drafts for a task added offline (ADR 0056): an image URL is fetched
+ * by the server when the task is added and is never queued for a later fetch.
+ */
+export function imageUrlDraftErrors(
+  drafts: readonly TaskAttachmentDraft[]
+): Record<string, string> {
+  return Object.fromEntries(
+    drafts
+      .filter(({ kind }) => kind === "image_url")
+      .map(({ id }) => [id, TASK_ATTACHMENT_IMAGE_URL_RECONNECT_MESSAGE])
+  );
+}
+
+/**
  * A submit failure scoped to staged files, such as a file over the device's pending-file budget
  * (ADR 0056). A composer keeps the task text and every staged file, and shows the message on
  * each named file instead of its submit error.
@@ -149,86 +179,123 @@ export function TaskAttachmentDraftList({
   disabled,
   savedOnDevice = false,
   errors,
-  onRemove
+  onRemove,
+  focusAfterLastChip
 }: {
   drafts: readonly TaskAttachmentDraft[];
   disabled?: boolean;
-  /** Files are kept on this device until they upload (ADR 0056); each says so. */
+  /**
+   * The device is offline and files are kept on it until they upload (ADR 0056): each file says
+   * so, and each image-URL draft says it needs a connection.
+   */
   savedOnDevice?: boolean;
   /** Field-scoped messages by draft ID, such as a file the device has no room for. */
   errors?: Readonly<Record<string, string>>;
   onRemove: (id: string) => void;
+  /**
+   * Moves focus when a removed chip has no chip after it, such as to the attach button. Removing
+   * any other chip moves focus to the next chip's Remove button, so focus never falls to the page.
+   */
+  focusAfterLastChip?: () => void;
 }) {
+  const detailIdPrefix = useId();
+  const removeButtons = useRef(new Map<string, HTMLButtonElement>());
   if (drafts.length === 0) return null;
 
+  function remove(index: number, id: string) {
+    const next = drafts[index + 1];
+    const nextButton = next ? removeButtons.current.get(next.id) : undefined;
+    if (nextButton) nextButton.focus();
+    else focusAfterLastChip?.();
+    onRemove(id);
+  }
+
+  // Columns follow the composer's own width, not the viewport, so a narrow day column keeps one
+  // readable chip per row.
   return (
-    <ul
-      aria-label="Files to attach"
-      className="grid gap-1 border-t border-border px-1 py-2 sm:grid-cols-2"
-    >
-      {drafts.map((draft) => {
-        const label =
-          draft.kind === "file"
-            ? draft.file.name
-            : (() => {
-                try {
-                  return new URL(draft.url).hostname;
-                } catch {
-                  return "Pasted image";
-                }
-              })();
-        const image = draft.kind === "image_url" || draft.file.type.startsWith("image/");
-        const error = errors?.[draft.id];
-        const detail = error ?? (savedOnDevice ? TASK_ATTACHMENT_SAVED_ON_DEVICE_MESSAGE : null);
-        return (
-          <li
-            key={draft.id}
-            data-invalid={error ? true : undefined}
-            className={cn(
-              "flex min-w-0 items-center gap-2 rounded-md bg-muted/70 p-1.5 text-xs",
-              error && "bg-error-surface ring-1 ring-error-border"
-            )}
-          >
-            {draft.kind === "file" && draft.previewUrl ? (
-              <img src={draft.previewUrl} alt="" className="size-8 shrink-0 rounded object-cover" />
-            ) : image ? (
-              <ImageIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            ) : (
-              <FileIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            )}
-            {detail ? (
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate" title={label}>
+    <div className="@container border-t border-border">
+      <ul aria-label="Files to attach" className="grid gap-1 px-1 py-2 @sm:grid-cols-2">
+        {drafts.map((draft, index) => {
+          const label =
+            draft.kind === "file"
+              ? draft.file.name
+              : (() => {
+                  try {
+                    return new URL(draft.url).hostname;
+                  } catch {
+                    return "Pasted image";
+                  }
+                })();
+          const image = draft.kind === "image_url" || draft.file.type.startsWith("image/");
+          const error = errors?.[draft.id];
+          const detail =
+            error ??
+            (!savedOnDevice
+              ? null
+              : draft.kind === "image_url"
+                ? TASK_ATTACHMENT_IMAGE_URL_NEEDS_CONNECTION_MESSAGE
+                : TASK_ATTACHMENT_SAVED_ON_DEVICE_MESSAGE);
+          const detailId = `${detailIdPrefix}-detail-${draft.id}`;
+          return (
+            <li
+              key={draft.id}
+              data-invalid={error ? true : undefined}
+              className={cn(
+                "flex min-w-0 items-center gap-2 rounded-md bg-muted/70 p-1.5 text-xs",
+                error && "bg-error-surface ring-1 ring-error-border"
+              )}
+            >
+              {draft.kind === "file" && draft.previewUrl ? (
+                <img
+                  src={draft.previewUrl}
+                  alt=""
+                  className="size-8 shrink-0 rounded object-cover"
+                />
+              ) : image ? (
+                <ImageIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              ) : (
+                <FileIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              )}
+              {detail ? (
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate" title={label}>
+                    {label}
+                  </span>
+                  {/* The reason wraps: touch has no hover tooltip to read a clipped one. */}
+                  <span
+                    id={detailId}
+                    className={cn(
+                      "text-[0.6875rem] leading-4 [overflow-wrap:anywhere]",
+                      error ? "text-error-foreground" : "text-muted-foreground"
+                    )}
+                  >
+                    {detail}
+                  </span>
+                </span>
+              ) : (
+                <span className="min-w-0 flex-1 truncate" title={label}>
                   {label}
                 </span>
-                <span
-                  className={cn(
-                    "truncate text-[0.6875rem] leading-4",
-                    error ? "text-error-foreground" : "text-muted-foreground"
-                  )}
-                  title={detail}
-                >
-                  {detail}
-                </span>
-              </span>
-            ) : (
-              <span className="min-w-0 flex-1 truncate" title={label}>
-                {label}
-              </span>
-            )}
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              disabled={disabled}
-              aria-label={`Remove ${label}`}
-              onClick={() => onRemove(draft.id)}
-            >
-              <XIcon aria-hidden="true" />
-            </Button>
-          </li>
-        );
-      })}
-    </ul>
+              )}
+              <Button
+                ref={(button: HTMLButtonElement | null) => {
+                  if (button) removeButtons.current.set(draft.id, button);
+                  else removeButtons.current.delete(draft.id);
+                }}
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                disabled={disabled}
+                aria-label={`Remove ${label}`}
+                aria-describedby={detail ? detailId : undefined}
+                onClick={() => remove(index, draft.id)}
+              >
+                <XIcon aria-hidden="true" />
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }

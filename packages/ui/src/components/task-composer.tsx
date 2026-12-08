@@ -14,6 +14,7 @@ import {
 } from "react";
 
 import { TASK_TITLE_MAX_LENGTH } from "../lib/task-content-limits";
+import { useLiveAnnouncement } from "../lib/use-live-announcement";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { InlineError } from "./inline-error";
@@ -28,14 +29,17 @@ import {
 import { TaskListIcon, type TaskListColorToken, type TaskListIconName } from "./task-list-icon";
 import {
   appendAttachmentDrafts,
+  containsHttpsUrl,
   draftForImageUrl,
   draftsFromDataTransfer,
   draftsForFiles,
   exactHttpsUrl,
+  imageUrlDraftErrors,
   imageUrlFromDataTransfer,
   isTaskAttachmentDraftError,
   releaseAttachmentDraft,
   TASK_ATTACHMENT_IMAGE_URL_OFFLINE_MESSAGE,
+  TASK_ATTACHMENT_IMAGE_URL_RECONNECT_MESSAGE,
   TaskAttachmentDraftList,
   taskAttachmentDraftErrors,
   type TaskAttachmentDraft
@@ -110,11 +114,14 @@ export type TaskComposerProps = {
   labelsLoading?: boolean;
   metadataOffline?: boolean;
   listLabelsOffline?: boolean;
+  /** The device is offline for attachments, the same input as Quick Add's `offline`. */
   attachmentsOffline?: boolean;
   /**
-   * Offline, files are kept on this device and upload when the connection returns (ADR 0056).
-   * Files stay attachable, each staged file says it uploads when online, and an image URL stays
-   * ordinary text because the server fetches it. Ignored while `attachmentsOffline` is set.
+   * Offline attachments are enabled (ADR 0056): set it whenever the feature is advertised, online
+   * or not. While `attachmentsOffline` is also set, files are kept on this device and upload when
+   * the connection returns: they stay attachable, each staged file says it uploads when online,
+   * and an image URL stays ordinary text because the server fetches it. Online, nothing changes.
+   * Without it, attachments are unavailable offline.
    */
   attachmentsSavedOnDevice?: boolean;
   readOnly?: boolean;
@@ -189,14 +196,26 @@ function TaskComposer({
   const [error, setError] = useState<string | null>(null);
   const [followUps, setFollowUps] = useState<TaskComposerFollowUp[]>([]);
   const [retryingFollowUpId, setRetryingFollowUpId] = useState<string | null>(null);
-  const [announcement, setAnnouncement] = useState("");
+  const { announcement, announce, setAnnouncement } = useLiveAnnouncement();
   const selectedList = listOptions.find((list) => list.id === listId);
   const [attachments, setAttachments] = useState<TaskAttachmentDraft[]>([]);
   const [attachmentErrors, setAttachmentErrors] = useState<Record<string, string>>({});
   const [imageUrlKeptAsText, setImageUrlKeptAsText] = useState(false);
+  const [imageUrlsWaiting, setImageUrlsWaiting] = useState(false);
   const attachmentsRef = useRef(attachments);
   attachmentsRef.current = attachments;
-  const savedOnDevice = attachmentsSavedOnDevice && !attachmentsOffline;
+  const attachButtonRef = useRef<HTMLButtonElement>(null);
+  // The same semantics as Quick Add: the prop enables the feature, the offline input applies it.
+  const savedOnDevice = attachmentsOffline && attachmentsSavedOnDevice;
+  const attachmentsBlocked = attachmentsOffline && !attachmentsSavedOnDevice;
+  const attachmentsUnavailable = readOnly || attachmentsBlocked;
+  // The hint lasts only while an image link is still in the title.
+  const showImageUrlHint = savedOnDevice && imageUrlKeptAsText && containsHttpsUrl(title);
+  // An image link's "reconnect" error lasts only while offline and only for links still attached.
+  const displayedAttachmentErrors =
+    savedOnDevice && imageUrlsWaiting
+      ? { ...attachmentErrors, ...imageUrlDraftErrors(attachments) }
+      : attachmentErrors;
   const hasSerializableDraft =
     title.trim().length > 0 ||
     priority !== "none" ||
@@ -258,22 +277,32 @@ function TaskComposer({
     });
   }
 
+  /** After the last chip is removed, focus the attach button, or the title when it is gone. */
+  function focusAfterLastChip() {
+    requestAnimationFrame(() => {
+      const attach = attachButtonRef.current;
+      if (attach && !attach.disabled) attach.focus();
+      else inputRef.current?.focus();
+    });
+  }
+
   function clearAttachments() {
     setAttachments((current) => {
       for (const draft of current) releaseAttachmentDraft(draft);
       return [];
     });
     setAttachmentErrors({});
+    setImageUrlsWaiting(false);
   }
 
   /** Offline, an image URL is pasted as text; the hint says when images from links are added. */
   function keepImageUrlAsText() {
     setImageUrlKeptAsText(true);
-    setAnnouncement(TASK_ATTACHMENT_IMAGE_URL_OFFLINE_MESSAGE);
+    announce(TASK_ATTACHMENT_IMAGE_URL_OFFLINE_MESSAGE);
   }
 
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
-    if (readOnly || attachmentsOffline || submittingRef.current) return;
+    if (attachmentsUnavailable || submittingRef.current) return;
     const files = Array.from(event.clipboardData.files);
     if (files.length > 0) {
       event.preventDefault();
@@ -292,7 +321,7 @@ function TaskComposer({
   }
 
   function handleDrop(event: DragEvent<HTMLTextAreaElement>) {
-    if (readOnly || attachmentsOffline || submittingRef.current) return;
+    if (attachmentsUnavailable || submittingRef.current) return;
     const drafts = draftsFromDataTransfer(event.dataTransfer, { imageUrls: !savedOnDevice });
     if (drafts.length === 0) {
       if (savedOnDevice && imageUrlFromDataTransfer(event.dataTransfer)) keepImageUrlAsText();
@@ -328,8 +357,14 @@ function TaskComposer({
   async function submit(openDetails: boolean, restoreFocusAfterSubmit = false) {
     const trimmedTitle = title.trim();
     if (!trimmedTitle || readOnly || submittingRef.current) return;
-    if (attachmentsOffline && attachments.length > 0) {
+    if (attachmentsBlocked && attachments.length > 0) {
       setError("Reconnect to upload or remove attachments before adding this task.");
+      return;
+    }
+    // Offline, an image URL is never queued for a later server fetch (ADR 0056): it waits.
+    if (savedOnDevice && Object.keys(imageUrlDraftErrors(attachments)).length > 0) {
+      setImageUrlsWaiting(true);
+      announce(TASK_ATTACHMENT_IMAGE_URL_RECONNECT_MESSAGE);
       return;
     }
     const options: TaskComposerSubmitOptions = {
@@ -373,6 +408,7 @@ function TaskComposer({
     draftChangedDuringSubmitRef.current = false;
     setError(null);
     setAttachmentErrors({});
+    setImageUrlsWaiting(false);
     const submittedDraft: TaskComposerDraftValue = {
       title: trimmedTitle,
       priority: options.priority,
@@ -423,7 +459,7 @@ function TaskComposer({
           : {};
       if (Object.keys(fileErrors).length > 0) {
         setAttachmentErrors(fileErrors);
-        setAnnouncement((submitError as Error).message);
+        announce((submitError as Error).message);
       } else {
         setError(
           isTaskAttachmentDraftError(submitError) ? submitError.message : submitErrorMessage
@@ -498,7 +534,7 @@ function TaskComposer({
           placeholder={placeholder}
           disabled={readOnly}
           directivesDisabled={readOnly}
-          acceptsRichClipboard={!readOnly && !attachmentsOffline}
+          acceptsRichClipboard={!attachmentsUnavailable}
           listOptions={metadataOffline ? [] : listOptions}
           labelOptions={
             metadataOffline || labelsLoading
@@ -540,8 +576,7 @@ function TaskComposer({
           onPaste={handlePaste}
           onDragOver={(event) => {
             if (
-              !readOnly &&
-              !attachmentsOffline &&
+              !attachmentsUnavailable &&
               !submittingRef.current &&
               Array.from(event.dataTransfer.types).some((type) =>
                 ["Files", "text/uri-list"].includes(type)
@@ -560,10 +595,11 @@ function TaskComposer({
 
         <TaskAttachmentDraftList
           drafts={attachments}
-          disabled={readOnly || attachmentsOffline}
+          disabled={attachmentsUnavailable}
           savedOnDevice={savedOnDevice}
-          errors={attachmentErrors}
+          errors={displayedAttachmentErrors}
           onRemove={removeAttachment}
+          focusAfterLastChip={focusAfterLastChip}
         />
 
         {showActions ? (
@@ -677,7 +713,7 @@ function TaskComposer({
               multiple
               tabIndex={-1}
               className="sr-only"
-              disabled={readOnly || attachmentsOffline}
+              disabled={attachmentsUnavailable}
               aria-label="Choose files to attach"
               onChange={(event) => {
                 addAttachments(draftsForFiles(Array.from(event.currentTarget.files ?? [])));
@@ -685,10 +721,11 @@ function TaskComposer({
               }}
             />
             <Button
+              ref={attachButtonRef}
               type="button"
               size="icon-sm"
               variant="ghost"
-              disabled={readOnly || attachmentsOffline || attachments.length >= 20}
+              disabled={attachmentsUnavailable || attachments.length >= 20}
               aria-label="Attach files"
               className="text-muted-foreground"
               onClick={() => fileInputRef.current?.click()}
@@ -713,7 +750,7 @@ function TaskComposer({
           {error ?? draftStorageError}
         </InlineError>
       ) : null}
-      {savedOnDevice && imageUrlKeptAsText ? (
+      {showImageUrlHint ? (
         <p className="mt-2 px-2.5 text-xs leading-5 text-muted-foreground">
           {TASK_ATTACHMENT_IMAGE_URL_OFFLINE_MESSAGE}
         </p>

@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  containsHttpsUrl,
   draftsFromDataTransfer,
+  imageUrlDraftErrors,
   imageUrlFromDataTransfer,
   isTaskAttachmentDraftError,
   TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE,
+  TASK_ATTACHMENT_IMAGE_URL_RECONNECT_MESSAGE,
+  type TaskAttachmentDraft,
   TaskAttachmentDraftError,
   taskAttachmentDraftErrors
 } from "./task-attachment-drafts";
@@ -98,5 +102,29 @@ describe("attachments kept on the device until they upload (ADR 0056)", () => {
     expect(isTaskAttachmentDraftError(foreign)).toBe(true);
     expect(isTaskAttachmentDraftError(new Error("Offline"))).toBe(false);
     expect(isTaskAttachmentDraftError(new TaskAttachmentDraftError("No room", ["a"]))).toBe(true);
+  });
+});
+
+describe("offline image links", () => {
+  it("finds an HTTPS link anywhere in the title, but not other text or schemes", () => {
+    expect(containsHttpsUrl("https://images.example.test/garden.jpg")).toBe(true);
+    expect(containsHttpsUrl("Review https://images.example.test/garden.jpg today")).toBe(true);
+    expect(containsHttpsUrl("Water the plants")).toBe(false);
+    expect(containsHttpsUrl("http://images.example.test/garden.jpg")).toBe(false);
+    expect(containsHttpsUrl("https://user:secret@images.example.test/garden.jpg")).toBe(false);
+    expect(containsHttpsUrl("")).toBe(false);
+  });
+
+  it("refuses only image-URL drafts, which are never queued for a later fetch", () => {
+    const file = new File(["brief"], "brief.pdf", { type: "application/pdf" });
+    const drafts: TaskAttachmentDraft[] = [
+      { id: "file", kind: "file", file, previewUrl: null },
+      { id: "link", kind: "image_url", url: "https://images.example.test/garden.jpg" }
+    ];
+
+    expect(imageUrlDraftErrors(drafts)).toEqual({
+      link: TASK_ATTACHMENT_IMAGE_URL_RECONNECT_MESSAGE
+    });
+    expect(imageUrlDraftErrors([drafts[0]!])).toEqual({});
   });
 });

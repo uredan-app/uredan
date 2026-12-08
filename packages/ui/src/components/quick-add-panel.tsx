@@ -22,6 +22,7 @@ import {
 } from "react";
 
 import { TASK_TITLE_MAX_LENGTH } from "../lib/task-content-limits";
+import { useLiveAnnouncement } from "../lib/use-live-announcement";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import type { AvailableWorkItem } from "./available-work-panel";
@@ -31,14 +32,17 @@ import { Input } from "./input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
 import {
   appendAttachmentDrafts,
+  containsHttpsUrl,
   draftForImageUrl,
   draftsFromDataTransfer,
   draftsForFiles,
   exactHttpsUrl,
+  imageUrlDraftErrors,
   imageUrlFromDataTransfer,
   isTaskAttachmentDraftError,
   releaseAttachmentDraft,
   TASK_ATTACHMENT_IMAGE_URL_OFFLINE_MESSAGE,
+  TASK_ATTACHMENT_IMAGE_URL_RECONNECT_MESSAGE,
   TaskAttachmentDraftList,
   taskAttachmentDraftErrors,
   type TaskAttachmentDraft
@@ -123,8 +127,10 @@ export type QuickAddPanelProps = {
   readOnly?: boolean;
   offline?: boolean;
   /**
-   * While offline, files are kept on this device and upload when the connection returns
-   * (ADR 0056), so they stay attachable. An image URL stays ordinary text.
+   * Offline attachments are enabled (ADR 0056): set it whenever the feature is advertised, online
+   * or not. While `offline` is also set, files are kept on this device and upload when the
+   * connection returns, so they stay attachable; an image URL stays ordinary text. Online,
+   * nothing changes. Without it, attachments are unavailable offline.
    */
   attachmentsSavedOnDevice?: boolean;
   listLabelsOffline?: boolean;
@@ -185,14 +191,23 @@ function QuickAddPanel({
   const value = internalValue;
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [announcement, setAnnouncement] = useState("");
+  const { announcement, announce, setAnnouncement } = useLiveAnnouncement();
+  const attachButtonRef = useRef<HTMLButtonElement>(null);
   const [followUps, setFollowUps] = useState<QuickAddFollowUp[]>(initialFollowUps);
   const [retryingFollowUpId, setRetryingFollowUpId] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<TaskAttachmentDraft[]>([]);
   const [attachmentErrors, setAttachmentErrors] = useState<Record<string, string>>({});
   const [imageUrlKeptAsText, setImageUrlKeptAsText] = useState(false);
+  const [imageUrlsWaiting, setImageUrlsWaiting] = useState(false);
   const savedOnDevice = offline && attachmentsSavedOnDevice;
   const attachmentsUnavailable = readOnly || (offline && !attachmentsSavedOnDevice);
+  // The hint lasts only while an image link is still in the title.
+  const showImageUrlHint = savedOnDevice && imageUrlKeptAsText && containsHttpsUrl(value.title);
+  // An image link's "reconnect" error lasts only while offline and only for links still attached.
+  const displayedAttachmentErrors =
+    savedOnDevice && imageUrlsWaiting
+      ? { ...attachmentErrors, ...imageUrlDraftErrors(attachments) }
+      : attachmentErrors;
   const [sourceSuggestion, setSourceSuggestion] = useState<AvailableWorkItem | null>(null);
   const [acceptedSource, setAcceptedSource] = useState<AvailableWorkItem | null>(null);
   const [dismissedSourceTitle, setDismissedSourceTitle] = useState<string | null>(null);
@@ -317,6 +332,7 @@ function QuickAddPanel({
       return [];
     });
     setAttachmentErrors({});
+    setImageUrlsWaiting(false);
     setImageUrlKeptAsText(false);
     setDetailsOpen(false);
     setAcceptedSource(null);
@@ -351,7 +367,16 @@ function QuickAddPanel({
   /** Offline, an image URL is pasted as text; the hint says when images from links are added. */
   function keepImageUrlAsText() {
     setImageUrlKeptAsText(true);
-    setAnnouncement(TASK_ATTACHMENT_IMAGE_URL_OFFLINE_MESSAGE);
+    announce(TASK_ATTACHMENT_IMAGE_URL_OFFLINE_MESSAGE);
+  }
+
+  /** After the last chip is removed, focus Attach files, or the title when it is disabled. */
+  function focusAfterLastChip() {
+    requestAnimationFrame(() => {
+      const attach = attachButtonRef.current;
+      if (attach && !attach.disabled) attach.focus();
+      else titleRef.current?.focus();
+    });
   }
 
   function handlePaste(event: ClipboardEvent<HTMLTextAreaElement>) {
@@ -421,11 +446,18 @@ function QuickAddPanel({
       setError("Reconnect to upload or remove attachments before queueing this task.");
       return;
     }
+    // Offline, an image URL is never queued for a later server fetch (ADR 0056): it waits.
+    if (savedOnDevice && Object.keys(imageUrlDraftErrors(attachments)).length > 0) {
+      setImageUrlsWaiting(true);
+      announce(TASK_ATTACHMENT_IMAGE_URL_RECONNECT_MESSAGE);
+      return;
+    }
 
     submittingRef.current = true;
     draftChangedDuringSubmitRef.current = false;
     setError(null);
     setAttachmentErrors({});
+    setImageUrlsWaiting(false);
     const submittedValue = { ...value, title, labelIds: [...value.labelIds].sort() };
     const submittedSource = acceptedSource;
     const fingerprint = quickAddFingerprint(submittedValue, submittedSource?.id ?? null);
@@ -490,7 +522,7 @@ function QuickAddPanel({
           : {};
       if (Object.keys(fileErrors).length > 0) {
         setAttachmentErrors(fileErrors);
-        setAnnouncement((submitError as Error).message);
+        announce((submitError as Error).message);
       } else {
         setError(
           isTaskAttachmentDraftError(submitError)
@@ -691,8 +723,9 @@ function QuickAddPanel({
           drafts={attachments}
           disabled={attachmentsUnavailable}
           savedOnDevice={savedOnDevice}
-          errors={attachmentErrors}
+          errors={displayedAttachmentErrors}
           onRemove={removeAttachment}
+          focusAfterLastChip={focusAfterLastChip}
         />
 
         {detailsOpen ? (
@@ -893,7 +926,7 @@ function QuickAddPanel({
           <p className="text-xs leading-5 text-muted-foreground">
             You are offline. Task details and files are saved on this device and synchronized when
             you reconnect.
-            {imageUrlKeptAsText ? ` ${TASK_ATTACHMENT_IMAGE_URL_OFFLINE_MESSAGE}` : null}
+            {showImageUrlHint ? ` ${TASK_ATTACHMENT_IMAGE_URL_OFFLINE_MESSAGE}` : null}
           </p>
         ) : offline ? (
           <p className="text-xs leading-5 text-muted-foreground">
@@ -917,6 +950,7 @@ function QuickAddPanel({
               }}
             />
             <Button
+              ref={attachButtonRef}
               type="button"
               variant="ghost"
               size="sm"
