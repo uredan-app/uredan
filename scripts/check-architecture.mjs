@@ -220,6 +220,7 @@ for (const name of [appVercelConfigPath, "apps/web/vercel.json"]) {
   try {
     const app = name === appVercelConfigPath;
     const config = app ? appVercelConfig({}) : JSON.parse(await readFile(join(root, name), "utf8"));
+    const schedules = Object.values(config.schedules ?? {});
     const configuredRegions = Array.isArray(config.regions) ? [...config.regions].sort() : [];
     if (
       configuredRegions.length !== reviewedVercelRegions.length ||
@@ -241,8 +242,14 @@ for (const name of [appVercelConfigPath, "apps/web/vercel.json"]) {
     }
     if (
       app &&
-      !config.crons?.some(
-        (cron) => cron?.path === "/api/cron/deliver-reminders" && cron?.schedule === "* * * * *"
+      ("crons" in config || schedules.some((schedule) => schedule.requestMethod !== "GET"))
+    ) {
+      violations.push(`${name}: use only named GET Schedules for the app's scheduled routes.`);
+    }
+    if (
+      app &&
+      !schedules.some(
+        ({ path, schedule }) => path === "/api/cron/deliver-reminders" && schedule === "* * * * *"
       )
     ) {
       violations.push(
@@ -251,10 +258,9 @@ for (const name of [appVercelConfigPath, "apps/web/vercel.json"]) {
     }
     if (
       app &&
-      !config.crons?.some(
-        (cron) =>
-          cron?.path === "/api/cron/purge-external-draft-commands" &&
-          cron?.schedule === "35 * * * *"
+      !schedules.some(
+        ({ path, schedule }) =>
+          path === "/api/cron/purge-external-draft-commands" && schedule === "35 * * * *"
       )
     ) {
       violations.push(
@@ -263,10 +269,9 @@ for (const name of [appVercelConfigPath, "apps/web/vercel.json"]) {
     }
     if (
       app &&
-      !config.crons?.some(
-        (cron) =>
-          cron?.path === "/api/cron/purge-gmail-oauth-transactions" &&
-          cron?.schedule === "45 * * * *"
+      !schedules.some(
+        ({ path, schedule }) =>
+          path === "/api/cron/purge-gmail-oauth-transactions" && schedule === "45 * * * *"
       )
     ) {
       violations.push(
@@ -275,10 +280,9 @@ for (const name of [appVercelConfigPath, "apps/web/vercel.json"]) {
     }
     if (
       app &&
-      !config.crons?.some(
-        (cron) =>
-          cron?.path === "/api/cron/purge-slack-oauth-transactions" &&
-          cron?.schedule === "50 * * * *"
+      !schedules.some(
+        ({ path, schedule }) =>
+          path === "/api/cron/purge-slack-oauth-transactions" && schedule === "50 * * * *"
       )
     ) {
       violations.push(
@@ -287,8 +291,8 @@ for (const name of [appVercelConfigPath, "apps/web/vercel.json"]) {
     }
     if (
       app &&
-      !config.crons?.some(
-        (cron) => cron?.path === "/api/cron/purge-sync-history" && cron?.schedule === "25 * * * *"
+      !schedules.some(
+        ({ path, schedule }) => path === "/api/cron/purge-sync-history" && schedule === "25 * * * *"
       )
     ) {
       violations.push(
