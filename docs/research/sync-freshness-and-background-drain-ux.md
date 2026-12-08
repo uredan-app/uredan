@@ -185,10 +185,15 @@ The standard-flow step delta is zero.
 - **Input** is a pointer press or move, a key press, a wheel or touch start, focus, or a
   return to the tab. Listeners are passive and capture-phase; a tab shares input at most every
   30 seconds. Opening a tab counts as input.
-- **Remote change** means a pulled task or entity change at a revision none of the same sync's
-  uploads was applied at. A snapshot page (cursor null or "0") never counts. A remote edit that
-  the server collapses into this device's own later change on the same task is not seen; the next
-  remote edit is.
+- **Remote change** means a pulled task change that is newer than the server row this device
+  already held, at a revision none of the same sync's uploads was applied at. This device's own
+  online commands (a reminder, recurrence, checklist, split, or restore) write their canonical
+  result into that row first, so their echo is not remote. A snapshot page (cursor null or "0")
+  never counts. Entity changes (Lists, labels, saved views, preferences, Trash) never count:
+  online entity commands do not write their result into the replica, so this device's own edit
+  could not be told apart. A task trashed or moved elsewhere still arrives as a task change. A
+  remote edit that the server collapses into this device's own later change on the same task is
+  not seen; the next remote edit is.
 - **Healthy:** no new UI. The activity glyph may appear every 15 seconds during a burst, within
   its existing transient rules.
 - **Errors, offline, read-only, sign-out, account switch:** unchanged. A cadence message carries
@@ -196,14 +201,21 @@ The standard-flow step delta is zero.
 - **Keyboard, touch, focus, narrow viewport, reduced motion, loading, empty, destructive:** not
   applicable. Nothing is rendered.
 - **Rollback:** `PLANNER_SYNC_ADAPTIVE_CADENCE = false` in `sync-cadence.ts` restores the fixed
-  30 seconds in every tab and the leader.
+  30 seconds in every tab and the leader. A replica takes the value as its `adaptiveSyncCadence`
+  option, which tests set directly.
+- **Known gap (follow-up):** a tab opened during a burst starts at 30 seconds until the next
+  remote change, because cadence messages are not replayed to a joining tab. Only a follower's
+  timer is affected; the leader that saw the change keeps 15 seconds, and freshness is never
+  worse than the steady interval.
 - **Server cost:** at most four polls a minute from one browser during a burst, against the
   240-per-minute pull limit (decision B3); an up-to-date poll stays on the fast path.
 
 ### Verification
 
 - **Unit (`planner-replica-cadence.test.ts`):** interval selection for burst, steady, idle,
-  idle-with-burst, and rollback; own-upload echoes and snapshots are not remote; input sharing
+  idle-with-burst, and rollback; own-upload echoes, own online-command echoes, entity changes, and
+  snapshots are not remote, while a newer version after an online command is; a replica with
+  adaptive cadence off keeps a fixed 30 seconds after a remote change and after idling; input sharing
   throttle and arrival stamping; tick pacing with re-arming on a burst and on input after idle;
   every input kind; triggers and cleanup; the leader's 15-second polling after a remote change
   and its return to 30 seconds; `Retry-After` overriding a burst; a follower paced by its

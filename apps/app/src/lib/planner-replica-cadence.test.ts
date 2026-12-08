@@ -10,6 +10,7 @@ import {
   jsonResponse,
   options,
   response,
+  seededPlannerTask,
   task,
   vi,
   type PlannerSyncRequest
@@ -20,7 +21,7 @@ import {
   resetTabCoordination,
   TestLockManager
 } from "./planner-replica-tab-test-support";
-import type { PlannerReplica } from "./planner-replica";
+import type { PlannerReplica, PlannerReplicaSyncOptions } from "./planner-replica";
 import {
   PLANNER_SYNC_ACTIVE_INTERVAL_MS,
   PLANNER_SYNC_IDLE_AFTER_MS,
@@ -31,6 +32,7 @@ import {
   PlannerSyncCadence,
   plannerSyncIntervalMs,
   pullAppliedRemoteChange,
+  remoteChangeCandidates,
   startPlannerSyncSchedule,
   uploadedRevisions,
   type PlannerSyncCadenceMessage,
@@ -170,12 +172,30 @@ describe("adaptive sync cadence (ADR 0057 A.3)", () => {
       ])
     );
     expect([...own]).toEqual(["5", "4"]);
-    expect(pullAppliedRemoteChange("3", [{ revision: "4" }, { revision: "5" }], own)).toBe(false);
-    expect(pullAppliedRemoteChange("3", [{ revision: "5" }, { revision: "6" }], own)).toBe(true);
-    expect(pullAppliedRemoteChange("3", [], own)).toBe(false);
-    // A snapshot page rebuilds the replica; it is not someone editing elsewhere.
-    expect(pullAppliedRemoteChange(null, [{ revision: "6" }], own)).toBe(false);
-    expect(pullAppliedRemoteChange("0", [{ revision: "6" }], own)).toBe(false);
+    const upsert = (revision: string, id: string, version: number) => ({
+      kind: "upsert" as const,
+      revision,
+      task: { id, version }
+    });
+    const listChange = { kind: "entity-upsert", revision: "7" };
+    const changes = [upsert("5", "a", 2), upsert("6", "b", 3), listChange];
+    // Only task changes this sync did not upload are candidates; a snapshot page has none.
+    expect(remoteChangeCandidates("3", changes, own)).toEqual([upsert("6", "b", 3)]);
+    expect(remoteChangeCandidates("3", [upsert("4", "a", 1), listChange], own)).toEqual([]);
+    expect(remoteChangeCandidates(null, changes, own)).toEqual([]);
+    expect(remoteChangeCandidates("0", changes, own)).toEqual([]);
+
+    const candidates = [upsert("6", "b", 3)];
+    // Newer than the server row held here, or a task this replica never had: remote.
+    expect(pullAppliedRemoteChange(candidates, new Map([["b", 2]]))).toBe(true);
+    expect(pullAppliedRemoteChange(candidates, new Map())).toBe(true);
+    expect(pullAppliedRemoteChange(candidates, new Map([["b", null]]))).toBe(true);
+    // An online command already stored that version: its echo is this device's own edit.
+    expect(pullAppliedRemoteChange(candidates, new Map([["b", 3]]))).toBe(false);
+    const deleted = [{ kind: "delete" as const, revision: "8", taskId: "c" }];
+    expect(pullAppliedRemoteChange(deleted, new Map([["c", 4]]))).toBe(true);
+    expect(pullAppliedRemoteChange(deleted, new Map())).toBe(false);
+    expect(pullAppliedRemoteChange([], new Map())).toBe(false);
   });
 
   it("shares input at most every 30 seconds and applies other tabs' events by arrival", () => {
@@ -399,7 +419,8 @@ function serverFetch({ remote = false } = {}) {
 function openReplica(
   fetcher: ReturnType<typeof vi.fn>,
   now: () => number,
-  cursor: string | null = "1"
+  cursor: string | null = "1",
+  extra: Partial<PlannerReplicaSyncOptions> = {}
 ) {
   return createPlannerReplica({
     ...options(`cadence-${crypto.randomUUID()}`, {
@@ -407,7 +428,18 @@ function openReplica(
       cursor,
       fetch: fetcher as typeof fetch
     }),
-    monotonicNow: now
+    monotonicNow: now,
+    ...extra
+  });
+}
+
+/** One pull that returns `pulled` at revision 2, then nothing. */
+function echoFetch(pulled: ReturnType<typeof task>) {
+  let pulls = 0;
+  return vi.fn(async () => {
+    pulls += 1;
+    const changes = pulls === 1 ? [{ kind: "upsert" as const, revision: "2", task: pulled }] : [];
+    return jsonResponse(response({ cursor: "2", changes }));
   });
 }
 
@@ -471,6 +503,62 @@ describe("leader cadence", () => {
     await replica.attemptSync({ reason: "interval" });
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(replica.getSnapshot().pendingCount).toBe(0);
+    replica.close();
+  });
+
+  it("keeps 30 seconds when a pull echoes this device's own online command", async () => {
+    const { clock, now } = manualClock();
+    // A reminder, recurrence, checklist, split, or restore goes through an online endpoint; the
+    // server records it at a new revision, and the next pull echoes it.
+    const fetcher = echoFetch(task({ title: "Original", version: 1, revision: "2" }));
+    const replica = openReplica(fetcher, now);
+    await replica.initialize();
+    await replica.applyCanonicalTasks([seededPlannerTask({ title: "Original", version: 1 })]);
+    await replica.sync();
+
+    clock.now += PLANNER_SYNC_ACTIVE_INTERVAL_MS;
+    await replica.attemptSync({ reason: "interval" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    replica.close();
+  });
+
+  it("still polls every 15 seconds when a newer version arrives after an online command", async () => {
+    const { clock, now } = manualClock();
+    const fetcher = echoFetch(task({ title: "Edited elsewhere", version: 2, revision: "2" }));
+    const replica = openReplica(fetcher, now);
+    await replica.initialize();
+    await replica.applyCanonicalTasks([seededPlannerTask({ title: "Original", version: 1 })]);
+    await replica.sync();
+    expect(replica.getSnapshot().tasks[0]).toMatchObject({ title: "Edited elsewhere" });
+
+    clock.now += PLANNER_SYNC_ACTIVE_INTERVAL_MS;
+    await replica.attemptSync({ reason: "interval" });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    replica.close();
+  });
+
+  it("keeps a fixed 30 seconds end to end when adaptive cadence is rolled back", async () => {
+    const { clock, now } = manualClock();
+    const fetcher = serverFetch({ remote: true });
+    const replica = openReplica(fetcher, now, "1", { adaptiveSyncCadence: false });
+    await replica.initialize();
+    await replica.sync();
+    expect(replica.getSnapshot().tasks[0]).toMatchObject({ title: "Edited elsewhere" });
+
+    // A remote change does not bring the next tick forward...
+    clock.now += PLANNER_SYNC_ACTIVE_INTERVAL_MS;
+    await replica.attemptSync({ reason: "interval" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    clock.now += PLANNER_SYNC_INTERVAL_MS * 0.8 - PLANNER_SYNC_ACTIVE_INTERVAL_MS;
+    await replica.attemptSync({ reason: "interval" });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+
+    // ...and ten idle minutes do not slow it.
+    clock.now += PLANNER_SYNC_IDLE_AFTER_MS;
+    await replica.sync();
+    clock.now += PLANNER_SYNC_INTERVAL_MS * 0.8;
+    await replica.attemptSync({ reason: "interval" });
+    expect(fetcher).toHaveBeenCalledTimes(4);
     replica.close();
   });
 

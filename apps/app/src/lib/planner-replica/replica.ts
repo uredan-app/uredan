@@ -63,6 +63,9 @@ import {
 import {
   PlannerSyncCadence,
   pullAppliedRemoteChange,
+  pulledTaskId,
+  remoteChangeCandidates,
+  type PlannerPulledTaskChange,
   startPlannerSyncSchedule,
   uploadedRevisions,
   type PlannerSyncReason,
@@ -140,6 +143,8 @@ export type PlannerReplicaSyncOptions = PlannerReplicaOptions & {
    * a forced-offline shell never leads or forwards.
    */
   syncLeadership?: boolean;
+  /** Adaptive visible cadence (ADR 0057 A.3); defaults to `PLANNER_SYNC_ADAPTIVE_CADENCE`. */
+  adaptiveSyncCadence?: boolean;
 };
 
 /** Options for one sync request. */
@@ -254,6 +259,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     this.syncCadence = new PlannerSyncCadence({
       now: () => this.monotonicNow(),
       post: (message) => this.postCoordinationMessage(message),
+      adaptive: options.adaptiveSyncCadence,
       // Queued changes keep the steady interval; an upload queue joins this check (ADR 0056).
       pendingWork: () => this.snapshot.pendingCount > 0
     });
@@ -1062,6 +1068,19 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   /** An explicit retry skips the client backoff but still honours `Retry-After`. */
   retry = () => this.sync({ explicit: true });
 
+  /** The stored server version of each task a pulled change is about (ADR 0057 A.3). */
+  private async storedServerVersions(
+    changes: readonly PlannerPulledTaskChange[]
+  ): Promise<Map<string, number | null>> {
+    const ids = [...new Set(changes.map(pulledTaskId))];
+    const rows = await this.db.tasks.bulkGet(ids.map((id) => taskKey(this.options.ownerId, id)));
+    const versions = new Map<string, number | null>();
+    rows.forEach((row, index) => {
+      if (row) versions.set(ids[index]!, row.serverTask?.version ?? null);
+    });
+    return versions;
+  }
+
   private async performSync(): Promise<PlannerReplicaSnapshot> {
     this.lastSyncStartedAt = this.monotonicNow();
     this.lastSyncCounts = [];
@@ -1167,11 +1186,18 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           unsettledUploads.set(mutationId, attempts);
           return attempts > 1;
         });
-        await this.rebase(response, exchange.cursorAnchor, exchange.features);
         for (const revision of uploadedRevisions(response.results)) ownRevisions.add(revision);
-        if (pullAppliedRemoteChange(requestBase.cursor, response.changes, ownRevisions)) {
-          this.syncCadence.noteRemoteChange();
-        }
+        // Read before the rebase replaces them: the server rows these changes would update.
+        const elsewhere = remoteChangeCandidates(
+          requestBase.cursor,
+          response.changes,
+          ownRevisions
+        );
+        const remoteChange =
+          elsewhere.length > 0 &&
+          pullAppliedRemoteChange(elsewhere, await this.storedServerVersions(elsewhere));
+        await this.rebase(response, exchange.cursorAnchor, exchange.features);
+        if (remoteChange) this.syncCadence.noteRemoteChange();
         acknowledged += response.results.filter(
           (result) => result.status === "applied" || result.status === "duplicate"
         ).length;

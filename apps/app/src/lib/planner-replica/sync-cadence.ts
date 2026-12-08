@@ -146,7 +146,7 @@ export class PlannerSyncCadence {
     return plannerIntervalSyncDue(lastSyncStartedAtMs, this.options.now(), this.intervalMs());
   }
 
-  /** Input in this tab. Cheap enough for every pointer move; shared at most every 15 seconds. */
+  /** Input in this tab. Cheap enough for every pointer move; shared at most every 30 seconds. */
   noteInput(): void {
     const now = this.options.now();
     this.recordInput(now);
@@ -218,18 +218,58 @@ export function uploadedRevisions(
   );
 }
 
+/** A pulled task change, as far as the cadence needs it. */
+export type PlannerPulledTaskChange =
+  | { kind: "upsert"; revision: string; task: { id: string; version: number } }
+  | { kind: "delete"; revision: string; taskId: string };
+
+function isTaskChange(change: { kind: string }): change is PlannerPulledTaskChange {
+  return change.kind === "upsert" || change.kind === "delete";
+}
+
 /**
- * Whether a pull applied a change this device did not make: one at a revision none of this
- * sync's uploads was applied at. A snapshot page (requested from cursor null or "0") rebuilds
- * the replica and says nothing about editing elsewhere.
+ * The task changes of one pull page that may have come from elsewhere: those at a revision none
+ * of this sync's uploads was applied at. A snapshot page (requested from cursor null or "0")
+ * rebuilds the replica and says nothing about editing elsewhere, so it has none.
+ *
+ * Entity changes (Lists, labels, saved views, preferences, Trash) never count. Online commands
+ * for them do not write their results into the replica, so this device's own edit could not be
+ * told apart from one made elsewhere; a task trashed elsewhere still arrives as a task change.
+ */
+export function remoteChangeCandidates(
+  requestCursor: string | null,
+  changes: readonly { kind: string; revision: string }[],
+  ownRevisions: ReadonlySet<string>
+): PlannerPulledTaskChange[] {
+  if (requestCursor === null || requestCursor === "0") return [];
+  return changes.filter(
+    (change): change is PlannerPulledTaskChange =>
+      isTaskChange(change) && !ownRevisions.has(change.revision)
+  );
+}
+
+/** The task a candidate change is about. */
+export function pulledTaskId(change: PlannerPulledTaskChange): string {
+  return change.kind === "upsert" ? change.task.id : change.taskId;
+}
+
+/**
+ * Whether a pull applied a change this device did not make. `storedVersions` holds, for each
+ * candidate's task, the version of the server row the replica held before this page: `null` for
+ * a row the server has not confirmed yet, and no entry when the replica has no row. An online
+ * command (a reminder, recurrence, checklist, split, group, restore) writes its canonical result
+ * into that row first, so its echo is no newer and is not remote.
  */
 export function pullAppliedRemoteChange(
-  requestCursor: string | null,
-  changes: readonly { revision: string }[],
-  ownRevisions: ReadonlySet<string>
+  candidates: readonly PlannerPulledTaskChange[],
+  storedVersions: ReadonlyMap<string, number | null>
 ): boolean {
-  if (requestCursor === null || requestCursor === "0") return false;
-  return changes.some(({ revision }) => !ownRevisions.has(revision));
+  return candidates.some((change) => {
+    const stored = storedVersions.get(pulledTaskId(change));
+    // A task deleted elsewhere was known to the server here; one this device never had is not news.
+    if (change.kind === "delete") return stored !== undefined && stored !== null;
+    return stored === undefined || stored === null || change.task.version > stored;
+  });
 }
 
 export type PlannerSyncScheduleEnvironment = {

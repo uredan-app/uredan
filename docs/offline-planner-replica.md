@@ -783,8 +783,17 @@ unchanged. The UX contract is the
   than the last tick. The leader drops a tick within 80 percent of its current interval after
   its last sync start (`PlannerSyncCadence.intervalSyncDue`), so several visible windows still
   cost one poll per interval.
-- **Remote changes.** `pullAppliedRemoteChange` compares each pulled change's revision with the
-  revisions this sync's uploads were applied at (`uploadedRevisions`, from `applied` and
-  `duplicate` results, across every page of the sync). A page requested from cursor null or "0"
-  is a snapshot and never counts.
-- **Rollback.** `PLANNER_SYNC_ADAPTIVE_CADENCE = false` restores the fixed 30 seconds.
+- **Remote changes.** `remoteChangeCandidates` keeps each pulled task change at a revision none of
+  this sync's uploads was applied at (`uploadedRevisions`, from `applied` and `duplicate`
+  results, across every page of the sync). `pullAppliedRemoteChange` then counts a candidate only
+  when it is newer than the server row the replica held before `rebase()` (read by
+  `storedServerVersions`): an upsert whose version exceeds the stored `serverTask.version`, or
+  for a task the replica had no confirmed row for; a delete of a task the server had confirmed
+  here. Online commands write their canonical result with `applyCanonicalTasks` first, so their
+  echo is not remote. Entity changes never count, because online entity commands leave no
+  canonical record to compare with. A page requested from cursor null or "0" is a snapshot and
+  never counts.
+- **Rollback.** `PLANNER_SYNC_ADAPTIVE_CADENCE = false` restores the fixed 30 seconds. The replica
+  takes it as the `adaptiveSyncCadence` option (defaulting to the constant).
+- **Follow-up.** A tab opened during a burst starts at 30 seconds until the next remote change;
+  cadence state is not replayed to a joining tab.
