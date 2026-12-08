@@ -1,9 +1,16 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createContext, runInContext } from "node:vm";
 
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { backgroundSyncEnabled, buildServiceWorker } from "../../scripts/build-service-worker.mjs";
+import {
+  backgroundSyncEnabled,
+  buildServiceWorker,
+  watchServiceWorker
+} from "../../scripts/build-service-worker.mjs";
 import {
   PLANNER_BACKGROUND_SYNC_ENABLED,
   PLANNER_BACKGROUND_SYNC_TAG
@@ -494,6 +501,18 @@ describe("service worker bundle and privacy", () => {
     expect(workerSource).not.toMatch(/^\s*(?:import|export)\s/m);
     expect(workerSource).not.toContain("sourceMappingURL");
     expect(workerSource).toContain("uredan-offline");
+  });
+
+  it("serves the production bytes under next dev", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "uredan-sw-"));
+    const outfile = join(directory, "sw.js");
+    const watcher = await watchServiceWorker({ outfile });
+    try {
+      expect(await readFile(outfile, "utf8")).toBe(workerSource);
+    } finally {
+      await watcher.dispose();
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("never answers, caches, or reads authenticated API and data requests", async () => {

@@ -548,10 +548,14 @@ The worker is a build output (ADR 0057, "Bundling"):
 - `scripts/vercel-build-app.mjs` runs that script before `next build`, so every
   production build and every `next start` used by Playwright serves the worker
   built from the same commit. `/sw.js?build=<id>` still versions it.
-- `next dev` does not build it, because the page registers the worker only in
-  production builds. To serve it from a local `next start`, run
-  `pnpm --filter @uredan/app build`, or
-  `node apps/app/scripts/build-service-worker.mjs` before `next start`.
+- The app's `dev` script (`apps/app/scripts/dev.mjs`) builds it before
+  `next dev` starts and rebuilds it when any file it bundles changes, so
+  `/sw.js` is current in development too. The page still registers the worker
+  only in production builds. The rollout switch below is read once, so restart
+  the dev server after changing it. A bare `next dev` does not build it.
+- To serve it from a local `next start`, run `pnpm --filter @uredan/app build`,
+  or `node apps/app/scripts/build-service-worker.mjs` before `next start`.
+- `pnpm clean` removes it with the other build outputs.
 - Unit tests bundle the same source in memory, so they test exactly what ships.
 - Bundling changes no caching or push behavior.
 - The build reads `PLANNER_BACKGROUND_SYNC_ENABLED` from

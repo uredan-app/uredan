@@ -1,10 +1,11 @@
 // Bundles the service worker (ADR 0057, "Bundling") from `src/service-worker/` into the
-// generated, untracked `public/sw.js`. The app's production build runs this before `next build`;
-// tests bundle the same source in memory with `write: false`.
+// generated, untracked `public/sw.js`. The app's production build runs this before `next build`,
+// `scripts/dev.mjs` watches it during `next dev`, and tests bundle the same source in memory with
+// `write: false`.
 //
 // The output is a classic script (an IIFE): browsers that run Uredan without module service
 // workers keep their worker, and `/sw.js?build=<id>` versions it with the app as before.
-import { build } from "esbuild";
+import { build, context as esbuildContext } from "esbuild";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const serviceWorkerEntry = fileURLToPath(
@@ -66,6 +67,17 @@ export async function serviceWorkerBuildOptions(overrides = {}) {
 
 export async function buildServiceWorker(overrides = {}) {
   return await build(await serviceWorkerBuildOptions(overrides));
+}
+
+/**
+ * Builds `public/sw.js` and rebuilds it whenever a file it bundles changes, for `next dev`.
+ * The rollout switch is read once: restart the dev server after changing it.
+ */
+export async function watchServiceWorker({ outfile = serviceWorkerOutput } = {}) {
+  const context = await esbuildContext(await serviceWorkerBuildOptions({ outfile }));
+  await context.rebuild();
+  await context.watch();
+  return context;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
