@@ -1,0 +1,294 @@
+import { z } from "zod";
+
+import { mutationBase } from "./mutation-base";
+import {
+  backlogWeekStartSchema,
+  dateOnlySchema,
+  dueTimeSchema,
+  hasExclusivePlacement,
+  nullableNotesSchema,
+  plannedStartMinutesSchema,
+  positionKeySchema,
+  revisionSchema,
+  taskPrioritySchema
+} from "./primitives";
+import { syncTaskLabelSchemaFor } from "./task";
+
+/**
+ * Checklists, split, and grouping (ADR 0034, 2026-11-08 amendment). Each kind is one semantic
+ * mutation addressed by its primary task, which the server applies in one owner-locked
+ * transaction. `affectedTaskIds` lists every other task it writes, so a later mutation of any of
+ * them waits behind it (ADR 0055, "Ordering and dependencies").
+ *
+ * Fields described as a projection are what the client saw when it queued the change. The
+ * replica uses them to show the change before the server answers; the server derives the same
+ * values from its current state and stays authoritative.
+ */
+
+const CHECKLIST_ITEM_LIMIT = 100;
+const titleSchema = z.string().trim().min(1).max(500);
+const splitMinutesSchema = z.number().int().min(1).max(1_440);
+
+/** The neighbours a checklist child goes between, with the LF-39 fallback. */
+const anchorShape = {
+  /** The child it goes after, or null for the start. */
+  afterId: z.uuid().nullable(),
+  /** The child it goes before, or null for the end. */
+  beforeId: z.uuid().nullable()
+} as const;
+
+function unique(values: readonly string[]): boolean {
+  return new Set(values).size === values.length;
+}
+
+function sameIds(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
+const checklistAddItemSchema = z
+  .object({
+    itemId: z.uuid(),
+    taskId: z.uuid(),
+    title: titleSchema
+  })
+  .strict();
+
+export const checklistAddMutationSchema = z
+  .object({
+    ...mutationBase,
+    kind: z.literal("checklist-add"),
+    items: z.array(checklistAddItemSchema).min(1).max(CHECKLIST_ITEM_LIMIT),
+    ...anchorShape,
+    /** Projection: the parent's List, which each new child inherits. */
+    childListId: z.uuid().nullable(),
+    /** The new children, in item order. */
+    affectedTaskIds: z.array(z.uuid()).min(1).max(CHECKLIST_ITEM_LIMIT)
+  })
+  .strict()
+  .refine(({ items }) => unique(items.map(({ itemId }) => itemId)), {
+    message: "Checklist item IDs must be unique.",
+    path: ["items"]
+  })
+  .refine(({ items }) => unique(items.map(({ taskId }) => taskId)), {
+    message: "Checklist task IDs must be unique.",
+    path: ["items"]
+  })
+  .refine(({ taskId, items }) => items.every((item) => item.taskId !== taskId), {
+    message: "A checklist task cannot be its own parent.",
+    path: ["items"]
+  })
+  .refine(
+    ({ items, affectedTaskIds }) =>
+      sameIds(
+        affectedTaskIds,
+        items.map(({ taskId }) => taskId)
+      ),
+    {
+      message: "Affected tasks must list the new children in item order.",
+      path: ["affectedTaskIds"]
+    }
+  );
+
+export const checklistReorderMutationSchema = z
+  .object({
+    ...mutationBase,
+    kind: z.literal("checklist-reorder"),
+    childTaskId: z.uuid(),
+    ...anchorShape,
+    /** The neighbours before the move, for Review and a local Undo. */
+    previousAfterId: z.uuid().nullable(),
+    previousBeforeId: z.uuid().nullable(),
+    /** A reorder writes only the parent. */
+    affectedTaskIds: z.array(z.uuid()).max(0)
+  })
+  .strict()
+  .refine(({ taskId, childTaskId }) => taskId !== childTaskId, {
+    message: "A checklist task cannot be its own parent.",
+    path: ["childTaskId"]
+  });
+
+export const checklistRemoveMutationSchema = z
+  .object({
+    ...mutationBase,
+    kind: z.literal("checklist-remove"),
+    childTaskId: z.uuid(),
+    /** The child, which moves to Trash. */
+    affectedTaskIds: z.array(z.uuid()).length(1)
+  })
+  .strict()
+  .refine(({ taskId, childTaskId }) => taskId !== childTaskId, {
+    message: "A checklist task cannot be its own parent.",
+    path: ["childTaskId"]
+  })
+  .refine(({ childTaskId, affectedTaskIds }) => affectedTaskIds[0] === childTaskId, {
+    message: "Affected tasks must list the removed child.",
+    path: ["affectedTaskIds"]
+  });
+
+export const checklistRestoreMutationSchema = z
+  .object({
+    ...mutationBase,
+    kind: z.literal("checklist-restore"),
+    childTaskId: z.uuid(),
+    itemId: z.uuid(),
+    /** Projection: the restored item as it was removed. */
+    title: titleSchema,
+    completed: z.boolean(),
+    ...anchorShape,
+    /** The child, which returns from Trash. */
+    affectedTaskIds: z.array(z.uuid()).length(1)
+  })
+  .strict()
+  .refine(({ taskId, childTaskId }) => taskId !== childTaskId, {
+    message: "A checklist task cannot be its own parent.",
+    path: ["childTaskId"]
+  })
+  .refine(({ childTaskId, affectedTaskIds }) => affectedTaskIds[0] === childTaskId, {
+    message: "Affected tasks must list the restored child.",
+    path: ["affectedTaskIds"]
+  });
+
+/** Projection: the new task a split creates, copied from the source as the client saw it. */
+const splitCreatedTaskSchema = z
+  .object({
+    title: titleSchema,
+    notes: nullableNotesSchema,
+    priority: taskPrioritySchema,
+    plannedDate: dateOnlySchema.nullable(),
+    backlogWeekStart: backlogWeekStartSchema.nullable(),
+    plannedStartMinutes: plannedStartMinutesSchema.nullable(),
+    positionKey: positionKeySchema,
+    listId: z.uuid().nullable(),
+    dueDate: dateOnlySchema.nullable(),
+    dueTime: dueTimeSchema.nullable(),
+    labels: z.array(syncTaskLabelSchemaFor("strict")).max(100)
+  })
+  .strict()
+  .refine(hasExclusivePlacement, {
+    message: "A task cannot have both a planned day and a weekly backlog.",
+    path: ["backlogWeekStart"]
+  });
+
+export const splitDurationMutationSchema = z
+  .object({
+    ...mutationBase,
+    kind: z.literal("split-duration"),
+    createdTaskId: z.uuid(),
+    /** The source's estimate after the split. */
+    originalPlannedMinutes: splitMinutesSchema,
+    createdPlannedMinutes: splitMinutesSchema,
+    /** The source's estimate the client split; a different one is a conflict. */
+    expectedPlannedMinutes: splitMinutesSchema,
+    created: splitCreatedTaskSchema,
+    /** The created task. */
+    affectedTaskIds: z.array(z.uuid()).length(1)
+  })
+  .strict()
+  .refine(({ taskId, createdTaskId }) => taskId !== createdTaskId, {
+    message: "The split task must use a new task ID.",
+    path: ["createdTaskId"]
+  })
+  .refine(({ createdTaskId, affectedTaskIds }) => affectedTaskIds[0] === createdTaskId, {
+    message: "Affected tasks must list the created task.",
+    path: ["affectedTaskIds"]
+  });
+
+/**
+ * One source of a group, with the state the client grouped. A source must also still be a
+ * top-level task without checklist items or recurrence, which grouping already required.
+ */
+const groupSourceSchema = z
+  .object({
+    taskId: z.uuid(),
+    baseRevision: revisionSchema,
+    itemId: z.uuid(),
+    /** Projection: the checklist item the source becomes. */
+    title: titleSchema,
+    completed: z.boolean(),
+    listId: z.uuid().nullable(),
+    plannedDate: dateOnlySchema.nullable(),
+    backlogWeekStart: backlogWeekStartSchema.nullable()
+  })
+  .strict()
+  .refine(hasExclusivePlacement, {
+    message: "A task cannot have both a planned day and a weekly backlog.",
+    path: ["backlogWeekStart"]
+  });
+
+/** Projection: the parent's List and placement, which the server plans again from the sources. */
+const groupParentSchema = z
+  .object({
+    listId: z.uuid().nullable(),
+    plannedDate: dateOnlySchema.nullable(),
+    backlogWeekStart: backlogWeekStartSchema.nullable(),
+    positionKey: positionKeySchema
+  })
+  .strict()
+  .refine(hasExclusivePlacement, {
+    message: "A task cannot have both a planned day and a weekly backlog.",
+    path: ["backlogWeekStart"]
+  });
+
+/** Creates the parent under `taskId`; the sources are its affected tasks, all or nothing. */
+export const groupAsChecklistMutationSchema = z
+  .object({
+    ...mutationBase,
+    kind: z.literal("group-as-checklist"),
+    baseRevision: z.null(),
+    title: titleSchema,
+    parent: groupParentSchema,
+    sources: z.array(groupSourceSchema).min(2).max(CHECKLIST_ITEM_LIMIT),
+    /** The sources, in visible order. */
+    affectedTaskIds: z.array(z.uuid()).min(2).max(CHECKLIST_ITEM_LIMIT)
+  })
+  .strict()
+  .refine(({ sources }) => unique(sources.map(({ taskId }) => taskId)), {
+    message: "Source task IDs must be unique.",
+    path: ["sources"]
+  })
+  .refine(({ sources }) => unique(sources.map(({ itemId }) => itemId)), {
+    message: "Checklist item IDs must be unique.",
+    path: ["sources"]
+  })
+  .refine(({ taskId, sources }) => sources.every((source) => source.taskId !== taskId), {
+    message: "The parent task ID cannot also be a source task ID.",
+    path: ["sources"]
+  })
+  .refine(
+    ({ sources, affectedTaskIds }) =>
+      sameIds(
+        affectedTaskIds,
+        sources.map(({ taskId }) => taskId)
+      ),
+    { message: "Affected tasks must list the sources in order.", path: ["affectedTaskIds"] }
+  );
+
+/** The checklist family, in registry order. */
+export const checklistMutationSchemas = [
+  checklistAddMutationSchema,
+  checklistReorderMutationSchema,
+  checklistRemoveMutationSchema,
+  checklistRestoreMutationSchema,
+  splitDurationMutationSchema,
+  groupAsChecklistMutationSchema
+] as const;
+
+/** The kinds this family adds, each advertised on its own (ADR 0034 amendment, "Rollout"). */
+export const CHECKLIST_MUTATION_KINDS = [
+  "checklist-add",
+  "checklist-reorder",
+  "checklist-remove",
+  "checklist-restore",
+  "split-duration",
+  "group-as-checklist"
+] as const;
+
+/** A mutation of this family. Once registered, these kinds are part of `SyncMutation`. */
+export type ChecklistSyncMutation = z.infer<(typeof checklistMutationSchemas)[number]>;
+
+/** The other tasks a mutation writes, for mutations of any kind. */
+export function affectedTaskIdsOf(mutation: { affectedTaskIds?: unknown }): string[] {
+  return Array.isArray(mutation.affectedTaskIds)
+    ? mutation.affectedTaskIds.filter((id): id is string => typeof id === "string")
+    : [];
+}

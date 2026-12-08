@@ -1584,6 +1584,66 @@
       "exemption": null
     },
     {
+      "id": "checklists.apply_v3",
+      "description": "Add, reorder, remove, or restore canonical checklist tasks by caller-generated IDs and anchors, counting items under the owner lock instead of checking an expected count or index.",
+      "application": "checklists.apply_v3",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "checklists.apply_v3.input.v1",
+      "outputSchema": "checklists.apply_v3.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/sync/route.ts",
+        "operation": "POST checklist-add|checklist-reorder|checklist-remove|checklist-restore"
+      },
+      "mcp": {
+        "tool": "tasks_checklist_tasks_apply_v3",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.split_duration_v2",
+      "description": "Atomically create an adjacent sibling task with an allocated duration, set the source task to the remaining duration, and refuse the split when the source estimate differs from the expected one.",
+      "application": "tasks.split_duration_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.split_duration_v2.input.v1",
+      "outputSchema": "tasks.split_duration_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/sync/route.ts",
+        "operation": "POST split-duration"
+      },
+      "mcp": {
+        "tool": "tasks_split_duration_v2",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "tasks.group_as_checklist_v4",
+      "description": "Atomically create one placed checklist parent from ordered source tasks with caller-generated item IDs, applying nothing when any source differs from its expected List, placement, parent, checklist, or recurrence state.",
+      "application": "tasks.group_as_checklist_v4",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.group_as_checklist_v4.input.v1",
+      "outputSchema": "tasks.group_as_checklist_v4.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/sync/route.ts",
+        "operation": "POST group-as-checklist"
+      },
+      "mcp": {
+        "tool": "tasks_group_as_checklist_v4",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "tasks.reorder_in_list",
       "description": "Atomically reorder one complete List and mirror that relative order into existing Planner days without changing placement.",
       "application": "tasks.reorder_in_list",
