@@ -42,8 +42,10 @@ import {
   plannerSyncEntityResponseSchema,
   plannerSyncResponseSchema,
   SYNC_CONTINUATION_ENTITY_TASK_ID,
+  SYNC_MUTATION_GATES,
   SYNC_MUTATION_KINDS,
   syncEntityMutationReceiptIdentitySchema,
+  syncMutationKindSwitchedOff,
   syncMutationReceiptIdentitySchema,
   syncMutationResultSchema,
   syncMutationSchema,
@@ -209,6 +211,13 @@ export interface PlannerSyncContext {
   entityKinds?: readonly SyncEntityKind[];
   /** Entity snapshots a revision-3 client asked for, limited to `entityKinds`. */
   entitySnapshots?: readonly SyncEntitySnapshotRequest[];
+  /**
+   * Mutation kinds switched on through `UREDAN_SYNC_MUTATION_KINDS`. A
+   * registered kind whose gate is closed, by this list or by
+   * `enabledEntityKinds`, stays unsettled, so opening it again applies it.
+   * Revision-2 kinds are always open.
+   */
+  enabledMutationKinds?: readonly string[];
 }
 
 /** Wraps an admission rejection so the route sees the original error, not a pull failure. */
@@ -1255,9 +1264,20 @@ export async function syncPlanner(
     clientRevision >= PLANNER_SYNC_ENTITY_CLIENT_REVISION ? [...(context.entityKinds ?? [])] : [];
   // Keyed by `entityKind:entityId`, with `task:<id>` for tasks (ADR 0055).
   const deferredEntityKeys = new Set<string>();
+  // The gates the route also advertises from (ADR 0055, "Feature advertisement").
+  const gateSwitches = {
+    mutationKinds: context.enabledMutationKinds ?? [],
+    entityKinds: context.enabledEntityKinds ?? []
+  };
   for (const [mutationIndex, rawMutation] of request.mutations.entries()) {
     const entityKey = mutationEntityKey(rawMutation);
     if (entityKey !== null && deferredEntityKeys.has(entityKey)) continue;
+    // A registered kind whose gate is closed here waits without a receipt or a
+    // conflict, parsed or not, and so does every later mutation of its record.
+    if (syncMutationKindSwitchedOff(rawMutation.kind, gateSwitches, SYNC_MUTATION_GATES)) {
+      if (entityKey !== null) deferredEntityKeys.add(entityKey);
+      continue;
+    }
     // Each mutation is validated on its own so one poison item cannot block the batch.
     const parsed = syncMutationSchema.safeParse(rawMutation);
     // A mutation that references an entity whose own mutation was left
