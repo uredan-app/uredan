@@ -3,12 +3,12 @@
 exports[`planner sync protocol characterization > keeps every exported schema's structure 1`] = `
 {
   "plannerSyncRequestEnvelopeSchema": "410f6ff58c26fd9a9d1494f3616d975c6c0ce9732843b4eac563e2b6713187a3",
-  "plannerSyncRequestSchema": "24c06cf5fd8a9088ddda3caee5f5f16186c4d00d9f84c8ad99b3cac9f860a2df",
+  "plannerSyncRequestSchema": "0e28903cd1b0b7bc6fddae4784c82dadb8cb7dac6f07314381588488ece2d628",
   "plannerSyncResponseSchema": "9d903a5192160d241e62d4fb34bfc25dba7a41bc4ecf64a304068da4ffb3c3c7",
   "syncChangeSchema": "24a5f0c00f9d6f6515bf67b3eb4cf0465a1f8e422b31ee77fd8f608ac1b1dbb3",
   "syncMutationReceiptIdentitySchema": "59413e68a76caa1cc13ff0ab25e1607ee8e9b2cc4e506e6d78ed859707f07d5d",
   "syncMutationResultSchema": "14dc7ddd8ece14bd48454830ab2acd62f28383d5bfa485b2fd501892c4f6a828",
-  "syncMutationSchema": "de58f291cf24393550f3f58202a1d5d738c1e8a3cb7d3533904259b83c068464",
+  "syncMutationSchema": "495ce9d139afc704fc6141df779bb9cbb96e46bd27cbaac1f51d1b067c91cc78",
   "syncTaskPlacementSchema": "1720cb3d2c8b8357adaf0524cbb39f69f7503d5a06e956022799565239d069ec",
   "syncTaskSchema": "c7e4c68af966b8efe6acf45e4ef6148a321d742f211e999ead5450e05bb270c5",
 }
@@ -281,7 +281,7 @@ exports[`planner sync protocol characterization > parses every branch of the mut
     "issues": [
       {
         "code": "invalid_union",
-        "message": "Invalid discriminator value. Expected 'create' | 'patch' | 'set-completion' | 'correct-completed-timeline' | 'place' | 'assign-list' | 'set-labels' | 'delete'",
+        "message": "Invalid discriminator value. Expected 'create' | 'patch' | 'set-completion' | 'correct-completed-timeline' | 'place' | 'assign-list' | 'set-labels' | 'delete' | 'checklist-add' | 'checklist-reorder' | 'checklist-remove' | 'checklist-restore' | 'split-duration' | 'group-as-checklist'",
         "path": [
           "kind",
         ],
@@ -687,7 +687,7 @@ exports[`planner sync protocol characterization > parses every branch of the mut
     "issues": [
       {
         "code": "invalid_union",
-        "message": "Invalid discriminator value. Expected 'create' | 'patch' | 'set-completion' | 'correct-completed-timeline' | 'place' | 'assign-list' | 'set-labels' | 'delete'",
+        "message": "Invalid discriminator value. Expected 'create' | 'patch' | 'set-completion' | 'correct-completed-timeline' | 'place' | 'assign-list' | 'set-labels' | 'delete' | 'checklist-add' | 'checklist-reorder' | 'checklist-remove' | 'checklist-restore' | 'split-duration' | 'group-as-checklist'",
         "path": [
           "kind",
         ],
@@ -1449,7 +1449,7 @@ exports[`planner sync protocol characterization > validates whole requests and t
       "issues": [
         {
           "code": "invalid_union",
-          "message": "Invalid discriminator value. Expected 'create' | 'patch' | 'set-completion' | 'correct-completed-timeline' | 'place' | 'assign-list' | 'set-labels' | 'delete'",
+          "message": "Invalid discriminator value. Expected 'create' | 'patch' | 'set-completion' | 'correct-completed-timeline' | 'place' | 'assign-list' | 'set-labels' | 'delete' | 'checklist-add' | 'checklist-reorder' | 'checklist-remove' | 'checklist-restore' | 'split-duration' | 'group-as-checklist'",
           "path": [
             "mutations",
             "1",

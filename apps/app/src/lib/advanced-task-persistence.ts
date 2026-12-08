@@ -650,17 +650,23 @@ function checklistPositionOf(task: Task | TaskView): ChecklistPosition {
  * Stores a position key the rules chose exactly, with the legacy sort key it stands for, as sync
  * placement does. Creating a task derives its key from a numeric sort key, which cannot hold
  * every key between two neighbours.
+ *
+ * Only for a task this owner transaction just created: the create recorded the task at this
+ * revision, and a pull serves its current row, so the adjustment needs no change of its own
+ * (`task-change-log-contract.test.ts`, "same-revision adjustments").
  */
 async function storeExactPositionKey(
   database: TaskRepositoryDatabase,
   ownerId: string,
-  taskId: string,
+  created: Pick<Task, "id" | "positionKey" | "sortKey">,
   positionKey: string
 ): Promise<void> {
+  const sortKey = legacySortKeyOf(positionKey);
+  if (created.positionKey === positionKey && created.sortKey === sortKey) return;
   await database
     .update(tasks)
-    .set({ positionKey, sortKey: legacySortKeyOf(positionKey) })
-    .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, taskId)));
+    .set({ positionKey, sortKey })
+    .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, created.id)));
 }
 
 /** A checklist rule item as the checklist repository stores it. */
@@ -2967,7 +2973,7 @@ export function createAdvancedTaskPersistencePort(
           dueDate: source.dueDate,
           dueTime: source.dueTime
         });
-        await storeExactPositionKey(database, ownerId, created.id, position.positionKey);
+        await storeExactPositionKey(database, ownerId, created, position.positionKey);
         if (globalLabels.length > 0) {
           const assigned = await scoped.labels.setTaskLabels(ownerId, created.id, {
             expectedTaskVersion: created.version,
@@ -3087,7 +3093,7 @@ export function createAdvancedTaskPersistencePort(
           dueDate: null,
           dueTime: null
         });
-        await storeExactPositionKey(database, ownerId, parent.id, position.positionKey);
+        await storeExactPositionKey(database, ownerId, parent, position.positionKey);
 
         let linkedTasks = tasksToGroup;
         if (!plan.sharesList) {

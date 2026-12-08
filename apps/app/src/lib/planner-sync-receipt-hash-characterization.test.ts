@@ -119,7 +119,92 @@ const requests: Record<string, Record<string, unknown>> = {
     previousLabelIds: [],
     labels: [{ name: "Calls", id: ids.label }]
   },
-  delete: { ...base, kind: "delete" }
+  delete: { ...base, kind: "delete" },
+  // Track D (ADR 0034, 2026-11-08 amendment), recorded when the kinds were registered.
+  "checklist-add": {
+    ...base,
+    kind: "checklist-add",
+    affectedTaskIds: [ids.other],
+    childListId: ids.list,
+    beforeId: null,
+    afterId: null,
+    items: [{ title: "  Passport  ", taskId: ids.other, itemId: ids.label }]
+  },
+  "checklist-reorder": {
+    ...base,
+    kind: "checklist-reorder",
+    affectedTaskIds: [],
+    previousBeforeId: ids.label,
+    previousAfterId: null,
+    beforeId: null,
+    afterId: ids.label,
+    childTaskId: ids.other
+  },
+  "checklist-remove": {
+    ...base,
+    kind: "checklist-remove",
+    affectedTaskIds: [ids.other],
+    childTaskId: ids.other
+  },
+  "checklist-restore": {
+    ...base,
+    kind: "checklist-restore",
+    affectedTaskIds: [ids.other],
+    beforeId: null,
+    afterId: null,
+    completed: true,
+    title: "Passport",
+    itemVersion: 2,
+    itemId: ids.label,
+    childTaskId: ids.other
+  },
+  "split-duration": {
+    ...base,
+    kind: "split-duration",
+    affectedTaskIds: [ids.other],
+    created: {
+      labels: [],
+      dueTime: null,
+      dueDate: null,
+      listId: null,
+      organizationSortKey: 2048,
+      positionKey,
+      plannedStartMinutes: 600,
+      backlogWeekStart: null,
+      plannedDate: "2026-11-28",
+      priority: "none",
+      notes: null,
+      title: "Write report"
+    },
+    expectedPlannedMinutes: 90,
+    createdPlannedMinutes: 30,
+    originalPlannedMinutes: 60,
+    createdTaskId: ids.other
+  },
+  "group-as-checklist": {
+    ...base,
+    kind: "group-as-checklist",
+    baseRevision: null,
+    affectedTaskIds: [ids.other, ids.label],
+    sources: [ids.other, ids.label].map((taskId, index) => ({
+      backlogWeekStart: null,
+      plannedDate: "2026-11-28",
+      listId: null,
+      completed: index === 1,
+      title: `Errand ${index + 1}`,
+      itemId: `00000000-0000-4000-8000-00000000001${index}`,
+      baseRevision: "3",
+      taskId
+    })),
+    parent: {
+      organizationSortKey: 1024,
+      positionKey,
+      backlogWeekStart: null,
+      plannedDate: "2026-11-28",
+      listId: null
+    },
+    title: "  Errands  "
+  }
 };
 
 function hashes(raw: Record<string, unknown>) {
@@ -152,6 +237,26 @@ describe("sync receipt request hash characterization", () => {
           "legacy": "372bebac908f0bb588b7bf4513261ed19a46f8fc7a5964188cd7d1e7dd6b961c",
           "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"assign-list","listId":null,"previousListId":"00000000-0000-4000-8000-000000000004"}",
         },
+        "checklist-add": {
+          "canonical": "6bea7722d5f32ce8f78bb33444736f1b04796c795f825e9522d7faec0e29923d",
+          "legacy": "fcf357d1997913d8b5537468bddcbe5a6ebb82dd2b6c390bab764456e71f5bd9",
+          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"checklist-add","items":[{"itemId":"00000000-0000-4000-8000-000000000005","taskId":"00000000-0000-4000-8000-000000000006","title":"Passport"}],"afterId":null,"beforeId":null,"childListId":"00000000-0000-4000-8000-000000000004","affectedTaskIds":["00000000-0000-4000-8000-000000000006"]}",
+        },
+        "checklist-remove": {
+          "canonical": "4b971b16fd98f5e2f2f0ccabb54912a31e6613cb95385837dc757df1d7d2f737",
+          "legacy": "f006056be741adf49d10185b8b50d7da47c41c7b70457fcebbf0afce4ae2bfe0",
+          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"checklist-remove","childTaskId":"00000000-0000-4000-8000-000000000006","affectedTaskIds":["00000000-0000-4000-8000-000000000006"]}",
+        },
+        "checklist-reorder": {
+          "canonical": "85136c57114dd1eb00afc383c0c89151764627ed5787fa6b598fb63541dbb4c3",
+          "legacy": "df4e8885683b63822c8e37104fe97f6538a3902d2449627058c7a756279dced5",
+          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"checklist-reorder","childTaskId":"00000000-0000-4000-8000-000000000006","afterId":"00000000-0000-4000-8000-000000000005","beforeId":null,"previousAfterId":null,"previousBeforeId":"00000000-0000-4000-8000-000000000005","affectedTaskIds":[]}",
+        },
+        "checklist-restore": {
+          "canonical": "7c4d20df64e1ad6019c24f3bbc4454d55f8d9f38bc07720f933d59a5698721ad",
+          "legacy": "005534f7186815fb94b6112640f0158e35f10a86c4d542a3f6f9e4b530b76d73",
+          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"checklist-restore","childTaskId":"00000000-0000-4000-8000-000000000006","itemId":"00000000-0000-4000-8000-000000000005","itemVersion":2,"title":"Passport","completed":true,"afterId":null,"beforeId":null,"affectedTaskIds":["00000000-0000-4000-8000-000000000006"]}",
+        },
         "correct-completed-timeline": {
           "canonical": "becd5469e3c9501396e177db606aa2fc5c1c3253a157dca63c9ebe90f75cd500",
           "legacy": "1e5ed0089ccbca637517336a31fd2356de744032d732cfa1d1c3dcc63a5919d9",
@@ -166,6 +271,11 @@ describe("sync receipt request hash characterization", () => {
           "canonical": "60628b84296c897c4870655868292bb1cb1aacd9a3d1f34eb277da88f1171868",
           "legacy": "d7bfe2dd01a754834f7fe44f628fff4fbf0ecc9e36f37e46d049ba87caf400e6",
           "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"delete"}",
+        },
+        "group-as-checklist": {
+          "canonical": "b16302bf9ed17a7014dc1cd612ec619e41ef324d4a3d617f5bd7cb2bbe4be71e",
+          "legacy": "54e2417c48a47407f94ba0d3f7d597c81e2eb0d1b8d9cb9715509f5351290f29",
+          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":null,"kind":"group-as-checklist","title":"Errands","parent":{"listId":null,"plannedDate":"2026-11-28","backlogWeekStart":null,"positionKey":"0000000000000000000000000000000000001024","organizationSortKey":1024},"sources":[{"taskId":"00000000-0000-4000-8000-000000000006","baseRevision":"3","itemId":"00000000-0000-4000-8000-000000000010","title":"Errand 1","completed":false,"listId":null,"plannedDate":"2026-11-28","backlogWeekStart":null},{"taskId":"00000000-0000-4000-8000-000000000005","baseRevision":"3","itemId":"00000000-0000-4000-8000-000000000011","title":"Errand 2","completed":true,"listId":null,"plannedDate":"2026-11-28","backlogWeekStart":null}],"affectedTaskIds":["00000000-0000-4000-8000-000000000006","00000000-0000-4000-8000-000000000005"]}",
         },
         "patch": {
           "canonical": "5e1246b9ab5e778cac223093b13221cda01f57815fa9179eac43998e886356bb",
@@ -196,6 +306,11 @@ describe("sync receipt request hash characterization", () => {
           "canonical": "6fa2ecb89f96092c80551f16475b1586c8935d3cb78ac1daac20fd20cbd7edf4",
           "legacy": "47c7b85a5b44808a8c2e813afad2710aed98142ea662214e5746447747467438",
           "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"set-labels","labels":[{"id":"00000000-0000-4000-8000-000000000005","name":"Calls"}],"previousLabelIds":[]}",
+        },
+        "split-duration": {
+          "canonical": "5cd77bbf084085c3ee121572e16ff1060f6d139c23a58c5a41af643adcafd8d3",
+          "legacy": "ab032563cf493f7de43cb8f0c10f2f7e2c97735ae98e13f4b3b443a257044749",
+          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"split-duration","createdTaskId":"00000000-0000-4000-8000-000000000006","originalPlannedMinutes":60,"createdPlannedMinutes":30,"expectedPlannedMinutes":90,"created":{"title":"Write report","notes":null,"priority":"none","plannedDate":"2026-11-28","backlogWeekStart":null,"plannedStartMinutes":600,"positionKey":"0000000000000000000000000000000000001024","organizationSortKey":2048,"listId":null,"dueDate":null,"dueTime":null,"labels":[]},"affectedTaskIds":["00000000-0000-4000-8000-000000000006"]}",
         },
       }
     `);

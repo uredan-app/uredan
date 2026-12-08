@@ -42,6 +42,11 @@ const SAME_REVISION_ADJUSTMENTS: Record<string, { count: number; reason: string 
   "apps/app/src/lib/planner-sync-server/placement.ts": {
     count: 1,
     reason: "place copies the client's position key onto the task the canonical move just recorded."
+  },
+  "apps/app/src/lib/advanced-task-persistence.ts": {
+    count: 1,
+    reason:
+      "split v2 and group v4 store the checklist rules' exact position key on the task the canonical create just recorded."
   }
 };
 /** File-local wrappers that delegate to a change-log writer. Each needs a reason. */
