@@ -1,4 +1,5 @@
 import type { PlannerReplica } from "../planner-replica";
+import { SYNC_MUTATION_GATES, type SyncMutationGates } from "../planner-sync-protocol";
 import { taskCommandRoute, type TaskCommandRoute } from "./routing";
 
 /**
@@ -20,11 +21,19 @@ export type TaskCommandContext = {
 };
 
 /** The route of a command kind under the replica's last feature advertisement. */
-export function commandRoute(context: TaskCommandContext, kind: string): TaskCommandRoute {
-  return taskCommandRoute(kind, {
-    features: context.replica.getSnapshot().syncFeatures,
-    online: context.online
-  });
+export function commandRoute(
+  context: TaskCommandContext,
+  kind: string,
+  gates: SyncMutationGates = SYNC_MUTATION_GATES
+): TaskCommandRoute {
+  return taskCommandRoute(
+    kind,
+    {
+      features: context.replica.getSnapshot().syncFeatures,
+      online: context.online
+    },
+    gates
+  );
 }
 
 /** Thrown by a command that cannot run offline because its kind is not advertised. */
