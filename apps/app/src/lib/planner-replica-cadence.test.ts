@@ -118,6 +118,27 @@ describe("adaptive sync cadence (ADR 0057 A.3)", () => {
     expect(plannerSyncIntervalMs({ ...idle, lastRemoteChangeAtMs: nowMs - 1_000 })).toBe(15_000);
   });
 
+  it("never idles while work is queued for the server", () => {
+    const nowMs = 10 * PLANNER_SYNC_IDLE_AFTER_MS;
+    const idle = {
+      nowMs,
+      lastRemoteChangeAtMs: -Infinity,
+      lastInputAtMs: nowMs - PLANNER_SYNC_IDLE_AFTER_MS
+    };
+    expect(plannerSyncIntervalMs({ ...idle, pendingWork: true })).toBe(PLANNER_SYNC_INTERVAL_MS);
+    expect(
+      plannerSyncIntervalMs({ ...idle, pendingWork: true, lastRemoteChangeAtMs: nowMs - 1_000 })
+    ).toBe(PLANNER_SYNC_ACTIVE_INTERVAL_MS);
+
+    const { clock, now } = manualClock();
+    let queued = false;
+    const cadence = new PlannerSyncCadence({ now, pendingWork: () => queued });
+    clock.now += PLANNER_SYNC_IDLE_AFTER_MS;
+    expect(cadence.intervalMs()).toBe(PLANNER_SYNC_IDLE_INTERVAL_MS);
+    queued = true;
+    expect(cadence.intervalMs()).toBe(PLANNER_SYNC_INTERVAL_MS);
+  });
+
   it("restores the fixed 30 seconds when adaptive cadence is rolled back", () => {
     const nowMs = 10 * PLANNER_SYNC_IDLE_AFTER_MS;
     expect(
@@ -428,6 +449,28 @@ describe("leader cadence", () => {
     clock.now += PLANNER_SYNC_ACTIVE_INTERVAL_MS;
     await replica.attemptSync({ reason: "interval" });
     expect(fetcher).toHaveBeenCalledTimes(1);
+    replica.close();
+  });
+
+  it("keeps 30 seconds while a change waits to upload, even when nobody types", async () => {
+    const { clock, now } = manualClock();
+    const fetcher = serverFetch();
+    const replica = openReplica(fetcher, now);
+    await replica.initialize();
+    clock.now += PLANNER_SYNC_IDLE_AFTER_MS;
+    await replica.sync();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    // Idle and nothing queued: a tick 30 seconds on is not due yet.
+    clock.now += PLANNER_SYNC_INTERVAL_MS;
+    await replica.attemptSync({ reason: "interval" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    await replica.patch(task().id, { title: "Mine" });
+    expect(replica.getSnapshot().pendingCount).toBe(1);
+    await replica.attemptSync({ reason: "interval" });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(replica.getSnapshot().pendingCount).toBe(0);
     replica.close();
   });
 

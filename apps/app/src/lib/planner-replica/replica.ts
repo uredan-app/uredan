@@ -253,7 +253,9 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     this.syncOptions = options;
     this.syncCadence = new PlannerSyncCadence({
       now: () => this.monotonicNow(),
-      post: (message) => this.postCoordinationMessage(message)
+      post: (message) => this.postCoordinationMessage(message),
+      // Queued changes keep the steady interval; an upload queue joins this check (ADR 0056).
+      pendingWork: () => this.snapshot.pendingCount > 0
     });
     this.syncActivity = options.syncActivity;
     const locks = typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;

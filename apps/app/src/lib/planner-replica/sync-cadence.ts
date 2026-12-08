@@ -53,6 +53,11 @@ export type PlannerSyncCadenceState = {
   lastRemoteChangeAtMs: number;
   /** When any tab last saw input. */
   lastInputAtMs: number;
+  /**
+   * Whether work is still queued for the server: changes waiting to upload, and later any other
+   * queue the leader drains (ADR 0056 attachment uploads). Queued work never idles.
+   */
+  pendingWork?: boolean;
   adaptive?: boolean;
 };
 
@@ -61,6 +66,7 @@ export function plannerSyncIntervalMs({
   nowMs,
   lastRemoteChangeAtMs,
   lastInputAtMs,
+  pendingWork = false,
   adaptive = PLANNER_SYNC_ADAPTIVE_CADENCE
 }: PlannerSyncCadenceState): number {
   if (!adaptive) return PLANNER_SYNC_INTERVAL_MS;
@@ -68,7 +74,9 @@ export function plannerSyncIntervalMs({
   if (nowMs - lastRemoteChangeAtMs < PLANNER_SYNC_REMOTE_ACTIVITY_MS) {
     return PLANNER_SYNC_ACTIVE_INTERVAL_MS;
   }
-  if (nowMs - lastInputAtMs >= PLANNER_SYNC_IDLE_AFTER_MS) return PLANNER_SYNC_IDLE_INTERVAL_MS;
+  if (!pendingWork && nowMs - lastInputAtMs >= PLANNER_SYNC_IDLE_AFTER_MS) {
+    return PLANNER_SYNC_IDLE_INTERVAL_MS;
+  }
   return PLANNER_SYNC_INTERVAL_MS;
 }
 
@@ -97,6 +105,8 @@ export type PlannerSyncCadenceOptions = {
   now: () => number;
   /** Shares a cadence event with the other tabs of this owner. */
   post?: (message: PlannerSyncCadenceMessage) => void;
+  /** Whether work is queued for the server; while it is, the cadence does not idle. */
+  pendingWork?: () => boolean;
   adaptive?: boolean;
 };
 
@@ -121,6 +131,7 @@ export class PlannerSyncCadence {
       nowMs: this.options.now(),
       lastRemoteChangeAtMs: this.lastRemoteChangeAt,
       lastInputAtMs: this.lastInputAt,
+      pendingWork: this.options.pendingWork?.() ?? false,
       adaptive: this.options.adaptive
     });
   }

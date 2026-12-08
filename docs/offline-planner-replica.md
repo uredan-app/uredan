@@ -764,7 +764,9 @@ unchanged. The UX contract is the
 
 - **Intervals.** `plannerSyncIntervalMs` chooses 15 seconds for two minutes after a pull applied
   a change this device did not make, 60 seconds after ten minutes without input in any tab, and
-  30 seconds otherwise. A recent remote change wins over idleness. Nothing polls while every tab
+  30 seconds otherwise. A recent remote change wins over idleness, and queued work never idles:
+  while the outbox holds a change (and, once ADR 0056 lands, an attachment upload) the leader
+  keeps 30 seconds. Nothing polls while every tab
   is hidden, and focus, visibility, `online`, `offline`, and local commands still sync at once.
   Backoff and `Retry-After` override every interval.
 - **State.** Each replica owns one `PlannerSyncCadence` with two monotonic timestamps: the last

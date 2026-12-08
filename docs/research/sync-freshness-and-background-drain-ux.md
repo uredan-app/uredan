@@ -175,6 +175,7 @@ The standard-flow step delta is zero.
 | Visible, a pull applied a change this device did not make (2 min) | 30 s    | 15 s                       |
 | Visible, no input in any tab for 10 minutes                       | 30 s    | 60 s                       |
 | Visible and idle, but something is editing elsewhere              | 30 s    | 15 s                       |
+| Visible and idle, but a change still waits to upload              | 30 s    | 30 s                       |
 | Every tab hidden                                                  | none    | none                       |
 | Focus, visibility regained, `online`, `offline`, a local command  | at once | at once                    |
 | Backoff or `Retry-After` active                                   | waits   | waits (overrides interval) |
