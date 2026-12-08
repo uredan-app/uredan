@@ -754,3 +754,42 @@ kinds.
     `taskCommandRoute`. A newer kind uses the outbox only while advertised.
     Otherwise it takes the online path, or shows "needs a connection" offline.
     Each track adds its own command modules there.
+
+## Background Sync drain and the sync budget (ADR 0057 B)
+
+Added on 2026-12-08 (Track F). The drain ships behind
+`PLANNER_BACKGROUND_SYNC_ENABLED`, which is off; `docs/pwa.md` describes the
+worker side.
+
+- **Sync budget.** `PlannerReplicaSyncOptions.syncBudget`
+  (`{ maxRequests, deadlineMs }`) caps each sync run. Only the Background Sync
+  drain passes one; page syncs never do, and without it a run sends the same
+  requests and stores the same result as before. A budgeted run always sends
+  its first request. It checks the budget only at the top of the page loop,
+  after the previous page committed, so the cursor, entity floors, and staged
+  entity snapshots stay where that page left them. Queued changes stay queued,
+  the sync lock is released, and no `lastError` or conflict is written.
+  `attemptBudgetedSync()` then answers
+  `{ status: "incomplete", reason: "budget" }`, distinct from `synced`; the
+  next run resumes from the committed cursor with no gap and no page twice.
+- **Drain.** `planner-replica/background-drain.ts` reads the active-owner,
+  session-activation, and owner records in one read-only transaction and stops
+  unless a live session is active, its record matches, no activation is in
+  progress or failed, no session-ending fence is set, the stored
+  `taskProjectionVersion` equals this build's, and the outbox holds a change.
+  It stops when a tab holds the sync leader lock or the sync lock, checking
+  each with `ifAvailable` and releasing it at once. It verifies the stored
+  binding with `/api/sync/session` before opening a replica, so a rejection
+  records no failed activation. Then it opens a non-leading replica with the
+  stored binding, one attempt per request, and the budget of five requests
+  within what is left of 30 seconds.
+- **Outcomes.** `drained`, `idle`, `busy`, `needs-owner` (a conflict or a
+  change waiting on one), `stopped`, and `retry`. Only `retry` (a transient
+  failure or a spent budget) rejects the Background Sync event.
+- **Coordination.** A worker has no `window`, so the replica opens no
+  coordination channel there. After a run that may have written, the drain
+  posts `{ kind: "changed", requestSync: false }` on the replica channel, and
+  open tabs reread every row.
+- **Attachments.** ADR 0056 uploads stay with the tab leader. While its upload
+  queue is not part of the replica's pending count, a drain that empties the
+  outbox reports `drained` even if attachment uploads still wait for a tab.

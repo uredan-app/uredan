@@ -138,6 +138,23 @@ export type PlannerReplicaSyncOptions = PlannerReplicaOptions & {
    * a forced-offline shell never leads or forwards.
    */
   syncLeadership?: boolean;
+  /**
+   * Caps each sync run, for the Background Sync drain only (ADR 0057 B); page syncs never pass
+   * one. Without it a run behaves exactly as before.
+   */
+  syncBudget?: PlannerReplicaSyncBudget;
+};
+
+/**
+ * A cap on one sync run. A run stops only between pages, after the previous page committed, so
+ * the cursor, entity floors, and staged changes stay where that page left them, queued changes
+ * stay queued, and no error or conflict is recorded. A run always sends its first request.
+ */
+export type PlannerReplicaSyncBudget = {
+  /** Sync requests one run may send. */
+  maxRequests: number;
+  /** Monotonic milliseconds after the run starts; no request starts after it. */
+  deadlineMs: number;
 };
 
 /** Options for one sync request. */
@@ -178,6 +195,11 @@ export type PlannerReplicaSyncAttempt =
       status: "offline" | "local" | "unavailable";
       snapshot: PlannerReplicaSnapshot;
     };
+
+/** What a budgeted sync did: stopping at its budget is distinct from finishing (ADR 0057 B). */
+export type PlannerReplicaBudgetedSyncAttempt =
+  | PlannerReplicaSyncAttempt
+  | { status: "incomplete"; reason: "budget"; snapshot: PlannerReplicaSnapshot };
 
 function defaultScheduleWakeUp(callback: () => void, delayMs: number): () => void {
   const handle = setTimeout(callback, delayMs);
@@ -243,6 +265,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   } | null = null;
   /** Aggregate counts of this tab's latest sync, reported to follower tabs. */
   private lastSyncCounts: { label: string; value: number }[] = [];
+  /** Whether this replica's latest sync run stopped at its `syncBudget`. */
+  private budgetStopped = false;
 
   constructor(options: PlannerReplicaSyncOptions) {
     super(options);
@@ -1050,6 +1074,19 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   /** An explicit retry skips the client backoff but still honours `Retry-After`. */
   retry = () => this.sync({ explicit: true });
 
+  /**
+   * One sync within this replica's `syncBudget`, for the Background Sync drain (ADR 0057 B).
+   * A run that stopped at its budget answers `incomplete`, so the caller can ask to run again.
+   */
+  async attemptBudgetedSync(): Promise<PlannerReplicaBudgetedSyncAttempt> {
+    this.budgetStopped = false;
+    const attempt = await this.attemptSync();
+    if (attempt.status === "synced" && this.budgetStopped) {
+      return { status: "incomplete", reason: "budget", snapshot: attempt.snapshot };
+    }
+    return attempt;
+  }
+
   private async performSync(): Promise<PlannerReplicaSnapshot> {
     this.lastSyncStartedAt = this.monotonicNow();
     this.lastSyncCounts = [];
@@ -1066,10 +1103,23 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     let batchLimit = PLANNER_SYNC_BATCH_LIMIT;
     let cursorResets = 0;
     const unsettledUploads = new Map<string, number>();
+    const budget = this.syncOptions.syncBudget;
+    const startedAt = this.lastSyncStartedAt;
+    let requests = 0;
+    this.budgetStopped = false;
     this.syncing = true;
     try {
       await this.refresh();
       for (let page = 0; page < 1_000; page += 1) {
+        // A budgeted run stops only here, after the previous page committed (ADR 0057 B).
+        if (
+          budget &&
+          requests > 0 &&
+          (requests >= budget.maxRequests || this.monotonicNow() - startedAt >= budget.deadlineMs)
+        ) {
+          this.budgetStopped = true;
+          return await this.refresh();
+        }
         const meta = await this.meta();
         const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
         this.assertActiveSession(meta, active);
@@ -1116,6 +1166,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           pending.push(candidate);
         }
         let exchange: PlannerSyncExchange;
+        requests += 1;
         try {
           exchange = await this.post(
             {
@@ -1196,8 +1247,12 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       throw error;
     } finally {
       this.syncing = false;
-      this.leadership?.reportSyncing(false, { succeeded, counts: this.lastSyncCounts });
-      activity?.finish(succeeded ? "succeeded" : "failed");
+      // A budget stop is not a failure: nothing was lost and the rest syncs on the next run.
+      this.leadership?.reportSyncing(false, {
+        succeeded: succeeded || this.budgetStopped,
+        counts: this.lastSyncCounts
+      });
+      activity?.finish(succeeded ? "succeeded" : this.budgetStopped ? "cancelled" : "failed");
       await this.refresh();
     }
   }

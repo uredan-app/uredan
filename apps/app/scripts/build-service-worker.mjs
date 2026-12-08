@@ -11,11 +11,37 @@ export const serviceWorkerEntry = fileURLToPath(
   new URL("../src/service-worker/worker.js", import.meta.url)
 );
 export const serviceWorkerOutput = fileURLToPath(new URL("../public/sw.js", import.meta.url));
+const backgroundSyncConfig = fileURLToPath(
+  new URL("../src/lib/background-sync-config.ts", import.meta.url)
+);
 
 /** The browsers Next.js 16 targets for client code. */
 const TARGETS = ["chrome111", "edge111", "firefox111", "safari16.4"];
 
-export function serviceWorkerBuildOptions(overrides = {}) {
+/**
+ * The Background Sync rollout switch as the page sees it. esbuild does not inline a constant
+ * across modules, so the worker reads it as a compile-time define: while the switch is off the
+ * drain and the replica it loads are left out of `sw.js` entirely.
+ */
+export async function backgroundSyncEnabled() {
+  const result = await build({
+    entryPoints: [backgroundSyncConfig],
+    bundle: true,
+    format: "esm",
+    platform: "neutral",
+    write: false,
+    logLevel: "silent"
+  });
+  const source = Buffer.from(result.outputFiles[0].text).toString("base64");
+  const config = await import(`data:text/javascript;base64,${source}`);
+  if (typeof config.PLANNER_BACKGROUND_SYNC_ENABLED !== "boolean") {
+    throw new Error("PLANNER_BACKGROUND_SYNC_ENABLED must be a boolean.");
+  }
+  return config.PLANNER_BACKGROUND_SYNC_ENABLED;
+}
+
+export async function serviceWorkerBuildOptions(overrides = {}) {
+  const { define = {}, ...rest } = overrides;
   return {
     entryPoints: [serviceWorkerEntry],
     bundle: true,
@@ -26,14 +52,20 @@ export function serviceWorkerBuildOptions(overrides = {}) {
     minify: true,
     legalComments: "none",
     charset: "utf8",
-    define: { "process.env.NODE_ENV": '"production"' },
+    define: {
+      "process.env.NODE_ENV": '"production"',
+      "globalThis.__UREDAN_BACKGROUND_SYNC_ENABLED__": JSON.stringify(
+        await backgroundSyncEnabled()
+      ),
+      ...define
+    },
     logLevel: "warning",
-    ...overrides
+    ...rest
   };
 }
 
 export async function buildServiceWorker(overrides = {}) {
-  return await build(serviceWorkerBuildOptions(overrides));
+  return await build(await serviceWorkerBuildOptions(overrides));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

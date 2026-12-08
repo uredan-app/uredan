@@ -433,7 +433,15 @@ Automated coverage that exists in the repository:
     and failure fallbacks, failure-only reminder and import links, the bounded
     background probe and its path allowlist, deletion of a failed install's
     partial cache, and keeping the previously active build rather than the
-    newest cache;
+    newest cache. With Background Sync switched off it has no `sync` handler;
+    built with it on, it drains a queued change without a notification, asks
+    the browser to retry only when the server cannot be reached, and keeps the
+    fence, switched-session, projection, and lock guards;
+  - `planner-replica-background-drain.test.ts` and
+    `planner-replica-sync-budget.test.ts`: every drain guard and outcome, and
+    the sync budget stopping only between committed pages;
+  - `background-sync.test.ts`: tag registration, which is off by default and
+    never throws;
   - `planner-replica-durability.test.ts`: quota and storage-failure mapping,
     atomic rollback, transient-state recovery, `versionchange`, a blocked
     upgrade, the projection-version probe, stale-outbox warnings that wait for
@@ -518,7 +526,9 @@ The service worker is deliberately narrow:
 - authenticated pages, API responses, task records, authentication state,
   billing records, and webhook data are never written to Cache Storage;
 - task mutations are queued transactionally in the browser replica, not by
-  request interception or Background Sync;
+  request interception. Background Sync never queues anything: when it is
+  switched on (see "Background Sync" below), it only uploads what the replica
+  already queued;
 - push events display only generic reminder copy and use a bounded
   delivery-key dedupe store;
 - notification clicks open the current owner-scoped task view, where the
@@ -544,6 +554,53 @@ The worker is a build output (ADR 0057, "Bundling"):
   `node apps/app/scripts/build-service-worker.mjs` before `next start`.
 - Unit tests bundle the same source in memory, so they test exactly what ships.
 - Bundling changes no caching or push behavior.
+- The build reads `PLANNER_BACKGROUND_SYNC_ENABLED` from
+  `apps/app/src/lib/background-sync-config.ts` and inlines it. While it is off,
+  the `sync` handler and the replica it loads are not in `sw.js` at all, so the
+  worker stays the size it was.
+
+### Background Sync
+
+ADR 0057 decision B2: on Chromium, queued Planner changes upload after
+reconnection even when no tab is open. It ships behind
+`PLANNER_BACKGROUND_SYNC_ENABLED`, which is off.
+
+- **Registration.** While queued changes wait offline or after a failed sync,
+  the page registers the one-shot tag `uredan-outbox`
+  (`apps/app/src/lib/background-sync.ts`). Browsers without Background Sync,
+  a worker that is not yet active, or a refused registration change nothing:
+  the next open tab uploads the queue, as before.
+- **Drain.** When the tag fires, the worker loads
+  `planner-replica/background-drain.ts` and uploads through the replica's own
+  sync engine. It needs no page: it reads the active owner and the stored
+  session binding from the replica. It ends without a request or a write when:
+  - nothing is queued, or no live session is active (signed out, mock);
+  - the session-ending fence is set, the active session does not match the
+    owner's record, or an activation is pending, failed, or cancelled;
+  - the stored projection belongs to another build;
+  - a tab holds the sync leader lock or the sync lock, because that tab
+    uploads the queue itself;
+  - Web Locks are unavailable.
+- **Session check.** Before the replica opens, the worker posts the stored
+  binding to `/api/sync/session` with the cookie, as a page activation does
+  (the ADR 0057 amendment to ADR 0010's hard-load rule). A 401, 403, 409, or a
+  different owner stops the drain without recording anything, so the next
+  page verifies again and decides. A network failure, 408, 429, or 5xx asks
+  the browser to retry.
+- **Budget.** One drain sends at most five sync requests within 30 seconds,
+  counted from the event. It stops only between committed pages, then asks the
+  browser to fire the tag again; the next run resumes from the committed
+  cursor.
+- **Outcome.** Only a transient failure or a spent budget rejects the event;
+  every other stop resolves it. The worker never shows a notification, never
+  uploads attachments, and uses no Periodic Background Sync.
+- **Open tabs.** A worker has no `window`, so its replica opens no
+  coordination channel. After it writes, the drain posts one "reread
+  everything" message on the replica channel.
+- **Rollback.** Turn the constant off. The next build has no `sync` handler,
+  so a tag an earlier build registered fires into nothing and resolves.
+- **Diagnostics.** None yet: there is no client telemetry endpoint, so drain
+  outcomes are not reported.
 
 This avoids stale or cross-account response caches and preserves the server as
 the authority. IndexedDB ownership, conflicts, replay, entitlements, deletion,
@@ -673,5 +730,6 @@ bounded delivery-key dedupe store, and opens an owner-scoped current-task view.
 Production uses the scheduled delivery mode; Preview exposes an isolated
 authorized manual smoke because Vercel does not invoke Preview Cron Jobs.
 Physical background delivery still requires the checks in `docs/deployment.md`.
-Background task sync, native share targets, and generated store projects remain
-outside the MVP until explicitly scoped.
+Native share targets and generated store projects remain outside the MVP until
+explicitly scoped. Background upload of queued task changes is scoped by ADR
+0057 and ships switched off (see "Background Sync" above).
