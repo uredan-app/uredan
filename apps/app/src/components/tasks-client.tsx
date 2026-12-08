@@ -213,13 +213,11 @@ import {
   EyeOffIcon,
   FolderInputIcon,
   FlagIcon,
-  FileTextIcon,
   IndentIncreaseIcon,
   OutdentIcon,
   PencilIcon,
   ListPlusIcon,
   ListChecksIcon,
-  ImagesIcon,
   PaperclipIcon,
   PlusIcon,
   TagIcon,
@@ -395,6 +393,7 @@ import {
   type TaskPagePayload,
   type TasksClientProps
 } from "./tasks/task-library-core";
+import { useTaskFilesView } from "./tasks/task-files-view";
 import { TaskViewSortableList } from "./tasks/task-view-sortable-list";
 
 export function listReorderTarget(
@@ -762,13 +761,6 @@ export function TasksClient({
   const [listLabels, setListLabels] = useState<TaskLibraryLabel[]>([]);
   const [savedViews, setSavedViews] = useState<TaskLibrarySavedView[]>([]);
   const [total, setTotal] = useState<number | undefined>(tasks.length);
-  const [fileCategory, setFileCategory] = useState<"photos" | "files">("photos");
-  const [fileItems, setFileItems] = useState<ClientTaskAttachment[]>([]);
-  const [fileCursor, setFileCursor] = useState<string | null>(null);
-  const [fileTotal, setFileTotal] = useState(0);
-  const [filesLoading, setFilesLoading] = useState(false);
-  const [filesLoadingMore, setFilesLoadingMore] = useState(false);
-  const [filesError, setFilesError] = useState<string | null>(null);
   const [listIconSaving, setListIconSaving] = useState(false);
   const [labelIconSaving, setLabelIconSaving] = useState(false);
   const [loading, setLoading] = useState(mode === "live");
@@ -2019,61 +2011,15 @@ export function TasksClient({
     };
   }, [loadTasks, localReplicaSnapshot.initialized, mode, refreshRevision]);
 
-  const loadFiles = useCallback(
-    async (options: { append?: boolean; cursor?: string | null } = {}) => {
-      if (selectedView !== "files") return;
-      if (mode === "mock") {
-        setFileItems([]);
-        setFileCursor(null);
-        setFileTotal(0);
-        setFilesLoading(false);
-        setFilesLoadingMore(false);
-        setFilesError(null);
-        setTaskViewLoadResolved(true);
-        return;
-      }
-      if (options.append) setFilesLoadingMore(true);
-      else setFilesLoading(true);
-      setFilesError(null);
-      try {
-        const parameters = new URLSearchParams({ category: fileCategory, limit: "50" });
-        if (query) parameters.set("query", query);
-        if (options.cursor) parameters.set("cursor", options.cursor);
-        const payload = await readJson<{
-          attachments: ClientTaskAttachment[];
-          nextCursor: string | null;
-          total: number;
-        }>(await serverFetch(`/api/task-attachments?${parameters}`, { cache: "no-store" }));
-        setFileItems((current) =>
-          options.append
-            ? [
-                ...current,
-                ...payload.attachments.filter(
-                  ({ id }) => !current.some((attachment) => attachment.id === id)
-                )
-              ]
-            : payload.attachments
-        );
-        setFileCursor(payload.nextCursor);
-        setFileTotal(payload.total);
-      } catch (loadError) {
-        setFilesError(
-          loadError instanceof Error ? loadError.message : "Files could not be loaded."
-        );
-      } finally {
-        setFilesLoading(false);
-        setFilesLoadingMore(false);
-        setTaskViewLoadResolved(true);
-      }
-    },
-    [fileCategory, mode, query, selectedView, serverFetch]
-  );
-
-  useEffect(() => {
-    if (selectedView !== "files") return;
-    void refreshRevision;
-    void loadFiles();
-  }, [loadFiles, refreshRevision, selectedView]);
+  const markTaskViewLoadResolved = useCallback(() => setTaskViewLoadResolved(true), []);
+  const taskFiles = useTaskFilesView({
+    active: selectedView === "files",
+    mode,
+    query,
+    refreshRevision,
+    serverFetch,
+    onLoadSettled: markTaskViewLoadResolved
+  });
 
   useEffect(
     () => () => {
@@ -10146,201 +10092,61 @@ export function TasksClient({
               </>
             )
           }
-          actions={
-            selectedView === "files" ? (
-              <div
-                data-slot="file-category-tabs"
-                role="group"
-                aria-label="File category"
-                className="inline-flex h-11 overflow-hidden rounded-md bg-muted/50 ring-1 ring-inset ring-border sm:h-8"
-              >
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={fileCategory === "photos" ? "secondary" : "ghost"}
-                  className="h-full min-h-0 rounded-none"
-                  aria-pressed={fileCategory === "photos"}
-                  onClick={() => setFileCategory("photos")}
-                >
-                  <ImagesIcon aria-hidden="true" />
-                  Photos
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={fileCategory === "files" ? "secondary" : "ghost"}
-                  className="h-full min-h-0 rounded-none"
-                  aria-pressed={fileCategory === "files"}
-                  onClick={() => setFileCategory("files")}
-                >
-                  <FileTextIcon aria-hidden="true" />
-                  Files
-                </Button>
-              </div>
-            ) : (
-              taskLibraryActions
-            )
-          }
+          actions={taskLibraryActions}
           overflowAction={taskLibraryOverflowAction}
           resultCount={
-            selectedView === "files"
-              ? fileTotal
-              : selectedView === "archived"
-                ? visibleArchivedLists.length +
-                  visibleArchivedLabels.length +
-                  visibleArchivedSavedViews.length
-                : total
+            selectedView === "archived"
+              ? visibleArchivedLists.length +
+                visibleArchivedLabels.length +
+                visibleArchivedSavedViews.length
+              : total
           }
           resultUnit={
-            selectedView === "files"
-              ? { singular: "file", plural: "files" }
-              : selectedView === "archived"
-                ? { singular: "item", plural: "items" }
-                : { singular: "task", plural: "tasks" }
+            selectedView === "archived"
+              ? { singular: "item", plural: "items" }
+              : { singular: "task", plural: "tasks" }
           }
-          loading={
-            selectedView === "files"
-              ? filesLoading
-              : loading || (selectedView === "archived" && (listsLoading || metadataLoading))
-          }
-          loadingMore={selectedView === "files" ? filesLoadingMore : loadingMore}
-          error={selectedView === "files" ? filesError : error}
-          onRetry={() =>
-            selectedView === "files"
-              ? void loadFiles()
-              : setRefreshRevision((current) => current + 1)
-          }
+          loading={loading || (selectedView === "archived" && (listsLoading || metadataLoading))}
+          loadingMore={loadingMore}
+          error={error}
+          onRetry={() => setRefreshRevision((current) => current + 1)}
           hasResults={
-            selectedView === "files"
-              ? fileItems.length > 0
-              : selectedView === "archived"
-                ? visibleArchivedLists.length +
-                    visibleArchivedLabels.length +
-                    visibleArchivedSavedViews.length >
-                    0 || retainArchivedLabelsHeading
-                : tasks.length > 0 || archivedListView || Boolean(taskViewComposer)
+            selectedView === "archived"
+              ? visibleArchivedLists.length +
+                  visibleArchivedLabels.length +
+                  visibleArchivedSavedViews.length >
+                  0 || retainArchivedLabelsHeading
+              : tasks.length > 0 || archivedListView || Boolean(taskViewComposer)
           }
-          hasMore={selectedView === "files" ? Boolean(fileCursor) : Boolean(nextCursor)}
-          onLoadMore={() =>
-            selectedView === "files"
-              ? void loadFiles({ append: true, cursor: fileCursor })
-              : void loadTasks({ append: true, cursor: nextCursor })
-          }
+          hasMore={Boolean(nextCursor)}
+          onLoadMore={() => void loadTasks({ append: true, cursor: nextCursor })}
           readOnly={readOnly}
           empty={{
             title:
-              selectedView === "files"
+              selectedView === "archived"
                 ? query
-                  ? `No matching ${fileCategory}`
-                  : fileCategory === "photos"
-                    ? "No photos attached"
-                    : "No files attached"
-                : selectedView === "archived"
-                  ? query
-                    ? "No matching archived items"
-                    : "No archived items"
-                  : selectedView === "trash"
-                    ? "Trash is empty"
-                    : query
-                      ? "No matching tasks"
-                      : `No tasks in ${viewCopy?.title ?? "this view"}`,
+                  ? "No matching archived items"
+                  : "No archived items"
+                : selectedView === "trash"
+                  ? "Trash is empty"
+                  : query
+                    ? "No matching tasks"
+                    : `No tasks in ${viewCopy?.title ?? "this view"}`,
             description:
-              selectedView === "files"
+              selectedView === "archived"
                 ? query
                   ? "Try another search or clear the current query."
-                  : "Attachments from active, completed, and trashed tasks will appear here."
-                : selectedView === "archived"
-                  ? query
+                  : "Lists, labels, and saved views you archive will remain recoverable here."
+                : selectedView === "trash"
+                  ? "Tasks moved to Trash stay recoverable until you permanently delete them."
+                  : query
                     ? "Try another search or clear the current query."
-                    : "Lists, labels, and saved views you archive will remain recoverable here."
-                  : selectedView === "trash"
-                    ? "Tasks moved to Trash stay recoverable until you permanently delete them."
-                    : query
-                      ? "Try another search or clear the current query."
-                      : "Capture a task when something belongs here."
+                    : "Capture a task when something belongs here."
           }}
+          {...(selectedView === "files" ? taskFiles.libraryProps : null)}
         >
           {selectedView === "files" ? (
-            <div
-              className={cn(
-                fileCategory === "photos"
-                  ? "grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
-                  : "grid gap-2"
-              )}
-            >
-              {fileItems.map((attachment) => {
-                const taskView = attachment.taskTrashed
-                  ? "trash"
-                  : attachment.taskCompleted
-                    ? "completed"
-                    : "all";
-                const taskStatus = attachment.taskTrashed
-                  ? "Trash"
-                  : attachment.taskCompleted
-                    ? "Completed"
-                    : "Active";
-                return fileCategory === "photos" ? (
-                  <article
-                    key={attachment.id}
-                    className="min-w-0 overflow-hidden rounded-xl border border-border bg-background shadow-sm"
-                  >
-                    <a
-                      href={attachment.contentUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="block outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <img
-                        src={attachment.contentUrl}
-                        alt={attachment.filename}
-                        className="aspect-[4/3] w-full object-cover"
-                      />
-                    </a>
-                    <div className="grid gap-1 p-3">
-                      <span className="truncate text-sm font-medium" title={attachment.filename}>
-                        {attachment.filename}
-                      </span>
-                      <Link
-                        href={`/tasks/${taskView}?query=${encodeURIComponent(attachment.taskTitle)}`}
-                        className="truncate text-xs text-muted-foreground underline-offset-2 hover:underline"
-                      >
-                        {attachment.taskTitle} · {taskStatus}
-                      </Link>
-                    </div>
-                  </article>
-                ) : (
-                  <article
-                    key={attachment.id}
-                    className="flex min-w-0 items-center gap-3 rounded-lg border border-border bg-background p-3"
-                  >
-                    <span className="grid size-10 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
-                      <FileTextIcon aria-hidden="true" />
-                    </span>
-                    <span className="grid min-w-0 flex-1 gap-0.5">
-                      <a
-                        href={`${attachment.contentUrl}?download=1`}
-                        className="truncate text-sm font-medium underline-offset-2 hover:underline"
-                      >
-                        {attachment.filename}
-                      </a>
-                      <Link
-                        href={`/tasks/${taskView}?query=${encodeURIComponent(attachment.taskTitle)}`}
-                        className="truncate text-xs text-muted-foreground underline-offset-2 hover:underline"
-                      >
-                        {attachment.taskTitle} · {taskStatus}
-                      </Link>
-                    </span>
-                    <Button
-                      render={<a href={`${attachment.contentUrl}?download=1`} />}
-                      variant="ghost"
-                      size="sm"
-                    >
-                      Download
-                    </Button>
-                  </article>
-                );
-              })}
-            </div>
+            taskFiles.content
           ) : selectedView === "archived" ? (
             <div className="grid gap-6">
               {visibleArchivedLists.length > 0 ? (
