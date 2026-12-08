@@ -37,6 +37,13 @@ const SYNC_ENTITY_KINDS = Object.freeze([
   "trashed-task"
 ]);
 
+/**
+ * The offline planner mutation kinds that `UREDAN_SYNC_MUTATION_KINDS` may list: those whose
+ * registered gate is the mutation switch (ADR 0055). Revision-2 kinds are always on and never
+ * listed. `planner-sync-mutation-gates.test.ts` keeps this equal to the app's registry.
+ */
+export const SYNC_MUTATION_SWITCH_KINDS = Object.freeze([]);
+
 function variable(name, descriptor = {}) {
   return Object.freeze({
     name,
@@ -125,6 +132,7 @@ const APP_VARIABLES = Object.freeze([
     allowed: { production: ["live"], preview: ["live"], development: ["live", "mock"] }
   }),
   variable("UREDAN_SYNC_ENTITY_KINDS", { format: "sync-entity-kinds" }),
+  variable("UREDAN_SYNC_MUTATION_KINDS", { format: "sync-mutation-kinds" }),
   variable("UREDAN_WEB_PUSH_ENABLED", { requiredIn: DEPLOYED_TARGETS, format: "flag" }),
   variable("UREDAN_DUE_WORK_WAKEUPS_DISABLED", { format: "flag" }),
   variable("UREDAN_REMINDER_DELIVERY_SCHEDULED", { format: "flag" }),
@@ -473,6 +481,19 @@ const FORMATS = Object.freeze({
       new Set(kinds).size !== kinds.length
     ) {
       return `${name} must be empty or a comma-separated list of distinct entity kinds (${SYNC_ENTITY_KINDS.join(", ")}) without spaces in ${target}.`;
+    }
+    return null;
+  },
+  "sync-mutation-kinds"(value, { name, target }) {
+    if (value === "") return null;
+    const kinds = value.split(",");
+    if (
+      kinds.some((kind) => !SYNC_MUTATION_SWITCH_KINDS.includes(kind)) ||
+      new Set(kinds).size !== kinds.length
+    ) {
+      const known =
+        SYNC_MUTATION_SWITCH_KINDS.length > 0 ? SYNC_MUTATION_SWITCH_KINDS.join(", ") : "none yet";
+      return `${name} must be empty or a comma-separated list of distinct switchable mutation kinds (${known}) without spaces in ${target}.`;
     }
     return null;
   },

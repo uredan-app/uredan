@@ -754,3 +754,33 @@ kinds.
     `taskCommandRoute`. A newer kind uses the outbox only while advertised.
     Otherwise it takes the online path, or shows "needs a connection" offline.
     Each track adds its own command modules there.
+
+## Mutation-kind gates
+
+Added on 2026-12-08 for the [offline coverage plan](./local-first-offline-coverage-plan.md)'s
+Tracks B to E. ADR 0055 ships every new kind behind a default-off switch, and ADRs 0026 and 0032
+require that turning a kind off leaves queued changes unsettled until it returns.
+
+- **Each registered kind declares its gate** in `SYNC_MUTATION_GATES`
+  (`planner-sync-protocol/registry.ts`):
+  - `baseline`: the eight revision-2 kinds in `BASELINE_SYNC_MUTATION_KINDS`, which is frozen.
+    They are always advertised, applied, and queued, as before.
+  - `mutation-switch`: open while `UREDAN_SYNC_MUTATION_KINDS` lists the kind.
+  - `entity`: open while `UREDAN_SYNC_ENTITY_KINDS` lists its entity kind, for example Track B's
+    `list-create` with `list`.
+- **One decision, three uses.** `syncMutationKindOpen` (`planner-sync-protocol/gates.ts`)
+  decides:
+  - the `mutation:<kind>` items the server advertises, from its environment;
+  - which mutations `syncPlanner` leaves unsettled;
+  - where a client command runs (`task-commands/routing.ts`), from the advertisement.
+- **Closed gate on the server.** A mutation of a registered kind whose gate is closed stays
+  unsettled, parsed or not, with no receipt and no conflict. So do the later mutations of the
+  same record. Opening the gate again applies them in order.
+- **Closed gate on the client.** A command of a later kind joins the outbox only while the server
+  advertises the kind and the advertisement opens its gate. Otherwise it takes the online path,
+  or shows the "needs a connection" state offline. A change queued while the gate was open stays
+  in the outbox. Each sync leaves it unsettled, which ends that sync with the existing transient
+  "still saved on this device" state until the gate opens again.
+- **Default.** With both variables empty, the advertisement, the applied kinds, and the queued
+  kinds are exactly those of revision 2. Turning a kind on is its own change: add the kind to its
+  switch after that kind's verification passes.
