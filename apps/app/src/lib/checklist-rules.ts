@@ -1,18 +1,33 @@
 /**
- * The pure checklist, split, and grouping rules of ADR 0034 and its 2026-11-08 amendment.
+ * The pure checklist, split, and grouping rules of ADR 0034's 2026-11-08 amendment.
  *
- * The server port (`advanced-task-persistence.ts`) applies them inside its owner-locked
- * transaction, and the offline replica applies the same functions to its projection rows, so a
- * command that succeeds locally succeeds on the server unless something changed meanwhile. The
- * server result stays authoritative. This module is client-safe: it imports nothing from the
- * server, the database, or the browser.
+ * One implementation serves both sides. The versioned server capabilities the amendment adds
+ * (`checklists.apply_v3`, `tasks.split_duration_v2`, and `tasks.group_as_checklist_v4`) call
+ * these functions inside their owner-locked transaction, and the offline replica applies the
+ * same functions to its projection rows. A command that succeeds locally therefore succeeds on
+ * the server unless its inputs changed meanwhile, and the server result stays authoritative. This
+ * module is client-safe: it imports nothing from the server, the database, or the browser.
  *
- * `checklist-rules.characterization.integration.test.ts` pins these rules to the behavior of the
- * capabilities that existed before them (`checklists.apply_v2`, `tasks.split_duration`,
- * `tasks.group_as_checklist_v3`, and the List cascade of `tasks.assign_organization`).
+ * The earlier versions (`checklists.apply_v2`, `tasks.split_duration`, and
+ * `tasks.group_as_checklist_v3`) keep their own code and behavior.
+ * `checklist-rules.characterization.integration.test.ts` pins every rule here that equals them,
+ * with edge cases, and each intended difference:
+ *
+ * - add refuses a recurring parent (`recurring-parent`), as the amendment specifies; v2 accepts
+ *   one;
+ * - add and restore are idempotent by item ID, so a replayed command changes nothing; v2 refuses
+ *   an item ID that is already in use;
+ * - restore puts the child in its parent's current List; v2 leaves the List the child had when
+ *   it was removed;
+ * - split puts the copy directly after the source in Planner and List order; v1 adds 0.5 to the
+ *   source's sort keys, so a second split of one source lands after the first copy;
+ * - group gives the parent the first source's exact position key when the placement is shared,
+ *   and otherwise the top of the unplaced tasks, as the replica's create does; v3 derives both
+ *   from the legacy numeric sort key.
  */
 
 import type { SyncTask } from "./planner-sync-protocol";
+import { comparePositionKeys, positionKeyBetween } from "./planner-position";
 
 /** At most this many items in one checklist, legacy rows included. */
 export const CHECKLIST_ITEM_LIMIT = 100;
@@ -20,6 +35,10 @@ export const CHECKLIST_ITEM_LIMIT = 100;
 export const GROUP_SOURCE_MIN = 2;
 export const GROUP_SOURCE_MAX = 100;
 export const MINUTES_PER_DAY = 1440;
+/** The gap between List (organization) sort keys, as the server allocates them. */
+export const ORGANIZATION_SORT_KEY_STEP = 1024;
+
+const LEGACY_SORT_KEY_SCALE = 1_000_000_000_000;
 
 /** One checklist row: a canonical child (`taskId` set) or a legacy title-only item. */
 export type ChecklistRuleItem = {
@@ -31,12 +50,13 @@ export type ChecklistRuleItem = {
 };
 
 /**
- * Where an item goes: after `afterTaskId` (its predecessor) or before `beforeTaskId` (its
- * successor). Both null appends.
+ * Where an item goes: after the item `afterItemId` (its predecessor) or before the item
+ * `beforeItemId` (its successor). Anchors name item IDs, so a legacy title-only row anchors as
+ * well as a linked child. Both null appends.
  */
 export type ChecklistAnchor = {
-  afterTaskId: string | null;
-  beforeTaskId: string | null;
+  afterItemId: string | null;
+  beforeItemId: string | null;
 };
 
 /** The task facts these rules read. */
@@ -58,13 +78,29 @@ export type ChecklistRuleTask = {
   calendarEvent: boolean;
 };
 
+/** A task's place in Planner order (`positionKey`) and List order (`organizationSortKey`). */
+export type ChecklistPosition = {
+  id: string;
+  positionKey: string;
+  /** The effective List sort key: the task's own, else its legacy Planner sort key. */
+  organizationSortKey: number;
+};
+
 /**
- * The rule facts of a synchronized task, as the replica and a pull hold it.
+ * The rule facts of a synchronized task, as the replica and a pull hold it. The server reads the
+ * same facts from its rows.
  *
- * One fact is narrower than the server's: a pull reports recurrence only for an active or paused
- * series, while the server also refuses a former occurrence of a stopped series, because
- * `undo_stop` could make it recur again. The replica then accepts a command the server refuses,
- * and the owner sees the refusal in conflict Review.
+ * Two facts can be narrower than the server's, and then the replica accepts a command the server
+ * refuses, which the owner sees in conflict Review:
+ *
+ * - recurrence: a pull reports `recurrenceStatus` only for an active or paused series, while the
+ *   server also refuses a former occurrence of a stopped series, because `undo_stop` could make
+ *   it recur again;
+ * - calendar origin: a pull serializes one origin and prefers Gmail and then GitHub over a
+ *   calendar event (`serializedTaskOrigin` in `planner-server.ts`), while the server checks the
+ *   task's own `originKind`. Each origin is set only when its capture creates the task, so a
+ *   calendar task never has another origin and the two agree. Only a calendar origin that fails
+ *   lenient parsing (and degrades to none) differs.
  */
 export function checklistRuleTask(task: SyncTask): ChecklistRuleTask {
   return {
@@ -83,14 +119,34 @@ export function checklistRuleTask(task: SyncTask): ChecklistRuleTask {
   };
 }
 
+/** The legacy numeric sort key a position key stands for, as the server stores it. */
+export function legacySortKeyOf(positionKey: string): number {
+  return Number(BigInt(positionKey)) / LEGACY_SORT_KEY_SCALE;
+}
+
+/** A synchronized task's position facts. */
+export function checklistPosition(task: SyncTask): ChecklistPosition {
+  return {
+    id: task.id,
+    positionKey: task.positionKey,
+    organizationSortKey: task.organizationSortKey ?? legacySortKeyOf(task.positionKey)
+  };
+}
+
 /**
- * Why a rule refuses. Each one maps to the message the server has always returned for it, so the
- * browser, MCP, and the replica describe a refusal the same way.
+ * Why a rule refuses, and the message the server returns for it, so the browser, MCP, and the
+ * replica describe a refusal the same way. The earlier versions return the same message for
+ * every refusal they share, which the characterization pins. Two are new with
+ * `checklists.apply_v3`: `recurring-parent`, which the amendment adds, and `item-id-in-use`,
+ * whose message v2 returns for any repeated item ID, while v3 refuses only an ID that names a
+ * different child.
  */
 export type ChecklistRuleViolation =
   | "nested-parent"
   | "recurring-parent"
+  | "item-id-in-use"
   | "item-limit"
+  | "child-list-change"
   | "nested-source"
   | "source-has-checklist"
   | "recurring-source"
@@ -103,7 +159,9 @@ export type ChecklistRuleViolation =
 export const CHECKLIST_RULE_MESSAGES: Readonly<Record<ChecklistRuleViolation, string>> = {
   "nested-parent": "A checklist task cannot contain another checklist.",
   "recurring-parent": "A recurring task cannot contain checklist tasks.",
+  "item-id-in-use": "A checklist item ID already exists.",
   "item-limit": "A task can contain at most 100 checklist items.",
+  "child-list-change": "A checklist task inherits its parent List and cannot move independently.",
   "nested-source": "A checklist task cannot be grouped into another checklist.",
   "source-has-checklist": "A task with checklist items cannot become a checklist task.",
   "recurring-source": "Recurring tasks cannot be converted into checklist tasks.",
@@ -118,39 +176,40 @@ export const CHECKLIST_RULE_MESSAGES: Readonly<Record<ChecklistRuleViolation, st
 
 /**
  * The index an anchored item takes in `items` (LF-39, ADR 0055 "Moves"): right after its
- * predecessor if that is still linked, else right before its successor, else the original edge
- * (the start when it had no predecessor), else the end.
+ * predecessor if that item is still there, else right before its successor, else the original
+ * edge (the start when it had no predecessor), else the end.
  */
 export function checklistAnchorIndex(
-  items: readonly Pick<ChecklistRuleItem, "taskId">[],
+  items: readonly Pick<ChecklistRuleItem, "id">[],
   anchor: ChecklistAnchor
 ): number {
   const afterIndex =
-    anchor.afterTaskId === null
-      ? -1
-      : items.findIndex(({ taskId }) => taskId === anchor.afterTaskId);
+    anchor.afterItemId === null ? -1 : items.findIndex(({ id }) => id === anchor.afterItemId);
   if (afterIndex >= 0) return afterIndex + 1;
   const beforeIndex =
-    anchor.beforeTaskId === null
-      ? -1
-      : items.findIndex(({ taskId }) => taskId === anchor.beforeTaskId);
+    anchor.beforeItemId === null ? -1 : items.findIndex(({ id }) => id === anchor.beforeItemId);
   if (beforeIndex >= 0) return beforeIndex;
-  if (anchor.afterTaskId === null && anchor.beforeTaskId !== null) return 0;
+  if (anchor.afterItemId === null && anchor.beforeItemId !== null) return 0;
   return items.length;
 }
 
-/** The anchor that puts an item back at `index` of `items`, read from its neighbours. */
+/** The anchor that puts an item at `index` of `items`, read from its neighbours there. */
 export function checklistAnchorAt(
-  items: readonly Pick<ChecklistRuleItem, "taskId">[],
+  items: readonly Pick<ChecklistRuleItem, "id">[],
   index: number
 ): ChecklistAnchor {
   return {
-    afterTaskId: index > 0 ? (items[index - 1]?.taskId ?? null) : null,
-    beforeTaskId: items[index]?.taskId ?? null
+    afterItemId: index > 0 ? (items[index - 1]?.id ?? null) : null,
+    beforeItemId: items[index]?.id ?? null
   };
 }
 
 // Checklist commands
+
+/** A checklist title as the server stores it. */
+export function checklistItemTitle(title: string): string {
+  return title.trim();
+}
 
 /** A parent may own children unless it is itself a child or recurs. */
 export function checklistParentViolation(
@@ -161,34 +220,64 @@ export function checklistParentViolation(
   return null;
 }
 
-/** Adding `count` items, checked against the parent and the current item count. */
-export function checklistAddViolation(
-  parent: Pick<ChecklistRuleTask, "parentTaskId" | "recurring">,
-  currentCount: number,
-  count: number
-): ChecklistRuleViolation | null {
-  return (
-    checklistParentViolation(parent) ??
-    (currentCount + count > CHECKLIST_ITEM_LIMIT ? "item-limit" : null)
-  );
-}
-
 export type ChecklistAddition = { itemId: string; taskId: string; title: string };
 
-/** New linked items at the anchor, each at version 1, in the order given. */
+/** Whether `items` already holds `addition` exactly: the same item ID for the same child. */
+function holdsAddition(items: readonly ChecklistRuleItem[], addition: ChecklistAddition): boolean {
+  return items.some(({ id, taskId }) => id === addition.itemId && taskId === addition.taskId);
+}
+
+/** The additions `items` does not hold yet: the children an add still has to create. */
+export function newChecklistAdditions(
+  items: readonly ChecklistRuleItem[],
+  additions: readonly ChecklistAddition[]
+): ChecklistAddition[] {
+  return additions.filter((addition) => !holdsAddition(items, addition));
+}
+
+/**
+ * Adding `additions` to `items` under `parent`. An addition `items` already holds is a replay
+ * and costs nothing; an item ID or child already linked otherwise is `item-id-in-use`. The
+ * limit counts only the additions still to make.
+ */
+export function checklistAddViolation(
+  parent: Pick<ChecklistRuleTask, "parentTaskId" | "recurring">,
+  items: readonly ChecklistRuleItem[],
+  additions: readonly ChecklistAddition[]
+): ChecklistRuleViolation | null {
+  const parentViolation = checklistParentViolation(parent);
+  if (parentViolation) return parentViolation;
+  const pending = newChecklistAdditions(items, additions);
+  const itemIds = new Set(pending.map(({ itemId }) => itemId));
+  const taskIds = new Set(pending.map(({ taskId }) => taskId));
+  if (
+    itemIds.size !== pending.length ||
+    taskIds.size !== pending.length ||
+    items.some(({ id, taskId }) => itemIds.has(id) || (taskId !== null && taskIds.has(taskId)))
+  ) {
+    return "item-id-in-use";
+  }
+  return items.length + pending.length > CHECKLIST_ITEM_LIMIT ? "item-limit" : null;
+}
+
+/**
+ * New linked items at the anchor, in the order given, each open, at version 1, and with its
+ * title trimmed. Additions `items` already holds are skipped, so a replay changes nothing.
+ */
 export function addChecklistItems(
   items: readonly ChecklistRuleItem[],
   additions: readonly ChecklistAddition[],
   anchor: ChecklistAnchor
 ): ChecklistRuleItem[] {
-  const index = checklistAnchorIndex(items, anchor);
-  const added = additions.map(({ itemId, taskId, title }) => ({
+  const added = newChecklistAdditions(items, additions).map(({ itemId, taskId, title }) => ({
     id: itemId,
     taskId,
-    title,
+    title: checklistItemTitle(title),
     completed: false,
     version: 1
   }));
+  if (added.length === 0) return [...items];
+  const index = checklistAnchorIndex(items, anchor);
   return [...items.slice(0, index), ...added, ...items.slice(index)];
 }
 
@@ -231,20 +320,44 @@ export function removeChecklistItem(
   return { items: rest, removed: items[index]!, anchor: checklistAnchorAt(rest, index) };
 }
 
-/** Relinks a restored child at its former neighbours. */
+/**
+ * Relinks a removed item at its former neighbours with its version advanced, as v2's `restore`
+ * does. `removed` is the item as it was when removed. When `items` already holds its item ID or
+ * its child, the restore already happened and nothing changes.
+ */
 export function restoreChecklistItem(
   items: readonly ChecklistRuleItem[],
-  restored: ChecklistRuleItem,
+  removed: ChecklistRuleItem,
   anchor: ChecklistAnchor
 ): ChecklistRuleItem[] {
+  if (
+    items.some(
+      ({ id, taskId }) =>
+        id === removed.id || (removed.taskId !== null && taskId === removed.taskId)
+    )
+  ) {
+    return [...items];
+  }
   const index = checklistAnchorIndex(items, anchor);
-  return [...items.slice(0, index), restored, ...items.slice(index)];
+  return [
+    ...items.slice(0, index),
+    { ...removed, version: removed.version + 1 },
+    ...items.slice(index)
+  ];
+}
+
+/**
+ * The List of a linked child: always its parent's current List. Add creates children there,
+ * restore moves a child back there, and the List cascade keeps them there.
+ */
+export function checklistChildListId(parent: Pick<ChecklistRuleTask, "listId">): string | null {
+  return parent.listId;
 }
 
 /** A new child's fields: the parent's List and otherwise empty or default values. */
 export function checklistChildFields(parent: Pick<ChecklistRuleTask, "listId">) {
   return {
-    listId: parent.listId,
+    listId: checklistChildListId(parent),
     notes: null,
     plannedMinutes: null,
     plannedStartMinutes: null,
@@ -256,6 +369,13 @@ export function checklistChildFields(parent: Pick<ChecklistRuleTask, "listId">) 
   };
 }
 
+/** A linked child cannot change List by itself; it follows its parent's. */
+export function checklistChildListChangeViolation(
+  task: Pick<ChecklistRuleTask, "parentTaskId">
+): ChecklistRuleViolation | null {
+  return task.parentTaskId === null ? null : "child-list-change";
+}
+
 /** Parent progress as the server projects it: null without items. */
 export function checklistProgressOf(
   items: readonly Pick<ChecklistRuleItem, "completed">[]
@@ -265,14 +385,49 @@ export function checklistProgressOf(
 }
 
 /**
- * The List cascade: when a parent's List changes, every active linked child follows it. Returns
- * the children whose List changes.
+ * The List cascade: when a parent is assigned a List, every active linked child is assigned the
+ * same List, in checklist order, including children that were already in it. Pass the children
+ * in checklist order. The server also gives each one a new List sort key and version in that
+ * assignment; both are server-allocated, so the replica takes them from the pull, as it already
+ * does for the parent's own `assign-list`.
  */
 export function checklistListCascade<Child extends Pick<ChecklistRuleTask, "id" | "listId">>(
   parentListId: string | null,
   children: readonly Child[]
 ): Child[] {
-  return children.filter(({ listId }) => listId !== parentListId);
+  return children.map((child) => ({ ...child, listId: parentListId }));
+}
+
+// Positions
+
+/** A position key directly after `previous` and before `next`, or `previous` without a gap. */
+function positionKeyAfter(previous: string, next: string | null): string {
+  if (next !== null && comparePositionKeys(next, previous) <= 0) return previous;
+  return positionKeyBetween(previous, next) ?? previous;
+}
+
+/** The position key at the top of `order`, as the replica's create chooses it. */
+export function topPositionKey(order: readonly Pick<ChecklistPosition, "positionKey">[]): string {
+  const first = order[0]?.positionKey ?? null;
+  // Nothing sorts before the lowest key; share it.
+  if (first !== null && BigInt(first) === 0n) return first;
+  return positionKeyBetween(null, first) ?? first!;
+}
+
+/** The List sort key at the top of `order`, as the server allocates it for a new task. */
+export function topOrganizationSortKey(
+  order: readonly Pick<ChecklistPosition, "organizationSortKey">[]
+): number {
+  const first = order[0];
+  return first
+    ? first.organizationSortKey - ORGANIZATION_SORT_KEY_STEP
+    : ORGANIZATION_SORT_KEY_STEP;
+}
+
+/** The task after `id` in `order`, or null when it is last or absent. */
+function successorOf<Item extends { id: string }>(order: readonly Item[], id: string): Item | null {
+  const index = order.findIndex((item) => item.id === id);
+  return index < 0 ? null : (order[index + 1] ?? null);
 }
 
 // Group as checklist
@@ -300,13 +455,17 @@ export type ChecklistGroupPlan = {
  * How grouping places the new parent (ADR 0034): a placement shared by every source moves to
  * the parent, and a List shared by every source becomes the parent's; otherwise the parent is
  * unplaced and every source moves to the parent's null List. Sources are in visible order; the
- * first one also lends the parent its position.
+ * first one also lends the parent its position (`groupParentPosition`).
  */
 export function planChecklistGroup(
   sources: readonly Pick<ChecklistRuleTask, "listId" | "plannedDate" | "backlogWeekStart">[]
 ): ChecklistGroupPlan {
-  const first = sources[0];
-  if (!first) throw new RangeError("Group as checklist needs at least one source.");
+  if (sources.length < GROUP_SOURCE_MIN || sources.length > GROUP_SOURCE_MAX) {
+    throw new RangeError(
+      `Group as checklist takes ${GROUP_SOURCE_MIN} to ${GROUP_SOURCE_MAX} sources.`
+    );
+  }
+  const first = sources[0]!;
   const sharesPlacement = sources.every(
     (source) =>
       source.plannedDate === first.plannedDate && source.backlogWeekStart === first.backlogWeekStart
@@ -321,6 +480,29 @@ export function planChecklistGroup(
   };
 }
 
+/**
+ * The new parent's position. With a shared placement it takes the first source's exact place
+ * in Planner order, which that source leaves; otherwise it goes to the top of `unplacedOrder`.
+ * With a shared List it takes the first source's List sort key; otherwise it goes to the top of
+ * `braindumpOrder`.
+ *
+ * @param unplacedOrder the tasks with no placement, in Planner order, before grouping
+ * @param braindumpOrder the tasks in no List, in List order, before grouping
+ */
+export function groupParentPosition(
+  first: Pick<ChecklistPosition, "positionKey" | "organizationSortKey">,
+  plan: ChecklistGroupPlan,
+  unplacedOrder: readonly Pick<ChecklistPosition, "positionKey">[],
+  braindumpOrder: readonly Pick<ChecklistPosition, "organizationSortKey">[]
+): { positionKey: string; organizationSortKey: number } {
+  return {
+    positionKey: plan.placement ? first.positionKey : topPositionKey(unplacedOrder),
+    organizationSortKey: plan.sharesList
+      ? first.organizationSortKey
+      : topOrganizationSortKey(braindumpOrder)
+  };
+}
+
 /** A grouped source's fields: linked under the parent, in its List, and no longer placed. */
 export function groupedSourceFields(parentTaskId: string, plan: ChecklistGroupPlan) {
   return {
@@ -330,6 +512,26 @@ export function groupedSourceFields(parentTaskId: string, plan: ChecklistGroupPl
     backlogWeekStart: null,
     plannedStartMinutes: null
   };
+}
+
+/**
+ * The new parent's items: one per source in visible order, each carrying the source's title and
+ * completion, at version 1.
+ */
+export function groupChecklistItems(
+  sources: readonly Pick<ChecklistRuleTask, "id" | "title" | "completed">[],
+  itemIds: readonly string[]
+): ChecklistRuleItem[] {
+  if (itemIds.length !== sources.length) {
+    throw new RangeError("Group as checklist needs one item ID for each source.");
+  }
+  return sources.map((source, index) => ({
+    id: itemIds[index]!,
+    taskId: source.id,
+    title: checklistItemTitle(source.title),
+    completed: source.completed,
+    version: 1
+  }));
 }
 
 /** What `tasks.group_as_checklist_v4` and the sync mutation expect of each source. */
@@ -392,4 +594,32 @@ export function splitCreatedStartMinutes(
   if (sourceStartMinutes === null) return null;
   const start = sourceStartMinutes + remainingMinutes;
   return start < MINUTES_PER_DAY ? start : null;
+}
+
+/**
+ * The copy's position: directly after the source and before the task that followed it, both in
+ * Planner order among the tasks of the source's placement and in List order among the tasks of
+ * its List (ADR 0036, "one active adjacent task"). Without a gap between the two, the copy
+ * shares the source's key and follows it as the newer task.
+ *
+ * @param placementOrder the tasks of the source's placement, in Planner order, source included
+ * @param listOrder the tasks of the source's List, in List order, source included
+ */
+export function splitCreatedPosition(
+  source: ChecklistPosition,
+  placementOrder: readonly Pick<ChecklistPosition, "id" | "positionKey">[],
+  listOrder: readonly Pick<ChecklistPosition, "id" | "organizationSortKey">[]
+): { positionKey: string; organizationSortKey: number } {
+  const nextInPlacement = successorOf(placementOrder, source.id);
+  const nextInList = successorOf(listOrder, source.id);
+  const organizationSortKey =
+    nextInList === null
+      ? source.organizationSortKey + ORGANIZATION_SORT_KEY_STEP
+      : nextInList.organizationSortKey > source.organizationSortKey
+        ? (source.organizationSortKey + nextInList.organizationSortKey) / 2
+        : source.organizationSortKey;
+  return {
+    positionKey: positionKeyAfter(source.positionKey, nextInPlacement?.positionKey ?? null),
+    organizationSortKey
+  };
 }
