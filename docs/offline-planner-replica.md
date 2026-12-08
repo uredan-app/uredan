@@ -818,8 +818,8 @@ Added on 2026-12-08 for Track C of the
 [offline coverage plan](./local-first-offline-coverage-plan.md) (ADR 0032, 2026-11-08
 amendment). Track E's attachment store takes schema 7 the same way.
 
-- **Registry.** `REPLICA_ENTITY_STORES` (`planner-replica/storage.ts`) lists every entity store
-  and how its rows name their owner: an `ownerId` index, or `ownerId` as the primary key for
+- **Registry.** `REPLICA_ENTITY_STORES` (`planner-replica/storage.ts`) lists every entity store.
+  Owner discovery reads each store's `ownerId` key path: an index, or the primary key for
   `plannerPreferences`. These paths iterate it, and name no store:
   - sign-out and the session fence;
   - the orphan sweep at session activation;
@@ -832,7 +832,7 @@ amendment). Track E's attachment store takes schema 7 the same way.
   3. Add its `ReplicaTransactionTables` entry.
 
   `planner-replica-entity-store-registry.test.ts` fails if a declared entity store is not
-  registered.
+  registered, or is neither keyed nor indexed by `ownerId`.
 
 - **Schema 6** adds `statusCatalogs` (`[ownerId+id], ownerId, [ownerId+listId]`). The global
   catalog's `listId` is an empty string.
