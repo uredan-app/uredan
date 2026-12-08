@@ -1,8 +1,13 @@
 import { z } from "zod";
 
 import { captureMutationSchemas } from "./capture";
+import { checklistMutationSchemas } from "./checklists";
 import { fieldMutationSchemas, normalizeLegacyTimelinePatch } from "./fields";
-import { BASELINE_SYNC_MUTATION_GATE, type SyncMutationGate } from "./gates";
+import {
+  BASELINE_SYNC_MUTATION_GATE,
+  SWITCHED_SYNC_MUTATION_GATE,
+  type SyncMutationGate
+} from "./gates";
 import { labelMutationSchemas } from "./labels";
 import { organizationMutationSchemas } from "./organization";
 import { placementMutationSchemas } from "./placement";
@@ -19,7 +24,8 @@ export const SYNC_MUTATION_SCHEMA_FAMILIES = {
   placement: placementMutationSchemas,
   organization: organizationMutationSchemas,
   labels: labelMutationSchemas,
-  trash: trashMutationSchemas
+  trash: trashMutationSchemas,
+  checklists: checklistMutationSchemas
 } as const;
 
 export const strictSyncMutationSchema = z.discriminatedUnion("kind", [
@@ -28,7 +34,8 @@ export const strictSyncMutationSchema = z.discriminatedUnion("kind", [
   ...placementMutationSchemas,
   ...organizationMutationSchemas,
   ...labelMutationSchemas,
-  ...trashMutationSchemas
+  ...trashMutationSchemas,
+  ...checklistMutationSchemas
 ]);
 
 export const syncMutationSchema = z.preprocess(
@@ -45,7 +52,13 @@ export const SYNC_MUTATION_KINDS = [
   "place",
   "assign-list",
   "set-labels",
-  "delete"
+  "delete",
+  "checklist-add",
+  "checklist-reorder",
+  "checklist-remove",
+  "checklist-restore",
+  "split-duration",
+  "group-as-checklist"
 ] as const satisfies readonly z.infer<typeof strictSyncMutationSchema>["kind"][];
 
 /**
@@ -77,5 +90,12 @@ export const SYNC_MUTATION_GATES = Object.freeze({
   place: BASELINE_SYNC_MUTATION_GATE,
   "assign-list": BASELINE_SYNC_MUTATION_GATE,
   "set-labels": BASELINE_SYNC_MUTATION_GATE,
-  delete: BASELINE_SYNC_MUTATION_GATE
+  delete: BASELINE_SYNC_MUTATION_GATE,
+  // Track D (ADR 0034 amendment): each checklist kind is switched on on its own.
+  "checklist-add": SWITCHED_SYNC_MUTATION_GATE,
+  "checklist-reorder": SWITCHED_SYNC_MUTATION_GATE,
+  "checklist-remove": SWITCHED_SYNC_MUTATION_GATE,
+  "checklist-restore": SWITCHED_SYNC_MUTATION_GATE,
+  "split-duration": SWITCHED_SYNC_MUTATION_GATE,
+  "group-as-checklist": SWITCHED_SYNC_MUTATION_GATE
 } satisfies Record<(typeof SYNC_MUTATION_KINDS)[number], SyncMutationGate>);

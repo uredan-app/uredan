@@ -92,6 +92,50 @@ describe("PlannerSyncConflictDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it("names a checklist, split, or grouping change in the attempted change", async () => {
+    const at = (taskId: string, mutation: Record<string, unknown>): PlannerReplicaConflict => ({
+      ...conflict,
+      taskId,
+      mutationId: taskId,
+      mutation: { ...conflict.mutation, taskId, ...mutation } as PlannerReplicaConflict["mutation"],
+      fields: ["checklist"],
+      localTask: syncTask({ id: taskId, title: "Trip" }),
+      serverTask: syncTask({ id: taskId, title: "Trip", revision: "5" })
+    });
+
+    await act(async () => {
+      root.render(
+        <PlannerSyncConflictDialog
+          open
+          conflicts={[
+            at("55555555-5555-4555-8555-555555555555", {
+              kind: "checklist-add",
+              items: [{ itemId: "a", taskId: "b", title: "Passport" }]
+            }),
+            at("66666666-6666-4666-8666-666666666666", {
+              kind: "split-duration",
+              originalPlannedMinutes: 30,
+              createdPlannedMinutes: 15
+            }),
+            at("77777777-7777-4777-8777-777777777777", {
+              kind: "group-as-checklist",
+              title: "Errands",
+              sources: [{}, {}, {}]
+            })
+          ]}
+          canRetryReadOnly
+          onOpenChange={vi.fn()}
+          onDiscard={vi.fn(async () => undefined)}
+          onRetry={vi.fn(async () => undefined)}
+        />
+      );
+    });
+
+    expect(document.body.textContent).toContain("Add checklist item “Passport”");
+    expect(document.body.textContent).toContain("Split into 30 and 15 minutes");
+    expect(document.body.textContent).toContain("Group 3 tasks as “Errands”");
+  });
+
   it("highlights the exact failure, removes the reviewed task group, and focuses the result", async () => {
     const onSetAside = vi.fn(async () => undefined);
     const onOpenChange = vi.fn();

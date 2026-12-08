@@ -389,5 +389,15 @@ export function applyMutation(
       return { ...task, labels: mutation.labels, updatedAt: at };
     case "delete":
       return null;
+    case "checklist-add":
+    case "checklist-reorder":
+    case "checklist-remove":
+    case "checklist-restore":
+    case "split-duration":
+    case "group-as-checklist":
+      // Track D (ADR 0034 amendment): these write more than one row, so they project through
+      // `MULTI_ROW_MUTATION_EFFECTS` once a command queues them. Until then no build queues
+      // them, and a row keeps its projection until the server's state arrives.
+      return task;
   }
 }

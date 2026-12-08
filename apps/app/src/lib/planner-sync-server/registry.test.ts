@@ -44,7 +44,13 @@ describe("sync mutation handler registry", () => {
       place: "place",
       "assign-list": "patch",
       "set-labels": "patch",
-      delete: "delete"
+      delete: "delete",
+      "checklist-add": "patch",
+      "checklist-reorder": "patch",
+      "checklist-remove": "patch",
+      "checklist-restore": "patch",
+      "split-duration": "patch",
+      "group-as-checklist": "patch"
     });
   });
 });
@@ -71,7 +77,13 @@ describe("sync mutation dispatch targets", () => {
       place: "active-task",
       "assign-list": "active-task",
       "set-labels": "active-task",
-      delete: "active-task, settles a missing task"
+      delete: "active-task, settles a missing task",
+      "checklist-add": "active-task",
+      "checklist-reorder": "active-task",
+      "checklist-remove": "active-task",
+      "checklist-restore": "active-task",
+      "split-duration": "active-task",
+      "group-as-checklist": "new-task"
     });
   });
 });

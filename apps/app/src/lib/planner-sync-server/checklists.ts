@@ -2,11 +2,8 @@ import { ApplicationError } from "@uredan/application";
 import { createTaskRepository, type Task, TaskConflictError } from "@uredan/db";
 
 import type { SyncMutationResult } from "../planner-sync-protocol";
-import type {
-  CHECKLIST_MUTATION_KINDS,
-  ChecklistSyncMutation
-} from "../planner-sync-protocol/checklists";
-import type { LegacyReceiptMutationKind, TaskMutationContext } from "./context";
+import type { CHECKLIST_MUTATION_KINDS } from "../planner-sync-protocol/checklists";
+import type { SyncMutationHandlers, TaskMutationContext } from "./context";
 import {
   appliedResult,
   conflictResult,
@@ -30,35 +27,6 @@ import {
  */
 
 type ChecklistKind = (typeof CHECKLIST_MUTATION_KINDS)[number];
-type ChecklistMutationOf<Kind extends ChecklistKind> = Extract<
-  ChecklistSyncMutation,
-  { kind: Kind }
->;
-
-/**
- * `SyncMutationHandler` for kinds that are not registered yet. These kinds join `SyncMutation`
- * when the family is registered behind the default-off mutation-kind switch; this map then
- * becomes `SyncMutationHandlers<ChecklistKind>` unchanged.
- */
-type ChecklistMutationHandlers = {
-  [Kind in ChecklistKind]: { legacyReceiptKind: LegacyReceiptMutationKind } & (
-    | {
-        target: "new-task";
-        apply(
-          context: TaskMutationContext,
-          mutation: ChecklistMutationOf<Kind>
-        ): Promise<SyncMutationResult>;
-      }
-    | {
-        target: "active-task";
-        apply(
-          context: TaskMutationContext,
-          mutation: ChecklistMutationOf<Kind>,
-          current: Task
-        ): Promise<SyncMutationResult>;
-      }
-  );
-};
 
 /** The rule an application error names (`details.rule`), if any. */
 function ruleOf(error: unknown): string | null {
@@ -106,7 +74,7 @@ async function checklistConflict(
   );
 }
 
-export const checklistMutationHandlers: ChecklistMutationHandlers = {
+export const checklistMutationHandlers: SyncMutationHandlers<ChecklistKind> = {
   "checklist-add": {
     legacyReceiptKind: "patch",
     target: "active-task",

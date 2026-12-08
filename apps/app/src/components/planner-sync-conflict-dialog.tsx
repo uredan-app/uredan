@@ -90,6 +90,20 @@ function attemptedChange(conflict: Pick<PlannerReplicaConflict, "mutation">): st
       return mutation.labels.length > 0 ? "Change labels" : "Remove all labels";
     case "delete":
       return "Delete task";
+    case "checklist-add":
+      return mutation.items.length === 1
+        ? `Add checklist item “${mutation.items[0]?.title ?? ""}”`
+        : `Add ${mutation.items.length} checklist items`;
+    case "checklist-reorder":
+      return "Reorder checklist";
+    case "checklist-remove":
+      return "Remove checklist item";
+    case "checklist-restore":
+      return "Restore checklist item";
+    case "split-duration":
+      return `Split into ${mutation.originalPlannedMinutes} and ${mutation.createdPlannedMinutes} minutes`;
+    case "group-as-checklist":
+      return `Group ${mutation.sources.length} tasks as “${mutation.title}”`;
   }
 }
 

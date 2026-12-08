@@ -784,3 +784,10 @@ require that turning a kind off leaves queued changes unsettled until it returns
 - **Default.** With both variables empty, the advertisement, the applied kinds, and the queued
   kinds are exactly those of revision 2. Turning a kind on is its own change: add the kind to its
   switch after that kind's verification passes.
+- **Registered switch kinds.** Track D's six kinds, `checklist-add`, `checklist-reorder`,
+  `checklist-remove`, `checklist-restore`, `split-duration`, and `group-as-checklist` (ADR 0034,
+  2026-11-08 amendment), are each listed on their own. A split or group writes tasks other than
+  the one its record names, so none is turned on before the server holds every record a closed
+  kind writes (Track C's per-kind record keys) and the client projects it through
+  `MULTI_ROW_MUTATION_EFFECTS`. Until then no client queues them; the Review dialog and the
+  replica's single-row projection already name them, so a later turn-on changes no copy.

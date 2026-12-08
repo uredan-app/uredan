@@ -24,7 +24,13 @@ describe("sync mutation schema registry", () => {
       ["place", "placement"],
       ["assign-list", "organization"],
       ["set-labels", "labels"],
-      ["delete", "trash"]
+      ["delete", "trash"],
+      ["checklist-add", "checklists"],
+      ["checklist-reorder", "checklists"],
+      ["checklist-remove", "checklists"],
+      ["checklist-restore", "checklists"],
+      ["split-duration", "checklists"],
+      ["group-as-checklist", "checklists"]
     ]);
   });
 });

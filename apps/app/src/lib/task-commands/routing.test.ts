@@ -24,10 +24,21 @@ describe("task command routing", () => {
     for (const kind of BASELINE_SYNC_MUTATION_KINDS) {
       expect(taskCommandRoute(kind, { features: null, online: false })).toBe("outbox");
     }
-    // Every kind this build registers is revision 2 today, so nothing else changes route.
+    // A later kind (Track D's checklist kinds) takes the online path until it is advertised.
     for (const kind of SYNC_MUTATION_KINDS) {
-      expect(taskCommandRoute(kind, { features: null, online: true })).toBe("outbox");
+      expect(taskCommandRoute(kind, { features: null, online: true })).toBe(
+        (BASELINE_SYNC_MUTATION_KINDS as readonly string[]).includes(kind) ? "outbox" : "online"
+      );
     }
+  });
+
+  it("routes each checklist kind on its own switch", () => {
+    const features = { entityKinds: [], mutationKinds: ["checklist-add"] };
+    expect(taskCommandRoute("checklist-add", { features, online: false })).toBe("outbox");
+    expect(taskCommandRoute("split-duration", { features, online: true })).toBe("online");
+    expect(taskCommandRoute("group-as-checklist", { features, online: false })).toBe(
+      "needs-connection"
+    );
   });
 
   it("queues a newer kind only while the server advertises it", () => {

@@ -2,6 +2,7 @@ import type { Task } from "@uredan/db";
 
 import type { SyncMutation, SyncMutationResult } from "../planner-sync-protocol";
 import { captureMutationHandlers } from "./capture";
+import { checklistMutationHandlers } from "./checklists";
 import type {
   LegacyReceiptMutationKind,
   SyncMutationHandler,
@@ -26,7 +27,8 @@ export const SYNC_MUTATION_HANDLER_FAMILIES = {
   placement: placementMutationHandlers,
   organization: organizationMutationHandlers,
   labels: labelMutationHandlers,
-  trash: trashMutationHandlers
+  trash: trashMutationHandlers,
+  checklists: checklistMutationHandlers
 } as const;
 
 export const SYNC_MUTATION_HANDLERS: SyncMutationHandlers<SyncMutation["kind"]> = {
@@ -35,7 +37,8 @@ export const SYNC_MUTATION_HANDLERS: SyncMutationHandlers<SyncMutation["kind"]> 
   ...placementMutationHandlers,
   ...organizationMutationHandlers,
   ...labelMutationHandlers,
-  ...trashMutationHandlers
+  ...trashMutationHandlers,
+  ...checklistMutationHandlers
 };
 
 export function legacyReceiptMutationKind(kind: SyncMutation["kind"]): LegacyReceiptMutationKind {

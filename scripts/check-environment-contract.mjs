@@ -42,7 +42,14 @@ const SYNC_ENTITY_KINDS = Object.freeze([
  * registered gate is the mutation switch (ADR 0055). Revision-2 kinds are always on and never
  * listed. `planner-sync-mutation-gates.test.ts` keeps this equal to the app's registry.
  */
-export const SYNC_MUTATION_SWITCH_KINDS = Object.freeze([]);
+export const SYNC_MUTATION_SWITCH_KINDS = Object.freeze([
+  "checklist-add",
+  "checklist-reorder",
+  "checklist-remove",
+  "checklist-restore",
+  "split-duration",
+  "group-as-checklist"
+]);
 
 function variable(name, descriptor = {}) {
   return Object.freeze({
