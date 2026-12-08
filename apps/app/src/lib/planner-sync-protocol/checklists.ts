@@ -29,11 +29,14 @@ const CHECKLIST_ITEM_LIMIT = 100;
 const titleSchema = z.string().trim().min(1).max(500);
 const splitMinutesSchema = z.number().int().min(1).max(1_440);
 
-/** The neighbours a checklist child goes between, with the LF-39 fallback. */
+/**
+ * The neighbours a checklist item goes between, with the LF-39 fallback. Both are item IDs, so a
+ * legacy title-only row anchors as well as a linked child.
+ */
 const anchorShape = {
-  /** The child it goes after, or null for the start. */
+  /** The item it goes after, or null for the start. */
   afterId: z.uuid().nullable(),
-  /** The child it goes before, or null for the end. */
+  /** The item it goes before, or null for the end. */
   beforeId: z.uuid().nullable()
 } as const;
 
@@ -95,7 +98,7 @@ export const checklistReorderMutationSchema = z
     kind: z.literal("checklist-reorder"),
     childTaskId: z.uuid(),
     ...anchorShape,
-    /** The neighbours before the move, for Review and a local Undo. */
+    /** The neighbouring item IDs before the move, for Review and a local Undo. */
     previousAfterId: z.uuid().nullable(),
     previousBeforeId: z.uuid().nullable(),
     /** A reorder writes only the parent. */
@@ -131,6 +134,8 @@ export const checklistRestoreMutationSchema = z
     kind: z.literal("checklist-restore"),
     childTaskId: z.uuid(),
     itemId: z.uuid(),
+    /** The item's version when it was removed; the restore advances it. */
+    itemVersion: z.number().int().positive(),
     /** Projection: the restored item as it was removed. */
     title: titleSchema,
     completed: z.boolean(),
@@ -158,6 +163,7 @@ const splitCreatedTaskSchema = z
     backlogWeekStart: backlogWeekStartSchema.nullable(),
     plannedStartMinutes: plannedStartMinutesSchema.nullable(),
     positionKey: positionKeySchema,
+    organizationSortKey: z.number().finite(),
     listId: z.uuid().nullable(),
     dueDate: dateOnlySchema.nullable(),
     dueTime: dueTimeSchema.nullable(),
@@ -221,7 +227,8 @@ const groupParentSchema = z
     listId: z.uuid().nullable(),
     plannedDate: dateOnlySchema.nullable(),
     backlogWeekStart: backlogWeekStartSchema.nullable(),
-    positionKey: positionKeySchema
+    positionKey: positionKeySchema,
+    organizationSortKey: z.number().finite()
   })
   .strict()
   .refine(hasExclusivePlacement, {

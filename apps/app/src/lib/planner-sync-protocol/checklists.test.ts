@@ -60,6 +60,7 @@ const restore = {
   kind: "checklist-restore",
   childTaskId: id(30),
   itemId: id(20),
+  itemVersion: 2,
   title: "First",
   completed: false,
   afterId: null,
@@ -82,6 +83,7 @@ const split = {
     backlogWeekStart: null,
     plannedStartMinutes: 600,
     positionKey,
+    organizationSortKey: 2048,
     listId: null,
     dueDate: null,
     dueTime: null,
@@ -106,7 +108,13 @@ const group = {
   kind: "group-as-checklist",
   baseRevision: null,
   title: "Grouped",
-  parent: { listId: null, plannedDate: "2026-12-08", backlogWeekStart: null, positionKey },
+  parent: {
+    listId: null,
+    plannedDate: "2026-12-08",
+    backlogWeekStart: null,
+    positionKey,
+    organizationSortKey: 1024
+  },
   sources: [source(id(50), id(60)), source(id(51), id(61))],
   affectedTaskIds: [id(50), id(51)]
 };

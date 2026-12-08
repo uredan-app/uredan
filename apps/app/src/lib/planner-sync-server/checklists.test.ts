@@ -77,6 +77,7 @@ const examples: Record<ChecklistSyncMutation["kind"], Record<string, unknown>> =
   "checklist-restore": {
     childTaskId: id(30),
     itemId: id(20),
+    itemVersion: 2,
     title: "First",
     completed: false,
     afterId: null,
@@ -96,6 +97,7 @@ const examples: Record<ChecklistSyncMutation["kind"], Record<string, unknown>> =
       backlogWeekStart: null,
       plannedStartMinutes: null,
       positionKey,
+      organizationSortKey: 2048,
       listId: null,
       dueDate: null,
       dueTime: null,
@@ -106,7 +108,13 @@ const examples: Record<ChecklistSyncMutation["kind"], Record<string, unknown>> =
   "group-as-checklist": {
     baseRevision: null,
     title: "Grouped",
-    parent: { listId: null, plannedDate: null, backlogWeekStart: null, positionKey },
+    parent: {
+      listId: null,
+      plannedDate: null,
+      backlogWeekStart: null,
+      positionKey,
+      organizationSortKey: 1024
+    },
     sources: [
       {
         taskId: id(50),
@@ -193,7 +201,7 @@ beforeEach(() => {
 });
 
 describe("checklist sync handlers", () => {
-  it("passes each checklist command to checklists.apply_v3 by child task ID and anchors", async () => {
+  it("passes each checklist command to checklists.apply_v3 by child task ID and item anchors", async () => {
     const { context, calls } = contextFor();
     for (const kind of [
       "checklist-add",
@@ -213,13 +221,13 @@ describe("checklist sync handlers", () => {
         {
           kind: "add",
           items: [{ itemId: id(20), taskId: id(30), title: "First" }],
-          afterTaskId: null,
-          beforeTaskId: null
+          afterItemId: null,
+          beforeItemId: null
         }
       ],
       [
         "applyChecklistTasksV3",
-        { kind: "reorder", childTaskId: id(30), afterTaskId: id(31), beforeTaskId: null }
+        { kind: "reorder", childTaskId: id(30), afterItemId: id(31), beforeItemId: null }
       ],
       ["applyChecklistTasksV3", { kind: "remove", childTaskId: id(30) }],
       [
@@ -228,8 +236,9 @@ describe("checklist sync handlers", () => {
           kind: "restore",
           childTaskId: id(30),
           itemId: id(20),
-          afterTaskId: null,
-          beforeTaskId: id(31)
+          itemVersion: 2,
+          afterItemId: null,
+          beforeItemId: id(31)
         }
       ]
     ]);

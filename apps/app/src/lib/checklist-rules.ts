@@ -320,24 +320,38 @@ export function removeChecklistItem(
   return { items: rest, removed: items[index]!, anchor: checklistAnchorAt(rest, index) };
 }
 
+/** Whether a restore of `removed` already happened: `items` holds its item ID or its child. */
+export function checklistRestoreApplied(
+  items: readonly Pick<ChecklistRuleItem, "id" | "taskId">[],
+  removed: Pick<ChecklistRuleItem, "id" | "taskId">
+): boolean {
+  return items.some(
+    ({ id, taskId }) => id === removed.id || (removed.taskId !== null && taskId === removed.taskId)
+  );
+}
+
+/** Restoring one item under `parent`: the parent rules and the item limit, as for an add. */
+export function checklistRestoreViolation(
+  parent: Pick<ChecklistRuleTask, "parentTaskId" | "recurring">,
+  items: readonly unknown[]
+): ChecklistRuleViolation | null {
+  return (
+    checklistParentViolation(parent) ??
+    (items.length + 1 > CHECKLIST_ITEM_LIMIT ? "item-limit" : null)
+  );
+}
+
 /**
  * Relinks a removed item at its former neighbours with its version advanced, as v2's `restore`
- * does. `removed` is the item as it was when removed. When `items` already holds its item ID or
- * its child, the restore already happened and nothing changes.
+ * does. `removed` is the item as it was when removed. When the restore already happened
+ * (`checklistRestoreApplied`), nothing changes.
  */
 export function restoreChecklistItem(
   items: readonly ChecklistRuleItem[],
   removed: ChecklistRuleItem,
   anchor: ChecklistAnchor
 ): ChecklistRuleItem[] {
-  if (
-    items.some(
-      ({ id, taskId }) =>
-        id === removed.id || (removed.taskId !== null && taskId === removed.taskId)
-    )
-  ) {
-    return [...items];
-  }
+  if (checklistRestoreApplied(items, removed)) return [...items];
   const index = checklistAnchorIndex(items, anchor);
   return [
     ...items.slice(0, index),

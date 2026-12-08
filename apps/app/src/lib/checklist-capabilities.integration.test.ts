@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { taskAdvancedChecklists } from "@uredan/application";
 import {
   createProfileRepository,
+  createTaskChecklistRepository,
   createTaskListRepository,
   createTaskRepository
 } from "@uredan/db";
@@ -13,7 +14,17 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { TEST_NOW_HEADER } from "@/lib/clock";
 
 import { POST as postMcp } from "../app/mcp/route";
-import { CHECKLIST_ITEM_LIMIT, CHECKLIST_RULE_MESSAGES } from "./checklist-rules";
+import {
+  CHECKLIST_ITEM_LIMIT,
+  CHECKLIST_RULE_MESSAGES,
+  checklistPosition,
+  checklistRuleTask,
+  groupChecklistItems,
+  groupParentPosition,
+  planChecklistGroup,
+  splitCreatedPosition
+} from "./checklist-rules";
+import { comparePositionKeys } from "./planner-position";
 import type { SyncTask } from "./planner-sync-protocol";
 import { createPostgresSyncPersistence } from "./planner-sync-server";
 import {
@@ -24,9 +35,11 @@ import {
 /**
  * `checklists.apply_v3`, `tasks.split_duration_v2`, and `tasks.group_as_checklist_v4`
  * (ADR 0034, 2026-11-08 amendment) against a disposable PostgreSQL. Each case checks what the
- * semantic sync kinds rely on: caller-generated IDs, anchors and counting under the lock, the
- * `expected` comparisons, and all-or-nothing grouping. The MCP cases call each new tool through
- * the `/mcp` route, so the browser's sync adapter and MCP reach the same application capability.
+ * semantic sync kinds rely on: caller-generated IDs, item anchors and counting under the lock,
+ * idempotent replays, the `expected` comparisons, and all-or-nothing grouping. Where a result
+ * depends on a rule, the case compares it with `checklist-rules.ts`, which these capabilities
+ * call, so the replica predicts it. The MCP cases call each new tool through the `/mcp` route, so
+ * the browser's sync adapter and MCP reach the same application capability.
  */
 const integrationEnabled = process.env.UREDAN_RUN_DB_INTEGRATION === "1";
 const describePostgres = integrationEnabled ? describe.sequential : describe.skip;
@@ -109,12 +122,60 @@ async function applyV3(taskId: string, command: ChecklistV3Command) {
 
 async function addChildren(parentId: string, titles: string[]) {
   const items = titles.map((title) => ({ itemId: randomUUID(), taskId: randomUUID(), title }));
-  await applyV3(parentId, { kind: "add", items, afterTaskId: null, beforeTaskId: null });
+  await applyV3(parentId, { kind: "add", items, afterItemId: null, beforeItemId: null });
   return items.map(({ taskId }) => taskId);
 }
 
 function childOrder(task: SyncTask): (string | null)[] {
   return (task.checklistItems ?? []).map(({ taskId }) => taskId);
+}
+
+/** The item ID of a linked child. */
+function itemOf(task: SyncTask, childTaskId: string): string {
+  const item = (task.checklistItems ?? []).find(({ taskId }) => taskId === childTaskId);
+  if (!item) throw new Error(`Child ${childTaskId} is not linked.`);
+  return item.id;
+}
+
+function byPlannerOrder(left: SyncTask, right: SyncTask): number {
+  return (
+    comparePositionKeys(left.positionKey, right.positionKey) ||
+    left.createdAt.localeCompare(right.createdAt) ||
+    left.id.localeCompare(right.id)
+  );
+}
+
+/** The tasks of one placement, in Planner order, as position facts. */
+function placementOrder(
+  tasks: Map<string, SyncTask>,
+  of: Pick<SyncTask, "plannedDate" | "backlogWeekStart">
+) {
+  return [...tasks.values()]
+    .filter(
+      (task) => task.plannedDate === of.plannedDate && task.backlogWeekStart === of.backlogWeekStart
+    )
+    .sort(byPlannerOrder)
+    .map(checklistPosition);
+}
+
+/** The tasks of one List (null: no List), in List order, as position facts. */
+function listOrder(tasks: Map<string, SyncTask>, listId: string | null) {
+  return [...tasks.values()]
+    .filter((task) => task.listId === listId)
+    .map((task) => ({ task, position: checklistPosition(task) }))
+    .sort(
+      (left, right) =>
+        left.position.organizationSortKey - right.position.organizationSortKey ||
+        left.task.createdAt.localeCompare(right.task.createdAt) ||
+        left.task.id.localeCompare(right.task.id)
+    )
+    .map(({ position }) => position);
+}
+
+/** Where `taskId` sits now, in Planner and List order. */
+function positionNow(tasks: Map<string, SyncTask>, taskId: string) {
+  const { positionKey, organizationSortKey } = checklistPosition(required(tasks, taskId));
+  return { positionKey, organizationSortKey };
 }
 
 async function refusal(operation: Promise<unknown>): Promise<{ code: string; message: string }> {
@@ -217,24 +278,123 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
     it("adds caller-identified children at an anchor with the parent's List", async () => {
       const parentId = await createTask("Parent", { listId: firstList, plannedDate: day });
       const [first, second] = await addChildren(parentId, ["First", "Second"]);
-      const inserted = { itemId: randomUUID(), taskId: randomUUID(), title: "Between" };
+      const inserted = { itemId: randomUUID(), taskId: randomUUID(), title: "  Between  " };
+      const parent = required(await pullAll(), parentId);
 
       const result = await applyV3(parentId, {
         kind: "add",
         items: [inserted],
-        afterTaskId: first!,
-        beforeTaskId: second!
+        afterItemId: itemOf(parent, first!),
+        beforeItemId: itemOf(parent, second!)
       });
 
       const tasks = await pullAll();
       expect(childOrder(required(tasks, parentId))).toEqual([first, inserted.taskId, second]);
-      expect(result.items.map(({ id }) => id)).toContain(inserted.itemId);
+      expect(result.items.find(({ id }) => id === inserted.itemId)?.title).toBe("Between");
       expect(required(tasks, inserted.taskId)).toMatchObject({
+        title: "Between",
         parentTaskId: parentId,
         listId: firstList,
         plannedDate: null,
         backlogWeekStart: null
       });
+    });
+
+    it("anchors next to a legacy title-only row by its item ID", async () => {
+      const parentId = await createTask("Parent");
+      const [a] = await addChildren(parentId, ["A"]);
+      const parent = required(await pullAll(), parentId);
+      const legacyId = randomUUID();
+      await createTaskChecklistRepository(harness.database).replace(ownerId, parentId, {
+        expectedTaskVersion: parent.version,
+        expectedItemVersions: Object.fromEntries(
+          (parent.checklistItems ?? []).map(({ id, version }) => [id, version])
+        ),
+        items: [
+          { id: legacyId, linkedTaskId: null, title: "Legacy", completed: false, version: 1 },
+          ...(parent.checklistItems ?? []).map(({ id, taskId, title, completed, version }) => ({
+            id,
+            linkedTaskId: taskId,
+            title,
+            completed,
+            version
+          }))
+        ]
+      });
+      const inserted = { itemId: randomUUID(), taskId: randomUUID(), title: "Top" };
+      await applyV3(parentId, {
+        kind: "add",
+        items: [inserted],
+        afterItemId: null,
+        beforeItemId: legacyId
+      });
+      expect(childOrder(required(await pullAll(), parentId))).toEqual([inserted.taskId, null, a]);
+
+      await applyV3(parentId, {
+        kind: "reorder",
+        childTaskId: a!,
+        afterItemId: inserted.itemId,
+        beforeItemId: legacyId
+      });
+      expect(childOrder(required(await pullAll(), parentId))).toEqual([inserted.taskId, a, null]);
+    });
+
+    it("treats a replayed add as already applied and refuses an item ID of another child", async () => {
+      const parentId = await createTask("Parent");
+      const items = [{ itemId: randomUUID(), taskId: randomUUID(), title: "Once" }];
+      await applyV3(parentId, { kind: "add", items, afterItemId: null, beforeItemId: null });
+      const before = required(await pullAll(), parentId);
+
+      const replay = await applyV3(parentId, {
+        kind: "add",
+        items,
+        afterItemId: null,
+        beforeItemId: null
+      });
+      expect(replay.taskVersion).toBe(before.version);
+      expect(childOrder(required(await pullAll(), parentId))).toEqual([items[0]!.taskId]);
+
+      const refused = applyV3(parentId, {
+        kind: "add",
+        items: [{ itemId: items[0]!.itemId, taskId: randomUUID(), title: "Other" }],
+        afterItemId: null,
+        beforeItemId: null
+      });
+      await expect(refused).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: CHECKLIST_RULE_MESSAGES["item-id-in-use"],
+        details: { rule: "item-id-in-use" }
+      });
+    });
+
+    it("refuses a recurring parent, which v2 accepts", async () => {
+      const parentId = await createTask("Repeats", { plannedDate: day });
+      const { advanced } = applications();
+      await advanced.application.createRecurrence(advanced.principal, {
+        idempotencyKey: randomUUID(),
+        seriesId: randomUUID(),
+        taskId: parentId,
+        anchorKind: "planned_date",
+        anchorDate: day,
+        rule: { kind: "daily", interval: 1, endsOn: null, occurrenceCount: null },
+        template: {
+          title: "Repeats",
+          notes: null,
+          plannedMinutes: null,
+          plannedStartMinutes: null,
+          priority: "none",
+          organization: { kind: "braindump" },
+          labelIds: [],
+          checklistTitles: [],
+          reminder: null
+        }
+      });
+      await expect(addChildren(parentId, ["Child"])).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: CHECKLIST_RULE_MESSAGES["recurring-parent"],
+        details: { rule: "recurring-parent" }
+      });
+      expect(required(await pullAll(), parentId).checklistItems ?? []).toEqual([]);
     });
 
     it("counts under the lock and refuses the 101st item", async () => {
@@ -262,12 +422,13 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
     it("reorders by child ID, falls back when an anchor is gone, and refuses an unlinked child", async () => {
       const parentId = await createTask("Parent");
       const [a, b, c] = await addChildren(parentId, ["A", "B", "C"]);
+      const parent = required(await pullAll(), parentId);
 
       await applyV3(parentId, {
         kind: "reorder",
         childTaskId: c!,
-        afterTaskId: a!,
-        beforeTaskId: b!
+        afterItemId: itemOf(parent, a!),
+        beforeItemId: itemOf(parent, b!)
       });
       expect(childOrder(required(await pullAll(), parentId))).toEqual([a, c, b]);
 
@@ -276,8 +437,8 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
       await applyV3(parentId, {
         kind: "reorder",
         childTaskId: a!,
-        afterTaskId: randomUUID(),
-        beforeTaskId: null
+        afterItemId: randomUUID(),
+        beforeItemId: null
       });
       expect(childOrder(required(await pullAll(), parentId))).toEqual([c, b, a]);
 
@@ -287,8 +448,8 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
             applyV3(parentId, {
               kind: "reorder",
               childTaskId: randomUUID(),
-              afterTaskId: null,
-              beforeTaskId: null
+              afterItemId: null,
+              beforeItemId: null
             })
           )
         ).code
@@ -298,9 +459,17 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
     it("removes a child to Trash and restores it beside its former neighbours", async () => {
       const parentId = await createTask("Parent");
       const [a, b, c] = await addChildren(parentId, ["A", "B", "C"]);
+      const parent = required(await pullAll(), parentId);
+      const removedItem = (parent.checklistItems ?? []).find(({ taskId }) => taskId === b)!;
 
       const removed = await applyV3(parentId, { kind: "remove", childTaskId: b! });
-      expect(removed.undo).toMatchObject({ childTaskId: b, afterTaskId: a, beforeTaskId: c });
+      expect(removed.undo).toEqual({
+        childTaskId: b,
+        itemId: removedItem.id,
+        itemVersion: removedItem.version,
+        afterItemId: itemOf(parent, a!),
+        beforeItemId: itemOf(parent, c!)
+      });
       let tasks = await pullAll();
       expect(tasks.has(b!)).toBe(false);
       expect(childOrder(required(tasks, parentId))).toEqual([a, c]);
@@ -313,10 +482,36 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
       tasks = await pullAll();
       expect(childOrder(required(tasks, parentId))).toEqual([a, b, c]);
       expect(required(tasks, b!).parentTaskId).toBe(parentId);
+      // The restore advances the item's version, as v2 and the module do.
+      expect((required(tasks, parentId).checklistItems ?? [])[1]).toMatchObject({
+        id: removedItem.id,
+        version: removedItem.version + 1
+      });
 
       // Restoring it again already happened.
       const restoredAgain = await applyV3(parentId, { kind: "restore", ...removed.undo! });
       expect(restoredAgain.items).toHaveLength(3);
+      expect(restoredAgain.taskVersion).toBe(required(tasks, parentId).version);
+    });
+
+    it("restores a child into its parent's current List", async () => {
+      const parentId = await createTask("Parent", { listId: firstList });
+      const [, child] = await addChildren(parentId, ["One", "Two"]);
+      const removed = await applyV3(parentId, { kind: "remove", childTaskId: child! });
+      const before = await pullAll();
+      const list = await createTaskListRepository(harness.database).getById(ownerId, secondList);
+      const { canonical } = applications();
+      await canonical.application.assignOrganization(canonical.principal, {
+        mutationId: randomUUID(),
+        taskIds: [parentId],
+        organization: { kind: "list", listId: secondList },
+        expectedVersions: { [parentId]: required(before, parentId).version },
+        expectedListVersion: list!.version
+      });
+
+      await applyV3(parentId, { kind: "restore", ...removed.undo! });
+      const after = await pullAll();
+      expect(required(after, child!)).toMatchObject({ parentTaskId: parentId, listId: secondList });
     });
 
     it("refuses to restore a child that gained checklist items of its own", async () => {
@@ -382,9 +577,138 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
         plannedDate: day
       });
     });
+
+    it("places each copy directly after the source, also when it is split again", async () => {
+      // A new task goes to the top, so the task after the source is created first.
+      const nextId = await createTask("Next", { listId: firstList, plannedDate: day });
+      const sourceId = await createTask("Source", {
+        listId: firstList,
+        plannedDate: day,
+        plannedMinutes: 90
+      });
+      const { advanced } = applications();
+      const copies: string[] = [];
+      for (const [original, created] of [
+        [60, 30],
+        [30, 30]
+      ] as const) {
+        const before = await pullAll();
+        const source = required(before, sourceId);
+        const predicted = splitCreatedPosition(
+          checklistPosition(source),
+          placementOrder(before, source),
+          listOrder(before, firstList)
+        );
+        const createdTaskId = randomUUID();
+        await advanced.application.splitTaskDurationV2(advanced.principal, {
+          idempotencyKey: randomUUID(),
+          sourceTaskId: sourceId,
+          createdTaskId,
+          expectedVersion: source.version,
+          originalPlannedMinutes: original,
+          createdPlannedMinutes: created,
+          expected: { plannedMinutes: source.plannedMinutes! }
+        });
+        expect(positionNow(await pullAll(), createdTaskId)).toEqual(predicted);
+        copies.unshift(createdTaskId);
+      }
+
+      const after = await pullAll();
+      const plannerOrder = placementOrder(after, required(after, sourceId)).map(({ id }) => id);
+      const sourceIndex = plannerOrder.indexOf(sourceId);
+      expect(plannerOrder.slice(sourceIndex, sourceIndex + 4)).toEqual([
+        sourceId,
+        ...copies,
+        nextId
+      ]);
+      const inList = listOrder(after, firstList).map(({ id }) => id);
+      const sourceInList = inList.indexOf(sourceId);
+      expect(inList.slice(sourceInList, sourceInList + 4)).toEqual([sourceId, ...copies, nextId]);
+    });
   });
 
   describe("tasks.group_as_checklist_v4", () => {
+    it("copies completion and puts the parent at the first source's exact position", async () => {
+      const done = await createTask("Done", { listId: firstList, plannedDate: day });
+      const open = await createTask("Open", { listId: firstList, plannedDate: day });
+      const { canonical, advanced } = applications();
+      await canonical.application.setCompleted(canonical.principal, {
+        mutationId: randomUUID(),
+        taskId: done,
+        expectedVersion: required(await pullAll(), done).version,
+        completed: true
+      });
+      const before = await pullAll();
+      const sources = [done, open].map((id) => checklistRuleTask(required(before, id)));
+      const plan = planChecklistGroup(sources);
+      const parentTaskId = randomUUID();
+      const itemIds = [randomUUID(), randomUUID()];
+
+      await advanced.application.groupTasksAsChecklistTasksV4(advanced.principal, {
+        idempotencyKey: randomUUID(),
+        parentTaskId,
+        title: "Group",
+        sourceTaskIds: [done, open],
+        expectedVersions: {
+          [done]: required(before, done).version,
+          [open]: required(before, open).version
+        },
+        itemIds
+      });
+
+      const after = await pullAll();
+      const parent = required(after, parentTaskId);
+      expect(parent.checklistItems).toEqual(groupChecklistItems(sources, itemIds));
+      expect(parent.checklistProgress).toEqual({ completed: 1, total: 2 });
+      expect(positionNow(after, parentTaskId)).toEqual(
+        groupParentPosition(
+          checklistPosition(required(before, done)),
+          plan,
+          placementOrder(before, { plannedDate: null, backlogWeekStart: null }),
+          listOrder(before, null)
+        )
+      );
+      expect(parent.positionKey).toBe(required(before, done).positionKey);
+    });
+
+    it("puts an unplaced parent at the top of the unplaced tasks and of no List", async () => {
+      await createTask("Loose");
+      const first = await createTask("First", { listId: firstList, plannedDate: day });
+      const second = await createTask("Second", { listId: secondList });
+      const before = await pullAll();
+      const plan = planChecklistGroup(
+        [first, second].map((id) => checklistRuleTask(required(before, id)))
+      );
+      const parentTaskId = randomUUID();
+      const { advanced } = applications();
+      await advanced.application.groupTasksAsChecklistTasksV4(advanced.principal, {
+        idempotencyKey: randomUUID(),
+        parentTaskId,
+        title: "Mixed",
+        sourceTaskIds: [first, second],
+        expectedVersions: {
+          [first]: required(before, first).version,
+          [second]: required(before, second).version
+        }
+      });
+      const after = await pullAll();
+      const unplacedBefore = placementOrder(before, { plannedDate: null, backlogWeekStart: null });
+      expect(positionNow(after, parentTaskId)).toEqual(
+        groupParentPosition(
+          checklistPosition(required(before, first)),
+          plan,
+          unplacedBefore,
+          listOrder(before, null)
+        )
+      );
+      expect(
+        comparePositionKeys(
+          required(after, parentTaskId).positionKey,
+          unplacedBefore[0]!.positionKey
+        )
+      ).toBe(-1);
+    });
+
     it("refuses the whole group when one source changed, and applies nothing", async () => {
       const first = await createTask("First", { listId: firstList, plannedDate: day });
       const second = await createTask("Second", { listId: firstList, plannedDate: day });
@@ -496,7 +820,7 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
       const result = await callTool("tasks_checklist_tasks_apply_v3", {
         idempotencyKey: randomUUID(),
         taskId: parentId,
-        command: { kind: "add", items: [item], afterTaskId: null, beforeTaskId: null }
+        command: { kind: "add", items: [item], afterItemId: null, beforeItemId: null }
       });
 
       expect(result.isError).not.toBe(true);

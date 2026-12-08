@@ -114,20 +114,22 @@ export const checklistCommandSchema = z.discriminatedUnion("kind", [
 ]);
 
 /**
- * Where a v3 command puts an item: after `afterTaskId` (its predecessor) or before
- * `beforeTaskId` (its successor). A missing anchor falls back to the other one, then to the
- * original edge, then to the end (ADR 0034, 2026-11-08 amendment). Both null appends.
+ * Where a v3 command puts an item: after the item `afterItemId` (its predecessor) or before the
+ * item `beforeItemId` (its successor). Anchors are item IDs, so a legacy title-only row anchors
+ * as well as a linked child. A missing anchor falls back to the other one, then to the original
+ * edge, then to the end (ADR 0034, 2026-11-08 amendment). Both null appends.
  */
 const checklistAnchorShape = {
-  afterTaskId: advancedEntityIdSchema.nullable(),
-  beforeTaskId: advancedEntityIdSchema.nullable()
+  afterItemId: advancedEntityIdSchema.nullable(),
+  beforeItemId: advancedEntityIdSchema.nullable()
 };
 
 /**
  * `checklists.apply_v3` commands. They address canonical children by task ID and take the IDs of
  * anything they create from the caller, so a queued offline command stays valid when the
  * checklist changed meanwhile: the server counts items under the owner lock instead of checking
- * an expected count, version, or index. Legacy title-only rows keep `checklists.apply_v2`.
+ * an expected count, version, or index. An `add` or `restore` that already happened changes
+ * nothing. Legacy title-only rows keep `checklists.apply_v2`.
  */
 export const checklistTaskCommandV3Schema = z.discriminatedUnion("kind", [
   z
@@ -170,6 +172,8 @@ export const checklistTaskCommandV3Schema = z.discriminatedUnion("kind", [
       kind: z.literal("restore"),
       childTaskId: advancedEntityIdSchema,
       itemId: advancedEntityIdSchema,
+      /** The item's version when it was removed; the restore advances it. */
+      itemVersion: entityVersionSchema,
       ...checklistAnchorShape
     })
     .strict()
@@ -180,6 +184,7 @@ export const checklistUndoTokenV3Schema = z
   .object({
     childTaskId: advancedEntityIdSchema,
     itemId: advancedEntityIdSchema,
+    itemVersion: entityVersionSchema,
     ...checklistAnchorShape
   })
   .strict();

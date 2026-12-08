@@ -22,8 +22,8 @@ import {
  * it reads under the lock and the state the client saw as `expected`.
  *
  * Settling:
- * - a rule the change can never satisfy (the 100-item bound, nesting, recurrence) is
- *   `rejected/invalid`, as the amendment specifies for `checklist-add`;
+ * - a rule the change can never satisfy (the 100-item bound, nesting, recurrence, or an item ID
+ *   of another child) is `rejected/invalid`, as the amendment specifies for `checklist-add`;
  * - a source or child that changed since the client queued the change is a `changed-field`
  *   conflict, with the primary task as `serverTask`;
  * - a child deleted forever is a `deleted` conflict.
@@ -119,8 +119,8 @@ export const checklistMutationHandlers: ChecklistMutationHandlers = {
           command: {
             kind: "add",
             items: mutation.items,
-            afterTaskId: mutation.afterId,
-            beforeTaskId: mutation.beforeId
+            afterItemId: mutation.afterId,
+            beforeItemId: mutation.beforeId
           }
         });
       } catch (error) {
@@ -147,8 +147,8 @@ export const checklistMutationHandlers: ChecklistMutationHandlers = {
           command: {
             kind: "reorder",
             childTaskId: mutation.childTaskId,
-            afterTaskId: mutation.afterId,
-            beforeTaskId: mutation.beforeId
+            afterItemId: mutation.afterId,
+            beforeItemId: mutation.beforeId
           }
         });
       } catch (error) {
@@ -200,8 +200,9 @@ export const checklistMutationHandlers: ChecklistMutationHandlers = {
             kind: "restore",
             childTaskId: mutation.childTaskId,
             itemId: mutation.itemId,
-            afterTaskId: mutation.afterId,
-            beforeTaskId: mutation.beforeId
+            itemVersion: mutation.itemVersion,
+            afterItemId: mutation.afterId,
+            beforeItemId: mutation.beforeId
           }
         });
       } catch (error) {
