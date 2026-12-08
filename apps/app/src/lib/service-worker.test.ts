@@ -1,18 +1,20 @@
-import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { buildServiceWorker } from "../../scripts/build-service-worker.mjs";
+
 /**
- * Runs the real `public/sw.js` in an isolated context with fake Cache Storage,
- * fetch, clients, IndexedDB, and timers, so its install, activation, and
- * navigation decisions can be tested without a browser.
+ * Runs the real worker, bundled exactly as the production build bundles it into
+ * `public/sw.js`, in an isolated context with fake Cache Storage, fetch, clients,
+ * IndexedDB, and timers, so its install, activation, and navigation decisions can
+ * be tested without a browser.
  */
 const ORIGIN = "http://localhost:3000";
 const BUILD = "test-build";
 const CACHE_NAME = `uredan-offline-v4-${BUILD}`;
-const workerSource = readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
+const workerSource = (await buildServiceWorker({ write: false })).outputFiles[0]!.text;
 
 type Deferred<T> = { promise: Promise<T>; resolve(value: T): void; reject(error: unknown): void };
 
@@ -168,7 +170,27 @@ function loadWorker(
     return Promise.all(waits);
   }
 
-  return { cacheStorage, client, dispatchLifecycle, fetcher, message, navigate, self };
+  /** Dispatches any fetch event; reports whether the worker answered it. */
+  function request(url: string, init: { method?: string; mode?: string } = {}) {
+    let answered = false;
+    const waits: Promise<unknown>[] = [];
+    handlers.get("fetch")!({
+      request: {
+        method: init.method ?? "GET",
+        url: new URL(url, ORIGIN).href,
+        mode: init.mode ?? "cors"
+      },
+      clientId: client.id,
+      resultingClientId: "",
+      respondWith: () => {
+        answered = true;
+      },
+      waitUntil: (promise: Promise<unknown>) => waits.push(promise)
+    });
+    return { answered, waits: () => Promise.all(waits) };
+  }
+
+  return { cacheStorage, client, dispatchLifecycle, fetcher, message, navigate, request, self };
 }
 
 async function seedShell(worker: WorkerHarness) {
@@ -393,6 +415,69 @@ describe("service worker navigation fallback", () => {
 
     const navigation = worker.navigate("/settings/profile");
     await expect((await navigation.response).text()).resolves.toBe("generic offline");
+  });
+});
+
+describe("service worker bundle and privacy", () => {
+  it("is a classic script with no module syntax or published source map", () => {
+    expect(workerSource).not.toMatch(/^\s*(?:import|export)\s/m);
+    expect(workerSource).not.toContain("sourceMappingURL");
+    expect(workerSource).toContain("uredan-offline");
+  });
+
+  it("never answers, caches, or reads authenticated API and data requests", async () => {
+    const worker = loadWorker();
+    const requests = [
+      worker.request("/api/sync", { method: "POST" }),
+      worker.request("/api/sync/session", { method: "POST" }),
+      worker.request("/api/tasks?view=today"),
+      worker.request("/api/push-subscriptions"),
+      worker.request("/planner?_rsc=1a2b3"),
+      worker.request("/tasks/today?_rsc=1a2b3"),
+      worker.request("https://uier.io/toolbar.js")
+    ];
+    await Promise.all(requests.map(({ waits }) => waits()));
+
+    expect(requests.map(({ answered }) => answered)).toEqual(requests.map(() => false));
+    expect(worker.fetcher).not.toHaveBeenCalled();
+    expect(worker.cacheStorage.caches.size).toBe(0);
+  });
+
+  it("never stores an authenticated page it serves from the network", async () => {
+    const worker = loadWorker({
+      fetch: async () => new Response("owner one's planner", { status: 200 })
+    });
+    await seedShell(worker);
+
+    for (const path of ["/planner", "/tasks/today", "/settings/profile"]) {
+      const navigation = worker.navigate(path);
+      await expect((await navigation.response).text()).resolves.toBe("owner one's planner");
+      await navigation.waits();
+    }
+
+    const cached = [...worker.cacheStorage.caches.values()].flatMap((cache) => [
+      ...cache.entries.keys()
+    ]);
+    expect(cached.sort()).toEqual(
+      ["/offline", "/offline/planner", "/offline/tasks"].map((path) => `${ORIGIN}${path}`)
+    );
+  });
+
+  it("precaches offline documents without credentials", async () => {
+    const worker = loadWorker();
+    await worker.dispatchLifecycle("install");
+    const documentRequests = worker.fetcher.mock.calls
+      .map(([request]) => request)
+      .filter(
+        (request): request is Request =>
+          typeof request !== "string" && !request.url.includes("/_next/static/")
+      );
+    expect(documentRequests.map(({ url }) => new URL(url).pathname).sort()).toEqual([
+      "/offline",
+      "/offline/planner",
+      "/offline/tasks"
+    ]);
+    expect(documentRequests.every(({ credentials }) => credentials === "omit")).toBe(true);
   });
 });
 
