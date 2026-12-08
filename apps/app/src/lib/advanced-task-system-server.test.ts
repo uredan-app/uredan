@@ -307,7 +307,8 @@ describe("advanced browser task application", () => {
       expect.objectContaining({
         timezone: "Europe/Zagreb",
         now: context.now
-      })
+      }),
+      expect.any(Function)
     );
   });
 

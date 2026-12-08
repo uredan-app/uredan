@@ -1231,7 +1231,7 @@
       "data": "user",
       "mode": "write",
       "inputSchema": "recurrence.create.input.v3",
-      "outputSchema": "recurrence.create.output.v4",
+      "outputSchema": "recurrence.create.output.v5",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/recurrence/route.ts",
@@ -1251,7 +1251,7 @@
       "data": "user",
       "mode": "write",
       "inputSchema": "recurrence.apply.input.v3",
-      "outputSchema": "recurrence.apply.output.v4",
+      "outputSchema": "recurrence.apply.output.v5",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/recurrence/[seriesId]/route.ts",
@@ -1311,7 +1311,7 @@
       "data": "user",
       "mode": "write",
       "inputSchema": "reminders.set.input.v2",
-      "outputSchema": "reminders.set.output.v2",
+      "outputSchema": "reminders.set.output.v3",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/reminder/route.ts",
@@ -1331,7 +1331,7 @@
       "data": "user",
       "mode": "write",
       "inputSchema": "reminders.set_v2.input.v1",
-      "outputSchema": "reminders.set_v2.output.v1",
+      "outputSchema": "reminders.set_v2.output.v2",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/reminder/route.ts",
@@ -1351,7 +1351,7 @@
       "data": "user",
       "mode": "write",
       "inputSchema": "reminders.cancel.input.v1",
-      "outputSchema": "reminders.cancel.output.v2",
+      "outputSchema": "reminders.cancel.output.v3",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/reminder/route.ts",
@@ -1371,7 +1371,7 @@
       "data": "user",
       "mode": "write",
       "inputSchema": "reminders.snooze.input.v1",
-      "outputSchema": "reminders.snooze.output.v1",
+      "outputSchema": "reminders.snooze.output.v2",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/reminder/route.ts",
@@ -1391,7 +1391,7 @@
       "data": "user",
       "mode": "write",
       "inputSchema": "reminders.dismiss.input.v1",
-      "outputSchema": "reminders.dismiss.output.v1",
+      "outputSchema": "reminders.dismiss.output.v2",
       "browser": {
         "kind": "route",
         "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/reminder/route.ts",

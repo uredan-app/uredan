@@ -647,19 +647,23 @@ describe("advanced capability contracts", () => {
     ).resolves.toEqual({ reminder });
 
     expect(prepare).toHaveBeenCalledWith(principal, "tasks:write");
-    expect(setReminder).toHaveBeenCalledWith(ownerId, {
-      idempotencyKey,
-      reminderId: entityId,
-      taskId,
-      expectedVersion: null,
-      schedule: {
-        kind: "exact",
-        localDate: "2026-07-31",
-        localTime: "09:30"
+    expect(setReminder).toHaveBeenCalledWith(
+      ownerId,
+      {
+        idempotencyKey,
+        reminderId: entityId,
+        taskId,
+        expectedVersion: null,
+        schedule: {
+          kind: "exact",
+          localDate: "2026-07-31",
+          localTime: "09:30"
+        },
+        timezone: "Europe/Zagreb",
+        now: "2026-07-30T10:00:00.000Z"
       },
-      timezone: "Europe/Zagreb",
-      now: "2026-07-30T10:00:00.000Z"
-    });
+      expect.any(Function)
+    );
     expect(executeIdempotently).toHaveBeenCalledWith(
       {
         ownerId,
@@ -692,15 +696,19 @@ describe("advanced capability contracts", () => {
       }
     });
 
-    expect(setReminder).toHaveBeenCalledWith(ownerId, {
-      idempotencyKey,
-      reminderId: entityId,
-      taskId,
-      expectedVersion: null,
-      schedule: { kind: "relative_to_planned_start", minutesBeforeStart: 15 },
-      timezone: "Europe/Zagreb",
-      now: "2026-07-30T10:00:00.000Z"
-    });
+    expect(setReminder).toHaveBeenCalledWith(
+      ownerId,
+      {
+        idempotencyKey,
+        reminderId: entityId,
+        taskId,
+        expectedVersion: null,
+        schedule: { kind: "relative_to_planned_start", minutesBeforeStart: 15 },
+        timezone: "Europe/Zagreb",
+        now: "2026-07-30T10:00:00.000Z"
+      },
+      expect.any(Function)
+    );
     expect(executeIdempotently).toHaveBeenCalledWith(
       {
         ownerId,
@@ -736,18 +744,87 @@ describe("advanced capability contracts", () => {
       futureDates: expect.arrayContaining(["2026-08-01", "2026-08-02"])
     });
 
-    expect(applyRecurrence).toHaveBeenCalledWith(ownerId, {
-      seriesId: entityId,
-      command: {
-        kind: "complete",
-        expectedVersion: 1,
-        idempotencyKey,
-        occurrenceId: taskId,
-        nextOccurrenceId: nextTaskId,
-        localToday: "2026-07-30",
-        actionLocalDate: "2026-07-30"
+    expect(applyRecurrence).toHaveBeenCalledWith(
+      ownerId,
+      {
+        seriesId: entityId,
+        command: {
+          kind: "complete",
+          expectedVersion: 1,
+          idempotencyKey,
+          occurrenceId: taskId,
+          nextOccurrenceId: nextTaskId,
+          localToday: "2026-07-30",
+          actionLocalDate: "2026-07-30"
+        }
+      },
+      expect.any(Function)
+    );
+  });
+
+  it("returns the task versions a recurrence transition committed (ADR 0057 A.3)", async () => {
+    const applyRecurrence = vi.fn(
+      async (
+        _ownerId: string,
+        _input: unknown,
+        observe?: (taskVersions: Readonly<Record<string, number>>) => void
+      ) => {
+        observe?.({ [taskId]: 4 });
+        // A retried transaction reports again; its later values win.
+        observe?.({ [taskId]: 5, [nextTaskId]: 1 });
+        return recurrenceSeries;
       }
+    );
+    const { application } = createHarness({
+      applyRecurrence,
+      listRecurrenceExceptionDates: vi.fn().mockResolvedValue([])
     });
+
+    await expect(
+      application.applyRecurrence(principal, {
+        seriesId: entityId,
+        command: {
+          kind: "complete",
+          expectedVersion: 1,
+          idempotencyKey,
+          occurrenceId: taskId,
+          nextOccurrenceId: nextTaskId
+        }
+      })
+    ).resolves.toMatchObject({ taskVersions: { [taskId]: 5, [nextTaskId]: 1 } });
+  });
+
+  it("returns the reminder task's committed version, and none when the port reports none", async () => {
+    const setReminder = vi.fn(
+      async (
+        _ownerId: string,
+        _input: unknown,
+        observe?: (taskVersions: Readonly<Record<string, number>>) => void
+      ) => {
+        // Only the reminder's own task becomes `taskVersion`.
+        observe?.({ [taskId]: 7, [nextTaskId]: 3 });
+        return reminder;
+      }
+    );
+    const input = {
+      idempotencyKey,
+      reminderId: entityId,
+      taskId,
+      expectedVersion: null,
+      schedule: { kind: "exact" as const, localDate: "2026-07-31", localTime: "09:30" }
+    };
+    await expect(
+      createHarness({ setReminder }).application.setReminderV2(principal, input)
+    ).resolves.toEqual({ reminder, taskVersion: 7 });
+
+    // Without a reported version, as in a result stored before the field existed, the output
+    // omits it and still passes the strict schema.
+    await expect(
+      createHarness({ setReminder: vi.fn().mockResolvedValue(reminder) }).application.setReminderV2(
+        principal,
+        input
+      )
+    ).resolves.toEqual({ reminder });
   });
 
   it("keeps safe recurrence Undo under tasks:write and preserves structured conflicts", async () => {

@@ -21,6 +21,7 @@ import {
   PATCH as updateBrowserTask
 } from "../app/api/tasks/[taskId]/route";
 import { PUT as reorderBrowserTasks } from "../app/api/tasks/reorder/route";
+import { PUT as setBrowserReminder } from "../app/api/task-system/tasks/[taskId]/reminder/route";
 import {
   GET as listBrowserSourcesV2,
   DELETE as detachBrowserSourceV2
@@ -237,6 +238,7 @@ describePostgres("MCP and browser conformance with disposable PostgreSQL", () =>
         { name: "task_integration_sources_list_v2", arguments: { taskId: task.id } },
         token(ownerA, ["tasks:read"])
       );
+      if (mcp.isError) console.log("MCP", mcp.content[0]?.text);
       expect(mcp.isError).not.toBe(true);
       expect(mcp.structuredContent).toEqual(browser);
       expect(
@@ -291,6 +293,46 @@ describePostgres("MCP and browser conformance with disposable PostgreSQL", () =>
       );
     }
   );
+
+  it("gives browser and MCP reminder results the task version they committed at", async () => {
+    // ADR 0057 A.3: the client records this version so the next pull's echo is not remote.
+    const tasks = createTaskRepository();
+    // Far in the future, so neither transport's clock puts the reminder in the past.
+    const schedule = { kind: "exact", localDate: "2030-01-07", localTime: "09:30" };
+    const browserTask = await tasks.create(ownerA, {
+      title: "Water the plants",
+      plannedDate: today
+    });
+    const browser = await setBrowserReminder(
+      browserRequest(`/api/task-system/tasks/${browserTask.id}/reminder`, "PUT", {
+        idempotencyKey: "c1000000-0000-4000-8000-000000000001",
+        reminderId: "c2000000-0000-4000-8000-000000000001",
+        expectedVersion: null,
+        schedule
+      }),
+      context(browserTask.id)
+    );
+    expect(browser.status).toBe(200);
+    const browserVersion = (await tasks.getById(ownerA, browserTask.id))!.version;
+    expect(browserVersion).toBeGreaterThan(browserTask.version);
+    expect(await browser.json()).toMatchObject({ taskVersion: browserVersion });
+
+    const mcpTask = await tasks.create(ownerA, { title: "Call the plumber", plannedDate: today });
+    const mcp: ToolResult = await rpc("tools/call", {
+      name: "tasks_reminder_set_v2",
+      arguments: {
+        taskId: mcpTask.id,
+        idempotencyKey: "c1000000-0000-4000-8000-000000000002",
+        reminderId: "c2000000-0000-4000-8000-000000000002",
+        expectedVersion: null,
+        schedule
+      }
+    });
+    expect(mcp.isError).not.toBe(true);
+    const mcpVersion = (await tasks.getById(ownerA, mcpTask.id))!.version;
+    expect(mcpVersion).toBeGreaterThan(mcpTask.version);
+    expect(mcp.structuredContent).toMatchObject({ taskVersion: mcpVersion });
+  });
 
   it("negotiates stateless JSON and discovers the registry's exact original tools", async () => {
     const initialized = await rpc("initialize", {

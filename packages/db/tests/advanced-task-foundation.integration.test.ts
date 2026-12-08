@@ -169,6 +169,79 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
     }
   });
 
+  it("reports the task version each reminder and recurrence write commits (ADR 0057 A.3)", async () => {
+    const tasksRepository = createTaskRepository(harness.database);
+    const recurrence = createTaskRecurrenceRepository(harness.database);
+    const reminders = createTaskReminderRepository(harness.database);
+    const task = await tasksRepository.create(ownerId, {
+      title: recurrenceTemplate.title,
+      plannedDate: "2026-08-10"
+    });
+    const versionOf = async () => (await tasksRepository.getById(ownerId, task.id))?.version;
+    const reported: Record<string, number>[] = [];
+    const observe = (taskVersions: Record<string, number>) => reported.push({ ...taskVersions });
+    const series = {
+      status: "active" as const,
+      timezone: "Europe/Zagreb",
+      anchorKind: "planned_date" as const,
+      rule: { kind: "daily" as const, interval: 1, endsOn: null },
+      template: recurrenceTemplate
+    };
+
+    await recurrence.create(
+      ownerId,
+      {
+        ...series,
+        id: seriesId,
+        occurrence: { taskId: task.id, sequence: 1, anchorDate: "2026-08-10" }
+      },
+      undefined,
+      observe
+    );
+    const created = await versionOf();
+    expect(created).toBeGreaterThan(task.version);
+    expect(reported).toEqual([{ [task.id]: created }]);
+
+    // Pausing changes the occurrence's metadata, so its task is bumped and reported.
+    reported.length = 0;
+    await recurrence.persistTransition(
+      ownerId,
+      seriesId,
+      { ...series, expectedVersion: 1, status: "paused", occurrence: { kind: "preserve" } },
+      undefined,
+      observe
+    );
+    const paused = await versionOf();
+    expect(paused).toBeGreaterThan(created!);
+    expect(reported).toEqual([{ [task.id]: paused }]);
+
+    let reminderTaskVersion: number | undefined;
+    await reminders.save(
+      ownerId,
+      {
+        id: "40000000-0000-4000-8000-000000000002",
+        taskId: task.id,
+        version: 1,
+        scheduleVersion: 1,
+        localDate: "2026-08-10",
+        localTime: "09:30",
+        timezone: "Europe/Zagreb",
+        resolvedAt: new Date("2026-08-10T07:30:00.000Z"),
+        resolution: "exact",
+        status: "scheduled",
+        deliveryKey: "reminder-4000-v1-versions",
+        deliveredAt: null,
+        suspensionReason: null,
+        cancellationReason: null
+      },
+      null,
+      { onTaskVersion: (taskVersion) => (reminderTaskVersion = taskVersion) }
+    );
+    const reminded = await versionOf();
+    expect(reminded).toBeGreaterThan(paused!);
+    expect(reminderTaskVersion).toBe(reminded);
+  });
+
   it("persists one active recurrence occurrence and idempotent reminder delivery", async () => {
     const tasksRepository = createTaskRepository(harness.database);
     const recurrence = createTaskRecurrenceRepository(harness.database);

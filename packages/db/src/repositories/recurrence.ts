@@ -16,6 +16,7 @@ import {
   taskRecurrenceExceptions,
   taskRecurrenceOccurrences,
   taskRecurrenceSeries,
+  tasks,
   type TaskRecurrenceOccurrence,
   type TaskRecurrenceSeries
 } from "../schema";
@@ -169,6 +170,22 @@ export function createTaskRecurrenceRepository<
       currentOccurrence: current,
       exceptionDates
     };
+  }
+
+  async function taskVersionsOf(
+    recurrenceDatabase: TaskRepositoryDatabase<TQueryResult>,
+    ownerId: string,
+    candidates: readonly (string | null | undefined)[]
+  ): Promise<Record<string, number>> {
+    const taskIds = [...new Set(candidates.filter((id): id is string => Boolean(id)))];
+    if (taskIds.length === 0) return {};
+    const rows = await recurrenceDatabase
+      .select({ id: tasks.id, version: tasks.version })
+      .from(tasks)
+      .where(and(eq(tasks.ownerId, ownerId), inArray(tasks.id, taskIds)));
+    return Object.fromEntries(
+      rows.flatMap(({ id, version }) => (version === null ? [] : [[id, version] as const]))
+    );
   }
 
   return {
@@ -469,7 +486,9 @@ export function createTaskRecurrenceRepository<
     async create(
       ownerId: string,
       inputValue: CreateRecurrenceSeriesInput,
-      materialize?: (transaction: TaskRepositoryDatabase<TQueryResult>) => Promise<void>
+      materialize?: (transaction: TaskRepositoryDatabase<TQueryResult>) => Promise<void>,
+      /** Receives the occurrence task's committed version, inside the transaction. */
+      onTaskVersions?: (taskVersions: Record<string, number>) => void
     ): Promise<TaskRecurrenceSeriesView> {
       const input = createRecurrenceSeriesInputSchema.parse(inputValue);
       return runTaskTransaction(database, async (transaction) => {
@@ -505,7 +524,12 @@ export function createTaskRecurrenceRepository<
           status: "active",
           version: 1
         });
-        await bumpOwnedTaskVersion(transaction, ownerId, input.occurrence.taskId);
+        const taskVersion = await bumpOwnedTaskVersion(
+          transaction,
+          ownerId,
+          input.occurrence.taskId
+        );
+        onTaskVersions?.({ [input.occurrence.taskId]: taskVersion });
         return view(transaction, ownerId, series);
       });
     },
@@ -515,7 +539,13 @@ export function createTaskRecurrenceRepository<
       seriesId: string,
       inputValue:
         PersistRecurrenceTransitionInput | PersistRecurrenceTransitionResolver<TQueryResult>,
-      applyEffects?: (transaction: TaskRepositoryDatabase<TQueryResult>) => Promise<void>
+      applyEffects?: (transaction: TaskRepositoryDatabase<TQueryResult>) => Promise<void>,
+      /**
+       * Receives, inside the transaction and after every write, the version of each task the
+       * transition involves: the occurrence before and after it, and the task whose metadata
+       * it changed.
+       */
+      onTaskVersions?: (taskVersions: Record<string, number>) => void
     ): Promise<TaskRecurrenceSeriesView> {
       return runTaskTransaction(database, async (transaction) => {
         await lockTaskOwner(transaction, ownerId);
@@ -812,7 +842,12 @@ export function createTaskRecurrenceRepository<
             activeOnly: false
           });
         }
-        return view(transaction, ownerId, updated);
+        const next = await view(transaction, ownerId, updated);
+        if (onTaskVersions) {
+          const taskIds = [current?.taskId, metadataTaskId, next.currentOccurrence?.taskId];
+          onTaskVersions(await taskVersionsOf(transaction, ownerId, taskIds));
+        }
+        return next;
       });
     }
   };

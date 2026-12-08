@@ -90,6 +90,14 @@ const recurrenceMutationResultSchema = z
     futureDates: recurrencePreviewDatesSchema
   })
   .strict();
+/**
+ * A create or transition result, with the committed version of each task it involved, so a
+ * client can record its own change before a pull echoes it (ADR 0057 A.3). Absent from a result
+ * stored before this field existed and replayed by its idempotency key.
+ */
+const recurrenceVersionedMutationResultSchema = recurrenceMutationResultSchema
+  .extend({ taskVersions: z.record(taskIdSchema, taskVersionSchema).optional() })
+  .strict();
 
 const createRecurrenceInputSchema = z
   .object({
@@ -184,7 +192,13 @@ const setRecurrencePreviewVisibilityInputSchema = z
 
 const getReminderInputSchema = z.object({ taskId: taskIdSchema }).strict();
 const reminderResultSchema = z.object({ reminder: reminderSchema.nullable() }).strict();
-const reminderMutationResultSchema = z.object({ reminder: reminderSchema }).strict();
+/**
+ * `taskVersion` is the version the reminder's task committed at (ADR 0057 A.3). It is absent from
+ * a result stored before the field existed and replayed by its idempotency key.
+ */
+const reminderMutationResultSchema = z
+  .object({ reminder: reminderSchema, taskVersion: taskVersionSchema.optional() })
+  .strict();
 
 const setReminderInputSchema = z
   .object({
@@ -816,11 +830,11 @@ export const advancedCapabilitySchemasById = {
   },
   "recurrence.create": {
     input: createRecurrenceInputSchema,
-    output: recurrenceMutationResultSchema
+    output: recurrenceVersionedMutationResultSchema
   },
   "recurrence.apply": {
     input: applyRecurrenceInputSchema,
-    output: recurrenceMutationResultSchema
+    output: recurrenceVersionedMutationResultSchema
   },
   "recurrence.set_preview_visibility": {
     input: setRecurrencePreviewVisibilityInputSchema,
