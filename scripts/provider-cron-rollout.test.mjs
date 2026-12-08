@@ -23,7 +23,7 @@ const defaultCrons = [
   { path: "/api/cron/purge-linear-retention", schedule: "*/5 * * * *" }
 ];
 
-describe("Vercel work-source cron rollout", () => {
+describe("Vercel work-source schedule rollout", () => {
   it.each([
     { name: "default-off rollout", env: {}, providerCrons: [] },
     { name: "provider gates off", env: workSourcesOn, providerCrons: [] },
@@ -68,18 +68,26 @@ describe("Vercel work-source cron rollout", () => {
       providerCrons: [linear, azure]
     }
   ])("registers schedules and alerts for $name", ({ env, providerCrons }) => {
-    const { crons, git, regions } = appVercelConfig(env);
-    expect(crons).toEqual([...defaultCrons, ...providerCrons]);
-    expect(git.deploymentEnabled.main).toBe(true);
+    const config = appVercelConfig(env);
+    const { schedules, git, regions } = config;
+    const expectedJobs = [...defaultCrons, ...providerCrons].map(({ path, schedule }) => ({
+      job: path.split("/").at(-1),
+      schedule
+    }));
+    expect(schedules).toEqual(
+      Object.fromEntries(
+        expectedJobs.map(({ job, schedule }) => [
+          job,
+          { path: `/api/cron/${job}`, schedule, requestMethod: "GET" }
+        ])
+      )
+    );
+    expect(config).not.toHaveProperty("crons");
+    expect(git.deploymentEnabled).toEqual({ "**": false, main: true });
     expect(regions).toEqual(["iad1"]);
 
-    const { alerts, scheduledJobs } = renderTelemetryAlerts(crons);
-    expect(scheduledJobs).toEqual(
-      [...defaultCrons, ...providerCrons].map(({ path, schedule }) => ({
-        job: path.split("/").at(-1),
-        schedule
-      }))
-    );
+    const { alerts, scheduledJobs } = renderTelemetryAlerts(Object.values(schedules));
+    expect(scheduledJobs).toEqual(expectedJobs);
     expect(alerts.map(({ id }) => id)).toContain("missed-cron-run");
     expect(alerts.map(({ id }) => id)).toContain("linear-retention-backlog");
     expect(alerts.some(({ id }) => id === "linear-reconciliation-backlog")).toBe(
