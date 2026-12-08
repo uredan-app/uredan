@@ -1,9 +1,15 @@
 import type { Task } from "@uredan/db";
 
-import type { SyncMutation, SyncMutationResult } from "../planner-sync-protocol";
+import type {
+  SyncEntityMutation,
+  SyncMutation,
+  SyncMutationResult
+} from "../planner-sync-protocol";
 import { captureMutationHandlers } from "./capture";
 import type {
+  EntityMutationContext,
   LegacyReceiptMutationKind,
+  SyncEntityMutationHandlers,
   SyncMutationHandler,
   SyncMutationHandlers,
   TaskMutationContext
@@ -80,4 +86,53 @@ export async function dispatchSyncMutation(
   }
 
   return handler.apply(context, mutation, current);
+}
+
+/**
+ * The registry of entity-addressed handlers (ADR 0055), by family, with the same family names
+ * as the protocol's entity registry. Track B registers the catalog family.
+ */
+export const SYNC_ENTITY_MUTATION_HANDLER_FAMILIES: Readonly<
+  Record<string, SyncEntityMutationHandlers>
+> = {};
+
+export const SYNC_ENTITY_MUTATION_HANDLERS: SyncEntityMutationHandlers = Object.assign(
+  {},
+  ...Object.values(SYNC_ENTITY_MUTATION_HANDLER_FAMILIES)
+);
+
+/**
+ * Settles one validated entity mutation inside its owner-locked transaction (ADR 0055,
+ * "Merge and conflict rules"). An entity ID is final: a create naming a removed entity is
+ * `already-exists`. Any other kind needs a base revision; a removed entity wins as a `deleted`
+ * conflict, and a base above the entity's latest change came from a restored history and is
+ * invalid. The handler then applies its own rules.
+ */
+export async function dispatchSyncEntityMutation(
+  context: EntityMutationContext,
+  mutation: SyncEntityMutation,
+  handlers: SyncEntityMutationHandlers = SYNC_ENTITY_MUTATION_HANDLERS
+): Promise<SyncMutationResult> {
+  const handler = Object.hasOwn(handlers, mutation.kind) ? handlers[mutation.kind] : undefined;
+  // A parsed kind always has a handler; the registry tests keep the two registries aligned.
+  if (!handler) return context.storeResult(rejectedResult(mutation.mutationId, "invalid"));
+
+  const latest = await context.latestEntityChange();
+  if (handler.creates) {
+    if (latest?.changeKind === "delete") {
+      return context.storeResult(conflictResult(mutation.mutationId, "already-exists", [], null));
+    }
+    return handler.apply(context, mutation);
+  }
+
+  if (mutation.baseRevision === null) {
+    return context.storeResult(rejectedResult(mutation.mutationId, "invalid"));
+  }
+  if (latest?.changeKind === "delete") {
+    return context.storeResult(conflictResult(mutation.mutationId, "deleted", [], null));
+  }
+  if (BigInt(mutation.baseRevision) > (latest?.revision ?? 0n)) {
+    return context.storeResult(rejectedResult(mutation.mutationId, "invalid"));
+  }
+  return handler.apply(context, mutation);
 }

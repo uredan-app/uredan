@@ -18,6 +18,7 @@ import {
   plannerSyncFailureSchema,
   syncMutationSchema,
   type PlannerSyncEntityResponse,
+  type PlannerSyncMutation,
   type PlannerSyncRequest,
   type SyncChange,
   type SyncEntityChange,
@@ -1251,7 +1252,9 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   }
 
   /** Counts each delivery attempt on the queued records it carries. */
-  private async recordUploadAttempt(mutations: readonly SyncMutation[]): Promise<void> {
+  private async recordUploadAttempt(
+    mutations: readonly Pick<PlannerSyncMutation, "mutationId">[]
+  ): Promise<void> {
     if (mutations.length === 0) return;
     const ownerId = this.options.ownerId;
     await this.db.transaction("rw", this.db.outbox, this.db.meta, async (transaction) => {

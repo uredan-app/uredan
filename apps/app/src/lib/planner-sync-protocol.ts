@@ -13,7 +13,8 @@ import {
 import {
   SYNC_ENTITY_KINDS,
   syncEntityChangeSchemaFor,
-  syncEntitySnapshotPageSchemaFor
+  syncEntitySnapshotPageSchemaFor,
+  type SyncEntityMutation
 } from "./planner-sync-protocol/entity-sync";
 import { syncMutationSchema } from "./planner-sync-protocol/registry";
 import { type syncTaskSchema, syncTaskSchemaFor } from "./planner-sync-protocol/task";
@@ -27,11 +28,20 @@ export {
   PLANNER_SYNC_SCHEMA_VERSION,
   SYNC_ENTITY_KIND_PATTERN
 } from "./planner-sync-protocol/primitives";
-export { SYNC_MUTATION_KINDS, syncMutationSchema } from "./planner-sync-protocol/registry";
+export {
+  SYNC_ENTITY_MUTATION_KINDS,
+  SYNC_MUTATION_KINDS,
+  syncEntityMutationSchema,
+  syncMutationSchema
+} from "./planner-sync-protocol/registry";
 export { syncTaskPlacementSchema, syncTaskSchema } from "./planner-sync-protocol/task";
 export {
   entityMutationBase,
   isSyncEntityKind,
+  isSyncEntityMutation,
+  syncEntityMutationKey,
+  syncEntityMutationShapeSchema,
+  type SyncEntityMutation,
   SYNC_ENTITY_KINDS,
   SYNC_SINGLETON_ENTITY_ID,
   syncEntityChangeSchema,
@@ -386,7 +396,12 @@ function parseTolerantly<Response>(
 
 export type SyncTask = z.infer<typeof syncTaskSchema>;
 export type SyncMutation = z.infer<typeof syncMutationSchema>;
-export type PlannerSyncRequest = z.infer<typeof plannerSyncRequestSchema>;
+/** Any mutation the replica queues: task-addressed, or entity-addressed (ADR 0055). */
+export type PlannerSyncMutation = SyncMutation | SyncEntityMutation;
+/** The request the replica sends; its queue may hold entity mutations next to task ones. */
+export type PlannerSyncRequest = Omit<z.infer<typeof plannerSyncRequestSchema>, "mutations"> & {
+  mutations: PlannerSyncMutation[];
+};
 export type PlannerSyncRequestEnvelope = z.infer<typeof plannerSyncRequestEnvelopeSchema>;
 export type SyncChange = z.infer<typeof syncChangeSchema>;
 export type SyncMutationResult = z.infer<typeof syncMutationResultSchema>;
