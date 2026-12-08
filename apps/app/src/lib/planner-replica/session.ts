@@ -9,6 +9,10 @@ import {
   SESSION_ACTIVATION_META_KEY,
   activeReplicaMeta,
   broadcastActiveReplicaSession,
+  entityStoreOwners,
+  ownerEntityStoreRows,
+  REPLICA_ENTITY_STORES,
+  replicaEntityStoreTables,
   replicaChannelName,
   sessionActivationMeta,
   sessionEndingMeta,
@@ -29,14 +33,7 @@ import {
 
 /** The entity stores (ADR 0055) that sign-out and session fences clear with tasks. */
 function entityStoreTables(database: ReplicaDatabase) {
-  return [
-    database.lists,
-    database.labels,
-    database.savedViews,
-    database.plannerPreferences,
-    database.trashedTasks,
-    database.entityStages
-  ];
+  return [...replicaEntityStoreTables(database), database.entityStages];
 }
 
 /**
@@ -51,16 +48,10 @@ async function sweepOrphanedEntityRows(tables: ReplicaTransactionTables): Promis
       .map((meta) => meta.ownerId)
   );
   const owners = new Set<string>();
-  for (const table of [
-    tables.lists,
-    tables.labels,
-    tables.savedViews,
-    tables.trashedTasks,
-    tables.entityStages
-  ]) {
-    for (const owner of await table.orderBy("ownerId").uniqueKeys()) owners.add(String(owner));
+  for (const store of REPLICA_ENTITY_STORES) {
+    for (const owner of await entityStoreOwners(tables, store)) owners.add(owner);
   }
-  for (const owner of await tables.plannerPreferences.toCollection().primaryKeys()) {
+  for (const owner of await tables.entityStages.orderBy("ownerId").uniqueKeys()) {
     owners.add(String(owner));
   }
   for (const owner of owners) {
@@ -73,11 +64,7 @@ async function deleteOwnerEntityRows(
   ownerId: string
 ): Promise<void> {
   await Promise.all([
-    tables.lists.where("ownerId").equals(ownerId).delete(),
-    tables.labels.where("ownerId").equals(ownerId).delete(),
-    tables.savedViews.where("ownerId").equals(ownerId).delete(),
-    tables.plannerPreferences.where("ownerId").equals(ownerId).delete(),
-    tables.trashedTasks.where("ownerId").equals(ownerId).delete(),
+    ...REPLICA_ENTITY_STORES.map((store) => ownerEntityStoreRows(tables, store, ownerId).delete()),
     tables.entityStages.where("ownerId").equals(ownerId).delete()
   ]);
 }

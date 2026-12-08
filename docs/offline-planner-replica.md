@@ -807,3 +807,63 @@ unchanged. The UX contract is the
   preview toggle returns no task version; both cost the same.
 - **Follow-up.** A tab opened during a burst starts at 30 seconds until the next remote change;
   cadence state is not replayed to a joining tab.
+
+## Mutation-kind gates
+
+Added on 2026-12-08 for the [offline coverage plan](./local-first-offline-coverage-plan.md)'s
+Tracks B to E. ADR 0055 ships every new kind behind a default-off switch, and ADRs 0026 and 0032
+require that turning a kind off leaves queued changes unsettled until it returns.
+
+- **Each registered kind declares its gate** in `SYNC_MUTATION_GATES`
+  (`planner-sync-protocol/registry.ts`):
+  - `baseline`: the eight revision-2 kinds in `BASELINE_SYNC_MUTATION_KINDS`, which is frozen.
+    They are always advertised, applied, and queued, as before.
+  - `mutation-switch`: open while `UREDAN_SYNC_MUTATION_KINDS` lists the kind.
+  - `entity`: open while `UREDAN_SYNC_ENTITY_KINDS` lists its entity kind, for example Track B's
+    `list-create` with `list`.
+- **One decision, three uses.** `syncMutationKindOpen` (`planner-sync-protocol/gates.ts`)
+  decides:
+  - the `mutation:<kind>` items the server advertises, from its environment;
+  - which mutations `syncPlanner` leaves unsettled;
+  - where a client command runs (`task-commands/routing.ts`), from the advertisement.
+- **Closed gate on the server.** A mutation of a registered kind whose gate is closed stays
+  unsettled, parsed or not, with no receipt and no conflict. So do the later mutations of the
+  same record. Opening the gate again applies them in order.
+- **Closed gate on the client.** A command of a later kind joins the outbox only while the server
+  advertises the kind and the advertisement opens its gate. Otherwise it takes the online path,
+  or shows the "needs a connection" state offline. A change queued while the gate was open stays
+  in the outbox. Each sync leaves it unsettled, which ends that sync with the existing transient
+  "still saved on this device" state until the gate opens again.
+- **Default.** With both variables empty, the advertisement, the applied kinds, and the queued
+  kinds are exactly those of revision 2. Turning a kind on is its own change: add the kind to its
+  switch after that kind's verification passes.
+
+## Entity-store registry and schema 6
+
+Added on 2026-12-08 for Track C of the
+[offline coverage plan](./local-first-offline-coverage-plan.md) (ADR 0032, 2026-11-08
+amendment). Track E's attachment store takes schema 7 the same way.
+
+- **Registry.** `REPLICA_ENTITY_STORES` (`planner-replica/storage.ts`) lists every entity store
+  and how its rows name their owner: an `ownerId` index, or `ownerId` as the primary key for
+  `plannerPreferences`. These paths iterate it, and name no store:
+  - sign-out and the session fence;
+  - the orphan sweep at session activation;
+  - history resets, which mark rows provisional after a cursor reset or a projection-version
+    change;
+  - the transactions that apply, reset, or read entity state.
+- **Adding a store.**
+  1. Declare a new Dexie version with the full schema.
+  2. Register the store.
+  3. Add its `ReplicaTransactionTables` entry.
+
+  `planner-replica-entity-store-registry.test.ts` fails if a declared entity store is not
+  registered.
+
+- **Schema 6** adds `statusCatalogs` (`[ownerId+id], ownerId, [ownerId+listId]`). The global
+  catalog's `listId` is an empty string.
+  - The store starts empty, with no upgrade step. Nothing from another store or owner is copied
+    into it.
+  - Only snapshots and changes of the advertised `status-catalog` kind will fill it, once
+    Track C registers that kind.
+  - An older tab closes on `versionchange`, as for schema 5.
