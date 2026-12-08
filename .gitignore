@@ -4,6 +4,8 @@ node_modules/
 
 # builds and caches
 .next/
+# the bundled service worker (apps/app/scripts/build-service-worker.mjs)
+apps/app/public/sw.js
 .turbo/
 coverage/
 dist/
