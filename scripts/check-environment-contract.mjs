@@ -38,9 +38,11 @@ const SYNC_ENTITY_KINDS = Object.freeze([
 ]);
 
 /**
- * The offline planner mutation kinds that `UREDAN_SYNC_MUTATION_KINDS` may list: those whose
- * registered gate is the mutation switch (ADR 0055). Revision-2 kinds are always on and never
- * listed. `planner-sync-mutation-gates.test.ts` keeps this equal to the app's registry.
+ * The offline planner mutation kinds that `UREDAN_SYNC_MUTATION_KINDS` may list: every kind added
+ * after revision 2, whether its gate is the mutation switch or an entity kind (ADR 0055). An
+ * entity-gated kind is on only while this lists it and `UREDAN_SYNC_ENTITY_KINDS` lists its
+ * entity kind. Revision-2 kinds are always on and never listed.
+ * `planner-sync-mutation-gates.test.ts` keeps this equal to the app's registry.
  */
 export const SYNC_MUTATION_SWITCH_KINDS = Object.freeze([]);
 
