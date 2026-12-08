@@ -92,7 +92,7 @@ import { azureDevOpsAvailableWorkPanelProps } from "@/lib/azure-devops-available
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { useTaskCreationDrafts } from "@/hooks/use-task-creation-drafts";
-import { assignQuickAddLabels, assignQuickAddListLabels } from "@/lib/quick-add-labels";
+import { assignQuickAddLabels } from "@/lib/quick-add-labels";
 import {
   resolveBackgroundRefreshFocusTarget,
   type BackgroundRefreshFocusSnapshot
@@ -317,12 +317,16 @@ import {
   isOfflineCatalogFailure
 } from "./task-client/task-client-catalog";
 import {
-  createTaskWithLocalDetails,
+  assignCaptureListLabels,
+  captureTask,
   duplicateCanonicalTask,
   duplicateFailureDescription,
   duplicateOfflineDescription,
   duplicateTask as duplicateTaskCommand,
   localTaskDetailFailureMessage,
+  partitionCaptureLabels,
+  retryCaptureDetails,
+  uploadCaptureAttachments,
   type DuplicateTaskResult,
   type LocalTaskDetailFailure,
   type LocalTaskDetailsResult
@@ -2966,24 +2970,22 @@ export function PlannerClient({
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
         if (usesReplica) {
-          const listId = options.projection?.listId ?? null;
-          // An unavailable List fails before anything is written, so nothing is half-created.
-          if (listId && !quickAddLists.some(({ id }) => id === listId)) {
-            throw new Error("The selected List is no longer available.");
-          }
-          const replica = currentReplica();
-          // The task, its List, and its global labels commit as one replica write; only a List
-          // whose version is unknown is left out and reported with a retry for the same task.
-          const details = await createTaskWithLocalDetails(
-            replica,
-            { ...input, id: optimisticTask.id },
+          // The task, its List, and its global labels commit as one replica write; an unavailable
+          // List fails first, and a List whose version is unknown is left out and reported with a
+          // retry for the same task.
+          const details = await captureTask(
+            { replica: currentReplica() },
             {
-              listId,
-              listVersion: () => quickAddLists.find(({ id }) => id === listId)?.version ?? null,
-              globalLabels: (options.projection?.labelIds ?? []).flatMap((labelId) => {
-                const label = quickAddLabelsById.get(labelId);
-                return label ? [{ id: label.id, name: label.name }] : [];
-              })
+              ...input,
+              id: optimisticTask.id,
+              listId: options.projection?.listId ?? null,
+              labelIds: options.projection?.labelIds ?? []
+            },
+            {
+              labelsById: quickAddLabelsById,
+              listAvailable: (listId) => quickAddLists.some(({ id }) => id === listId),
+              listVersion: (listId) =>
+                quickAddLists.find(({ id }) => id === listId)?.version ?? null
             }
           );
           createdInReplica = true;
@@ -3013,8 +3015,12 @@ export function PlannerClient({
           const attachmentDrafts = [...options.attachments];
           const attachmentOwnerId = user.id;
           const attachmentTaskId = saved.id;
-          void waitForPlannerReplicaCreateAcknowledgement(currentReplica(), attachmentTaskId)
-            .then(() => attachDraftsToTask(attachmentOwnerId, attachmentTaskId, attachmentDrafts))
+          void uploadCaptureAttachments(
+            currentReplica(),
+            attachmentOwnerId,
+            attachmentTaskId,
+            attachmentDrafts
+          )
             .then((result) => {
               const preview = result.attachments.find(({ contentType }) =>
                 contentType.startsWith("image/")
@@ -3211,15 +3217,12 @@ export function PlannerClient({
     }
     if (usesReplica) {
       const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
-      const selectedLabels = value.labelIds.flatMap((labelId) => {
-        const label = allTaskLabelsById.get(labelId);
-        return label ? [label] : [];
-      });
       const selectedListId = value.listId;
-      const globalLabels = selectedLabels.filter((label) => !label.listId);
-      const listLabels = selectedListId
-        ? selectedLabels.filter((label) => label.listId === selectedListId)
-        : [];
+      const { globalLabels, listLabels } = partitionCaptureLabels(
+        value.labelIds,
+        selectedListId,
+        allTaskLabelsById
+      );
       let detailsFollowUp: QuickAddFollowUp | null = null;
       const createdTask = await createTask(
         {
@@ -3241,16 +3244,12 @@ export function PlannerClient({
           },
           // The task exists; retrying finishes its List or labels instead of creating another.
           onDetailsIncomplete: (failures, retry) => {
-            let pendingRetry = retry;
+            const retryDetails = retryCaptureDetails(value.title, retry);
             detailsFollowUp = {
               id: `quick-add-details:${value.title}:${Date.now()}`,
               message: localTaskDetailFailureMessage(value.title, failures),
               retry: async () => {
-                const result = await pendingRetry();
-                if (result.retry) {
-                  pendingRetry = result.retry;
-                  throw new Error(localTaskDetailFailureMessage(value.title, result.failures));
-                }
+                await retryDetails();
                 void syncReplica();
               }
             };
@@ -3261,23 +3260,13 @@ export function PlannerClient({
       const incompleteFollowUp = detailsFollowUp as QuickAddFollowUp | null;
       if (incompleteFollowUp) return { followUp: incompleteFollowUp };
       if (createdTask && selectedListId && listLabels.length > 0) {
-        const applyListLabels = async () => {
-          const replica = currentReplica();
-          const snapshot = await waitForPlannerReplicaCreateAcknowledgement(
-            replica,
-            createdTask.id
-          );
-          const syncedTask = snapshot.tasks.find(({ id }) => id === createdTask.id);
-          if (!syncedTask) throw new Error("The created task could not be refreshed.");
-          await assignQuickAddListLabels({
+        const applyListLabels = () =>
+          assignCaptureListLabels(currentReplica(), {
             taskId: createdTask.id,
-            expectedTaskVersion: syncedTask.version ?? 0,
             listId: selectedListId,
             labelIds: listLabels.map(({ id }) => id),
             idempotencyKey: operationKeys.labelAssignmentIdempotencyKey
           });
-          await replica.sync();
-        };
         try {
           await applyListLabels();
         } catch {
