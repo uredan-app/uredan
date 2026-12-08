@@ -1049,6 +1049,58 @@ describe("Planner Duplicate", () => {
     `);
   });
 
+  it("shows each copy at once and saves copies of a day in the order they are shown", async () => {
+    await mount([fixtureSourceTask({ checklistProgress: null })]);
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    const target = replica();
+    const write = target.write.bind(target);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const writes = vi.spyOn(target, "write").mockImplementationOnce((async (
+      ...args: Parameters<PlannerReplica["write"]>
+    ) => {
+      await held;
+      return write(...args);
+    }) as PlannerReplica["write"]);
+
+    let first!: Promise<void>;
+    let second!: Promise<void>;
+    await act(async () => {
+      first = Promise.resolve(card(fixtureIds.source).onDuplicate(card(fixtureIds.source).task));
+    });
+    await act(async () => {
+      second = Promise.resolve(card(fixtureIds.source).onDuplicate(card(fixtureIds.source).task));
+    });
+
+    // Both copies show while the first copy's write is held, and the second copy waits for it.
+    const shown = visibleCards();
+    expect(shown).toHaveLength(3);
+    expect(shown.at(-1)).toBe(fixtureIds.source);
+    expect(writes).toHaveBeenCalledTimes(1);
+
+    release();
+    await act(async () => {
+      await first;
+      await second;
+    });
+    await settled({ queued: true });
+
+    expect(writes).toHaveBeenCalledTimes(2);
+    expect(visibleCards()).toEqual(shown);
+    expect(
+      replica()
+        .getSnapshot()
+        .tasks.filter(({ plannedDate }) => plannedDate === "2026-07-28")
+        .toSorted((left, right) => left.sortKey - right.sortKey)
+        .map(({ id }) => id)
+    ).toEqual(shown);
+  });
+
   it("writes nothing and says so when the device cannot store the copy", async () => {
     await mount([fixtureSourceTask({ checklistProgress: null })]);
     vi.spyOn(replica(), "write").mockRejectedValue(new Error("QuotaExceededError"));

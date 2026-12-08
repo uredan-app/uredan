@@ -416,6 +416,44 @@ describe("route Quick Add", () => {
     `);
   });
 
+  it("holds the attachment upload until the server has the task, even when a sync fails", async () => {
+    await mount([fixtureSourceTask()]);
+    // The submit's own sync fails, so its drain settles while the create is still queued. Only
+    // the acknowledgement wait keeps the upload from reaching a task the server does not have.
+    const sync = server.fetch.getMockImplementation() as typeof fetch;
+    let failingSyncs = 1;
+    server.fetch.mockImplementation(((...args: Parameters<typeof fetch>) =>
+      failingSyncs-- > 0
+        ? Promise.resolve(new Response(null, { status: 503 }))
+        : sync(...args)) as typeof fetch);
+
+    const outcome = await quickAdd(quickAddValue({ plannedDestination: "2026-07-28" }), [
+      fixtureAttachment()
+    ]);
+    await until(() => expect(injected.attachmentUploads).toHaveLength(1));
+    await settled();
+
+    expect(failingSyncs).toBeLessThan(0);
+    expect(createAliaser()({ outcome, attachmentUploads: injected.attachmentUploads }))
+      .toMatchInlineSnapshot(`
+        {
+          "attachmentUploads": [
+            {
+              "acknowledged": true,
+              "drafts": [
+                "<attachment>",
+              ],
+              "ownedByUser": true,
+              "taskId": "<new:1>",
+            },
+          ],
+          "outcome": {
+            "result": "created",
+          },
+        }
+      `);
+  });
+
   it("saves the task, its List, and its global label on this device while offline", async () => {
     await mount([fixtureSourceTask()]);
     online = false;
