@@ -4,8 +4,13 @@ import {
   type SyncEntityMutation,
   type SyncEntityPayloads
 } from "../planner-sync-protocol";
-import { advertisedEntityKinds } from "./entities";
-import type { ReplicaEntityRecord, ReplicaMetaRecord, ReplicaOutboxRecord } from "./storage";
+import { advertisedEntityKinds, readEntity, writeSettledEntity } from "./entities";
+import type {
+  ReplicaEntityRecord,
+  ReplicaMetaRecord,
+  ReplicaOutboxRecord,
+  ReplicaTransactionTables
+} from "./storage";
 
 /**
  * ADR 0055, "Replica storage and offline reads": surfaces read an entity kind from the replica
@@ -88,4 +93,63 @@ export function projectEntities<Kind extends SyncEntityKind>(
     }
   }
   return [...byId.values()];
+}
+
+/**
+ * Folds an applied (or duplicate) queued entity mutation into its stored row in the transaction
+ * that deletes its outbox record, so the entity keeps its queued state until the server's change
+ * arrives instead of disappearing between the result and a later page.
+ *
+ * As with task rows, the folded row is server state at the result's revision: the server's change
+ * at that revision or later replaces it, while an older change or a snapshot taken before the
+ * mutation cannot bring back the earlier state or drop a new entity. Nothing is folded when the
+ * replica already pulled through that revision (`pulledThrough`, the request's cursor): the stored
+ * row is then the server's, and a duplicate result must not bring back an entity a later change
+ * removed. A stored row already at that revision or newer is the canonical version and stays,
+ * unless this commit folded it, since one revision can apply several of this device's mutations.
+ * A result without a revision keeps the stored revision and marks the row provisional, so any
+ * change replaces it. A kind without a fold (a newer build's) was never overlaid and is left to
+ * the server's change. Returns whether a row was written.
+ */
+export async function foldSettledEntityMutation(
+  tables: ReplicaTransactionTables,
+  ownerId: string,
+  record: ReplicaOutboxRecord,
+  revision: string | null,
+  pulledThrough: string | null,
+  foldedInCommit: Set<string>,
+  folds: EntityMutationFolds = ENTITY_MUTATION_FOLDS
+): Promise<boolean> {
+  const mutation = record.mutation;
+  if (!isSyncEntityMutation(mutation)) return false;
+  if (revision !== null && pulledThrough !== null && BigInt(revision) <= BigInt(pulledThrough)) {
+    return false;
+  }
+  const kind = mutation.entityKind;
+  const fold = (
+    folds[kind] as Readonly<Record<string, EntityMutationFold<typeof kind>>> | undefined
+  )?.[mutation.kind];
+  if (!fold) return false;
+  const key = `${kind}:${mutation.entityId}`;
+  const stored = await readEntity(tables, ownerId, kind, mutation.entityId);
+  const canonical =
+    stored !== undefined &&
+    !stored.provisional &&
+    !foldedInCommit.has(key) &&
+    revision !== null &&
+    BigInt(stored.revision) >= BigInt(revision);
+  if (canonical) return false;
+  const next = fold(stored?.entity ?? null, mutation, record.createdAt);
+  if (next === null && stored === undefined) return false;
+  await writeSettledEntity(
+    tables,
+    ownerId,
+    kind,
+    mutation.entityId,
+    next,
+    revision ?? stored?.revision ?? "0",
+    revision === null
+  );
+  foldedInCommit.add(key);
+  return true;
 }

@@ -39,6 +39,7 @@ import {
   stageEntitySnapshotPages
 } from "./entities";
 import { heldOutboxRecords, isEntityCreate } from "./entity-dependencies";
+import { foldSettledEntityMutation } from "./entity-projection";
 import {
   applyQueuedToRow,
   parseQueuedMutation,
@@ -692,11 +693,27 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           };
 
           const conflicts: PlannerReplicaConflict[] = [];
+          const foldedEntities = new Set<string>();
+          let settledEntityWrites = 0;
           for (const pending of settled) {
             const result = resultById.get(pending.mutationId)!;
             const rowIds = queuedRowIds(pending.mutation);
             const record = recordById.get(pending.taskId);
             if (result.status === "applied" || result.status === "duplicate") {
+              if (
+                await foldSettledEntityMutation(
+                  tables,
+                  ownerId,
+                  pending,
+                  result.revision ?? null,
+                  // Every change through the request's cursor was applied before it was sent:
+                  // mutations upload only when no revision group is staged.
+                  meta.cursor,
+                  foldedEntities
+                )
+              ) {
+                settledEntityWrites += 1;
+              }
               for (const rowId of rowIds) {
                 const row = recordById.get(rowId);
                 // Recovery may already have pulled this receipt's canonical version.
@@ -805,6 +822,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             response.entitySnapshots ?? []
           );
           const entityWrites =
+            settledEntityWrites +
             snapshotState.written +
             (response.continuation === null
               ? await applyEntityChanges(tables, ownerId, snapshotState, [
@@ -1724,7 +1742,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           const conflicts = await tables.conflicts.where("ownerId").equals(ownerId).toArray();
           const held = heldOutboxRecords(outbox, conflicts);
           const dependents = outbox.filter(
-            ({ mutationId }) => held.get(mutationId) === conflict.mutationId
+            ({ mutationId }) => held.get(mutationId)?.includes(conflict.mutationId) === true
           );
           const taskIds = new Set<string>();
           for (const pending of dependents) {

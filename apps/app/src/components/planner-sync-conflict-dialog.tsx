@@ -200,15 +200,20 @@ export function PlannerSyncConflictDialog({
   useEffect(() => {
     if (announcement && !workingId) resultRef.current?.focus();
   }, [announcement, workingId]);
-  // A change held behind an entity create that needs attention (ADR 0055) is listed under that
-  // create; one whose create is not in this list stays in its task's queue group.
+  // A change held behind entity creates that need attention (ADR 0055) is listed under each of
+  // those creates, since discarding any one sets it aside; one whose creates are not in this list
+  // stays in its task's queue group.
   const conflictIds = new Set(conflicts.map(({ mutationId }) => mutationId));
   const heldByCreate = new Map<string, PlannerReplicaQueuedChange[]>();
   const listedChanges: PlannerReplicaQueuedChange[] = [];
   for (const change of queuedChanges) {
-    if (change.heldBy && conflictIds.has(change.heldBy)) {
-      heldByCreate.set(change.heldBy, [...(heldByCreate.get(change.heldBy) ?? []), change]);
-    } else listedChanges.push(change);
+    const creates = (change.heldByAll ?? (change.heldBy ? [change.heldBy] : [])).filter((id) =>
+      conflictIds.has(id)
+    );
+    for (const create of creates) {
+      heldByCreate.set(create, [...(heldByCreate.get(create) ?? []), change]);
+    }
+    if (creates.length === 0) listedChanges.push(change);
   }
   const queuedTasks = groupByTask(listedChanges);
   const allQueuedByTask = groupByTask(queuedChanges);

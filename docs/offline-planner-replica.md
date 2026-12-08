@@ -814,3 +814,33 @@ amendment). Track E's attachment store takes schema 7 the same way.
   - Only snapshots and changes of the advertised `status-catalog` kind will fill it, once
     Track C registers that kind.
   - An older tab closes on `versionchange`, as for schema 5.
+
+## Entity-addressed mutations in the outbox (Track B, B0)
+
+Added on 2026-12-08 for Track B of the
+[offline coverage plan](./local-first-offline-coverage-plan.md) (ADR 0055). It refines the queue
+review and read rules of the entity-store section above.
+
+- **Registration.** A track registers each entity mutation kind once, in
+  `SYNC_ENTITY_MUTATION_FAMILIES` (`planner-sync-protocol/registry.ts`), with its entity kind and
+  schema. The parse schema, `SYNC_ENTITY_MUTATION_KINDS`, and an `entity` gate per kind in
+  `SYNC_MUTATION_GATES` are derived from that list, so a registered kind cannot skip the gate.
+- **Queueing.** `write.appendEntity` checks, in the write's transaction, that the stored
+  advertisement names the kind and opens its gate, then parses the mutation with the registered
+  schema. It stores the parsed form. A refused or invalid mutation queues nothing and spends no
+  client sequence.
+- **Upload.** An entity mutation is uploaded exactly as stored and never re-parsed, so a retry
+  sends the bytes its receipt was hashed from, whichever build sends it.
+- **Applied results.** The rebase that deletes an applied (or duplicate) entity mutation folds it
+  into its stored row as server state at the result's revision. The entity stays visible until
+  the server's change arrives, which replaces it. An older change, or a snapshot taken before the
+  mutation, cannot bring back the earlier state. A stored row already at that revision or newer
+  is left alone, and a result without a revision writes a provisional row.
+- **Held changes.** A held record waits for every create it references and for every create that
+  an earlier held record of its own entity waits for. `queuedChanges[].heldByAll` lists them all,
+  and `heldBy` is the first. Discarding any one of them sets the record aside, and queue review
+  lists the record under each of those creates.
+- **Reads.** Surfaces and task commands read the catalog through
+  `replica.readProjectedEntities(kind)` only: `TaskCommandReplica` exposes nothing else.
+  `replica.readEntities(kind)` returns the stored rows, ungated and without queued changes, for
+  tests and diagnostics.

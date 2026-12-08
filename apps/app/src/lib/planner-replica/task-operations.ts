@@ -2,7 +2,10 @@ import type { PlannerTask } from "../planner";
 import { positionKeyBetween, positionKeyFromLegacySortKey } from "../planner-position";
 import {
   PLANNER_SYNC_SCHEMA_VERSION,
+  SYNC_MUTATION_GATES,
   syncEntityMutationKey,
+  syncEntityMutationSchema,
+  syncMutationKindOpen,
   type SyncEntityMutation,
   type SyncMutation,
   type SyncTask
@@ -221,13 +224,25 @@ class ReplicaWriteTransaction implements PlannerReplicaWrite {
     if (this.operations.writesServerState) {
       throw new Error("Entity changes are queued only by a replica that syncs with the server.");
     }
-    this.sequence = nextSequence(this.sequence);
-    const mutation = {
+    // The same gate as `commandRoute`, under the advertisement this transaction read: a command
+    // that skipped routing cannot queue a kind the server would leave unsettled.
+    const features = this.meta.syncFeatures;
+    if (
+      !features?.mutationKinds.includes(partial.kind) ||
+      !syncMutationKindOpen(partial.kind, features, SYNC_MUTATION_GATES)
+    ) {
+      throw new Error(`The server does not accept ${partial.kind} changes from this device yet.`);
+    }
+    const sequence = nextSequence(this.sequence);
+    // Stored in the registered schema's parsed form and uploaded exactly as stored, so a retry
+    // from any later build sends the same bytes and matches its receipt.
+    const mutation = syncEntityMutationSchema.parse({
       ...partial,
       mutationId: this.operations.newMutationId(),
       clientId: this.meta.clientId,
-      clientSequence: this.sequence
-    } as SyncEntityMutation;
+      clientSequence: sequence
+    });
+    this.sequence = sequence;
     this.outbox.push({
       ownerId: this.ownerId,
       mutationId: mutation.mutationId,

@@ -1,4 +1,9 @@
-import { afterEach } from "vitest";
+import { afterEach, vi } from "vitest";
+
+vi.mock("./planner-sync-protocol/registry", async (importOriginal) => {
+  const { withTestEntityMutations } = await import("./planner-sync-entity-test-registry");
+  return withTestEntityMutations(await importOriginal());
+});
 
 import {
   createPlannerReplica,
@@ -12,12 +17,17 @@ import {
   options,
   ownerId,
   task,
-  vi,
   type PlannerSyncRequest
 } from "./planner-replica-test-support";
 import { TestLockManager } from "./planner-replica-tab-test-support";
 import { PLANNER_SYNC_SCHEMA_VERSION } from "./planner-sync-protocol";
-import { entityKindServed, projectEntities } from "./planner-replica/entity-projection";
+import { heldOutboxRecords } from "./planner-replica/entity-dependencies";
+import {
+  ENTITY_MUTATION_FOLDS,
+  entityKindServed,
+  foldSettledEntityMutation,
+  projectEntities
+} from "./planner-replica/entity-projection";
 import {
   entityKindLabel,
   entityMutationTitle,
@@ -34,12 +44,29 @@ import {
  * ADR 0055 B0 in the browser replica: entity-addressed mutations queued by entity key, settled
  * and conflicted by the rebase, the local cancel of an unsent `delete`, discarding a set-aside
  * entity create with its dependents, and the projected entity read. No entity kind is
- * registered yet, so these drive the plumbing with test mutations.
+ * registered yet, so these register test kinds (`planner-sync-entity-test-registry`) and a server
+ * that advertises them.
  */
 
 const listA = "a0000000-0000-4000-8000-00000000000a";
 const taskId = "d0000000-0000-4000-8000-00000000000d";
 const createMutationId = "e0000000-0000-4000-8000-00000000000e";
+const labelOne = "b1000000-0000-4000-8000-0000000000b1";
+const labelTwo = "b2000000-0000-4000-8000-0000000000b2";
+const createOne = "e1000000-0000-4000-8000-0000000000e1";
+const createTwo = "e2000000-0000-4000-8000-0000000000e2";
+
+/** The test kinds, with both entity kinds switched on. */
+const ADVERTISED = [
+  "v1",
+  "entity:list",
+  "entity:label",
+  "mutation:list-create",
+  "mutation:list-rename",
+  "mutation:list-move",
+  "mutation:list-set-archived",
+  "mutation:label-create"
+].join(", ");
 
 type ScriptedRequest = { body: PlannerSyncRequest; headers: Record<string, string> };
 type Reply = { body: Record<string, unknown>; features?: string | null };
@@ -77,11 +104,14 @@ function body(values: Record<string, unknown> = {}) {
 const databases: string[] = [];
 afterEach(async () => {
   vi.unstubAllGlobals();
+  delete (ENTITY_MUTATION_FOLDS as Record<string, unknown>).list;
   for (const name of databases.splice(0)) await indexedDB.deleteDatabase(name);
 });
 
 async function replicaWith(
-  script: (request: ScriptedRequest, call: number) => Reply = () => ({ body: body() }),
+  script: (request: ScriptedRequest, call: number) => Reply | Promise<Reply> = () => ({
+    body: body()
+  }),
   overrides: Record<string, unknown> = {}
 ) {
   const databaseName = `replica-entity-mutations-${crypto.randomUUID()}`;
@@ -93,9 +123,9 @@ async function replicaWith(
       headers: { ...(init?.headers as Record<string, string>) }
     };
     requests.push(request);
-    const reply = script(request, requests.length);
+    const reply = await script(request, requests.length);
     const headers: Record<string, string> = { "content-type": "application/json" };
-    const advertised = reply.features === undefined ? "v1, entity:list" : reply.features;
+    const advertised = reply.features === undefined ? ADVERTISED : reply.features;
     if (advertised !== null) headers["x-uredan-sync-features"] = advertised;
     return new Response(JSON.stringify(reply.body), { status: 200, headers });
   });
@@ -109,6 +139,25 @@ async function replicaWith(
   await replica.initialize();
   const database = new ReplicaDatabase(databaseName, indexedDB, IDBKeyRange);
   return { replica, requests, database, databaseName };
+}
+
+/** A replica that learned the advertisement, as the first sync of a session does. */
+async function advertisedReplica(...args: Parameters<typeof replicaWith>) {
+  const harness = await replicaWith(...args);
+  await harness.replica.sync();
+  return harness;
+}
+
+/** An empty snapshot page at revision 5 for every kind the request asks to bootstrap. */
+function snapshotPages(request: ScriptedRequest) {
+  const header = request.headers["x-uredan-sync-entity-snapshot"];
+  if (!header) return {};
+  return {
+    entitySnapshots: header
+      .split(",")
+      .map((item) => item.trim().split("@")[0]!)
+      .map((entityKind) => ({ entityKind, revision: "5", entities: [], next: null }))
+  };
 }
 
 const listMutation = (kind: string, values: Record<string, unknown> = {}) => ({
@@ -162,9 +211,52 @@ function listCreateConflict(
   };
 }
 
+function labelCreateConflict(
+  mutationId: string,
+  labelId: string,
+  sequence: string
+): PlannerReplicaConflict {
+  const mutation = {
+    schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+    entityKind: "label",
+    entityId: labelId,
+    baseRevision: null,
+    kind: "label-create",
+    name: `Label ${sequence}`,
+    mutationId,
+    clientId: "c0000000-0000-4000-8000-00000000000c",
+    clientSequence: sequence
+  };
+  const queued = {
+    ownerId,
+    mutationId,
+    taskId: labelId,
+    entityKey: `label:${labelId}`,
+    sequenceKey: sequence.padStart(20, "0"),
+    mutation: mutation as never,
+    createdAt: instant,
+    attempts: 0
+  };
+  return {
+    ownerId,
+    mutationId,
+    taskId: labelId,
+    entityKey: `label:${labelId}`,
+    mutation: mutation as never,
+    status: "paused",
+    reason: "set-aside",
+    queuedRecord: queued,
+    fields: [],
+    taskTitle: `Label ${sequence}`,
+    localTask: null,
+    serverTask: null,
+    createdAt: instant
+  };
+}
+
 describe("entity-addressed mutations in the replica outbox (ADR 0055 B0)", () => {
   it("queues an entity mutation by its entity key and commits no task row", async () => {
-    const { replica, database } = await replicaWith();
+    const { replica, database } = await advertisedReplica();
     const { result, tasks } = await replica.write((write) =>
       write.appendEntity(listMutation("list-create", { name: "Errands" }))
     );
@@ -185,7 +277,7 @@ describe("entity-addressed mutations in the replica outbox (ADR 0055 B0)", () =>
   });
 
   it("commits task and entity mutations of one write together, in client order", async () => {
-    const { replica, database } = await replicaWith();
+    const { replica, database } = await advertisedReplica();
     const { result } = await replica.write(async (write) => {
       const created = await write.create({
         id: taskId,
@@ -220,7 +312,7 @@ describe("entity-addressed mutations in the replica outbox (ADR 0055 B0)", () =>
   });
 
   it("uploads an entity mutation as queued and settles it without touching task rows", async () => {
-    const { replica, requests, database } = await replicaWith((request) => ({
+    const { replica, requests, database } = await advertisedReplica((request) => ({
       body: body({
         results: request.body.mutations.map(({ mutationId }) => ({
           mutationId,
@@ -244,7 +336,7 @@ describe("entity-addressed mutations in the replica outbox (ADR 0055 B0)", () =>
       write.appendEntity(listMutation("list-create", { name: "Errands" }))
     );
     await replica.sync();
-    expect(requests[0]!.body.mutations).toEqual([result]);
+    expect(requests.at(-1)!.body.mutations).toEqual([result]);
     expect(await database.outbox.count()).toBe(0);
     expect(await database.tasks.count()).toBe(0);
     expect(replica.getSnapshot().conflicts).toEqual([]);
@@ -252,7 +344,7 @@ describe("entity-addressed mutations in the replica outbox (ADR 0055 B0)", () =>
   });
 
   it("names an entity conflict from the stored entity, then the mutation, then the kind", async () => {
-    const { replica, database } = await replicaWith((request) => ({
+    const { replica, database } = await advertisedReplica((request) => ({
       body: body({
         results: request.body.mutations.map(({ mutationId }) => ({
           mutationId,
@@ -280,6 +372,238 @@ describe("entity-addressed mutations in the replica outbox (ADR 0055 B0)", () =>
     ]);
     expect(await database.tasks.count()).toBe(0);
     replica.close();
+  });
+
+  it("queues only a kind the server advertises with its entity kind switched on (review #806, 6)", async () => {
+    let features: string | null = "v1, entity:list, mutation:list-create";
+    const { replica, database } = await replicaWith(() => ({ body: body(), features }));
+    // Before any sync, the replica has seen no advertisement.
+    await expect(
+      replica.write((write) => write.appendEntity(listMutation("list-create", { name: "Errands" })))
+    ).rejects.toThrow("does not accept list-create");
+
+    await replica.sync();
+    // Registered and switched on, but not advertised: a newer server switched it on.
+    await expect(
+      replica.write((write) => write.appendEntity(listMutation("list-rename", { name: "Errands" })))
+    ).rejects.toThrow("does not accept list-rename");
+    // Advertised as a mutation kind while its entity kind is switched off.
+    features = "v1, mutation:list-create";
+    await replica.sync();
+    await expect(
+      replica.write((write) => write.appendEntity(listMutation("list-create", { name: "Errands" })))
+    ).rejects.toThrow("does not accept list-create");
+    // A kind this build does not register.
+    features = "v1, entity:list, mutation:list-create, mutation:list-unknown";
+    await replica.sync();
+    await expect(
+      replica.write((write) => write.appendEntity(listMutation("list-unknown")))
+    ).rejects.toThrow("does not accept list-unknown");
+    // Open, but not the registered shape: nothing is queued and the sequence is not spent.
+    const sequenceBefore = (await database.meta.get(ownerId))?.clientSequence;
+    await expect(
+      replica.write((write) => write.appendEntity(listMutation("list-create", { name: "" })))
+    ).rejects.toThrow();
+    expect(await database.outbox.count()).toBe(0);
+    expect((await database.meta.get(ownerId))?.clientSequence).toBe(sequenceBefore);
+
+    const { result } = await replica.write((write) =>
+      write.appendEntity(listMutation("list-create", { name: "Errands" }))
+    );
+    expect(result.clientSequence).toBe((BigInt(sequenceBefore ?? "0") + 1n).toString());
+    expect(await database.outbox.count()).toBe(1);
+    replica.close();
+  });
+
+  it("stores the parsed form and uploads it as stored, so a retry matches its receipt (review #806, 4)", async () => {
+    const { replica, requests, database } = await advertisedReplica((request) => ({
+      body: body({
+        results: request.body.mutations.map(({ mutationId }) => ({
+          mutationId,
+          status: "applied",
+          revision: "6"
+        }))
+      })
+    }));
+    const { result } = await replica.write((write) =>
+      write.appendEntity(listMutation("list-set-archived", { archived: true }))
+    );
+    // The schema's default is applied when the change is queued, not at upload.
+    expect(result).toMatchObject({ archived: true, reason: null });
+    const [stored] = await database.outbox.toArray();
+    expect(stored!.mutation).toEqual(result);
+
+    // A record an earlier build stored before the schema gained `reason`.
+    const fromEarlierBuild = { ...stored!.mutation } as Record<string, unknown>;
+    delete fromEarlierBuild.reason;
+    await database.outbox.put({ ...stored!, mutation: fromEarlierBuild as never });
+    await replica.sync();
+    expect(JSON.stringify(requests.at(-1)!.body.mutations)).toBe(
+      JSON.stringify([fromEarlierBuild])
+    );
+    expect(uploadedMutation(fromEarlierBuild as never)).toBe(fromEarlierBuild);
+    replica.close();
+  });
+});
+
+describe("applied entity mutations in the entity stores (review #806, 2)", () => {
+  function registerListFolds() {
+    (ENTITY_MUTATION_FOLDS as Record<string, unknown>).list = {
+      "list-create": (_entity: unknown, mutation: { entityId: string; name?: unknown }) =>
+        list(mutation.entityId, String(mutation.name)),
+      "list-rename": (entity: ReturnType<typeof list> | null, mutation: { name?: unknown }) =>
+        entity ? { ...entity, name: String(mutation.name) } : null
+    };
+  }
+
+  it("keeps an applied create visible while the pull that carries its change is still paging", async () => {
+    registerListFolds();
+    let createSent = false;
+    let reachedPage2!: () => void;
+    const page2Reached = new Promise<void>((resolve) => (reachedPage2 = resolve));
+    let releasePage2!: () => void;
+    const page2Released = new Promise<void>((resolve) => (releasePage2 = resolve));
+    const { replica, database } = await replicaWith(async (request) => {
+      if (request.body.mutations.length > 0) {
+        createSent = true;
+        // Applied at revision 6, while this page only reaches revision 5.
+        return {
+          body: body({
+            results: request.body.mutations.map(({ mutationId }) => ({
+              mutationId,
+              status: "applied",
+              revision: "6"
+            })),
+            hasMore: true
+          })
+        };
+      }
+      if (createSent) {
+        reachedPage2();
+        await page2Released;
+        return {
+          body: body({
+            cursor: "6",
+            changes: [
+              {
+                kind: "entity-upsert",
+                revision: "6",
+                entityKind: "list",
+                entityId: listA,
+                entity: { ...list(listA, "Errands"), sortKey: 2048 }
+              }
+            ]
+          })
+        };
+      }
+      return { body: body(snapshotPages(request)) };
+    });
+    // Learn the advertisement, then complete the List snapshot (floor 5).
+    await replica.sync();
+    await replica.sync();
+    expect(await replica.readProjectedEntities("list")).toEqual([]);
+
+    await replica.write((write) =>
+      write.appendEntity(listMutation("list-create", { name: "Errands" }))
+    );
+    expect(await replica.readProjectedEntities("list")).toEqual([
+      { id: listA, entity: list(listA, "Errands"), revision: null, pending: true }
+    ]);
+
+    const syncing = replica.sync();
+    await page2Reached;
+    // Page 1 settled the create and deleted its outbox record; its change has not arrived.
+    expect(await database.outbox.count()).toBe(0);
+    expect(await replica.readProjectedEntities("list")).toEqual([
+      { id: listA, entity: list(listA, "Errands"), revision: "6", pending: false }
+    ]);
+    releasePage2();
+    await syncing;
+    // The server's change replaces the folded row.
+    expect(await replica.readProjectedEntities("list")).toEqual([
+      {
+        id: listA,
+        entity: { ...list(listA, "Errands"), sortKey: 2048 },
+        revision: "6",
+        pending: false
+      }
+    ]);
+    expect((await database.lists.get([ownerId, listA]))?.provisional).toBeUndefined();
+    replica.close();
+  });
+
+  it("folds as server state at the result's revision, never over a newer canonical row", async () => {
+    registerListFolds();
+    const { database } = await replicaWith();
+    const record = (sequence: string, mutation: Record<string, unknown>): ReplicaOutboxRecord => ({
+      ownerId,
+      mutationId: `m${sequence}`,
+      taskId: listA,
+      entityKey: `list:${listA}`,
+      sequenceKey: sequence.padStart(20, "0"),
+      mutation: {
+        mutationId: `m${sequence}`,
+        clientId: "c",
+        clientSequence: sequence,
+        ...mutation
+      } as never,
+      createdAt: instant,
+      attempts: 0
+    });
+    const rename = (sequence: string, name: string) =>
+      record(sequence, listMutation("list-rename", { name }));
+    const fold = (
+      pending: ReplicaOutboxRecord,
+      revision: string | null,
+      folded = new Set<string>(),
+      pulledThrough: string | null = "5"
+    ) =>
+      database.transaction("rw", database.lists, (transaction) =>
+        foldSettledEntityMutation(
+          { lists: transaction.table("lists") } as never,
+          ownerId,
+          pending,
+          revision,
+          pulledThrough,
+          folded
+        )
+      );
+    await database.lists.put({
+      ownerId,
+      id: listA,
+      revision: "8",
+      entity: list(listA, "Canonical")
+    });
+    // A duplicate's result older than the stored canonical row leaves it.
+    expect(await fold(rename("1", "Old retry"), "7")).toBe(false);
+    expect((await database.lists.get([ownerId, listA]))?.entity.name).toBe("Canonical");
+
+    // Two of this device's changes applied at one revision both fold.
+    const folded = new Set<string>();
+    expect(await fold(rename("2", "First"), "9", folded)).toBe(true);
+    expect(await fold(rename("3", "Second"), "9", folded)).toBe(true);
+    expect(await database.lists.get([ownerId, listA])).toEqual({
+      ownerId,
+      id: listA,
+      revision: "9",
+      entity: list(listA, "Second")
+    });
+
+    // A result without a revision keeps the stored one and yields to any change.
+    expect(await fold(rename("4", "No revision"), null)).toBe(true);
+    expect(await database.lists.get([ownerId, listA])).toMatchObject({
+      revision: "9",
+      provisional: true,
+      entity: { name: "No revision" }
+    });
+    // A duplicate's result the replica already pulled through: a later change may have removed
+    // the entity, so the stored state stands.
+    await database.lists.delete([ownerId, listA]);
+    expect(await fold(rename("5", "Pulled already"), "10", new Set(), "10")).toBe(false);
+    expect(await fold(rename("6", "Pulled already"), "10", new Set(), "12")).toBe(false);
+    expect(await database.lists.get([ownerId, listA])).toBeUndefined();
+    // A kind without a fold was never overlaid, so nothing is written.
+    expect(await fold(record("5", listMutation("list-move")), "10")).toBe(false);
   });
 });
 
@@ -435,6 +759,103 @@ describe("set-aside entity creates and their dependents (ADR 0055)", () => {
     expect(await database.tasks.count()).toBe(0);
     replica.close();
   });
+
+  it("holds a change for every create it references and sets it aside when either is discarded (review #806, 3)", async () => {
+    vi.stubGlobal("navigator", { locks: new TestLockManager(), onLine: true });
+    const { replica, requests, database } = await replicaWith((request) => ({
+      body: body({
+        results: request.body.mutations.map(({ mutationId }) => ({
+          mutationId,
+          status: "applied",
+          revision: "5"
+        })),
+        changes: request.body.mutations.some(({ kind }) => kind === "create")
+          ? [{ kind: "upsert", revision: "5", task: task({ id: taskId, revision: "5" }) }]
+          : []
+      })
+    }));
+    await replica.create({
+      id: taskId,
+      title: "Needs two labels",
+      plannedDate: "2026-07-28",
+      backlogWeekStart: null
+    });
+    await replica.sync();
+    await database.conflicts.bulkPut([
+      labelCreateConflict(createOne, labelOne, "1"),
+      labelCreateConflict(createTwo, labelTwo, "2")
+    ]);
+    await replica.setLabels(taskId, [
+      { id: labelOne, name: "Label 1" },
+      { id: labelTwo, name: "Label 2" }
+    ] as never);
+    await replica.patch(taskId, { title: "Labelled" });
+    await replica.initialize();
+    const [waiting, later] = replica.getSnapshot().queuedChanges;
+    expect(waiting).toMatchObject({
+      mutation: { kind: "set-labels" },
+      heldBy: createOne,
+      heldByAll: [createOne, createTwo]
+    });
+    // A later change of the same task waits for both creates with it.
+    expect(later).toMatchObject({
+      mutation: { kind: "patch" },
+      heldBy: createOne,
+      heldByAll: [createOne, createTwo]
+    });
+
+    // Discarding the second create sets both aside.
+    expect(await replica.resolveConflict(createTwo, "discard")).toBe(true);
+    expect(replica.getSnapshot().queuedChanges).toEqual([]);
+    expect(
+      replica
+        .getSnapshot()
+        .conflicts.filter(({ status }) => status === "paused")
+        .map(({ mutationId }) => mutationId)
+        .sort()
+    ).toEqual([waiting!.mutationId, later!.mutationId, createOne].sort());
+
+    // Restoring the other create does not upload them with a reference to the discarded label.
+    await replica.restoreQueuedTask(labelOne);
+    await replica.sync();
+    const uploaded = requests
+      .flatMap(({ body }) => body.mutations)
+      .map(({ mutationId }) => mutationId);
+    expect(uploaded).toContain(createOne);
+    expect(uploaded).not.toContain(waiting!.mutationId);
+    expect(uploaded).not.toContain(later!.mutationId);
+    replica.close();
+  });
+
+  it("maps each held record to every blocking create in conflict order", () => {
+    const record = (sequence: string, mutation: Record<string, unknown>, entityKey: string) =>
+      ({
+        ownerId,
+        mutationId: `m${sequence}`,
+        taskId,
+        entityKey,
+        sequenceKey: sequence.padStart(20, "0"),
+        mutation: mutation as never,
+        createdAt: instant,
+        attempts: 0
+      }) satisfies ReplicaOutboxRecord;
+    const held = heldOutboxRecords(
+      [
+        record(
+          "2",
+          { kind: "set-labels", taskId, labels: [{ id: labelTwo }, { id: labelOne }] },
+          `task:${taskId}`
+        ),
+        record("3", { kind: "patch", taskId }, `task:${taskId}`),
+        record("4", { kind: "assign-list", taskId: "other", listId: listA }, "task:other")
+      ],
+      [labelCreateConflict(createOne, labelOne, "1"), labelCreateConflict(createTwo, labelTwo, "1")]
+    );
+    expect(Object.fromEntries(held)).toEqual({
+      m2: [createTwo, createOne],
+      m3: [createTwo, createOne]
+    });
+  });
 });
 
 describe("projected entity reads (ADR 0055)", () => {
@@ -559,7 +980,7 @@ describe("queued mutation helpers (ADR 0055)", () => {
     expect(entityKindLabel("future-kind")).toBe("Planner item");
   });
 
-  it("uploads an entity mutation no registered schema accepts exactly as queued", () => {
+  it("uploads any entity mutation exactly as queued, registered or not", () => {
     const mutation = {
       ...listMutation("list-create", { name: "Errands", extra: true }),
       mutationId: createMutationId,
@@ -567,5 +988,13 @@ describe("queued mutation helpers (ADR 0055)", () => {
       clientSequence: "1"
     };
     expect(uploadedMutation(mutation as never)).toBe(mutation);
+    // A registered kind is not re-parsed either: the schema's default is not added at upload.
+    const archived = {
+      ...listMutation("list-set-archived", { archived: true }),
+      mutationId: createMutationId,
+      clientId: "c0000000-0000-4000-8000-00000000000c",
+      clientSequence: "1"
+    };
+    expect(uploadedMutation(archived as never)).toBe(archived);
   });
 });

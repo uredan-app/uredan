@@ -1384,7 +1384,8 @@ function unknownKindFromEntityClient(
     // of its record, so it is settled as invalid like any other bad input.
     typeof kind === "string" &&
     RECEIPT_KIND_TOKEN.test(kind) &&
-    knownMutationKind(kind) === null
+    // Registered task and entity kinds alike (ADR 0055): a registered kind is never unknown.
+    !Object.hasOwn(SYNC_MUTATION_GATES, kind)
   );
 }
 

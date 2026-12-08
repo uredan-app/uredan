@@ -1,15 +1,20 @@
 import type { Task, TaskChange } from "@uredan/db";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
+  entityMutationBase,
+  entitySyncMutationGate,
   SYNC_ENTITY_MUTATION_KINDS,
+  SYNC_MUTATION_GATES,
   SYNC_MUTATION_KINDS,
   syncEntityMutationSchema,
   type SyncEntityMutation,
   type SyncMutation
 } from "../planner-sync-protocol";
 import {
-  SYNC_ENTITY_MUTATION_SCHEMA_FAMILIES,
+  entityMutationRegistry,
+  SYNC_ENTITY_MUTATION_FAMILIES,
   SYNC_MUTATION_SCHEMA_FAMILIES
 } from "../planner-sync-protocol/registry";
 import type {
@@ -185,15 +190,61 @@ describe("entity mutation registry (ADR 0055)", () => {
       )
     ).toEqual(
       Object.fromEntries(
-        Object.entries(SYNC_ENTITY_MUTATION_SCHEMA_FAMILIES).map(([family, schemas]) => [
+        Object.entries(SYNC_ENTITY_MUTATION_FAMILIES).map(([family, registrations]) => [
           family,
-          schemas.map(kindOf)
+          registrations.map(({ kind }) => kind)
         ])
       )
     );
     for (const handler of Object.values(SYNC_ENTITY_MUTATION_HANDLERS)) {
       expect(handler.target).toBe("entity");
     }
+  });
+
+  it("registers each kind under its own schema, prefixed by its entity kind, and gates it by that kind", () => {
+    for (const registration of Object.values(SYNC_ENTITY_MUTATION_FAMILIES).flat()) {
+      expect(kindOf(registration.schema)).toBe(registration.kind);
+      expect(registration.kind.startsWith(`${registration.entityKind}-`)).toBe(true);
+      expect(SYNC_MUTATION_GATES[registration.kind]).toEqual(
+        entitySyncMutationGate(registration.entityKind)
+      );
+    }
+    expect(Object.keys(SYNC_MUTATION_GATES)).toEqual([
+      ...SYNC_MUTATION_KINDS,
+      ...SYNC_ENTITY_MUTATION_KINDS
+    ]);
+  });
+
+  it("derives one schema, the kinds, and an entity gate per kind from the families", () => {
+    const registry = entityMutationRegistry({
+      catalog: [
+        {
+          kind: "list-set-archived",
+          entityKind: "list",
+          schema: z.object({
+            ...entityMutationBase,
+            entityKind: z.literal("list"),
+            kind: z.literal("list-set-archived"),
+            archived: z.boolean()
+          }) as unknown as z.ZodType<SyncEntityMutation>
+        }
+      ]
+    });
+    expect(registry.kinds).toEqual(["list-set-archived"]);
+    expect(registry.gates).toEqual({ "list-set-archived": entitySyncMutationGate("list") });
+    const mutation = {
+      schemaVersion: 1,
+      mutationId: "11111111-1111-4111-8111-111111111111",
+      clientId: "55555555-5555-4555-8555-555555555555",
+      clientSequence: "1",
+      entityKind: "list",
+      entityId: taskId,
+      baseRevision: "3",
+      kind: "list-set-archived",
+      archived: true
+    };
+    expect(registry.schema.safeParse(mutation).success).toBe(true);
+    expect(registry.schema.safeParse({ ...mutation, archived: "yes" }).success).toBe(false);
   });
 
   it("parses no entity mutation until a family is registered", () => {

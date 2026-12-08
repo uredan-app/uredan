@@ -642,10 +642,13 @@ export type PlannerReplicaQueuedChange = {
   mutation: PlannerSyncMutation;
   failed: boolean;
   /**
-   * The entity create this change waits for (ADR 0055): it references that entity, or an earlier
-   * change of its own record does, and the create needs attention. It is not uploaded meanwhile.
+   * The first entity create this change waits for (ADR 0055): it references that entity, or an
+   * earlier change of its own record does, and the create needs attention. It is not uploaded
+   * meanwhile.
    */
   heldBy?: string;
+  /** Every entity create this change waits for, `heldBy` first; discarding any sets it aside. */
+  heldByAll?: readonly string[];
 };
 
 export type PlannerReplicaPendingCreate = {

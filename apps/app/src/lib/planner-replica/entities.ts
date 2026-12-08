@@ -160,9 +160,16 @@ async function writeEntity(
   kind: SyncEntityKind,
   id: string,
   entity: SyncEntityPayloads[SyncEntityKind],
-  revision: string
+  revision: string,
+  provisional = false
 ): Promise<void> {
-  const row = { ownerId, id, entity, revision };
+  const row = {
+    ownerId,
+    id,
+    entity,
+    revision,
+    ...(provisional ? { provisional: true as const } : {})
+  };
   switch (kind) {
     case "list":
       await tables.lists.put(row as ReplicaEntityRecord<"list">);
@@ -206,6 +213,23 @@ async function removeEntity(
     case "trashed-task":
       await tables.trashedTasks.delete([ownerId, id]);
   }
+}
+
+/**
+ * Writes one row as of a settled mutation's result: `entity` null removes it. A `provisional` row
+ * yields to any change and to the next snapshot of its kind.
+ */
+export async function writeSettledEntity(
+  tables: ReplicaTransactionTables,
+  ownerId: string,
+  kind: SyncEntityKind,
+  id: string,
+  entity: SyncEntityPayloads[SyncEntityKind] | null,
+  revision: string,
+  provisional: boolean
+): Promise<void> {
+  if (entity === null) await removeEntity(tables, ownerId, kind, id);
+  else await writeEntity(tables, ownerId, kind, id, entity, revision, provisional);
 }
 
 /**

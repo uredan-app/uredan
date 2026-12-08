@@ -317,6 +317,44 @@ describe("PlannerSyncConflictDialog", () => {
       expect(onSetAside).toHaveBeenCalledWith(conflict.taskId, ["first", "second"]);
     });
 
+    it("lists a change held behind two creates under each of them (review #806, 3)", async () => {
+      const labelCreateId = "66666666-6666-4666-8666-666666666666";
+      const labelCreate: PlannerReplicaConflict = {
+        ...listCreate("rejected"),
+        mutationId: labelCreateId,
+        taskId: "label-one",
+        entityKey: "label:label-one",
+        mutation: entityMutation("label-create", { name: "Urgent" }),
+        taskTitle: "Urgent"
+      };
+      await act(async () =>
+        root.render(
+          <PlannerSyncConflictDialog
+            open
+            conflicts={[listCreate("rejected"), labelCreate]}
+            queuedChanges={[
+              { ...assign("both", createId), heldByAll: [createId, labelCreateId] },
+              { ...assign("unlisted", createId), heldByAll: [createId, "not-listed"] }
+            ]}
+            onOpenChange={vi.fn()}
+            onSetAside={vi.fn()}
+            onDiscard={vi.fn()}
+            onRetry={vi.fn()}
+            canRetryReadOnly
+          />
+        )
+      );
+      const section = (title: string) =>
+        [...document.querySelectorAll("section")].find(
+          (item) => item.querySelector("h3")?.textContent === title
+        )!;
+      // Discarding either create sets the shared change aside, so each lists it.
+      expect(section("Errands").textContent).toContain("Waiting for this · 2");
+      expect(section("Urgent").textContent).toContain("Waiting for this · 1");
+      expect(section("Urgent").textContent).toContain("Buy milk");
+      expect(document.body.textContent).toContain("Queued changes · 0");
+    });
+
     it("discards a set-aside create from Set aside with the changes waiting for it", async () => {
       const paused = listCreate("paused");
       const onDiscard = vi.fn(async () => undefined);

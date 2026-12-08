@@ -1478,7 +1478,7 @@ export abstract class PlannerReplicaBase {
     );
     const held = heldOutboxRecords(outbox, conflicts);
     const queuedChanges: PlannerReplicaQueuedChange[] = outbox.map((pending) => {
-      const heldBy = held.get(pending.mutationId);
+      const heldByAll = held.get(pending.mutationId);
       return {
         mutationId: pending.mutationId,
         taskId: pending.taskId,
@@ -1489,7 +1489,7 @@ export abstract class PlannerReplicaBase {
             (pending.mutation.kind === "create" ? pending.mutation.task.title : "Task")),
         mutation: pending.mutation,
         failed: pending.mutationId === meta.lastFailedMutationId,
-        ...(heldBy === undefined ? {} : { heldBy })
+        ...(heldByAll === undefined ? {} : { heldBy: heldByAll[0]!, heldByAll })
       };
     });
     const pendingTaskIds = [...new Set(outbox.map(({ taskId }) => taskId))].sort();
@@ -1534,8 +1534,10 @@ export abstract class PlannerReplicaBase {
 
   /**
    * Every stored row of one entity kind (ADR 0055), read in one transaction behind the session
-   * fence. Rows exist only for kinds the server advertised and snapshotted; rows marked
-   * provisional were kept from a replaced history until the next snapshot of their kind.
+   * fence, for replica tests and diagnostics. It is neither gated nor overlaid: rows can be stale
+   * after a rollback, provisional rows were kept from a replaced history until the next snapshot
+   * of their kind, and this device's queued changes are missing. Surfaces and task commands read
+   * `readProjectedEntities` only.
    */
   async readEntities<Kind extends SyncEntityKind>(
     kind: Kind
@@ -1567,15 +1569,7 @@ export abstract class PlannerReplicaBase {
     if (!this.initialized || this.purged) return null;
     return await this.db.transaction(
       "r",
-      [
-        this.db.meta,
-        this.db.outbox,
-        this.db.lists,
-        this.db.labels,
-        this.db.savedViews,
-        this.db.plannerPreferences,
-        this.db.trashedTasks
-      ],
+      [this.db.meta, this.db.outbox, ...replicaEntityStoreTables(this.db)],
       async (transaction) => {
         const tables = transactionTables(transaction);
         const meta = await this.boundMeta(tables);

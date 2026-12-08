@@ -1,6 +1,5 @@
 import {
   isSyncEntityMutation,
-  syncEntityMutationSchema,
   syncEntityMutationShapeSchema,
   syncMutationSchema,
   type PlannerSyncMutation,
@@ -18,16 +17,17 @@ import { applyMutationToRow, mutationFields, mutationRowIds } from "./task-mater
  */
 
 /**
- * Wire form of queued intent. A valid mutation is uploaded in its parsed v1
- * form, byte-for-byte what earlier builds sent, so its receipt hash matches
- * across client versions. One this build cannot parse goes up as stored for the
- * server to settle on its own instead of blocking the queue here.
+ * Wire form of queued intent. A valid task mutation is uploaded in its parsed v1 form,
+ * byte-for-byte what earlier builds sent, so its receipt hash matches across client versions.
+ * One this build cannot parse goes up as stored for the server to settle on its own instead of
+ * blocking the queue here.
+ *
+ * An entity mutation (ADR 0055) is always uploaded exactly as stored: it was stored in its
+ * parsed form when queued, and re-parsing it with a later build's schema could add a defaulted
+ * field, so a retry of an applied mutation would no longer match its receipt.
  */
 export function uploadedMutation(mutation: PlannerSyncMutation): PlannerSyncMutation {
-  if (isSyncEntityMutation(mutation)) {
-    const parsed = syncEntityMutationSchema.safeParse(mutation);
-    return parsed.success ? parsed.data : mutation;
-  }
+  if (isSyncEntityMutation(mutation)) return mutation;
   const parsed = syncMutationSchema.safeParse(mutation);
   return parsed.success ? parsed.data : mutation;
 }

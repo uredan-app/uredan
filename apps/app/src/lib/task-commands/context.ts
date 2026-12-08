@@ -4,7 +4,8 @@ import { taskCommandRoute, type TaskCommandRoute } from "./routing";
 
 /**
  * What every shared task command receives (ADR 0055, LF-38): the tab's replica and whether the
- * browser is online. A command reads the catalog from the replica's entity stores, validates
+ * browser is online. A command reads the catalog through `readProjectedEntities` (the server's
+ * rows with this device's queued changes, or null while the kind is not served), validates
  * against local state, and commits through one `replica.write`. Focus, announcements, Undo
  * toasts, and layout stay in the components that call it.
  *
@@ -13,7 +14,10 @@ import { taskCommandRoute, type TaskCommandRoute } from "./routing";
  * `organization` (Track B), `status` and `labels` (Track C), `checklist` (Track D), and
  * `attachments` (Track E).
  */
-export type TaskCommandReplica = Pick<PlannerReplica, "write" | "getSnapshot" | "readEntities">;
+export type TaskCommandReplica = Pick<
+  PlannerReplica,
+  "write" | "getSnapshot" | "readProjectedEntities"
+>;
 
 export type TaskCommandContext = {
   replica: TaskCommandReplica;
