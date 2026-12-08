@@ -789,11 +789,18 @@ unchanged. The UX contract is the
   when it is newer than the server row the replica held before `rebase()` (read by
   `storedServerVersions`): an upsert whose version exceeds the stored `serverTask.version`, or
   for a task the replica had no confirmed row for; a delete of a task the server had confirmed
-  here. Online commands write their canonical result with `applyCanonicalTasks` first, so their
-  echo is not remote. Entity changes never count, because online entity commands leave no
+  here. An online command whose result carries the task's new version writes it first (a full
+  task with `applyCanonicalTasks`; checklist edits and label assignment with
+  `applyCanonicalTaskValues`), so its echo is not remote. Entity changes never count, because online entity commands leave no
   canonical record to compare with. A page requested from cursor null or "0" is a snapshot and
   never counts.
 - **Rollback.** `PLANNER_SYNC_ADAPTIVE_CADENCE = false` restores the fixed 30 seconds. The replica
   takes it as the `adaptiveSyncCadence` option (defaulting to the constant).
+- **Known gaps.** The reminder and recurrence endpoints return no task version, so
+  `applyCanonicalTaskValues` stores nothing while the server bumps the version; and a label
+  rename, recolour, or delete bumps every carrying task in one revision group without writing
+  the new versions back. The echoes of these own edits count as remote, costing up to two minutes
+  of 15-second polling each. The follow-up returns `taskVersion` from those endpoints and passes
+  it through, as checklists do.
 - **Follow-up.** A tab opened during a burst starts at 30 seconds until the next remote change;
   cadence state is not replayed to a joining tab.

@@ -257,8 +257,9 @@ export function pulledTaskId(change: PlannerPulledTaskChange): string {
  * Whether a pull applied a change this device did not make. `storedVersions` holds, for each
  * candidate's task, the version of the server row the replica held before this page: `null` for
  * a row the server has not confirmed yet, and no entry when the replica has no row. An online
- * command (a reminder, recurrence, checklist, split, group, restore) writes its canonical result
- * into that row first, so its echo is no newer and is not remote.
+ * command whose result carries the task's new version writes it into that row first, so its echo
+ * is no newer and is not remote. Reminder, recurrence, and label-entity edits do not yet return
+ * that version, so their echoes still count (docs/offline-planner-replica.md, "Known gaps").
  */
 export function pullAppliedRemoteChange(
   candidates: readonly PlannerPulledTaskChange[],
