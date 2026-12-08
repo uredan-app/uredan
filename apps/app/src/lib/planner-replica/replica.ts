@@ -54,10 +54,10 @@ import {
   type PlannerReplicaConflict,
   type PlannerReplicaOptions,
   type PlannerReplicaSnapshot,
-  type ReplicaDatabase,
   type ReplicaMetaRecord,
   type ReplicaOutboxRecord,
   type ReplicaTaskRecord,
+  type ReplicaTransactionTables,
   transactionTables,
   withTaskRowsStamp
 } from "./storage";
@@ -139,20 +139,93 @@ export type PlannerReplicaSyncOptions = PlannerReplicaOptions & {
    * a forced-offline shell never leads or forwards.
    */
   syncLeadership?: boolean;
+  /** How long one attachment transfer may hold the sync lock; see the transfer deadline below. */
+  attachmentTransferDeadlineMs?: number;
 };
 
 /**
- * Moves files saved on this device to the server (ADR 0056, "Transfer"). The sync engine runs it
- * in the sync leader, under the sync Web Lock, once a sync has uploaded every releasable outbox
- * record and reached the server head, so the tasks those files belong to are acknowledged. A
- * finished transfer releases its held `attachment-add` record, and the engine uploads released
- * records in one more exchange. The transfer settles its own retries and failures; a rejection
- * fails the sync like any other error.
+ * How long one attachment transfer may hold the sync lock. The engine then aborts the run and
+ * ends the sync, so a stalled upload never blocks later syncs or another tab's leadership; the
+ * next sync starts a new run once this one settles.
  */
-export type PlannerReplicaAttachmentTransfer = (context: {
-  readonly database: ReplicaDatabase;
+export const PLANNER_ATTACHMENT_TRANSFER_DEADLINE_MS = 120_000;
+
+/** A replica store a transfer may read or write; the owner's `meta` row is always included. */
+export type PlannerReplicaTransferStore = keyof ReplicaTransactionTables;
+
+/**
+ * One transfer run, bound to this replica's owner and session. There is no raw database: every
+ * read and write goes through a transaction that first checks the run and the session, so a run
+ * the engine has cancelled, or one that outlives a sign-out, purge, or account switch, cannot
+ * write.
+ */
+export type PlannerReplicaAttachmentTransferContext = {
   readonly ownerId: string;
-}) => Promise<void>;
+  /**
+   * Aborted when the replica closes or is purged, when this tab loses sync leadership, and at the
+   * transfer deadline. Pass it to every upload request; once it aborts the engine has moved on.
+   */
+  readonly signal: AbortSignal;
+  /** Reads in one transaction over `stores`, for the active session only. */
+  read<T>(
+    stores: readonly PlannerReplicaTransferStore[],
+    scope: (tables: ReplicaTransactionTables) => Promise<T>
+  ): Promise<T>;
+  /**
+   * Writes in one read-write transaction over `stores`. It rejects without running `scope` once
+   * `signal` has aborted or the owner's session is no longer the active one.
+   */
+  write<T>(
+    stores: readonly PlannerReplicaTransferStore[],
+    scope: (tables: ReplicaTransactionTables) => Promise<T>
+  ): Promise<T>;
+};
+
+/**
+ * Moves files saved on this device to the server (ADR 0056, "Transfer").
+ *
+ * - **When.** The sync engine runs it only in the tab that holds sync leadership, under the sync
+ *   Web Lock, once a sync has uploaded every releasable outbox record and reached the server head,
+ *   so the tasks those files belong to are acknowledged. A follower tab, or a browser without Web
+ *   Locks, never runs it. A finished run releases held `attachment-add` records, and the engine
+ *   uploads them in one more exchange.
+ * - **Bounds.** The engine races the run against its `signal` (close, purge, leadership loss, and
+ *   the deadline) and never starts a second run while an abandoned one is still settling. The
+ *   transfer owns its upload concurrency: at most two uploads at once (ADR 0056).
+ * - **Failures.** A rejection or a deadline is reported as attachment state: the
+ *   `attachmentTransferError` property and an "Attachments" entry in sync details. It is not a
+ *   task-sync failure: it writes no `lastError` and starts no backoff. The transfer marks the files
+ *   it gives up on itself, so they can be reviewed.
+ * - **Pending work.** Every file waiting to upload keeps a queued `attachment-add` outbox record,
+ *   held until its upload finishes and released for the add to settle. The snapshot's
+ *   `pendingCount`, the sync cadence, and the service worker's background drain read the outbox,
+ *   so they see waiting files without calling the transfer.
+ */
+export type PlannerReplicaAttachmentTransfer = (
+  context: PlannerReplicaAttachmentTransferContext
+) => Promise<void>;
+
+/** Why the engine stopped waiting for a transfer run. */
+type AttachmentTransferStop = "closed" | "purged" | "leadership" | "deadline";
+
+class AttachmentTransferStopped extends Error {
+  constructor(readonly reason: AttachmentTransferStop) {
+    super(
+      reason === "deadline"
+        ? "Attachment uploads took too long; they continue at the next sync."
+        : "The attachment transfer was cancelled."
+    );
+    this.name = "AttachmentTransferStopped";
+  }
+}
+
+function stoppedBy(signal: AbortSignal): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
+  });
+}
 
 /** Options for one sync request. */
 export type PlannerReplicaSyncRequestOptions = {
@@ -258,6 +331,9 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   /** Aggregate counts of this tab's latest sync, reported to follower tabs. */
   private lastSyncCounts: { label: string; value: number }[] = [];
   private attachmentTransfer: PlannerReplicaAttachmentTransfer | null = null;
+  /** The latest transfer run until it settles, even after the engine stopped waiting for it. */
+  private transferRun: { controller: AbortController; settled: Promise<void> } | null = null;
+  private transferError: string | null = null;
 
   constructor(options: PlannerReplicaSyncOptions) {
     super(options);
@@ -311,6 +387,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   }
 
   protected override markPurged(): void {
+    this.stopAttachmentTransfer("purged");
+    this.attachmentTransfer = null;
     this.leadership?.stop();
     this.stopSchedule?.();
     this.stopSchedule = null;
@@ -324,7 +402,11 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   }
 
   private handleLeadershipChange(leader: boolean) {
-    if (!leader) return;
+    if (!leader) {
+      // Only the leader moves files; another tab takes over at its next sync.
+      this.stopAttachmentTransfer("leadership");
+      return;
+    }
     // A sync the previous leader was showing ended with it; this tab now reports its own.
     if (this.remoteSyncing) {
       this.remoteSyncing = false;
@@ -597,6 +679,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   }
 
   override close() {
+    this.stopAttachmentTransfer("closed");
+    this.attachmentTransfer = null;
     this.clearWakeUp();
     this.leadership?.stop();
     this.stopSchedule?.();
@@ -1065,16 +1149,101 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   /** An explicit retry skips the client backoff but still honours `Retry-After`. */
   retry = () => this.sync({ explicit: true });
 
-  /** Registers the attachment transfer each sync runs (ADR 0056); null removes it. */
+  /**
+   * Registers the attachment transfer each sync runs (ADR 0056); null removes it. A closed or
+   * purged replica drops its transfer and ignores a new one.
+   */
   setAttachmentTransfer(transfer: PlannerReplicaAttachmentTransfer | null): void {
-    this.attachmentTransfer = transfer;
+    this.attachmentTransfer = this.isClosed || this.purged ? null : transfer;
   }
 
-  /** Runs the registered transfer; true when it released outbox records to upload. */
-  private async transferAttachments(): Promise<boolean> {
+  /** The latest transfer run's failure, until a later run finishes; never a task-sync error. */
+  get attachmentTransferError(): string | null {
+    return this.transferError;
+  }
+
+  private stopAttachmentTransfer(reason: AttachmentTransferStop) {
+    const controller = this.transferRun?.controller;
+    if (controller && !controller.signal.aborted) {
+      controller.abort(new AttachmentTransferStopped(reason));
+    }
+  }
+
+  private transferContext(signal: AbortSignal): PlannerReplicaAttachmentTransferContext {
+    const fenced = <T>(
+      mode: "r" | "rw",
+      stores: readonly PlannerReplicaTransferStore[],
+      scope: (tables: ReplicaTransactionTables) => Promise<T>
+    ): Promise<T> => {
+      if (signal.aborted) return Promise.reject(signal.reason);
+      const names = [...new Set<string>(["meta", ...stores])];
+      return this.db.transaction(mode, names, async (transaction) => {
+        const tables = transactionTables(transaction);
+        if (signal.aborted) throw signal.reason;
+        const meta = await this.boundMeta(tables);
+        const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
+        if (mode === "rw") this.assertActiveSession(meta, active);
+        else this.assertSessionFence(meta, active);
+        return scope(tables);
+      });
+    };
+    return {
+      ownerId: this.options.ownerId,
+      signal,
+      read: (stores, scope) => fenced("r", stores, scope),
+      write: (stores, scope) => fenced("rw", stores, scope)
+    };
+  }
+
+  /**
+   * Runs the registered transfer in the sync leader; true when it released outbox records to
+   * upload. A close or purge during the run ends the sync; any other failure or cancellation is
+   * attachment state, so the task sync that already reached the head still succeeds.
+   */
+  private async transferAttachments(activity: SyncActivityTracker | undefined): Promise<boolean> {
     const transfer = this.attachmentTransfer;
-    if (!transfer) return false;
-    await transfer({ database: this.db, ownerId: this.options.ownerId });
+    if (!transfer || this.leadership?.isLeader !== true) return false;
+    // A run the engine stopped waiting for may still be settling; never start one beside it.
+    if (this.transferRun) return false;
+    const controller = new AbortController();
+    const deadline = setTimeout(
+      () => controller.abort(new AttachmentTransferStopped("deadline")),
+      this.syncOptions.attachmentTransferDeadlineMs ?? PLANNER_ATTACHMENT_TRANSFER_DEADLINE_MS
+    );
+    const running = Promise.resolve().then(() => transfer(this.transferContext(controller.signal)));
+    const run = {
+      controller,
+      settled: running.then(
+        () => undefined,
+        () => undefined
+      )
+    };
+    this.transferRun = run;
+    void run.settled.then(() => {
+      clearTimeout(deadline);
+      if (this.transferRun === run) this.transferRun = null;
+    });
+    const transferActivity = activity?.start("Attachments");
+    try {
+      await Promise.race([running, stoppedBy(controller.signal)]);
+    } catch (error) {
+      const stopped = error instanceof AttachmentTransferStopped ? error.reason : null;
+      if (stopped === "closed" || stopped === "purged" || this.isClosed || this.purged) {
+        transferActivity?.finish("cancelled");
+        throw error;
+      }
+      if (stopped === "leadership") {
+        transferActivity?.finish("cancelled");
+        return false;
+      }
+      this.transferError = error instanceof Error ? error.message : "Attachment transfer failed.";
+      transferActivity?.finish("failed");
+      return false;
+    } finally {
+      clearTimeout(deadline);
+    }
+    transferActivity?.finish("succeeded");
+    this.transferError = null;
     return (await this.uploadableOutboxCount()) > 0;
   }
 
@@ -1089,6 +1258,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     ]);
     let acknowledged = 0;
     let received = 0;
+    let pagesReceived = 0;
+    // Exchanges that only upload what a transfer released are counted apart from pages.
+    let transferExchanges = 0;
+    let afterTransfer = false;
     let succeeded = false;
     // An older server refuses a whole batch for one invalid item; isolate it.
     let batchLimit = PLANNER_SYNC_BATCH_LIMIT;
@@ -1186,10 +1359,16 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           (result) => result.status === "applied" || result.status === "duplicate"
         ).length;
         received += response.changes.length;
+        if (afterTransfer) transferExchanges += 1;
+        else pagesReceived += 1;
+        afterTransfer = false;
         this.lastSyncCounts = [
           { label: "Changes acknowledged", value: acknowledged },
           { label: "Task updates received", value: received },
-          { label: "Pages received", value: page + 1 }
+          { label: "Pages received", value: pagesReceived },
+          ...(transferExchanges > 0
+            ? [{ label: "Attachment exchanges", value: transferExchanges }]
+            : [])
         ];
         activity?.counts(this.lastSyncCounts);
         if (deferred.length > 0) {
@@ -1200,7 +1379,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
         }
         const pullAgain = response.hasMore || (await this.uploadableOutboxCount()) > 0;
         if (!pullAgain) {
-          if (await this.transferAttachments()) continue;
+          if (await this.transferAttachments(this.syncActivity)) {
+            afterTransfer = true;
+            continue;
+          }
           this.recordSyncSuccess();
           const snapshot = await this.refresh();
           succeeded = true;
@@ -1209,6 +1391,9 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       }
       throw new PlannerSyncRequestError("Planner sync exceeded its bounded page limit.");
     } catch (error) {
+      // A close or purge stopped the transfer: the replica is gone, so there is nothing to back
+      // off from or record.
+      if (error instanceof AttachmentTransferStopped) throw error;
       this.recordSyncFailure(error);
       const message = error instanceof Error ? error.message : "Planner sync failed.";
       await this.db.transaction("rw", this.db.meta, async (transaction) => {
