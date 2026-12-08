@@ -424,8 +424,11 @@ Automated coverage that exists in the repository:
   offline change aged past three days without persisted storage shows the
   warning, and it clears after the change syncs.
 - Unit tests in `apps/app/src/lib`:
-  - `service-worker.test.ts` runs the real `public/sw.js` in a harness. It
-    covers the planner timeout, the recovery message, a response that arrives
+  - `service-worker.test.ts` runs the real worker in a harness, bundled in
+    memory exactly as the build bundles `public/sw.js`. It covers the classic
+    script format, that API, RSC, and authenticated page responses are never
+    answered from or written to a cache, credential-free precaching, the
+    planner timeout, the recovery message, a response that arrives
     during the shell lookup, the recovery grace period, the Tasks view timeout
     and failure fallbacks, failure-only reminder and import links, the bounded
     background probe and its path allowlist, deletion of a failed install's
@@ -523,6 +526,24 @@ The service worker is deliberately narrow:
   opens in the Tasks shell;
 - the worker script is served with no-store headers and registered with
   `updateViaCache: "none"`.
+
+### Build
+
+The worker is a build output (ADR 0057, "Bundling"):
+
+- Its source is `apps/app/src/service-worker/`.
+  `apps/app/scripts/build-service-worker.mjs` bundles it with esbuild into one
+  minified classic script, `apps/app/public/sw.js`, which is not tracked in
+  Git. There is no published source map, as for Next.js client bundles.
+- `scripts/vercel-build-app.mjs` runs that script before `next build`, so every
+  production build and every `next start` used by Playwright serves the worker
+  built from the same commit. `/sw.js?build=<id>` still versions it.
+- `next dev` does not build it, because the page registers the worker only in
+  production builds. To serve it from a local `next start`, run
+  `pnpm --filter @uredan/app build`, or
+  `node apps/app/scripts/build-service-worker.mjs` before `next start`.
+- Unit tests bundle the same source in memory, so they test exactly what ships.
+- Bundling changes no caching or push behavior.
 
 This avoids stale or cross-account response caches and preserves the server as
 the authority. IndexedDB ownership, conflicts, replay, entitlements, deletion,

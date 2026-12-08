@@ -77,9 +77,9 @@ Stable error codes are the alert vocabulary: `auth_required`,
 Scheduled routes add `job`, so an absent record is itself the signal for a
 missed run. Health routes add `database`, `auth`, and `healthy`.
 
-Instrumented today: both health routes and liveness, the configured Vercel Cron Jobs,
-the GitHub webhook, the Google Calendar notification
-receiver, and the Neon Auth proxy. Every other route still returns a stable
+Current instrumentation covers both health routes and liveness, the configured
+Vercel Schedules, the GitHub webhook, the Google Calendar notification receiver,
+and the Neon Auth proxy. Every other route still returns a stable
 mapped status, and `routeError` records a content-free failure for it. New
 route handlers should adopt `withRouteTelemetry`.
 
@@ -237,9 +237,9 @@ browser received.
 
 1. Filter production records for `job: purge-linear-retention`. The five-minute
    schedule requires a record even when there is no due work; two missed ticks
-   indicate a scheduler, authentication or database problem. Preview does not
-   run Vercel Cron Jobs. An idle tick counts as a heartbeat. Confirm a
-   `database: attempted` record at least every 20 minutes even when idle.
+   indicate a scheduler, authentication or database problem. Uredan's
+   recurring schedules run in Production. An idle tick counts as a heartbeat.
+   Confirm a `database: attempted` record at least every 20 minutes even when idle.
 2. Inspect aggregate `failed`, `skipped`, `pendingOwners`, `backlogLimited` and
    `oldestPendingSeconds`. Twelve hours or clipping requires intervention;
    24 hours breaches the retention objective. Queue age is conservative for
