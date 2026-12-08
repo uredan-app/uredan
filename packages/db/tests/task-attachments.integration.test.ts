@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
   createProfileRepository,
+  createSyncEntityRepository,
   createTaskAttachmentCleanupRepository,
   createTaskAttachmentRepository,
   createTaskRepository
@@ -25,6 +26,7 @@ describePostgres("task attachments with disposable PostgreSQL", () => {
     if (!harness) return;
     try {
       await harness.reset();
+      await harness.queryRows("delete from task_attachment_cleanup");
     } finally {
       await harness.close();
     }
@@ -32,6 +34,9 @@ describePostgres("task attachments with disposable PostgreSQL", () => {
 
   beforeEach(async () => {
     await harness.reset();
+    // reset() keeps the cleanup queue, which has no owner foreign key. Clear it
+    // here and after the file, so no file sees another file's queued pathnames.
+    await harness.queryRows("delete from task_attachment_cleanup");
     await harness.seedAuthUsers([ownerId, otherOwnerId]);
     for (const userId of [ownerId, otherOwnerId]) {
       await createProfileRepository(harness.database).ensure({
@@ -158,5 +163,156 @@ describePostgres("task attachments with disposable PostgreSQL", () => {
     expect((await cleanupRepository.list()).map(({ pathname }) => pathname)).toContain(
       "task-attachments/owner/complete.pdf"
     );
+  });
+
+  it("records each attachment write as an attachment entity change (ADR 0056)", async () => {
+    const taskRepository = createTaskRepository(harness.database);
+    const attachmentRepository = createTaskAttachmentRepository(harness.database);
+    const syncEntities = createSyncEntityRepository(harness.database);
+    type ChangeRow = {
+      revision: string;
+      source: string;
+      entity_kind: string | null;
+      entity_id: string;
+      change_kind: string;
+    };
+    const changesAfter = (revision: string) =>
+      harness.queryRows<ChangeRow>(
+        `select revision::text as revision, 'task' as source, null as entity_kind,
+                task_id::text as entity_id, change_kind
+           from task_changes where owner_id = $1 and revision > $2::bigint
+         union all
+         select revision::text, 'entity', entity_kind, entity_id::text, change_kind
+           from owner_entity_changes where owner_id = $1 and revision > $2::bigint
+         order by 1, 2 desc, 3, 4`,
+        [ownerId, revision]
+      );
+    const head = async () =>
+      (
+        await harness.queryRows<{ revision: string }>(
+          `select greatest(
+             (select max(revision) from task_changes where owner_id = $1),
+             (select max(revision) from owner_entity_changes where owner_id = $1)
+           )::text as revision`,
+          [ownerId]
+        )
+      )[0]!.revision;
+
+    const task = await taskRepository.create(ownerId, { title: "Site visit", plannedDate: null });
+    const firstId = "20000000-0000-4000-8000-000000000011";
+    const secondId = "20000000-0000-4000-8000-000000000012";
+    const first = {
+      id: firstId,
+      taskId: task.id,
+      filename: "plan.png",
+      contentType: "image/png",
+      sizeBytes: 512,
+      pathname: "task-attachments/owner/plan.png"
+    };
+
+    let before = await head();
+    const created = await attachmentRepository.create(ownerId, first);
+    const createdAt = await head();
+    expect(BigInt(createdAt)).toBe(BigInt(before) + 1n);
+    await expect(changesAfter(before)).resolves.toEqual([
+      {
+        revision: createdAt,
+        source: "entity",
+        entity_kind: "attachment",
+        entity_id: firstId,
+        change_kind: "upsert"
+      }
+    ]);
+
+    // A replay writes nothing, so it records nothing.
+    await expect(attachmentRepository.create(ownerId, first)).resolves.toEqual(created);
+    await expect(changesAfter(createdAt)).resolves.toEqual([]);
+
+    // The read side serves the descriptor only, owner-scoped.
+    const descriptor = {
+      id: firstId,
+      taskId: task.id,
+      filename: "plan.png",
+      contentType: "image/png",
+      sizeBytes: 512,
+      createdAt: created.createdAt
+    };
+    await expect(syncEntities.getMany(ownerId, "attachment", [firstId])).resolves.toEqual([
+      descriptor
+    ]);
+    await expect(syncEntities.getMany(otherOwnerId, "attachment", [firstId])).resolves.toEqual([]);
+    await expect(syncEntities.listAfter(ownerId, "attachment", null, 10)).resolves.toEqual([
+      descriptor
+    ]);
+    await expect(syncEntities.listAfter(ownerId, "attachment", firstId, 10)).resolves.toEqual([]);
+    await expect(syncEntities.latestRevisions(ownerId, "attachment", [firstId])).resolves.toEqual(
+      new Map([[firstId, BigInt(createdAt)]])
+    );
+
+    before = await head();
+    await attachmentRepository.remove(ownerId, firstId);
+    const removedAt = await head();
+    await expect(changesAfter(before)).resolves.toEqual([
+      {
+        revision: removedAt,
+        source: "entity",
+        entity_kind: "attachment",
+        entity_id: firstId,
+        change_kind: "delete"
+      }
+    ]);
+    await expect(attachmentRepository.remove(ownerId, firstId)).resolves.toBeNull();
+    await expect(changesAfter(removedAt)).resolves.toEqual([]);
+
+    // A permanent delete removes the task, its Trash row and its attachments
+    // in one revision group.
+    await attachmentRepository.create(ownerId, { ...first, pathname: "task-attachments/a.png" });
+    await attachmentRepository.create(ownerId, {
+      ...first,
+      id: secondId,
+      filename: "notes.pdf",
+      contentType: "application/pdf",
+      pathname: "task-attachments/notes.pdf"
+    });
+    const trashed = await taskRepository.trash(ownerId, task.id, {
+      expectedVersion: task.version
+    });
+    before = await head();
+    await taskRepository.permanentlyDelete(ownerId, task.id, {
+      expectedVersion: trashed.version
+    });
+    const deletedAt = await head();
+    expect(BigInt(deletedAt)).toBe(BigInt(before) + 1n);
+    await expect(changesAfter(before)).resolves.toEqual([
+      {
+        revision: deletedAt,
+        source: "task",
+        entity_kind: null,
+        entity_id: task.id,
+        change_kind: "delete"
+      },
+      {
+        revision: deletedAt,
+        source: "entity",
+        entity_kind: "attachment",
+        entity_id: firstId,
+        change_kind: "delete"
+      },
+      {
+        revision: deletedAt,
+        source: "entity",
+        entity_kind: "attachment",
+        entity_id: secondId,
+        change_kind: "delete"
+      },
+      {
+        revision: deletedAt,
+        source: "entity",
+        entity_kind: "trashed-task",
+        entity_id: task.id,
+        change_kind: "delete"
+      }
+    ]);
+    await expect(syncEntities.listAfter(ownerId, "attachment", null, 10)).resolves.toEqual([]);
   });
 });

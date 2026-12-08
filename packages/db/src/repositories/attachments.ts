@@ -10,7 +10,13 @@ import {
   tasks,
   type TaskAttachment
 } from "../schema";
-import { TaskConflictError, TaskNotFoundError, type TaskRepositoryDatabase } from "./task-helpers";
+import { lockTaskSyncOwner, recordOwnerEntityWrite } from "../task-sync";
+import {
+  runTaskTransaction,
+  TaskConflictError,
+  TaskNotFoundError,
+  type TaskRepositoryDatabase
+} from "./task-helpers";
 
 export const MAX_TASK_ATTACHMENTS = 20;
 
@@ -196,7 +202,10 @@ export function createTaskAttachmentRepository<
         pathname: string;
       }
     ): Promise<TaskAttachment> {
-      return database.transaction(async (transaction) => {
+      // Each attachment is a replicated entity (ADR 0056), so the write records
+      // its change at a new owner revision behind the owner lock.
+      return runTaskTransaction(database, async (transaction) => {
+        await lockTaskSyncOwner(transaction, ownerId);
         await requireActiveOwnedTask(transaction, ownerId, input.taskId);
         const [{ value: attachmentCount }] = await transaction
           .select({ value: sql<number>`count(*)::int` })
@@ -212,7 +221,13 @@ export function createTaskAttachmentRepository<
           .values({ ownerId, ...input })
           .onConflictDoNothing()
           .returning();
-        if (created) return created;
+        if (created) {
+          await recordOwnerEntityWrite(transaction, ownerId, [
+            { entityKind: "attachment", entityId: created.id, changeKind: "upsert" }
+          ]);
+          return created;
+        }
+        // A replay of the same attachment wrote nothing, so it records nothing.
         const [existing] = await transaction
           .select()
           .from(taskAttachments)
@@ -233,7 +248,8 @@ export function createTaskAttachmentRepository<
     },
 
     async remove(ownerId: string, attachmentId: string): Promise<TaskAttachment | null> {
-      return database.transaction(async (transaction) => {
+      return runTaskTransaction(database, async (transaction) => {
+        await lockTaskSyncOwner(transaction, ownerId);
         const [attachment] = await transaction
           .select()
           .from(taskAttachments)
@@ -244,6 +260,9 @@ export function createTaskAttachmentRepository<
         await transaction
           .delete(taskAttachments)
           .where(and(eq(taskAttachments.ownerId, ownerId), eq(taskAttachments.id, attachmentId)));
+        await recordOwnerEntityWrite(transaction, ownerId, [
+          { entityKind: "attachment", entityId: attachment.id, changeKind: "delete" }
+        ]);
         return attachment;
       });
     }
