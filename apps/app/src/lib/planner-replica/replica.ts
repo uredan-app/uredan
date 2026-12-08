@@ -54,6 +54,7 @@ import {
   type PlannerReplicaConflict,
   type PlannerReplicaOptions,
   type PlannerReplicaSnapshot,
+  type ReplicaDatabase,
   type ReplicaMetaRecord,
   type ReplicaOutboxRecord,
   type ReplicaTaskRecord,
@@ -139,6 +140,19 @@ export type PlannerReplicaSyncOptions = PlannerReplicaOptions & {
    */
   syncLeadership?: boolean;
 };
+
+/**
+ * Moves files saved on this device to the server (ADR 0056, "Transfer"). The sync engine runs it
+ * in the sync leader, under the sync Web Lock, once a sync has uploaded every releasable outbox
+ * record and reached the server head, so the tasks those files belong to are acknowledged. A
+ * finished transfer releases its held `attachment-add` record, and the engine uploads released
+ * records in one more exchange. The transfer settles its own retries and failures; a rejection
+ * fails the sync like any other error.
+ */
+export type PlannerReplicaAttachmentTransfer = (context: {
+  readonly database: ReplicaDatabase;
+  readonly ownerId: string;
+}) => Promise<void>;
 
 /** Options for one sync request. */
 export type PlannerReplicaSyncRequestOptions = {
@@ -243,6 +257,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   } | null = null;
   /** Aggregate counts of this tab's latest sync, reported to follower tabs. */
   private lastSyncCounts: { label: string; value: number }[] = [];
+  private attachmentTransfer: PlannerReplicaAttachmentTransfer | null = null;
 
   constructor(options: PlannerReplicaSyncOptions) {
     super(options);
@@ -1050,6 +1065,19 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   /** An explicit retry skips the client backoff but still honours `Retry-After`. */
   retry = () => this.sync({ explicit: true });
 
+  /** Registers the attachment transfer each sync runs (ADR 0056); null removes it. */
+  setAttachmentTransfer(transfer: PlannerReplicaAttachmentTransfer | null): void {
+    this.attachmentTransfer = transfer;
+  }
+
+  /** Runs the registered transfer; true when it released outbox records to upload. */
+  private async transferAttachments(): Promise<boolean> {
+    const transfer = this.attachmentTransfer;
+    if (!transfer) return false;
+    await transfer({ database: this.db, ownerId: this.options.ownerId });
+    return (await this.uploadableOutboxCount()) > 0;
+  }
+
   private async performSync(): Promise<PlannerReplicaSnapshot> {
     this.lastSyncStartedAt = this.monotonicNow();
     this.lastSyncCounts = [];
@@ -1172,6 +1200,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
         }
         const pullAgain = response.hasMore || (await this.uploadableOutboxCount()) > 0;
         if (!pullAgain) {
+          if (await this.transferAttachments()) continue;
           this.recordSyncSuccess();
           const snapshot = await this.refresh();
           succeeded = true;
