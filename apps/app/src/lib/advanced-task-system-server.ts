@@ -16,6 +16,7 @@ import {
   AdvancedEntityNotFoundError,
   AdvancedEntityVersionConflictError,
   AdvancedMutationReplayConflictError,
+  advancedReceiptOperation,
   createAdvancedMutationReceiptRepository,
   createProfileRepository
 } from "@uredan/db";
@@ -77,7 +78,7 @@ function createDatabaseIdempotency(
         idempotencyKey: input.idempotencyKey,
         operation: input.operation,
         fingerprint: taskSystemRequestHash(
-          input.operation,
+          advancedReceiptOperation(input.operation),
           options.workSessionActor?.source === "mcp" &&
             (input.operation === "work_sessions.start" ||
               input.operation === "work_sessions.update")

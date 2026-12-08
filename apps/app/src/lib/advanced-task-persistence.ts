@@ -2989,12 +2989,15 @@ export function createAdvancedTaskPersistencePort(
     },
 
     /**
-     * v1 with an optional compare-and-set base (ADR 0026, 2026-11-08
-     * amendment), checked before anything is written: the task must still
-     * belong to `listId`, an assignment set equal to the target writes nothing,
-     * and a set that differs from `previousLabelIds` conflicts. A label that no
-     * longer exists is `NOT_FOUND`, and a newly assigned archived label
-     * conflicts; one the task already has may stay, as in v1.
+     * v1 with an optional compare-and-set base, checked in ADR 0026's order
+     * (2026-11-08 amendment) before anything is written:
+     * 1. the task must still belong to `listId`, whose List is not archived;
+     * 2. every target label must exist in that List and be active, so a removed
+     *    label conflicts, and so does an archived one, even if already assigned;
+     * 3. an assignment set equal to the target writes nothing, whatever the
+     *    task version;
+     * 4. a set that differs from `previousLabelIds` conflicts.
+     * Every failure is a `CONFLICT` with a `details.reason` for the sync adapter.
      */
     async assignListLabelsV2(ownerId, input) {
       const task = await repositories().tasks.getById(ownerId, input.taskId);
@@ -3015,6 +3018,17 @@ export function createAdvancedTaskPersistencePort(
           details: { reason: "list_archived" }
         });
       }
+      const catalogById = new Map(catalog.map((label) => [label.id, label]));
+      if (input.labelIds.some((labelId) => !catalogById.has(labelId))) {
+        throw new ApplicationError("CONFLICT", "A label was removed from the List.", {
+          details: { reason: "label_missing" }
+        });
+      }
+      if (input.labelIds.some((labelId) => catalogById.get(labelId)!.archivedAt !== null)) {
+        throw new ApplicationError("CONFLICT", "Restore the archived label before assigning it.", {
+          details: { reason: "label_archived" }
+        });
+      }
       const sameIds = (left: readonly string[], right: readonly string[]) =>
         left.length === right.length && [...left].sort().join() === [...right].sort().join();
       const assignedIds = assigned.map(({ id }) => id);
@@ -3032,22 +3046,6 @@ export function createAdvancedTaskPersistencePort(
       if (input.previousLabelIds !== undefined && !sameIds(assignedIds, input.previousLabelIds)) {
         throw new ApplicationError("CONFLICT", "The task's List labels changed.", {
           details: { reason: "list_labels_changed" }
-        });
-      }
-      const catalogById = new Map(catalog.map((label) => [label.id, label]));
-      if (input.labelIds.some((labelId) => !catalogById.has(labelId))) {
-        throw new ApplicationError("NOT_FOUND", "The label was not found.", {
-          details: { reason: "label_missing" }
-        });
-      }
-      const assignedSet = new Set(assignedIds);
-      if (
-        input.labelIds.some(
-          (labelId) => !assignedSet.has(labelId) && catalogById.get(labelId)!.archivedAt !== null
-        )
-      ) {
-        throw new ApplicationError("CONFLICT", "Archived labels cannot receive new assignments.", {
-          details: { reason: "label_archived" }
         });
       }
       const persisted = await repositories().labels.setTaskLabels(
@@ -3207,8 +3205,13 @@ export function createAdvancedTaskPersistencePort(
      * anything is written (2026-11-08 amendment). Identity is the definition:
      * a rename, colour, order, or default change applies, while a different
      * catalog, a disabled scope, a missing definition, or a changed category
-     * conflicts. The task's current status, the one it shows, is compared
-     * with `previousStatusId`; choosing that status again writes nothing.
+     * is a `CONFLICT` with a `details.reason` for the sync adapter.
+     *
+     * The no-op needs the owner's stored choice to equal `statusId`, and the
+     * task to show it. Choosing a status the task shows only as a default
+     * still stores the choice, as v3 does, so a later default change leaves
+     * it alone. `previousStatusId` is compared with the status the task shows,
+     * which is what a caller reads.
      */
     async assignTaskStatusV4(ownerId, input) {
       const preloaded = await readTaskStatus(ownerId, input.taskId);
@@ -3224,16 +3227,18 @@ export function createAdvancedTaskPersistencePort(
           details: { reason: "status_catalog_changed" }
         });
       }
-      const currentStatusId = current.status?.id ?? null;
-      if (currentStatusId === input.statusId) return canonicalStatusSelectionV3(current);
-      if (input.previousStatusId !== undefined && currentStatusId !== input.previousStatusId) {
+      const shownStatusId = current.status?.id ?? null;
+      if (current.selectedStatusId === input.statusId && shownStatusId === input.statusId) {
+        return canonicalStatusSelectionV3(current);
+      }
+      if (input.previousStatusId !== undefined && shownStatusId !== input.previousStatusId) {
         throw new ApplicationError("CONFLICT", "The task's status changed.", {
           details: { reason: "status_changed" }
         });
       }
       const next = current.catalog.statuses.find(({ id }) => id === input.statusId);
       if (!next) {
-        throw new ApplicationError("NOT_FOUND", "The status was not found.", {
+        throw new ApplicationError("CONFLICT", "The status was removed from the workflow.", {
           details: { reason: "status_missing" }
         });
       }

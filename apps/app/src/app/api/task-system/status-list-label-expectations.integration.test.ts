@@ -271,7 +271,7 @@ describePostgres("status and List-label expected values with disposable PostgreS
       labelIds: [randomUUID()],
       previousLabelIds: [first!.id, second!.id]
     });
-    expect(removed.status).toBe(404);
+    expect(removed.status).toBe(409);
 
     await lists.assignTasks(ownerId, { taskIds: [task.id], listId: other.id });
     const moved = await put(assignListLabels, "list-labels", task.id, {

@@ -71,12 +71,22 @@ function defaultStatuses() {
   ];
 }
 
-function selection(statusId: string | null, statuses = defaultStatuses(), id = catalogId) {
+/**
+ * A task showing `statusId`. `selectedStatusId` is the stored choice, which is the shown status
+ * unless a test says otherwise: null when the task shows a default.
+ */
+function selection(
+  statusId: string | null,
+  statuses = defaultStatuses(),
+  id = catalogId,
+  selectedStatusId: string | null = statusId
+) {
   return {
     taskId,
     taskVersion: 7,
     catalog: catalog(statuses, id),
-    status: statuses.find((status) => status.id === statusId) ?? null
+    status: statuses.find((status) => status.id === statusId) ?? null,
+    selectedStatusId
   };
 }
 
@@ -166,6 +176,30 @@ describe("statuses.assign_v4 expected values", () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
+  it("stores a status the task shows only as its default", async () => {
+    const { port, assign } = statusHarness(selection(newId, defaultStatuses(), catalogId, null));
+    await expect(
+      port.assignTaskStatusV4(ownerId, {
+        ...assignInput,
+        statusId: newId,
+        previousStatusId: newId,
+        expectedCategory: "not_started"
+      })
+    ).resolves.toMatchObject({ taskVersion: 8, status: { id: newId } });
+    expect(assign).toHaveBeenCalledExactlyOnceWith(ownerId, taskId, newId, 7);
+  });
+
+  it("stores the shown status when the stored choice is another one", async () => {
+    // A reopened task shows its last non-complete status while Done is still stored.
+    const { port, assign } = statusHarness(selection(todoId, defaultStatuses(), catalogId, doneId));
+    await port.assignTaskStatusV4(ownerId, {
+      ...assignInput,
+      statusId: todoId,
+      previousStatusId: todoId
+    });
+    expect(assign).toHaveBeenCalledExactlyOnceWith(ownerId, taskId, todoId, 7);
+  });
+
   it("checks the catalog before treating a matching status as already applied", async () => {
     const { port } = statusHarness(selection(doingId, defaultStatuses(), otherCatalogId));
     await expect(
@@ -196,7 +230,7 @@ describe("statuses.assign_v4 expected values", () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
-  it("reports a definition that no longer exists", async () => {
+  it("conflicts when the definition no longer exists", async () => {
     const statuses = defaultStatuses().filter(({ id }) => id !== doingId);
     const { port, assign } = statusHarness(selection(newId, statuses));
     await expect(
@@ -205,7 +239,7 @@ describe("statuses.assign_v4 expected values", () => {
         statusId: doingId,
         previousStatusId: newId
       })
-    ).rejects.toEqual(expectReason("status_missing", "NOT_FOUND"));
+    ).rejects.toEqual(expectReason("status_missing"));
     expect(assign).not.toHaveBeenCalled();
   });
 
@@ -386,19 +420,21 @@ describe("list_labels.assign_v2 expected values", () => {
     expect(setTaskLabels).toHaveBeenCalledOnce();
   });
 
-  it("reports a label that no longer exists in the List", async () => {
-    const { port, setTaskLabels } = labelHarness({ catalog: [label(labelA)] });
+  it("conflicts on a removed label before the no-op and the base check", async () => {
+    // ADR 0026 step 2 runs before steps 3 and 4: the stale base and the matching set do not
+    // hide a label that is gone.
+    const { port, setTaskLabels } = labelHarness({ catalog: [label(labelA)], assigned: [labelA] });
     await expect(
       port.assignListLabelsV2(ownerId, {
         ...labelInput,
         labelIds: [labelA, labelB],
-        previousLabelIds: []
+        previousLabelIds: [labelC]
       })
-    ).rejects.toEqual(expectReason("label_missing", "NOT_FOUND"));
+    ).rejects.toEqual(expectReason("label_missing"));
     expect(setTaskLabels).not.toHaveBeenCalled();
   });
 
-  it("conflicts on a newly assigned archived label but keeps one already assigned", async () => {
+  it("conflicts on an archived label in the target, even one already assigned", async () => {
     const archived = new Date("2026-11-03T00:00:00.000Z");
     const catalogLabels = [label(labelA, { archivedAt: archived }), label(labelB)];
     const adding = labelHarness({ catalog: catalogLabels });
@@ -408,9 +444,23 @@ describe("list_labels.assign_v2 expected values", () => {
     expect(adding.setTaskLabels).not.toHaveBeenCalled();
 
     const keeping = labelHarness({ catalog: catalogLabels, assigned: [labelA] });
+    await expect(
+      keeping.port.assignListLabelsV2(ownerId, {
+        ...labelInput,
+        labelIds: [labelA, labelB],
+        previousLabelIds: [labelA]
+      })
+    ).rejects.toEqual(expectReason("label_archived"));
+    // Before the no-op, too.
+    await expect(
+      keeping.port.assignListLabelsV2(ownerId, { ...labelInput, labelIds: [labelA] })
+    ).rejects.toEqual(expectReason("label_archived"));
+    expect(keeping.setTaskLabels).not.toHaveBeenCalled();
+
+    // Removing the archived label is allowed.
     await keeping.port.assignListLabelsV2(ownerId, {
       ...labelInput,
-      labelIds: [labelA, labelB],
+      labelIds: [labelB],
       previousLabelIds: [labelA]
     });
     expect(keeping.setTaskLabels).toHaveBeenCalledOnce();
