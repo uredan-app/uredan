@@ -4,12 +4,12 @@
 
 Uredan is intended to become a commercial SaaS. The current deployment runs on
 Vercel Pro with free alpha access. Keep both projects on a plan that supports
-the checked-in release workflow and the app's one-minute reminder Cron Job
+the checked-in release workflow and the app's one-minute reminder schedule
 before accepting payments, inviting a public paid cohort, or otherwise
 launching commercially.
 
 - Vercel plans: <https://vercel.com/docs/plans>
-- Vercel Cron Jobs: <https://vercel.com/docs/cron-jobs>
+- Vercel Schedules: <https://vercel.com/docs/schedules>
 
 ## Commercial scope and cost ownership
 
@@ -372,6 +372,7 @@ optional isolated development configuration.
 | Work-source provider-identity keyring        | production-only keys            | separate nonproduction keys           |
 | `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | required dedicated key          | optional separate nonproduction key   |
 | `UREDAN_SYNC_ENTITY_KINDS`                   | empty until Release C rollout   | empty unless isolated verification    |
+| `UREDAN_SYNC_MUTATION_KINDS`                 | empty until each kind's turn-on | empty unless isolated verification    |
 | `UREDAN_WEB_PUSH_ENABLED`                    | `true`                          | `false`                               |
 | `UREDAN_REMINDER_DELIVERY_SCHEDULED`         | `true`                          | `false`                               |
 | `UREDAN_REMINDER_DELIVERY_MANUAL`            | `false`                         | `false`                               |
@@ -2082,40 +2083,66 @@ the role holder's contact details in the alerting tool, not in this repository.
 
 Vercel builds the app from `apps/app` and evaluates
 [`vercel.mjs`](../apps/app/vercel.mjs) using the `uredan-app` project's
-Production environment on a Production-target Git build. Set the existing
-rollout variables there. The serialized GitHub release verifies the exact-SHA
-staged deployment and promotes it. An environment edit requires a fresh
-staged build with that configuration. Rerunning promotion alone reuses the
-existing deployment. Follow [hosted environment reconciliation](#hosted-environment-reconciliation)
-and land a reviewed `main` merge for rollout or rollback.
+Production environment on a Production-target Git build. The serialized GitHub
+release verifies the exact-SHA staged deployment and promotes it. An environment
+edit requires a fresh staged build with that configuration. Rerunning promotion
+alone reuses the existing deployment. Follow
+[hosted environment reconciliation](#hosted-environment-reconciliation) and land
+a reviewed `main` merge for rollout or rollback.
 
-For Linear or Azure rollout, use the existing hosted environment checks for
-credentials, capability gates and cohorts. Prepare the log-drain monitors
-before rollout. Review the scheduled paths in the staged deployment metadata
-and verify the active list after promotion using the project's Cron Jobs
-inventory. The following read-only command renders the applicable policy for
-the active deployment from that inventory:
+Named Vercel Schedules call the existing authenticated GET routes at the
+reviewed UTC cadences. Promotion replaces the legacy Cron Jobs definitions.
+Schedules on Pro can start within one minute of the nominal tick. Reminder
+creation, editing, cancellation, and device permission still follow
+[ADR 0025](./adr/0025-reminder-delivery-production-rollout.md). Calendar
+selection, events, and stale-state recovery follow the existing
+[Calendar UX research](./research/calendar-integrations-ux.md). The background
+transport adds zero user steps across desktop and mobile. The same authenticated
+routes use the existing Blob deadline gate and authoritative database workers.
+Keeping both schedulers would
+duplicate dispatch. Private function targets would require new route adapters.
+Preview delivery uses the existing authorized manual smoke path.
+
+Check the definitions using the intended Production rollout flags before
+promotion. In the Vercel project after promotion, confirm the expected active
+Schedules and an empty legacy Cron Jobs list. Check two consecutive reminder
+and Calendar ticks for successful authenticated outcomes and confirm
+`database: skipped` on idle ticks. Verify reminder delivery and Calendar
+freshness when there is real demand. For Linear or Azure rollout, use the
+existing hosted environment checks for credentials, capability gates and
+cohorts, and prepare the log-drain monitors before rollout.
+
+Use a Vercel access token and the project and team IDs to render the alert policy
+from the active Production inventory.
 
 ```sh
-pnpm exec vercel api /v9/projects/uredan-app --raw --scope uredan |
-  jq -e '.crons.definitions' |
+curl --fail-with-body --silent --show-error \
+  --header "Authorization: Bearer ${VERCEL_TOKEN}" \
+  "https://vercel-schedules.com/v1/schedules?projectId=${VERCEL_PROJECT_ID}&teamId=${VERCEL_ORG_ID}&env=production&limit=100" |
+  jq -e 'select(.cursor == null) | [.data[] |
+    select(.source == "static" and .state == "active" and
+      .target.type == "path" and .target.requestMethod == "GET") |
+    {path: .target.path, schedule: .expression.cron}]' |
   node scripts/render-telemetry-alerts.mjs
 ```
 
-For the staged deployment, use `/v13/deployments/<deployment-id>` and
-`jq -e '.crons'` in the same pipeline. Reconcile the hosted monitors against
-the rendered alerts and `scheduledJobs`: each scheduled provider needs its
-missed-run and failure monitor at the listed cadence, and scheduled Linear
+Reconcile the hosted monitors against the rendered alerts and
+`scheduledJobs`. Each scheduled provider needs its missed-run and failure
+monitor at the listed cadence, and scheduled Linear
 also needs its reconciliation backlog monitor. Remove those expectations
 when the corresponding schedule is retired. The Linear retention monitor
 is independent. Verify enabled jobs against a synthetic cohort before
 expanding rollout. The renderer produces monitor configuration for the
 operator to apply in the external alerting tool.
 
-A deployment rollback restores the schedule and environment snapshot of the
-restored build. Reconcile monitors with that deployment's active inventory
-too, including if recovery restores an older deployment with both schedules.
-See [Vercel's rollback behavior](https://vercel.com/docs/deployments/instant-rollback).
+For a scheduler rollback, restore a reviewed deployment through the protected
+release process and verify both inventory tabs and the live run cadence.
+If the restored deployment uses legacy Cron Jobs, use
+`pnpm exec vercel api /v9/projects/uredan-app --raw --scope uredan` and
+`jq -e '.crons.definitions'` as input to the same alert renderer. Reconcile
+monitors with the restored active inventory.
+See [Vercel's migration guide](https://vercel.com/docs/schedules/migrate-from-cron-jobs)
+and [rollback behavior](https://vercel.com/docs/deployments/instant-rollback).
 
 ## Merge-to-production checklist
 

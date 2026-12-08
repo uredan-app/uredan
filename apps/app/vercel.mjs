@@ -1,6 +1,6 @@
 // Vercel evaluates this at build time with the target project's environment.
 export function appVercelConfig(environment) {
-  const crons = [
+  const jobs = [
     { path: "/api/cron/deliver-reminders", schedule: "* * * * *" },
     { path: "/api/cron/purge-import-previews", schedule: "0 4 * * *" },
     { path: "/api/cron/purge-external-draft-commands", schedule: "35 * * * *" },
@@ -15,7 +15,7 @@ export function appVercelConfig(environment) {
 
   if (environment.UREDAN_WORK_SOURCES_ENABLED === "true") {
     if (environment.UREDAN_LINEAR_ENABLED === "true") {
-      crons.push({ path: "/api/cron/sync-linear-work-sources", schedule: "* * * * *" });
+      jobs.push({ path: "/api/cron/sync-linear-work-sources", schedule: "* * * * *" });
     }
 
     if (
@@ -23,7 +23,7 @@ export function appVercelConfig(environment) {
       (environment.UREDAN_AZURE_DEVOPS_BOARDS_ENABLED === "true" ||
         environment.UREDAN_AZURE_DEVOPS_REPOS_ENABLED === "true")
     ) {
-      crons.push({ path: "/api/cron/sync-azure-devops-work-sources", schedule: "*/2 * * * *" });
+      jobs.push({ path: "/api/cron/sync-azure-devops-work-sources", schedule: "*/2 * * * *" });
     }
   }
 
@@ -35,7 +35,12 @@ export function appVercelConfig(environment) {
         main: true
       }
     },
-    crons
+    schedules: Object.fromEntries(
+      jobs.map(({ path, schedule }) => [
+        path.slice("/api/cron/".length),
+        { path, schedule, requestMethod: "GET" }
+      ])
+    )
   };
 }
 
