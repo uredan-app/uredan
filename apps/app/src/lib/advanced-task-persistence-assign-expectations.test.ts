@@ -434,35 +434,35 @@ describe("list_labels.assign_v2 expected values", () => {
     expect(setTaskLabels).not.toHaveBeenCalled();
   });
 
-  it("conflicts on an archived label in the target, even one already assigned", async () => {
+  it("conflicts on a newly added archived label, before the base check", async () => {
     const archived = new Date("2026-11-03T00:00:00.000Z");
     const catalogLabels = [label(labelA, { archivedAt: archived }), label(labelB)];
-    const adding = labelHarness({ catalog: catalogLabels });
+    const { port, setTaskLabels } = labelHarness({ catalog: catalogLabels, assigned: [labelB] });
     await expect(
-      adding.port.assignListLabelsV2(ownerId, { ...labelInput, labelIds: [labelA] })
-    ).rejects.toEqual(expectReason("label_archived"));
-    expect(adding.setTaskLabels).not.toHaveBeenCalled();
-
-    const keeping = labelHarness({ catalog: catalogLabels, assigned: [labelA] });
-    await expect(
-      keeping.port.assignListLabelsV2(ownerId, {
+      port.assignListLabelsV2(ownerId, {
         ...labelInput,
         labelIds: [labelA, labelB],
-        previousLabelIds: [labelA]
+        previousLabelIds: [labelC]
       })
     ).rejects.toEqual(expectReason("label_archived"));
-    // Before the no-op, too.
-    await expect(
-      keeping.port.assignListLabelsV2(ownerId, { ...labelInput, labelIds: [labelA] })
-    ).rejects.toEqual(expectReason("label_archived"));
-    expect(keeping.setTaskLabels).not.toHaveBeenCalled();
+    expect(setTaskLabels).not.toHaveBeenCalled();
+  });
 
-    // Removing the archived label is allowed.
+  it("keeps an archived label the task already has", async () => {
+    const archived = new Date("2026-11-03T00:00:00.000Z");
+    const catalogLabels = [label(labelA, { archivedAt: archived }), label(labelB)];
+    const keeping = labelHarness({ catalog: catalogLabels, assigned: [labelA] });
     await keeping.port.assignListLabelsV2(ownerId, {
       ...labelInput,
-      labelIds: [labelB],
+      labelIds: [labelA, labelB],
       previousLabelIds: [labelA]
     });
     expect(keeping.setTaskLabels).toHaveBeenCalledOnce();
+    // The unchanged set is still a no-op.
+    const same = labelHarness({ catalog: catalogLabels, assigned: [labelA] });
+    await expect(
+      same.port.assignListLabelsV2(ownerId, { ...labelInput, labelIds: [labelA] })
+    ).resolves.toMatchObject({ taskVersion: 7 });
+    expect(same.setTaskLabels).not.toHaveBeenCalled();
   });
 });

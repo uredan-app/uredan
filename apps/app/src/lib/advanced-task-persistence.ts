@@ -2992,8 +2992,10 @@ export function createAdvancedTaskPersistencePort(
      * v1 with an optional compare-and-set base, checked in ADR 0026's order
      * (2026-11-08 amendment) before anything is written:
      * 1. the task must still belong to `listId`, whose List is not archived;
-     * 2. every target label must exist in that List and be active, so a removed
-     *    label conflicts, and so does an archived one, even if already assigned;
+     * 2. every target label must exist in that List, so a removed label
+     *    conflicts; a newly added archived label conflicts, while one the task
+     *    already has may stay, as in v1 (ADR 0026 step 2 wording awaits an
+     *    owner decision);
      * 3. an assignment set equal to the target writes nothing, whatever the
      *    task version;
      * 4. a set that differs from `previousLabelIds` conflicts.
@@ -3024,14 +3026,19 @@ export function createAdvancedTaskPersistencePort(
           details: { reason: "label_missing" }
         });
       }
-      if (input.labelIds.some((labelId) => catalogById.get(labelId)!.archivedAt !== null)) {
+      const assignedIds = assigned.map(({ id }) => id);
+      const assignedSet = new Set(assignedIds);
+      if (
+        input.labelIds.some(
+          (labelId) => !assignedSet.has(labelId) && catalogById.get(labelId)!.archivedAt !== null
+        )
+      ) {
         throw new ApplicationError("CONFLICT", "Restore the archived label before assigning it.", {
           details: { reason: "label_archived" }
         });
       }
       const sameIds = (left: readonly string[], right: readonly string[]) =>
         left.length === right.length && [...left].sort().join() === [...right].sort().join();
-      const assignedIds = assigned.map(({ id }) => id);
       if (sameIds(assignedIds, input.labelIds)) {
         const withCustomIcon = new Set(await repositories().labels.listCustomIconLabelIds(ownerId));
         const assignedById = new Map(assigned.map((label) => [label.id, label]));

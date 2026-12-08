@@ -143,10 +143,10 @@ describePostgres("status and List-label review cases with disposable PostgreSQL"
     expect(result).toMatchObject({ ok: false, code: "CONFLICT", reason: "label_missing" });
   });
 
-  it("R2: conflicts on an archived label in the target, even one already assigned", async () => {
+  it("R2: keeps an assigned archived label and conflicts on a newly added one", async () => {
     const { application, principal } = app();
     const { list, task } = await taskInList();
-    const [old, fresh] = await listLabels(list.id, ["Old", "Fresh"]);
+    const [old, fresh, later] = await listLabels(list.id, ["Old", "Fresh", "Later"]);
     await application.assignListLabelsV2(principal, {
       idempotencyKey: randomUUID(),
       taskId: task.id,
@@ -154,19 +154,33 @@ describePostgres("status and List-label review cases with disposable PostgreSQL"
       expectedTaskVersion: await taskVersion(task.id),
       labelIds: [old!]
     });
-    await createTaskLabelRepository(harness.database).setArchived(ownerId, old!, true, 1);
+    const labels = createTaskLabelRepository(harness.database);
+    await labels.setArchived(ownerId, old!, true, 1);
+    await labels.setArchived(ownerId, later!, true, 1);
+    // Today's behaviour while the ADR 0026 wording awaits an owner decision.
+    const kept = await outcome(async () =>
+      application.assignListLabelsV2(principal, {
+        idempotencyKey: randomUUID(),
+        taskId: task.id,
+        listId: list.id,
+        expectedTaskVersion: await taskVersion(task.id),
+        labelIds: [old!, fresh!],
+        previousLabelIds: [old!]
+      })
+    );
+    expect(kept).toMatchObject({ ok: true });
     const version = await taskVersion(task.id);
-    const result = await outcome(() =>
+    const added = await outcome(() =>
       application.assignListLabelsV2(principal, {
         idempotencyKey: randomUUID(),
         taskId: task.id,
         listId: list.id,
         expectedTaskVersion: version,
-        labelIds: [old!, fresh!],
-        previousLabelIds: [old!]
+        labelIds: [old!, fresh!, later!],
+        previousLabelIds: [old!, fresh!]
       })
     );
-    expect(result).toMatchObject({ ok: false, code: "CONFLICT", reason: "label_archived" });
+    expect(added).toMatchObject({ ok: false, code: "CONFLICT", reason: "label_archived" });
     expect(await taskVersion(task.id)).toBe(version);
   });
 
