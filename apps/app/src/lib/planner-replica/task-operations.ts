@@ -2,6 +2,8 @@ import type { PlannerTask } from "../planner";
 import { positionKeyBetween, positionKeyFromLegacySortKey } from "../planner-position";
 import {
   PLANNER_SYNC_SCHEMA_VERSION,
+  syncEntityMutationKey,
+  type SyncEntityMutation,
   type SyncMutation,
   type SyncTask
 } from "../planner-sync-protocol";
@@ -41,12 +43,20 @@ import {
   taskKey,
   type ReplicaPlacement
 } from "./task-materialization";
+import { applyQueuedToRow, queuedRowIds } from "./queued-mutations";
 
 /** A semantic mutation before the replica assigns its identity and client sequence. */
 export type PlannerReplicaMutationInput = Omit<
   SyncMutation,
   "mutationId" | "clientId" | "clientSequence"
 >;
+
+/** An entity-addressed mutation (ADR 0055) before the replica assigns its identity. */
+export type PlannerReplicaEntityMutationInput = Omit<
+  SyncEntityMutation,
+  "mutationId" | "clientId" | "clientSequence"
+> &
+  Record<string, unknown>;
 
 /**
  * One atomic replica write (ADR 0010, Wave 2). Every command appended here commits with the
@@ -79,6 +89,13 @@ export interface PlannerReplicaWrite {
    * row it names; any other kind writes its own `taskId`.
    */
   append(mutation: PlannerReplicaMutationInput): Promise<SyncMutation>;
+  /**
+   * Queues one entity-addressed mutation (ADR 0055), such as a List rename, in this write's
+   * client sequence. It writes no task row: the entity view overlays it on the stored entity
+   * until the server's change arrives. Only a live replica queues one; mock replicas keep the
+   * online catalog path, because no entity kind is ever advertised to them.
+   */
+  appendEntity(mutation: PlannerReplicaEntityMutationInput): Promise<SyncEntityMutation>;
 }
 
 class ReplicaWriteTransaction implements PlannerReplicaWrite {
@@ -197,6 +214,32 @@ class ReplicaWriteTransaction implements PlannerReplicaWrite {
         attempts: 0
       });
     }
+    return mutation;
+  }
+
+  async appendEntity(partial: PlannerReplicaEntityMutationInput): Promise<SyncEntityMutation> {
+    if (this.operations.writesServerState) {
+      throw new Error("Entity changes are queued only by a replica that syncs with the server.");
+    }
+    this.sequence = nextSequence(this.sequence);
+    const mutation = {
+      ...partial,
+      mutationId: this.operations.newMutationId(),
+      clientId: this.meta.clientId,
+      clientSequence: this.sequence
+    } as SyncEntityMutation;
+    this.outbox.push({
+      ownerId: this.ownerId,
+      mutationId: mutation.mutationId,
+      // The outbox's `[ownerId+taskId]` index addresses the record; for an entity it holds the
+      // entity ID, as the server's receipt does.
+      taskId: mutation.entityId,
+      entityKey: syncEntityMutationKey(mutation),
+      sequenceKey: sequenceKey(mutation.clientSequence),
+      mutation,
+      createdAt: this.at,
+      attempts: 0
+    });
     return mutation;
   }
 
@@ -466,7 +509,8 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
             );
             value = await command(write);
             committed = write;
-            if (write.written.size === 0) return;
+            // A write that queued only entity mutations changes no task row but still commits.
+            if (write.written.size === 0 && write.outbox.length === 0) return;
             const records = [...write.written].map((id) => write.rows.get(id)!);
             const kept = records.filter((record) => record.task || record.serverTask);
             const removed = records.filter((record) => !record.task && !record.serverTask);
@@ -488,7 +532,9 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
       }
       this.recordStorageWriteSuccess();
       const write = committed as ReplicaWriteTransaction | null;
-      if (!write || write.written.size === 0) return { result: value, written: null };
+      if (!write || (write.written.size === 0 && write.outbox.length === 0)) {
+        return { result: value, written: null };
+      }
       const rows = new Map<string, ReplicaTaskRecord | null>();
       for (const id of write.written) {
         const record = write.rows.get(id)!;
@@ -646,6 +692,99 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
     if (!discarded) return null;
     this.notifyChanged([taskId], false, step);
     return discarded;
+  }
+
+  /**
+   * ADR 0055, "Task restore", local cancel: Undo of a Move to Trash that never left this device.
+   * When the task's latest queued change is a `delete` with no delivery attempt and no sync is in
+   * flight in any tab, the `delete` is removed and the row is rebuilt from its server row and the
+   * rest of the queue, in one transaction. Nothing is uploaded.
+   *
+   * Returns null when that does not hold, because the `delete` may have reached the server; the
+   * caller then queues a `restore` instead.
+   */
+  async cancelUnsentDelete(taskId: string): Promise<PlannerTask | null> {
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized) return null;
+    if (!this.projection.loaded) await this.reloadAll();
+    let step: ReturnType<typeof committedTaskRowsStep> | undefined;
+    const cancel = () =>
+      this.enqueueProjection(async () => {
+        const ownerId = this.options.ownerId;
+        let applied: ReplicaCommittedWrite | null = null;
+        let restored: SyncTask | null = null;
+        try {
+          await this.db.transaction(
+            "rw",
+            this.db.tasks,
+            this.db.outbox,
+            this.db.meta,
+            async (transaction) => {
+              const tables = transactionTables(transaction);
+              const meta = await tables.meta.get(ownerId);
+              if (!meta) throw new Error("Planner replica has not been initialized.");
+              this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+              const record = await tables.tasks.get(taskKey(ownerId, taskId));
+              if (!record) return;
+              const touching = (await tables.outbox.where("ownerId").equals(ownerId).toArray())
+                .filter(({ mutation }) => queuedRowIds(mutation).includes(taskId))
+                .sort((left, right) => left.sequenceKey.localeCompare(right.sequenceKey));
+              const latest = touching.at(-1);
+              if (
+                !latest ||
+                latest.taskId !== taskId ||
+                latest.mutation.kind !== "delete" ||
+                (latest.attempts ?? 0) > 0
+              ) {
+                return;
+              }
+              let task = record.serverTask;
+              for (const pending of touching.slice(0, -1)) {
+                task = applyQueuedToRow(task, pending.mutation, pending.createdAt, taskId);
+              }
+              if (!task) return;
+              const next: ReplicaTaskRecord = { ...record, task };
+              await tables.outbox.delete(taskKey(ownerId, latest.mutationId));
+              await tables.tasks.put(next);
+              const nextMeta = withTaskRowsStamp(meta);
+              await tables.meta.put(nextMeta);
+              restored = task;
+              applied = {
+                rows: new Map([[taskId, next]]),
+                outboxDeleted: [latest.mutationId],
+                meta: nextMeta,
+                metaBefore: meta
+              };
+            }
+          );
+        } catch (error) {
+          throw this.recordStorageWriteFailure(error);
+        }
+        this.recordStorageWriteSuccess();
+        const committed = applied as ReplicaCommittedWrite | null;
+        if (!committed) return null;
+        this.applyCommittedWriteNow(committed);
+        step = committedTaskRowsStep(committed);
+        return restored as SyncTask | null;
+      });
+    const lockManager =
+      typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;
+    let restored: SyncTask | null;
+    if (lockManager) {
+      // Every tab syncs under this lock: when it is taken, a sync is in flight somewhere.
+      restored = await lockManager.request(
+        syncLockName(this.coordinationKey),
+        { ifAvailable: true },
+        async (lock) => (lock ? await cancel() : null)
+      );
+    } else {
+      // Without locks, only an offline tab with no sync running can rule out an upload.
+      if (this.isOnline() || this.syncActive() || this.syncPromise) return null;
+      restored = await cancel();
+    }
+    if (!restored) return null;
+    this.notifyChanged([taskId], false, step);
+    return this.projection.task(taskId) ?? toPlannerTask(restored);
   }
 }
 

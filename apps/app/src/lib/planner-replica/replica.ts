@@ -16,14 +16,13 @@ import {
   PLANNER_SYNC_FEATURES_HEADER,
   plannerSyncErrorBodySchema,
   plannerSyncFailureSchema,
-  syncMutationSchema,
+  isSyncEntityMutation,
   type PlannerSyncEntityResponse,
   type PlannerSyncMutation,
   type PlannerSyncRequest,
   type SyncChange,
   type SyncEntityChange,
   type SyncFeatures,
-  type SyncMutation,
   type SyncTask
 } from "../planner-sync-protocol";
 import { reportPlannerSyncUpdate, settlePlannerSyncUpdateRequired } from "../planner-sync-update";
@@ -40,6 +39,14 @@ import {
   stageEntitySnapshotPages
 } from "./entities";
 import { heldOutboxRecords, isEntityCreate } from "./entity-dependencies";
+import {
+  applyQueuedToRow,
+  parseQueuedMutation,
+  queuedFields,
+  queuedRowIds,
+  storedEntityMutationTitle,
+  uploadedMutation
+} from "./queued-mutations";
 import { PlannerQueueRecoveryError } from "../planner-queue-recovery-error";
 import {
   committedTaskRowsStep,
@@ -58,6 +65,7 @@ import {
   type ReplicaMetaRecord,
   type ReplicaOutboxRecord,
   type ReplicaTaskRecord,
+  type ReplicaTransactionTables,
   transactionTables,
   withTaskRowsStamp
 } from "./storage";
@@ -82,12 +90,9 @@ import {
   retryAfterMilliseconds
 } from "./sync-errors";
 import {
-  applyMutationToRow,
   canonicalSyncTask,
   hasPlacement,
   plannerTaskFromSyncTask,
-  mutationFields,
-  mutationRowIds,
   syncTasksEqual,
   taskKey
 } from "./task-materialization";
@@ -189,17 +194,6 @@ function defaultScheduleWakeUp(callback: () => void, delayMs: number): () => voi
 
 function defaultMonotonicNow(): number {
   return globalThis.performance?.now() ?? Date.now();
-}
-
-/**
- * Wire form of queued intent. A valid mutation is uploaded in its parsed v1
- * form, byte-for-byte what earlier builds sent, so its receipt hash matches
- * across client versions. One this build cannot parse goes up as stored for the
- * server to settle on its own instead of blocking the queue here.
- */
-function uploadedMutation(mutation: SyncMutation): SyncMutation {
-  const parsed = syncMutationSchema.safeParse(mutation);
-  return parsed.success ? parsed.data : mutation;
 }
 
 /**
@@ -473,8 +467,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
               if (!serverTask) continue;
               let task: SyncTask | null = serverTask;
               for (const pending of outbox) {
-                if (mutationRowIds(pending.mutation).includes(id)) {
-                  task = applyMutationToRow(task, pending.mutation, pending.createdAt, id);
+                if (queuedRowIds(pending.mutation).includes(id)) {
+                  task = applyQueuedToRow(task, pending.mutation, pending.createdAt, id);
                 }
               }
               rows.set(id, { ...record, serverTask, task, seededFromInitial: false });
@@ -664,7 +658,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
 
           const touched = new Set<string>();
           for (const pending of settled) {
-            for (const id of mutationRowIds(pending.mutation)) touched.add(id);
+            for (const id of queuedRowIds(pending.mutation)) touched.add(id);
           }
           for (const change of changesToApply) {
             touched.add(change.kind === "upsert" ? change.task.id : change.taskId);
@@ -700,7 +694,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           const conflicts: PlannerReplicaConflict[] = [];
           for (const pending of settled) {
             const result = resultById.get(pending.mutationId)!;
-            const rowIds = mutationRowIds(pending.mutation);
+            const rowIds = queuedRowIds(pending.mutation);
             const record = recordById.get(pending.taskId);
             if (result.status === "applied" || result.status === "duplicate") {
               for (const rowId of rowIds) {
@@ -712,7 +706,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
                   result.revision &&
                   BigInt(row.serverTask.revision) >= BigInt(result.revision);
                 if (!row || alreadyObserved) continue;
-                row.serverTask = applyMutationToRow(
+                row.serverTask = applyQueuedToRow(
                   row.serverTask,
                   pending.mutation,
                   pending.createdAt,
@@ -733,7 +727,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
                 pending,
                 result as FailedMutationResult,
                 record?.task ?? null,
-                serverTask
+                serverTask,
+                await this.entityTitle(tables, pending)
               );
               conflicts.push(conflict);
               await tables.conflicts.put(conflict);
@@ -776,7 +771,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
 
           const pendingByRow = new Map<string, ReplicaOutboxRecord[]>();
           for (const pending of remaining) {
-            for (const id of mutationRowIds(pending.mutation)) {
+            for (const id of queuedRowIds(pending.mutation)) {
               if (!touched.has(id)) continue;
               const list = pendingByRow.get(id) ?? [];
               list.push(pending);
@@ -789,7 +784,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             const record = recordFor(id);
             let task = record.serverTask;
             for (const pending of pendingByRow.get(id) ?? []) {
-              task = applyMutationToRow(task, pending.mutation, pending.createdAt, id);
+              task = applyQueuedToRow(task, pending.mutation, pending.createdAt, id);
             }
             record.task = task;
             written.push(record);
@@ -872,11 +867,16 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     this.notifyChanged(write.rows.keys(), false, committedTaskRowsStep(write));
   }
 
+  /**
+   * The conflict record of a failed or set-aside mutation. An entity mutation (ADR 0055) is named
+   * by `entityTitle`, which the caller reads from the entity stores in its transaction.
+   */
   private toConflict(
     pending: ReplicaOutboxRecord,
     result: FailedMutationResult,
     localTask: SyncTask | null,
-    serverTask: SyncTask | null
+    serverTask: SyncTask | null,
+    entityTitle: string | null = null
   ): PlannerReplicaConflict {
     return {
       ownerId: pending.ownerId,
@@ -886,12 +886,22 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       mutation: pending.mutation,
       status: result.status,
       reason: result.reason,
-      fields: result.status === "conflict" ? result.fields : mutationFields(pending.mutation),
-      taskTitle: localTask?.title ?? serverTask?.title ?? "Task",
+      fields: result.status === "conflict" ? result.fields : queuedFields(pending.mutation),
+      taskTitle: entityTitle ?? localTask?.title ?? serverTask?.title ?? "Task",
       localTask,
       serverTask,
       createdAt: this.now()
     };
+  }
+
+  /** The queue-review title of an entity mutation, or null for a task mutation. */
+  private async entityTitle(
+    tables: ReplicaTransactionTables,
+    pending: ReplicaOutboxRecord
+  ): Promise<string | null> {
+    return isSyncEntityMutation(pending.mutation)
+      ? storedEntityMutationTitle(tables, this.options.ownerId, pending.mutation)
+      : null;
   }
 
   /** Resolves with the snapshot, including when the sync was deferred or offline. */
@@ -1473,10 +1483,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       await this.enqueueProjection(() =>
         this.db.transaction(
           "rw",
-          this.db.tasks,
-          this.db.outbox,
-          this.db.conflicts,
-          this.db.meta,
+          [this.db.tasks, this.db.outbox, this.db.conflicts, this.db.meta, ...this.entityTables()],
           async (transaction) => {
             const tables = transactionTables(transaction);
             const ownerId = this.options.ownerId;
@@ -1521,7 +1528,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
                   pending,
                   { mutationId: pending.mutationId, status: "rejected", reason: "invalid" },
                   record?.task ?? null,
-                  record?.serverTask ?? null
+                  record?.serverTask ?? null,
+                  await this.entityTitle(tables, pending)
                 ),
                 status: "paused",
                 reason: "set-aside",
@@ -1589,6 +1597,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
               throw new PlannerQueueRecoveryError("The saved attempt could not be restored.");
             }
             const record = await tables.tasks.get(taskKey(ownerId, taskId));
+            // An entity's set-aside changes (ADR 0055) write no task row.
+            const entityGroup = retained.every(({ mutation }) => isSyncEntityMutation(mutation));
             const restored: ReplicaTaskRecord = record ?? {
               ownerId,
               id: taskId,
@@ -1598,9 +1608,9 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             restored.task = restored.serverTask;
             for (const item of retained) {
               const pending = item.queuedRecord!;
-              syncMutationSchema.parse(pending.mutation);
+              parseQueuedMutation(pending.mutation);
               await tables.outbox.add({ ...pending, entityKey: outboxEntityKey(pending) });
-              restored.task = applyMutationToRow(
+              restored.task = applyQueuedToRow(
                 restored.task,
                 pending.mutation,
                 pending.createdAt,
@@ -1608,7 +1618,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
               );
               await tables.conflicts.delete(taskKey(ownerId, item.mutationId));
             }
-            await tables.tasks.put(restored);
+            if (!entityGroup || record) await tables.tasks.put(restored);
             await tables.meta.put(withTaskRowsStamp(meta));
           }
         )
@@ -1619,8 +1629,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   async resolveConflict(mutationId: string, action: "discard" | "retry"): Promise<boolean> {
     const conflict = await this.db.conflicts.get(taskKey(this.options.ownerId, mutationId));
     if (!conflict) return false;
-    if (conflict.status === "paused") return false;
     const entityCreate = isEntityCreate(conflict.mutation as unknown as { kind: string });
+    // Set-aside changes return through Restore to queue. The one exception is discarding a
+    // set-aside entity create, which would otherwise hold its dependents forever (ADR 0055).
+    if (conflict.status === "paused" && !(entityCreate && action === "discard")) return false;
     if (action === "discard" && entityCreate) {
       // ADR 0055: removing an entity create from the queue sets its waiting dependents aside,
       // where they stay restorable, before the create itself is discarded.
@@ -1695,16 +1707,14 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   /**
    * Discards an entity create that needs attention and moves every queued record waiting for it
    * to Set aside, like Remove from queue. Each affected task row is rebuilt from its server row
-   * and its remaining queue.
+   * and its remaining queue. A set-aside create is discarded with the rest of its entity's
+   * set-aside changes, which cannot apply without it.
    */
   private async setAsideEntityDependents(conflict: PlannerReplicaConflict): Promise<void> {
     await this.enqueueProjection(() =>
       this.db.transaction(
         "rw",
-        this.db.tasks,
-        this.db.outbox,
-        this.db.conflicts,
-        this.db.meta,
+        [this.db.tasks, this.db.outbox, this.db.conflicts, this.db.meta, ...this.entityTables()],
         async (transaction) => {
           const tables = transactionTables(transaction);
           const ownerId = this.options.ownerId;
@@ -1724,7 +1734,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
                 pending,
                 { mutationId: pending.mutationId, status: "rejected", reason: "invalid" },
                 record?.task ?? null,
-                record?.serverTask ?? null
+                record?.serverTask ?? null,
+                await this.entityTitle(tables, pending)
               ),
               status: "paused",
               reason: "set-aside",
@@ -1733,7 +1744,15 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             await tables.outbox.delete(taskKey(ownerId, pending.mutationId));
             taskIds.add(pending.taskId);
           }
-          await tables.conflicts.delete(taskKey(ownerId, conflict.mutationId));
+          const discarded =
+            conflict.status === "paused"
+              ? conflicts.filter(
+                  (item) => item.status === "paused" && item.taskId === conflict.taskId
+                )
+              : [conflict];
+          await tables.conflicts.bulkDelete(
+            discarded.map(({ mutationId }) => taskKey(ownerId, mutationId))
+          );
           if (taskIds.size === 0) return;
           const remaining = outbox
             .filter(({ mutationId }) => !dependents.some((item) => item.mutationId === mutationId))
@@ -1743,8 +1762,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             if (!record) continue;
             let task = record.serverTask;
             for (const pending of remaining) {
-              if (mutationRowIds(pending.mutation).includes(taskId)) {
-                task = applyMutationToRow(task, pending.mutation, pending.createdAt, taskId);
+              if (queuedRowIds(pending.mutation).includes(taskId)) {
+                task = applyQueuedToRow(task, pending.mutation, pending.createdAt, taskId);
               }
             }
             await tables.tasks.put({ ...record, task });

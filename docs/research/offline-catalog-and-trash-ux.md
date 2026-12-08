@@ -151,6 +151,35 @@ that a reorder inside a List no longer locks the card while it saves.
   A queued change that depends on a create needing attention is listed under
   it, and **Remove from queue** removes both.
 
+  Refined on 2026-12-08 with the entity-mutation plumbing (B0). No kind is
+  turned on yet, so nothing below is reachable until the first one is:
+
+  - A held change appears under its create, in **Waiting for this · N**, with
+    its task's title and attempted change. It is not repeated in its task's
+    queue group. When that task also has changes that are not held, the group
+    says how many more wait under the create, and its **Remove from queue**
+    still removes every queued change of the task, so the reviewed set matches
+    the stored queue.
+  - **Discard local change** on a create that needs attention sets its
+    dependents aside, where **Restore to queue** brings each task's changes
+    back.
+  - **Remove from queue** on a create that is still queued sets the create
+    aside. Its dependents are then held and listed under it in **Set aside**.
+    That section adds one button, **Discard saved attempt**, for a set-aside
+    create only. It discards the create together with the rest of that
+    entity's set-aside changes, which cannot apply without it, and sets the
+    dependents aside. **Restore to queue** returns the create, and the
+    dependents upload after it.
+  - A queued or conflicted entity change is titled by the name it sets, then
+    the stored name, then its kind ("List"). Until a kind adds its own
+    wording, the change reads "Create List “Errands”", "Archive label",
+    "Move List", or "Change saved view". Entity changes offer no **Try my
+    change again** yet; each kind adds its own retry.
+  - The new button and list follow the dialog's existing keyboard order,
+    focus, and disabled-while-working behavior. The result message takes
+    focus like other queue decisions. At 375 px the held list wraps like a
+    task group.
+
 - **Error.** A storage write failure rolls back only that command and uses the
   existing unsafe-storage notice. A permanent server rejection keeps the
   attempted value in Review.

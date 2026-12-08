@@ -1,7 +1,7 @@
 import { parseCalendarEventsResponse } from "../calendar-events-client";
 import type { PlannerTask } from "../planner";
 import { positionKeyFromLegacySortKey } from "../planner-position";
-import type { SyncEntityKind, SyncTask } from "../planner-sync-protocol";
+import { isSyncEntityMutation, type SyncEntityKind, type SyncTask } from "../planner-sync-protocol";
 import {
   readPersistedStorage,
   readStorageEstimate,
@@ -62,7 +62,9 @@ import {
 } from "./storage";
 import { ReplicaTaskProjection } from "./projection";
 import { readEntities, resetEntityHistory } from "./entities";
+import { entityKindServed, projectEntities, type ProjectedEntityRecord } from "./entity-projection";
 import { heldOutboxRecords } from "./entity-dependencies";
+import { entityMutationTitle } from "./queued-mutations";
 import {
   emptySnapshot,
   isSyncTask,
@@ -1479,10 +1481,11 @@ export abstract class PlannerReplicaBase {
       return {
         mutationId: pending.mutationId,
         taskId: pending.taskId,
-        taskTitle:
-          this.projection.syncTask(pending.taskId)?.title ??
-          this.serverTitles.get(pending.taskId) ??
-          (pending.mutation.kind === "create" ? pending.mutation.task.title : "Task"),
+        taskTitle: isSyncEntityMutation(pending.mutation)
+          ? entityMutationTitle(pending.mutation, null)
+          : (this.projection.syncTask(pending.taskId)?.title ??
+            this.serverTitles.get(pending.taskId) ??
+            (pending.mutation.kind === "create" ? pending.mutation.task.title : "Task")),
         mutation: pending.mutation,
         failed: pending.mutationId === meta.lastFailedMutationId,
         ...(heldBy === undefined ? {} : { heldBy })
@@ -1560,6 +1563,42 @@ export abstract class PlannerReplicaBase {
         const meta = await this.boundMeta(tables);
         this.assertSessionFence(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
         return readEntities(tables, this.options.ownerId, kind);
+      }
+    );
+  }
+
+  /**
+   * One entity kind as surfaces show it (ADR 0055): the stored server rows with this device's
+   * queued changes folded over them. Null while the replica cannot answer for the kind, because
+   * the server does not advertise it, the stores went stale after a rollback, or the kind's first
+   * snapshot has not completed; the surface then keeps its online catalog.
+   */
+  async readProjectedEntities<Kind extends SyncEntityKind>(
+    kind: Kind
+  ): Promise<ProjectedEntityRecord<Kind>[] | null> {
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized || this.purged) return null;
+    return await this.db.transaction(
+      "r",
+      [
+        this.db.meta,
+        this.db.outbox,
+        this.db.lists,
+        this.db.labels,
+        this.db.savedViews,
+        this.db.plannerPreferences,
+        this.db.trashedTasks
+      ],
+      async (transaction) => {
+        const tables = transactionTables(transaction);
+        const meta = await this.boundMeta(tables);
+        this.assertSessionFence(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+        if (!entityKindServed(meta, kind)) return null;
+        const [stored, outbox] = await Promise.all([
+          readEntities(tables, this.options.ownerId, kind),
+          tables.outbox.where("ownerId").equals(this.options.ownerId).toArray()
+        ]);
+        return projectEntities(kind, stored, outbox);
       }
     );
   }

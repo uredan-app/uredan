@@ -109,7 +109,7 @@ export function entityFeatureState(
   };
 }
 
-async function readEntity(
+export async function readEntity(
   tables: ReplicaTransactionTables,
   ownerId: string,
   kind: SyncEntityKind,

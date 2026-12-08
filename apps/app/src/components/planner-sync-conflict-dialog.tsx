@@ -90,7 +90,41 @@ function attemptedChange(conflict: Pick<PlannerReplicaConflict, "mutation">): st
       return mutation.labels.length > 0 ? "Change labels" : "Remove all labels";
     case "delete":
       return "Delete task";
+    default:
+      return entityAttemptedChange(mutation);
   }
+}
+
+/** How Review names each entity kind (ADR 0055) inside a sentence. */
+const ENTITY_NOUNS: Readonly<Record<string, string>> = {
+  list: "List",
+  label: "label",
+  "saved-view": "saved view",
+  "planner-preferences": "planner preferences",
+  "trashed-task": "task in Trash"
+};
+
+/** A generic description of an entity change; each kind's own wording replaces it as it ships. */
+function entityAttemptedChange(mutation: {
+  kind: string;
+  entityKind: string;
+  name?: unknown;
+  archived?: unknown;
+}): string {
+  const noun = ENTITY_NOUNS[mutation.entityKind] ?? "planner item";
+  const action = mutation.kind.slice(mutation.entityKind.length + 1);
+  const name =
+    typeof mutation.name === "string" && mutation.name.trim() ? ` “${mutation.name}”` : "";
+  if (action === "create") return `Create ${noun}${name}`;
+  if (action === "set-archived") {
+    return mutation.archived === false ? `Restore ${noun}${name}` : `Archive ${noun}${name}`;
+  }
+  if (action === "move") return `Move ${noun}${name}`;
+  return `Change ${noun}${name}`;
+}
+
+function isEntityCreate(mutation: PlannerReplicaConflict["mutation"]): boolean {
+  return "entityKind" in mutation && mutation.kind.endsWith("-create");
 }
 
 function canRetry(conflict: PlannerReplicaConflict, canRetryReadOnly: boolean): boolean {
@@ -113,6 +147,34 @@ function groupByTask<T extends { taskId: string }>(items: readonly T[]): Map<str
     groups.set(item.taskId, group);
   }
   return groups;
+}
+
+/** Queued changes that wait for an entity create needing attention, listed under it. */
+function HeldChanges({
+  changes,
+  note
+}: {
+  changes: readonly PlannerReplicaQueuedChange[];
+  note: string;
+}) {
+  if (changes.length === 0) return null;
+  return (
+    <div className="grid gap-2 text-sm">
+      <p className="font-medium">Waiting for this · {changes.length}</p>
+      <ul className="grid gap-2">
+        {changes.map((change) => (
+          <li
+            key={change.mutationId}
+            className="rounded-md border border-border bg-background p-3 whitespace-pre-wrap break-words"
+          >
+            <span className="block font-medium">{change.taskTitle}</span>
+            <span className="text-muted-foreground">{attemptedChange(change)}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs leading-5 text-muted-foreground">{note}</p>
+    </div>
+  );
 }
 
 export function PlannerSyncConflictDialog({
@@ -138,7 +200,18 @@ export function PlannerSyncConflictDialog({
   useEffect(() => {
     if (announcement && !workingId) resultRef.current?.focus();
   }, [announcement, workingId]);
-  const queuedTasks = groupByTask(queuedChanges);
+  // A change held behind an entity create that needs attention (ADR 0055) is listed under that
+  // create; one whose create is not in this list stays in its task's queue group.
+  const conflictIds = new Set(conflicts.map(({ mutationId }) => mutationId));
+  const heldByCreate = new Map<string, PlannerReplicaQueuedChange[]>();
+  const listedChanges: PlannerReplicaQueuedChange[] = [];
+  for (const change of queuedChanges) {
+    if (change.heldBy && conflictIds.has(change.heldBy)) {
+      heldByCreate.set(change.heldBy, [...(heldByCreate.get(change.heldBy) ?? []), change]);
+    } else listedChanges.push(change);
+  }
+  const queuedTasks = groupByTask(listedChanges);
+  const allQueuedByTask = groupByTask(queuedChanges);
   const pausedTasks = groupByTask(conflicts.filter((item) => item.status === "paused"));
   const settledConflicts = conflicts.filter((item) => item.status !== "paused");
 
@@ -209,7 +282,7 @@ export function PlannerSyncConflictDialog({
 
         <section className="grid gap-3" aria-label="Queued changes">
           <div className="flex items-center justify-between gap-3">
-            <h3 className="font-medium">Queued changes · {queuedChanges.length}</h3>
+            <h3 className="font-medium">Queued changes · {listedChanges.length}</h3>
             {onSyncRetry ? (
               <Button
                 type="button"
@@ -235,65 +308,76 @@ export function PlannerSyncConflictDialog({
           {queueDisabledReason ? (
             <p className="text-sm text-muted-foreground">{queueDisabledReason}</p>
           ) : null}
-          {queuedChanges.length === 0 ? (
+          {listedChanges.length === 0 ? (
             <p className="text-sm text-muted-foreground">No changes are waiting to sync.</p>
           ) : null}
-          {[...queuedTasks].map(([taskId, changes]) => (
-            <section
-              key={taskId}
-              className="grid min-w-0 gap-3 rounded-lg border border-border p-4"
-              aria-label={changes[0]!.taskTitle}
-            >
-              <h4 className="break-words font-medium">{changes[0]!.taskTitle}</h4>
-              <ul className="grid gap-2">
-                {changes.map((change) => (
-                  <li
-                    key={change.mutationId}
-                    data-sync-failed={change.failed || undefined}
-                    className={`rounded-md border p-3 text-sm ${change.failed ? "border-destructive" : "border-border"}`}
-                  >
-                    <span
-                      className={
-                        change.failed ? "font-medium text-foreground" : "text-muted-foreground"
-                      }
-                    >
-                      {change.failed
-                        ? "Could not sync this change"
-                        : change.heldBy
-                          ? "Waiting for a List or label that needs attention"
-                          : "Waiting to sync"}
-                    </span>
-                    <p className="mt-1 whitespace-pre-wrap break-words">
-                      {attemptedChange(change)}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-              <p className="text-xs leading-5 text-muted-foreground">
-                Remove all {changes.length} queued {changes.length === 1 ? "change" : "changes"} for
-                this task. Uredan checks the synced version first and keeps your attempt in Set
-                aside.
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={Boolean(workingId) || Boolean(queueDisabledReason) || !onSetAside}
-                onClick={() =>
-                  void queueDecision(
-                    taskId,
-                    () =>
-                      onSetAside!(
-                        taskId,
-                        changes.map((item) => item.mutationId)
-                      ),
-                    "Changes set aside. Your saved attempt is available below."
-                  )
-                }
+          {[...queuedTasks].map(([taskId, changes]) => {
+            // Remove from queue covers the task's whole queue, held changes included.
+            const taskChanges = allQueuedByTask.get(taskId) ?? changes;
+            const heldElsewhere = taskChanges.length - changes.length;
+            return (
+              <section
+                key={taskId}
+                className="grid min-w-0 gap-3 rounded-lg border border-border p-4"
+                aria-label={changes[0]!.taskTitle}
               >
-                {workingId === taskId ? "Checking…" : "Remove from queue"}
-              </Button>
-            </section>
-          ))}
+                <h4 className="break-words font-medium">{changes[0]!.taskTitle}</h4>
+                <ul className="grid gap-2">
+                  {changes.map((change) => (
+                    <li
+                      key={change.mutationId}
+                      data-sync-failed={change.failed || undefined}
+                      className={`rounded-md border p-3 text-sm ${change.failed ? "border-destructive" : "border-border"}`}
+                    >
+                      <span
+                        className={
+                          change.failed ? "font-medium text-foreground" : "text-muted-foreground"
+                        }
+                      >
+                        {change.failed
+                          ? "Could not sync this change"
+                          : change.heldBy
+                            ? "Waiting for a List or label that needs attention"
+                            : "Waiting to sync"}
+                      </span>
+                      <p className="mt-1 whitespace-pre-wrap break-words">
+                        {attemptedChange(change)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+                {heldElsewhere > 0 ? (
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    {heldElsewhere} more {heldElsewhere === 1 ? "change waits" : "changes wait"} for
+                    a List or label that needs attention, listed under it below.
+                  </p>
+                ) : null}
+                <p className="text-xs leading-5 text-muted-foreground">
+                  Remove all {taskChanges.length} queued{" "}
+                  {taskChanges.length === 1 ? "change" : "changes"} for this task. Uredan checks the
+                  synced version first and keeps your attempt in Set aside.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={Boolean(workingId) || Boolean(queueDisabledReason) || !onSetAside}
+                  onClick={() =>
+                    void queueDecision(
+                      taskId,
+                      () =>
+                        onSetAside!(
+                          taskId,
+                          taskChanges.map((item) => item.mutationId)
+                        ),
+                      "Changes set aside. Your saved attempt is available below."
+                    )
+                  }
+                >
+                  {workingId === taskId ? "Checking…" : "Remove from queue"}
+                </Button>
+              </section>
+            );
+          })}
         </section>
 
         {pausedTasks.size > 0 ? (
@@ -302,45 +386,71 @@ export function PlannerSyncConflictDialog({
             <p className="text-sm text-muted-foreground">
               These attempts stay on this device and will not upload until restored.
             </p>
-            {[...pausedTasks].map(([taskId, items]) => (
-              <section
-                key={taskId}
-                className="grid min-w-0 gap-3 rounded-lg border border-border bg-muted/50 p-4"
-              >
-                <h4 className="break-words font-medium">{items[0]!.taskTitle}</h4>
-                <ul className="grid gap-2 text-sm">
-                  {items.map((item) => (
-                    <li key={item.mutationId} className="whitespace-pre-wrap break-words">
-                      {attemptedChange(item)}
-                    </li>
-                  ))}
-                </ul>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={
-                    Boolean(workingId) ||
-                    Boolean(queueDisabledReason) ||
-                    !canRetryReadOnly ||
-                    !onRestore
-                  }
-                  onClick={() =>
-                    void queueDecision(
-                      taskId,
-                      () => onRestore!(taskId),
-                      "Saved attempt restored to the queue."
-                    )
-                  }
+            {[...pausedTasks].map(([taskId, items]) => {
+              const create = items.find((item) => isEntityCreate(item.mutation));
+              const held = items.flatMap((item) => heldByCreate.get(item.mutationId) ?? []);
+              return (
+                <section
+                  key={taskId}
+                  className="grid min-w-0 gap-3 rounded-lg border border-border bg-muted/50 p-4"
                 >
-                  {workingId === taskId ? "Restoring…" : "Restore to queue"}
-                </Button>
-                {!canRetryReadOnly ? (
-                  <p className="text-sm text-muted-foreground">
-                    Writable access is needed to restore changes.
-                  </p>
-                ) : null}
-              </section>
-            ))}
+                  <h4 className="break-words font-medium">{items[0]!.taskTitle}</h4>
+                  <ul className="grid gap-2 text-sm">
+                    {items.map((item) => (
+                      <li key={item.mutationId} className="whitespace-pre-wrap break-words">
+                        {attemptedChange(item)}
+                      </li>
+                    ))}
+                  </ul>
+                  <HeldChanges
+                    changes={held}
+                    note="They sync after this is restored to the queue. Discarding it sets them aside."
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={
+                      Boolean(workingId) ||
+                      Boolean(queueDisabledReason) ||
+                      !canRetryReadOnly ||
+                      !onRestore
+                    }
+                    onClick={() =>
+                      void queueDecision(
+                        taskId,
+                        () => onRestore!(taskId),
+                        "Saved attempt restored to the queue."
+                      )
+                    }
+                  >
+                    {workingId === taskId ? "Restoring…" : "Restore to queue"}
+                  </Button>
+                  {create ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={Boolean(workingId)}
+                      onClick={() =>
+                        void queueDecision(
+                          create.mutationId,
+                          () => onDiscard(create),
+                          held.length > 0
+                            ? "Saved attempt discarded. Changes that waited for it are set aside."
+                            : "Saved attempt discarded."
+                        )
+                      }
+                    >
+                      {workingId === create.mutationId ? "Saving…" : "Discard saved attempt"}
+                    </Button>
+                  ) : null}
+                  {!canRetryReadOnly ? (
+                    <p className="text-sm text-muted-foreground">
+                      Writable access is needed to restore changes.
+                    </p>
+                  ) : null}
+                </section>
+              );
+            })}
           </section>
         ) : null}
 
@@ -366,6 +476,10 @@ export function PlannerSyncConflictDialog({
                     {attemptedChange(conflict)}
                   </span>
                 </div>
+                <HeldChanges
+                  changes={heldByCreate.get(conflict.mutationId) ?? []}
+                  note="They sync after this change does. Discarding it sets them aside, where you can restore them."
+                />
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                   <Button
                     type="button"
