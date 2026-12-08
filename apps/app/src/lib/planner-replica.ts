@@ -51,7 +51,10 @@ export {
   type PlannerReplicaStatus
 } from "./planner-replica/session";
 export { syncTasksToPlannerTasks } from "./planner-replica/task-materialization";
-export { PLANNER_REPLICA_CALENDAR_EVENT_RANGE_LIMIT } from "./planner-replica/storage";
+export {
+  PLANNER_REPLICA_CALENDAR_EVENT_RANGE_LIMIT,
+  PlannerReplicaClosedKindError
+} from "./planner-replica/storage";
 export type {
   PlannerReplicaBootstrap,
   PlannerReplicaBootstrapOptions,
