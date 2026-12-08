@@ -121,6 +121,9 @@ describe("advanced capability contracts", () => {
       "tasks.group_as_checklist_v2",
       "tasks.group_as_checklist_v3",
       "tasks.split_duration",
+      "checklists.apply_v3",
+      "tasks.split_duration_v2",
+      "tasks.group_as_checklist_v4",
       "tasks.reorder_in_list",
       "lists.get_custom_icon",
       "lists.set_custom_icon",
@@ -169,6 +172,22 @@ describe("advanced capability contracts", () => {
       expect(getCapability(id).exemption).toBeNull();
     }
 
+    // ADR 0034, 2026-11-08 amendment: the browser reaches these through semantic sync kinds.
+    for (const [id, operation, tool] of [
+      [
+        "checklists.apply_v3",
+        "POST checklist-add|checklist-reorder|checklist-remove|checklist-restore",
+        "tasks_checklist_tasks_apply_v3"
+      ],
+      ["tasks.split_duration_v2", "POST split-duration", "tasks_split_duration_v2"],
+      ["tasks.group_as_checklist_v4", "POST group-as-checklist", "tasks_group_as_checklist_v4"]
+    ] as const) {
+      expect(getCapability(id)).toMatchObject({
+        mode: "write",
+        browser: { entrypoint: "apps/app/src/app/api/sync/route.ts", operation },
+        mcp: { tool, scope: "tasks:write" }
+      });
+    }
     expect(getCapability("labels.get_for_task").browser).toMatchObject({
       entrypoint: "apps/app/src/app/api/task-system/tasks/[taskId]/labels/route.ts",
       operation: "GET"
