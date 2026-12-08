@@ -14,6 +14,10 @@ import {
   servedSyncEntityKinds
 } from "@/lib/planner-sync-server/entity-reads";
 import {
+  advertisedSyncMutationKinds,
+  enabledSyncMutationKinds
+} from "@/lib/planner-sync-server/mutation-gates";
+import {
   formatSyncFeaturesHeader,
   parseSyncEntityKindsHeader,
   parseSyncEntitySnapshotHeader,
@@ -231,7 +235,7 @@ export async function POST(request: Request): Promise<Response> {
       PLANNER_SYNC_FEATURES_HEADER,
       formatSyncFeaturesHeader({
         entityKinds: enabledSyncEntityKinds(),
-        mutationKinds: SYNC_MUTATION_KINDS
+        mutationKinds: advertisedSyncMutationKinds()
       })
     );
   }
@@ -318,8 +322,10 @@ async function handlePlannerSync(request: Request): Promise<Response> {
         clientRevision,
         admitCostlyPull,
         // Earlier clients get no entity context, so their sync is unchanged.
+        // They only send revision-2 kinds, which no switch can close.
         ...(clientRevision >= PLANNER_SYNC_ENTITY_CLIENT_REVISION
           ? {
+              enabledMutationKinds: enabledSyncMutationKinds(),
               enabledEntityKinds,
               entityKinds,
               entitySnapshots: parseSyncEntitySnapshotHeader(

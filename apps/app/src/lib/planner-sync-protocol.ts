@@ -29,11 +29,26 @@ export {
   SYNC_ENTITY_KIND_PATTERN
 } from "./planner-sync-protocol/primitives";
 export {
+  BASELINE_SYNC_MUTATION_KINDS,
   SYNC_ENTITY_MUTATION_KINDS,
+  SYNC_MUTATION_GATES,
   SYNC_MUTATION_KINDS,
   syncEntityMutationSchema,
   syncMutationSchema
 } from "./planner-sync-protocol/registry";
+export {
+  BASELINE_SYNC_MUTATION_GATE,
+  entitySyncMutationGate,
+  openSyncMutationKinds,
+  SWITCHED_SYNC_MUTATION_GATE,
+  switchedSyncMutationKinds,
+  syncMutationKindAlwaysOpen,
+  syncMutationKindOpen,
+  syncMutationKindSwitchedOff,
+  type SyncMutationGate,
+  type SyncMutationGates,
+  type SyncMutationGateSwitches
+} from "./planner-sync-protocol/gates";
 export { syncTaskPlacementSchema, syncTaskSchema } from "./planner-sync-protocol/task";
 export {
   entityMutationBase,
