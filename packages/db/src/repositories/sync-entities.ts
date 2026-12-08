@@ -5,6 +5,7 @@ import { getDb } from "../client";
 import {
   ownerEntityChanges,
   profiles,
+  taskAttachments,
   taskDue,
   taskLabelCustomIcons,
   taskLabels,
@@ -14,6 +15,7 @@ import {
   taskSavedViews,
   taskTrash,
   tasks,
+  type TaskAttachment,
   type TaskLabel,
   type TaskList,
   type TaskSavedView
@@ -38,6 +40,11 @@ export type SyncEntityRows = {
     planningIncrementMinutes: number | null;
   };
   "trashed-task": TaskView & { deletedAt: Date };
+  /** The attachment descriptor (ADR 0056); its storage pathname stays on the server. */
+  attachment: Pick<
+    TaskAttachment,
+    "id" | "taskId" | "filename" | "contentType" | "sizeBytes" | "createdAt"
+  >;
 };
 export type SyncEntityRowKind = keyof SyncEntityRows & OwnerEntityKind;
 
@@ -127,6 +134,22 @@ export function createSyncEntityRepository<TQueryResult extends PgQueryResultHKT
     >;
   }
 
+  async function attachments(ownerId: string, where: SQL | undefined, limit?: number) {
+    const query = database
+      .select({
+        id: taskAttachments.id,
+        taskId: taskAttachments.taskId,
+        filename: taskAttachments.filename,
+        contentType: taskAttachments.contentType,
+        sizeBytes: taskAttachments.sizeBytes,
+        createdAt: taskAttachments.createdAt
+      })
+      .from(taskAttachments)
+      .where(and(eq(taskAttachments.ownerId, ownerId), where))
+      .orderBy(asc(taskAttachments.id));
+    return limit === undefined ? await query : await query.limit(limit);
+  }
+
   return {
     /** Current rows of one kind by ID, in ID order; IDs with no row are absent. */
     async getMany<Kind extends SyncEntityRowKind>(
@@ -149,6 +172,8 @@ export function createSyncEntityRepository<TQueryResult extends PgQueryResultHKT
           ) as never;
         case "trashed-task":
           return (await trashedTasks(ownerId, inArray(tasks.id, unique))) as never;
+        case "attachment":
+          return (await attachments(ownerId, inArray(taskAttachments.id, unique))) as never;
       }
       throw new Error("Unknown sync entity kind.");
     },
@@ -216,6 +241,12 @@ export function createSyncEntityRepository<TQueryResult extends PgQueryResultHKT
           return (await trashedTasks(
             ownerId,
             afterId === null ? undefined : gt(tasks.id, afterId),
+            limit
+          )) as never;
+        case "attachment":
+          return (await attachments(
+            ownerId,
+            afterId === null ? undefined : gt(taskAttachments.id, afterId),
             limit
           )) as never;
       }
