@@ -754,3 +754,33 @@ kinds.
     `taskCommandRoute`. A newer kind uses the outbox only while advertised.
     Otherwise it takes the online path, or shows "needs a connection" offline.
     Each track adds its own command modules there.
+
+## Entity-store registry and schema 6
+
+Added on 2026-12-08 for Track C of the
+[offline coverage plan](./local-first-offline-coverage-plan.md) (ADR 0032, 2026-11-08
+amendment). Track E's attachment store takes schema 7 the same way.
+
+- **Registry.** `REPLICA_ENTITY_STORES` (`planner-replica/storage.ts`) lists every entity store
+  and how its rows name their owner: an `ownerId` index, or `ownerId` as the primary key for
+  `plannerPreferences`. These paths iterate it, and name no store:
+  - sign-out and the session fence;
+  - the orphan sweep at session activation;
+  - history resets, which mark rows provisional after a cursor reset or a projection-version
+    change;
+  - the transactions that apply, reset, or read entity state.
+- **Adding a store.**
+  1. Declare a new Dexie version with the full schema.
+  2. Register the store.
+  3. Add its `ReplicaTransactionTables` entry.
+
+  `planner-replica-entity-store-registry.test.ts` fails if a declared entity store is not
+  registered.
+
+- **Schema 6** adds `statusCatalogs` (`[ownerId+id], ownerId, [ownerId+listId]`). The global
+  catalog's `listId` is an empty string.
+  - The store starts empty, with no upgrade step. Nothing from another store or owner is copied
+    into it.
+  - Only snapshots and changes of the advertised `status-catalog` kind will fill it, once
+    Track C registers that kind.
+  - An older tab closes on `versionchange`, as for schema 5.
