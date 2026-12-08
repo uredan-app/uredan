@@ -410,6 +410,19 @@ describe("URL and mode formats", () => {
     expect(evaluateApp(inventory).violations).toEqual([message("production"), message("preview")]);
   });
 
+  it("accepts only switchable, distinct offline mutation kinds", () => {
+    const inventory = compliantApp();
+    inventory.production.UREDAN_SYNC_MUTATION_KINDS = "";
+    expect(evaluateApp(inventory).violations).toEqual([]);
+
+    // Revision-2 kinds are always on and never listed; no later kind is switchable yet.
+    inventory.production.UREDAN_SYNC_MUTATION_KINDS = "patch";
+    inventory.preview.UREDAN_SYNC_MUTATION_KINDS = "set-status,set-status";
+    const message = (target) =>
+      `UREDAN_SYNC_MUTATION_KINDS must be empty or a comma-separated list of distinct switchable mutation kinds (none yet) without spaces in ${target}.`;
+    expect(evaluateApp(inventory).violations).toEqual([message("production"), message("preview")]);
+  });
+
   it("rejects a deployed mock provider mode", () => {
     const inventory = compliantApp();
     inventory.preview.UREDAN_GITHUB_MODE = "mock";
