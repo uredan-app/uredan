@@ -12,8 +12,8 @@ import type { TaskMutationContext } from "./context";
 /**
  * How the checklist family settles each outcome of its versioned capability (ADR 0034,
  * 2026-11-08 amendment). A stub application records calls or throws; the context records what
- * the handler stores. The end-to-end path through `syncPlanner` and receipts is covered once
- * the family is registered behind the mutation-kind switch.
+ * the handler stores. `checklists-gate.test.ts` covers the family behind the mutation-kind
+ * switch in `syncPlanner`.
  */
 
 const sourceRows = new Map<string, { version: number; revision: bigint }>();
