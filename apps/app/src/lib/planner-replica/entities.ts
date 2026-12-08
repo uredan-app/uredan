@@ -8,11 +8,13 @@ import {
   type SyncEntitySnapshotPage,
   type SyncFeatures
 } from "../planner-sync-protocol";
-import type {
-  ReplicaEntityRecord,
-  ReplicaEntityStageRecord,
-  ReplicaMetaRecord,
-  ReplicaTransactionTables
+import {
+  ownerEntityStoreRows,
+  REPLICA_ENTITY_STORES,
+  type ReplicaEntityRecord,
+  type ReplicaEntityStageRecord,
+  type ReplicaMetaRecord,
+  type ReplicaTransactionTables
 } from "./storage";
 
 /**
@@ -218,16 +220,12 @@ export async function resetEntityHistory(
   ownerId: string
 ): Promise<Pick<ReplicaMetaRecord, "entityFloors" | "entitySnapshots" | "stagedEntityChanges">> {
   await clearEntityStages(tables, ownerId, REPLICA_ENTITY_KINDS);
-  const mark = (row: ReplicaEntityRecord) => {
+  const mark = (row: { provisional?: true }) => {
     row.provisional = true;
   };
-  await Promise.all([
-    tables.lists.where("ownerId").equals(ownerId).modify(mark),
-    tables.labels.where("ownerId").equals(ownerId).modify(mark),
-    tables.savedViews.where("ownerId").equals(ownerId).modify(mark),
-    tables.plannerPreferences.where("ownerId").equals(ownerId).modify(mark),
-    tables.trashedTasks.where("ownerId").equals(ownerId).modify(mark)
-  ]);
+  await Promise.all(
+    REPLICA_ENTITY_STORES.map((store) => ownerEntityStoreRows(tables, store, ownerId).modify(mark))
+  );
   return { entityFloors: {}, entitySnapshots: {}, stagedEntityChanges: [] };
 }
 

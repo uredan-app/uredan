@@ -152,12 +152,12 @@ describe("planner replica storage contract", () => {
     );
   });
 
-  it("keeps schema version 5 store and index declarations stable", async () => {
+  it("keeps schema version 6 store and index declarations stable", async () => {
     const databaseName = `replica-storage-contract-${crypto.randomUUID()}`;
     const database = new ReplicaDatabase(databaseName, indexedDB, IDBKeyRange);
     try {
       await database.open();
-      expect(database.verno).toBe(5);
+      expect(database.verno).toBe(6);
       expect(database.tables.map(({ name }) => name).sort()).toEqual([
         "attachmentThumbnails",
         "calendarEventRanges",
@@ -169,6 +169,7 @@ describe("planner replica storage contract", () => {
         "outbox",
         "plannerPreferences",
         "savedViews",
+        "statusCatalogs",
         "tasks",
         "trashedTasks"
       ]);
@@ -215,6 +216,11 @@ describe("planner replica storage contract", () => {
         "ownerId",
         "[ownerId+entityKind]"
       ]);
+      expect(database.statusCatalogs.schema.primKey.src).toBe("[ownerId+id]");
+      expect(database.statusCatalogs.schema.indexes.map(({ src }) => src)).toEqual([
+        "ownerId",
+        "[ownerId+listId]"
+      ]);
     } finally {
       database.close();
       await indexedDB.deleteDatabase(databaseName);
@@ -222,7 +228,7 @@ describe("planner replica storage contract", () => {
   });
 
   it.each([1, 2] as const)(
-    "preserves durable records while upgrading schema version %s to version 5",
+    "preserves durable records while upgrading schema version %s to version 6",
     async (legacyVersion) => {
       const factory = new IDBFactory();
       const databaseName = `replica-storage-upgrade-v${legacyVersion}-${crypto.randomUUID()}`;
@@ -245,7 +251,7 @@ describe("planner replica storage contract", () => {
       try {
         await upgraded.open();
 
-        expect(upgraded.verno).toBe(5);
+        expect(upgraded.verno).toBe(6);
         expect(await upgraded.tasks.toArray()).toEqual([legacyRecords.task]);
         // Schema 5 backfills the entity key of queued work and conflicts (ADR 0055).
         expect(await upgraded.outbox.toArray()).toEqual([
@@ -256,6 +262,7 @@ describe("planner replica storage contract", () => {
           { ...legacyRecords.conflict, entityKey: "task:task-one" }
         ]);
         expect(await upgraded.lists.count()).toBe(0);
+        expect(await upgraded.statusCatalogs.count()).toBe(0);
         expect(await upgraded.calendarEventRanges.count()).toBe(0);
         expect(await upgraded.attachmentThumbnails.count()).toBe(0);
       } finally {
@@ -264,6 +271,73 @@ describe("planner replica storage contract", () => {
       }
     }
   );
+
+  it("upgrades version 5 with an empty status catalog store and every entity row kept", async () => {
+    const factory = new IDBFactory();
+    const databaseName = `replica-storage-upgrade-v5-${crypto.randomUUID()}`;
+    const legacy = new Dexie(databaseName, { indexedDB: factory, IDBKeyRange });
+    legacy.version(5).stores({
+      tasks: "[ownerId+id], ownerId",
+      outbox:
+        "[ownerId+mutationId], ownerId, [ownerId+sequenceKey], [ownerId+taskId], [ownerId+entityKey]",
+      meta: "ownerId",
+      conflicts: "[ownerId+mutationId], ownerId, [ownerId+taskId], [ownerId+entityKey]",
+      calendarEventRanges: "[ownerId+startDate+endDate], ownerId, [ownerId+startDate]",
+      attachmentThumbnails: "[ownerId+attachmentId], ownerId, [ownerId+cachedAt]",
+      lists: "[ownerId+id], ownerId",
+      labels: "[ownerId+id], ownerId, [ownerId+listId]",
+      savedViews: "[ownerId+id], ownerId",
+      plannerPreferences: "ownerId",
+      trashedTasks: "[ownerId+id], ownerId",
+      entityStages: "[ownerId+entityKind+id], ownerId, [ownerId+entityKind]"
+    });
+    await legacy.open();
+    const row = (ownerId: string, id: string, entity: unknown) => ({
+      ownerId,
+      id,
+      entity,
+      revision: "3"
+    });
+    const rows = {
+      lists: [row("owner-one", "list-one", { name: "Errands" })],
+      labels: [{ ...row("owner-two", "label-one", { name: "Calls" }), listId: "" }],
+      savedViews: [row("owner-one", "view-one", { name: "Today" })],
+      plannerPreferences: [row("owner-two", "singleton", { dailyCapacityMinutes: 360 })],
+      trashedTasks: [row("owner-one", "task-two", { title: "Old" })],
+      entityStages: [
+        {
+          ownerId: "owner-two",
+          entityKind: "list",
+          id: "list-two",
+          revision: "4",
+          entity: { name: "Staged" }
+        }
+      ]
+    };
+    try {
+      await legacy.table("meta").put(legacyRecords.meta);
+      for (const [table, records] of Object.entries(rows)) {
+        await legacy.table(table).bulkPut(records);
+      }
+    } finally {
+      legacy.close();
+    }
+
+    const upgraded = new ReplicaDatabase(databaseName, factory, IDBKeyRange);
+    try {
+      await upgraded.open();
+      expect(upgraded.verno).toBe(6);
+      // Nothing from another store or owner is copied into the new store.
+      expect(await upgraded.statusCatalogs.count()).toBe(0);
+      for (const [table, records] of Object.entries(rows)) {
+        expect(await upgraded.table(table).toArray()).toEqual(records);
+      }
+      expect(await upgraded.meta.toArray()).toEqual([legacyRecords.meta]);
+    } finally {
+      upgraded.close();
+      await factory.deleteDatabase(databaseName);
+    }
+  });
 
   it("upgrades version 4 with empty entity stores and keeps the metadata catalog", async () => {
     const factory = new IDBFactory();
@@ -298,7 +372,8 @@ describe("planner replica storage contract", () => {
         upgraded.savedViews,
         upgraded.plannerPreferences,
         upgraded.trashedTasks,
-        upgraded.entityStages
+        upgraded.entityStages,
+        upgraded.statusCatalogs
       ]) {
         expect(await table.count()).toBe(0);
       }

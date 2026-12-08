@@ -34,6 +34,7 @@ import {
   activeReplicaMeta,
   isTaskAttachmentThumbnailDataUrl,
   replicaChannelName,
+  replicaEntityStoreTables,
   sessionChannelName,
   type PlannerReplicaBootstrap,
   type PlannerReplicaCalendarEventRange,
@@ -1525,14 +1526,7 @@ export abstract class PlannerReplicaBase {
 
   /** The entity stores (ADR 0055) a transaction that resets or applies entity state includes. */
   protected entityTables() {
-    return [
-      this.db.lists,
-      this.db.labels,
-      this.db.savedViews,
-      this.db.plannerPreferences,
-      this.db.trashedTasks,
-      this.db.entityStages
-    ];
+    return [...replicaEntityStoreTables(this.db), this.db.entityStages];
   }
 
   /**
@@ -1547,14 +1541,7 @@ export abstract class PlannerReplicaBase {
     if (!this.initialized || this.purged) return [];
     return await this.db.transaction(
       "r",
-      [
-        this.db.meta,
-        this.db.lists,
-        this.db.labels,
-        this.db.savedViews,
-        this.db.plannerPreferences,
-        this.db.trashedTasks
-      ],
+      [this.db.meta, ...replicaEntityStoreTables(this.db)],
       async (transaction) => {
         const tables = transactionTables(transaction);
         const meta = await this.boundMeta(tables);
