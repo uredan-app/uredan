@@ -402,7 +402,11 @@ export function createTaskReminderRepository<
       ownerId: string,
       inputValue: PersistTaskReminderInput,
       expectedVersion: number | null,
-      options: { claimToken?: string } = {}
+      options: {
+        claimToken?: string;
+        /** Receives the task version the change committed at, inside the transaction. */
+        onTaskVersion?: (taskVersion: number) => void;
+      } = {}
     ): Promise<TaskReminder> {
       const input = persistTaskReminderInputSchema.parse(inputValue);
       const expected = z.number().int().positive().nullable().parse(expectedVersion);
@@ -429,9 +433,11 @@ export function createTaskReminderRepository<
           if (!created) {
             throw new AdvancedEntityConflictError("The reminder could not be created.");
           }
-          await bumpOwnedTaskVersion(transaction, ownerId, input.taskId, undefined, {
-            activeOnly: false
-          });
+          options.onTaskVersion?.(
+            await bumpOwnedTaskVersion(transaction, ownerId, input.taskId, undefined, {
+              activeOnly: false
+            })
+          );
           if (created.status === "scheduled")
             await signalScheduled?.(transaction, created.resolvedAt);
           return reminderView(created);
@@ -484,9 +490,11 @@ export function createTaskReminderRepository<
         if (!updated) {
           throw new AdvancedEntityConflictError("The reminder changed while being saved.");
         }
-        await bumpOwnedTaskVersion(transaction, ownerId, input.taskId, undefined, {
-          activeOnly: false
-        });
+        options.onTaskVersion?.(
+          await bumpOwnedTaskVersion(transaction, ownerId, input.taskId, undefined, {
+            activeOnly: false
+          })
+        );
         if (updated.status === "scheduled")
           await signalScheduled?.(transaction, updated.resolvedAt);
         return reminderView(updated);
