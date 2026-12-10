@@ -288,6 +288,47 @@ States:
 - PostgreSQL: a List or label removed after this device saw it settles as a
   `deleted` conflict, and a resend of the same batch replays it with the same
   complete server task (List, labels, and due date), so the rollback keeps them.
-- Unit: browser and MCP List assignment to an archived List is a `CONFLICT`,
-  not `NOT_FOUND`; the replica rollback of a removed-reference conflict keeps
-  the server's List and labels.
+- Unit: List assignment to an archived List is a `TaskListConflictError` (REST
+  409 `list_conflict`), not a missing List (404); the replica rollback of a
+  removed-reference conflict keeps the server's List and labels.
+
+## Amendment 2026-12-10: every conflict carries the complete server task
+
+### Existing journey and regression surface
+
+Traced in code and in PostgreSQL on 2026-12-10:
+
+- A change queued on this device conflicts with the server: a title or
+  Timeline edited elsewhere, a completion undone elsewhere, a placement,
+  completion, or move to Trash the canonical rules refuse, or a create whose
+  task already exists.
+- The first response built its `serverTask` from the `tasks` row alone, so it
+  had no List, labels, due date, checklist, or reminder. A replay of the same
+  receipt was already complete (review of #796).
+- The device stores `serverTask` as its server copy and rolls the task back to
+  it. The task moved to Braindump and lost its labels and due date, and nothing
+  repaired that, because a conflict does not advance the revision.
+
+The regression surface is the rollback and the Review dialog.
+
+### Decision
+
+Every conflict carries the task as a pull sends it. This restores the state
+the server already holds, so it needs no new pattern evidence. The Review
+dialog, its copy, its actions, and the standard flow are unchanged. Step delta:
+none.
+
+States: offline, read-only, keyboard, touch, narrow viewport, and reduced
+motion are unaffected, because nothing in the interface changes. An older
+client receives the same field names it already reads from pulls.
+
+### Verification
+
+- PostgreSQL: the first response to a conflict for `patch` (a stale title, and
+  a Timeline start the canonical rules refuse), `correct-completed-timeline`,
+  `place`, `set-completion`, `delete`, and `create` carries the task's List,
+  labels, and due date. Every case fails without the change.
+- PostgreSQL: the dispatch characterization is re-recorded. Only
+  `organizationSortKey` moves in its conflicts, from null to the task's order.
+- Unit: each handler passes only its error and fields to the canonical mapping,
+  which always returns the complete task.

@@ -2,12 +2,7 @@ import type { Task } from "@uredan/db";
 
 import { canonicalSyncSetDueInput } from "./canonical";
 import type { SyncMutationHandlers, SyncMutationOf } from "./context";
-import {
-  appliedResult,
-  conflictResult,
-  metadataConflictResult,
-  requireTaskRevision
-} from "./results";
+import { appliedResult, conflictResult, requireTaskRevision } from "./results";
 
 const PATCH_FIELDS = [
   "title",
@@ -50,9 +45,12 @@ export const fieldMutationHandlers: SyncMutationHandlers<
             : [];
       if (fields.length > 0) {
         return storeResult(
-          currentView
-            ? metadataConflictResult(mutation.mutationId, "changed-field", fields, currentView)
-            : conflictResult(mutation.mutationId, "changed-field", fields, current)
+          conflictResult(
+            mutation.mutationId,
+            "changed-field",
+            fields,
+            currentView ?? (await currentSyncTask())
+          )
         );
       }
 
@@ -106,11 +104,7 @@ export const fieldMutationHandlers: SyncMutationHandlers<
           });
         }
       } catch (error) {
-        const result = await canonicalConflict(
-          error,
-          fields.length > 0 ? fields : ["task"],
-          mutation.values.dueDate !== undefined
-        );
+        const result = await canonicalConflict(error, fields.length > 0 ? fields : ["task"]);
         if (result) return result;
         throw error;
       }
@@ -152,7 +146,8 @@ export const fieldMutationHandlers: SyncMutationHandlers<
     legacyReceiptKind: "patch",
     target: "active-task",
     async apply(context, mutation, current) {
-      const { canonical, currentTaskView, canonicalConflict, storeResult } = context;
+      const { canonical, currentTaskView, currentSyncTask, canonicalConflict, storeResult } =
+        context;
       const currentCompletedAt = current.completedAt?.toISOString() ?? null;
       const alreadyApplied =
         current.plannedStartMinutes === mutation.plannedStartMinutes &&
@@ -170,7 +165,12 @@ export const fieldMutationHandlers: SyncMutationHandlers<
       ].filter((field): field is string => field !== null);
       if (changedFields.length > 0) {
         return storeResult(
-          conflictResult(mutation.mutationId, "changed-field", changedFields, current)
+          conflictResult(
+            mutation.mutationId,
+            "changed-field",
+            changedFields,
+            await currentSyncTask()
+          )
         );
       }
 
