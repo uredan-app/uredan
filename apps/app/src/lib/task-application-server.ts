@@ -1140,6 +1140,11 @@ export function createBrowserTaskApplication(
         if (listId !== null) {
           const list = await activeRepositories.taskListRepository.getById(ownerId, listId);
           if (!list) throw new TaskListNotFoundError(listId);
+          // ADR 0055: a List archived elsewhere is a conflict on `listId`, whatever version the
+          // caller last read; only a List that no longer exists is missing.
+          if (list.archivedAt !== null) {
+            throw new TaskListConflictError("The target List is archived.");
+          }
           if (list.version !== input.expectedListVersion) {
             throw new TaskListConflictError(
               "The target List version did not match the current version."
