@@ -116,3 +116,119 @@ The only visible differences are timing:
   skipped and the foreground path still drains.
 - **Regression:** sync activity glyph, recovery notice, sign-out, account
   switch, reminder push, and offline shell suites.
+
+## Amendment: adaptive cadence ships (2026-12-07)
+
+Reviewed: 2026-12-07
+
+ADR 0057 decision A.3, rollout step 2. The leader tab (LF-30) and the empty-pull fast path
+(LF-31) are merged, so the fixed 30-second interval becomes adaptive. The implementation
+contract is in
+[Offline Planner replica modules](../offline-planner-replica.md#adaptive-sync-cadence-adr-0057-a3).
+It adds no control, step, modal, destination, copy, or announcement, and the storage and
+protocol are unchanged.
+
+### User outcome and frequency
+
+While Uredan is visible, a change made by another device or an MCP client appears within about
+15 seconds while that source keeps editing, and within 30 seconds otherwise. A visible tab that
+nobody has touched for ten minutes polls every 60 seconds instead of 30. This affects every
+visible session continuously.
+
+### Existing journey and regression surface
+
+Traced in `sync-cadence.ts`, `replica.ts`, and `sync-leader.ts` on 2026-12-07. Each visible tab
+ticked every 30 seconds; the leader dropped a tick within 24 seconds of its last sync. Focus,
+visibility, `online`, `offline`, and local commands synced at once. Backoff and `Retry-After`
+deferred automatic syncs. Nothing about those triggers changes.
+
+Adjacent behavior that must not regress, unchanged from this brief: healthy-state silence, the
+sync activity glyph and details, backoff and `Retry-After`, the offline notice, sign-out and the
+session fence, account switching, and the offline shells.
+
+### Current pattern evidence
+
+This brief's accepted evidence still governs; this is the exact interaction it decided (timing
+only, no surface). External products would not change a polling interval that has no UI.
+
+### Options and rejected alternatives
+
+- **Selected:** each tab keeps the same cadence state. Tabs share input and the leader shares
+  the remote changes it applies over the replica's coordination channel; every visible tab
+  paces its ticks by that state, and the leader drops a tick within 80 percent of the current
+  interval after its last sync.
+- **Rejected: every visible tab ticks every 15 seconds and only the leader decides.** It works,
+  but forwards up to four no-op requests per tab each minute and makes the sync activity of
+  follower tabs flicker more often.
+- **Rejected: idle from the leader's own input only.** The leader may be a background tab while
+  the owner works in another, which would wrongly slow the cadence to 60 seconds.
+- **Rejected: sharing timestamps in `localStorage`.** It writes to disk on input and compares
+  wall clocks across tabs. Channel messages carry no time and are stamped on arrival.
+
+### Recommended integration and before/after steps
+
+The standard-flow step delta is zero.
+
+| Situation                                                         | Before  | After                      |
+| ----------------------------------------------------------------- | ------- | -------------------------- |
+| Visible, owner active, nothing editing elsewhere                  | 30 s    | 30 s                       |
+| Visible, a pull applied a change this device did not make (2 min) | 30 s    | 15 s                       |
+| Visible, no input in any tab for 10 minutes                       | 30 s    | 60 s                       |
+| Visible and idle, but something is editing elsewhere              | 30 s    | 15 s                       |
+| Visible and idle, but a change still waits to upload              | 30 s    | 30 s                       |
+| Every tab hidden                                                  | none    | none                       |
+| Focus, visibility regained, `online`, `offline`, a local command  | at once | at once                    |
+| Backoff or `Retry-After` active                                   | waits   | waits (overrides interval) |
+
+### State, responsive, accessibility, and data contract
+
+- **Input** is a pointer press or move, a key press, a wheel or touch start, focus, or a
+  return to the tab. Listeners are passive and capture-phase; a tab shares input at most every
+  30 seconds. Opening a tab counts as input.
+- **Remote change** means a pulled task change that is newer than the server row this device
+  already held, at a revision none of the same sync's uploads was applied at. An online command
+  whose result carries the task's new version (a full task result, checklist edits, or label
+  assignment) writes it into that row first, so its echo is not remote. A snapshot page (cursor
+  null or "0") never counts. Entity changes (Lists, labels, saved views, preferences, Trash) never count:
+  online entity commands do not write their result into the replica, so this device's own edit
+  could not be told apart. A task trashed or moved elsewhere still arrives as a task change. A
+  remote edit that the server collapses into this device's own later change on the same task is
+  not seen; the next remote edit is.
+- **Healthy:** no new UI. The activity glyph may appear every 15 seconds during a burst, within
+  its existing transient rules.
+- **Errors, offline, read-only, sign-out, account switch:** unchanged. A cadence message carries
+  no task, owner, or time data, and a purged or closed replica stops its schedule.
+- **Keyboard, touch, focus, narrow viewport, reduced motion, loading, empty, destructive:** not
+  applicable. Nothing is rendered.
+- **Rollback:** `PLANNER_SYNC_ADAPTIVE_CADENCE = false` in `sync-cadence.ts` restores the fixed
+  30 seconds in every tab and the leader. A replica takes the value as its `adaptiveSyncCadence`
+  option, which tests set directly.
+- **Known gaps (follow-up):** this device's own reminder and recurrence edits, and a label
+  rename, recolour, or delete, still count as remote changes. The reminder and recurrence
+  endpoints do not return the task's new version, so the replica cannot record it, and a label
+  change bumps every task carrying the label without the new versions reaching the replica. Each
+  such edit costs up to two minutes of 15-second polling, never a missed change. The follow-up
+  has those endpoints return the task version and the client write it back.
+- **Known gap (follow-up):** a tab opened during a burst starts at 30 seconds until the next
+  remote change, because cadence messages are not replayed to a joining tab. Only a follower's
+  timer is affected; the leader that saw the change keeps 15 seconds, and freshness is never
+  worse than the steady interval.
+- **Server cost:** at most four polls a minute from one browser during a burst, against the
+  240-per-minute pull limit (decision B3); an up-to-date poll stays on the fast path.
+
+### Verification
+
+- **Unit (`planner-replica-cadence.test.ts`):** interval selection for burst, steady, idle,
+  idle-with-burst, and rollback; own-upload echoes, own online-command echoes, entity changes, and
+  snapshots are not remote, while a newer version after an online command is; a replica with
+  adaptive cadence off keeps a fixed 30 seconds after a remote change and after idling; input sharing
+  throttle and arrival stamping; tick pacing with re-arming on a burst and on input after idle;
+  every input kind; triggers and cleanup; the leader's 15-second polling after a remote change
+  and its return to 30 seconds; `Retry-After` overriding a burst; a follower paced by its
+  leader's remote changes; follower input keeping an idle leader at 30 seconds.
+- **Unit (`rate-limit.test.ts`):** the pull policy admits 240 costly pulls per owner each minute,
+  apart from uploads and other owners.
+- **Regression:** the replica sync, sync faults, coordination, and leader suites, and
+  `use-planner-session.test.ts`.
+- **Playwright, Chromium, one worker:** `sync-leader-tabs.spec.ts`, `sync-activity.spec.ts`, and
+  the smoke suite.
