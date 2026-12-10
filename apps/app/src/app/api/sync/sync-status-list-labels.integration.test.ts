@@ -334,6 +334,84 @@ describePostgres("set-status and set-list-labels through /api/sync", () => {
     ]);
   });
 
+  it("resends a conflicted set-status and set-list-labels with the same full server task", async () => {
+    vi.stubEnv("UREDAN_SYNC_MUTATION_KINDS", "set-status,set-list-labels");
+    const { list, task, catalog, status, listLabels } = await seed();
+    const [copy, design, legal] = listLabels;
+    // Another device chooses "Doing" and two labels first.
+    const doing = setStatus(
+      task.id,
+      (await pulledTask(task.id)).revision,
+      catalog.id,
+      status("Doing"),
+      null
+    );
+    expect((await sync(null, [doing])).body.results).toEqual([
+      expect.objectContaining({ status: "applied" })
+    ]);
+    const labelled = setListLabels(
+      task.id,
+      (await pulledTask(task.id)).revision,
+      list.id,
+      [copy!, design!],
+      []
+    );
+    expect((await sync(null, [labelled])).body.results).toEqual([
+      expect.objectContaining({ status: "applied" })
+    ]);
+    const current = await pulledTask(task.id);
+    expect(current.status).toMatchObject({ id: status("Doing").id });
+    expect(current.labels).toEqual([copy, design]);
+
+    // This device chose from the state before those changes, so both mutations conflict.
+    const staleStatus = setStatus(
+      task.id,
+      current.revision,
+      catalog.id,
+      status("Done"),
+      status("To Do").id
+    );
+    const staleLabels = setListLabels(task.id, current.revision, list.id, [legal!], []);
+    // The task as the server holds it, with its Status and List labels.
+    const held = expect.objectContaining({
+      id: task.id,
+      revision: current.revision,
+      listId: list.id,
+      status: expect.objectContaining({ id: status("Doing").id }),
+      labels: [copy, design]
+    });
+    const first = [
+      ...(await sync(null, [staleStatus])).body.results,
+      ...(await sync(null, [staleLabels])).body.results
+    ];
+    expect(first).toEqual([
+      {
+        mutationId: staleStatus.mutationId,
+        status: "conflict",
+        reason: "changed-field",
+        fields: ["status"],
+        serverTask: held
+      },
+      {
+        mutationId: staleLabels.mutationId,
+        status: "conflict",
+        reason: "changed-field",
+        fields: ["listLabels"],
+        serverTask: held
+      }
+    ]);
+    const receipts = await receiptCount();
+
+    // The first responses were lost; the resends settle from their receipts with the same task,
+    // its Status and List labels included, so the client rolls back to what the server holds.
+    const resent = [
+      ...(await sync(null, [staleStatus])).body.results,
+      ...(await sync(null, [staleLabels])).body.results
+    ];
+    expect(resent).toEqual(first);
+    expect(await receiptCount()).toBe(receipts);
+  });
+
   it("completes the task with a Complete status and reopens it with a non-complete one", async () => {
     vi.stubEnv("UREDAN_SYNC_MUTATION_KINDS", "set-status");
     const { task, catalog, status } = await seed();
