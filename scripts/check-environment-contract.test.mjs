@@ -491,6 +491,7 @@ describe("URL and mode formats", () => {
   it("accepts only switchable, distinct offline mutation kinds", () => {
     const inventory = compliantApp();
     inventory.production.UREDAN_SYNC_MUTATION_KINDS = "";
+    inventory.preview.UREDAN_SYNC_MUTATION_KINDS = "set-status,set-list-labels";
     expect(evaluateApp(inventory).violations).toEqual([]);
 
     // Each Track D checklist kind is switched on on its own.

@@ -444,6 +444,11 @@ Automated coverage that exists in the repository:
     sync lock and yields to a tab that starts leading, aborts a hung request or
     session check, stops once nothing is uploadable, and leaves a projection a
     newer tab upgraded mid-run alone;
+  - `planner-replica-background-drain-race.test.ts`: a tab and the worker
+    racing over one outbox. The worker's request times out after the server
+    applied it, and the user edits in a tab meanwhile. Nothing is lost, the
+    tab re-sends the batch, which the server answers as a duplicate, and each
+    change applies once;
   - `planner-replica-background-drain-option.test.ts`: the `backgroundDrain`
     replica option, and that a tab without it still activates and migrates;
   - `use-planner-background-sync.test.tsx`: registering again on each stuck

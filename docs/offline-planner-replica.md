@@ -221,6 +221,9 @@ Tests are split by the responsibility they protect and share deterministic fixtu
   calendar-range invalidation during the v3 upgrade.
 - `planner-replica-coordination.test.ts`: cross-tab change, purge, calendar-purge, active-session,
   and close behavior plus serialized sync, discard, and namespace migration Web Lock paths.
+- `planner-replica-session-purge.test.ts`: an `active-session` message purges a tab only when the
+  stored active marker no longer names its session, so a late quarantine message from its own or
+  a joined activation leaves it running, while sign-out, quarantine, and a session switch still purge.
 - `planner-replica-namespace.test.ts`: namespace quarantine, verified copy, retained source on
   unsafe destination, and deletion coordination.
 - `planner-replica-projection.test.ts`: projection materialization, checklist continuity,
@@ -972,3 +975,80 @@ amendment). Track E's attachment store takes schema 7 the same way.
   - Only snapshots and changes of the advertised `status-catalog` kind will fill it, once
     Track C registers that kind.
   - An older tab closes on `versionchange`, as for schema 5.
+
+## Status and List-label mutation kinds
+
+Added on 2026-12-08 for Track C of the [offline coverage plan](./local-first-offline-coverage-plan.md).
+Both kinds declare the `mutation-switch` gate, so they stay off until `UREDAN_SYNC_MUTATION_KINDS`
+lists them. Each turns on in its own change.
+
+- **`set-status`** (`planner-sync-protocol/status.ts`) carries the effective `catalogId`, the
+  chosen `statusId` with its `expectedCategory`, the `previousStatusId` the owner saw (or null),
+  and the chosen definition as a `status` snapshot. The server calls `statuses.assign_v4`
+  (ADR 0032, 2026-11-08 amendment):
+  - a rename or colour change since the client read the catalog still applies;
+  - a different catalog, a disabled scope, a removed definition, a changed category, or a
+    different current status settles as a conflict that carries the server task;
+  - choosing the status the owner already chose, while the task shows it, writes nothing. A
+    status the task shows only as a default is stored, as in v3;
+  - a non-complete status on a completed recurring occurrence is refused as `changed-field` on
+    `completedAt`, before the capability runs. Reopening would trash the generated next
+    occurrence and rewrite the series, records the mutation cannot name, so a closed gate could
+    not hold their later changes. Reopen goes through `set-completion`, which owns recurrence.
+- **`set-list-labels`** (`planner-sync-protocol/list-labels.ts`) replaces only the labels from
+  the task's current List, given `listId`, the chosen `labels`, and `previousLabelIds`. The server
+  calls `list_labels.assign_v2` (ADR 0026, 2026-11-08 amendment):
+  - a task that left the List conflicts on `listId`, and an archived List on `listLabels`;
+  - a removed label settles as `deleted` on `listLabels`, and a newly added archived label
+    conflicts on `listLabels`; an archived label the task already has may stay (ADR 0026 step 2,
+    owner decision of 2026-12-10);
+  - a target equal to the current set then writes nothing;
+  - assignments that changed since the client read them conflict on `listLabels`;
+  - assignments from an earlier List stay with the task, dormant.
+- **Ordering.** `set-list-labels` references `list:<listId>` and each `label:<id>`, so it waits
+  behind a deferred change to that List or label in the same batch.
+- **Replica.** `applyStatusAssignment` shows the chosen definition. A complete category keeps or
+  sets `completedAt`, and any other category clears it. `applyListLabelAssignment` replaces the
+  previous List partition and leaves global labels alone. It changes nothing when the task is no
+  longer in the named List.
+- **Evidence.** `sync-status-list-labels.integration.test.ts` runs both kinds through
+  `/api/sync` against PostgreSQL. It covers the switch off (unsettled, no receipt), the switch
+  on (applied, then `duplicate` on resend), the conflicts above, and completion: a Complete
+  status completes the task and a later non-complete status reopens it.
+
+## Entity-addressed mutations in the outbox (Track B, B0)
+
+Added on 2026-12-08 for Track B of the
+[offline coverage plan](./local-first-offline-coverage-plan.md) (ADR 0055). It refines the queue
+review and read rules of the entity-store section above.
+
+- **Registration.** A track registers each entity mutation kind once, in
+  `SYNC_ENTITY_MUTATION_FAMILIES` (`planner-sync-protocol/registry.ts`), with its entity kind,
+  its schema, and, for a kind that writes more than the entity it addresses, its `recordKeys`.
+  The parse schema, `SYNC_ENTITY_MUTATION_KINDS`, and an `entity` gate per kind in
+  `SYNC_MUTATION_GATES` are derived from that list, so a registered kind cannot skip the gate.
+  The gate is open only while the entity kind and the mutation kind are both switched on.
+  `recordKeys` is fixed once a kind is registered; a kind that needs other records is a new kind.
+- **Parsing.** The server, and the route's invalid-mutation diagnostics, validate an
+  entity-addressed mutation only against the registered entity kinds and any other mutation only
+  against the task kinds.
+- **Queueing.** `write.appendEntity` applies the same guard as `append`
+  (`syncMutationKindQueueable` under the stored advertisement, else
+  `PlannerReplicaClosedKindError`), then parses the mutation with the registered schema. It
+  stores the parsed form. A refused or invalid mutation queues nothing and spends no client
+  sequence.
+- **Upload.** An entity mutation is uploaded exactly as stored and never re-parsed, so a retry
+  sends the bytes its receipt was hashed from, whichever build sends it.
+- **Applied results.** The rebase that deletes an applied (or duplicate) entity mutation folds it
+  into its stored row as server state at the result's revision. The entity stays visible until
+  the server's change arrives, which replaces it. An older change, or a snapshot taken before the
+  mutation, cannot bring back the earlier state. A stored row already at that revision or newer
+  is left alone, and a result without a revision writes a provisional row.
+- **Held changes.** A held record waits for every create it references or writes, and for every
+  create that an earlier held record writing one of the same records waits for. `queuedChanges[].heldByAll` lists them all,
+  and `heldBy` is the first. Discarding any one of them sets the record aside, and queue review
+  lists the record under each of those creates.
+- **Reads.** Surfaces and task commands read the catalog through
+  `replica.readProjectedEntities(kind)` only: `TaskCommandReplica` exposes nothing else.
+  `replica.readEntities(kind)` returns the stored rows, ungated and without queued changes, for
+  tests and diagnostics.

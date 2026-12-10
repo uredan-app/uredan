@@ -1,12 +1,35 @@
 import type { Task, TaskChange } from "@uredan/db";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
-import { SYNC_MUTATION_KINDS, type SyncMutation } from "../planner-sync-protocol";
-import { SYNC_MUTATION_SCHEMA_FAMILIES } from "../planner-sync-protocol/registry";
-import type { TaskMutationContext } from "./context";
 import {
+  entityMutationBase,
+  entitySyncMutationGate,
+  syncMutationRecordKeys,
+  SYNC_ENTITY_MUTATION_KINDS,
+  SYNC_MUTATION_GATES,
+  SYNC_MUTATION_KINDS,
+  syncEntityMutationSchema,
+  type SyncEntityMutation,
+  type SyncMutation
+} from "../planner-sync-protocol";
+import {
+  entityMutationRegistry,
+  SYNC_ENTITY_MUTATION_FAMILIES,
+  SYNC_MUTATION_SCHEMA_FAMILIES
+} from "../planner-sync-protocol/registry";
+import type {
+  EntityChangeHead,
+  EntityMutationContext,
+  SyncEntityMutationHandlers,
+  TaskMutationContext
+} from "./context";
+import {
+  dispatchSyncEntityMutation,
   dispatchSyncMutation,
   legacyReceiptMutationKind,
+  SYNC_ENTITY_MUTATION_HANDLER_FAMILIES,
+  SYNC_ENTITY_MUTATION_HANDLERS,
   SYNC_MUTATION_HANDLER_FAMILIES,
   SYNC_MUTATION_HANDLERS
 } from "./registry";
@@ -45,6 +68,8 @@ describe("sync mutation handler registry", () => {
       "assign-list": "patch",
       "set-labels": "patch",
       delete: "delete",
+      "set-status": "patch",
+      "set-list-labels": "patch",
       "checklist-add": "patch",
       "checklist-reorder": "patch",
       "checklist-remove": "patch",
@@ -78,6 +103,8 @@ describe("sync mutation dispatch targets", () => {
       "assign-list": "active-task",
       "set-labels": "active-task",
       delete: "active-task, settles a missing task",
+      "set-status": "active-task",
+      "set-list-labels": "active-task",
       "checklist-add": "active-task",
       "checklist-reorder": "active-task",
       "checklist-remove": "active-task",
@@ -159,5 +186,237 @@ describe("sync mutation dispatch", () => {
     await expect(
       dispatchSyncMutation(contextFor({ task, latestChange: null }).context, mutation("patch", "6"))
     ).resolves.toMatchObject({ status: "rejected", reason: "invalid" });
+  });
+});
+
+describe("entity mutation registry (ADR 0055)", () => {
+  function kindOf(schema: unknown): string {
+    return (schema as { shape: { kind: { value: string } } }).shape.kind.value;
+  }
+
+  it("has one entity handler per protocol entity kind, in the protocol's families", () => {
+    expect(Object.keys(SYNC_ENTITY_MUTATION_HANDLERS).sort()).toEqual(
+      [...SYNC_ENTITY_MUTATION_KINDS].sort()
+    );
+    expect(
+      Object.fromEntries(
+        Object.entries(SYNC_ENTITY_MUTATION_HANDLER_FAMILIES).map(([family, handlers]) => [
+          family,
+          Object.keys(handlers)
+        ])
+      )
+    ).toEqual(
+      Object.fromEntries(
+        Object.entries(SYNC_ENTITY_MUTATION_FAMILIES).map(([family, registrations]) => [
+          family,
+          registrations.map(({ kind }) => kind)
+        ])
+      )
+    );
+    for (const handler of Object.values(SYNC_ENTITY_MUTATION_HANDLERS)) {
+      expect(handler.target).toBe("entity");
+    }
+  });
+
+  it("registers each kind under its own schema, prefixed by its entity kind, and gates it by that kind", () => {
+    for (const registration of Object.values(SYNC_ENTITY_MUTATION_FAMILIES).flat()) {
+      expect(kindOf(registration.schema)).toBe(registration.kind);
+      expect(registration.kind.startsWith(`${registration.entityKind}-`)).toBe(true);
+      expect(SYNC_MUTATION_GATES[registration.kind]).toEqual(
+        entitySyncMutationGate(registration.entityKind)
+      );
+    }
+    expect(Object.keys(SYNC_MUTATION_GATES)).toEqual([
+      ...SYNC_MUTATION_KINDS,
+      ...SYNC_ENTITY_MUTATION_KINDS
+    ]);
+  });
+
+  it("derives one schema, the kinds, and an entity gate per kind from the families", () => {
+    const registry = entityMutationRegistry({
+      catalog: [
+        {
+          kind: "list-set-archived",
+          entityKind: "list",
+          schema: z.object({
+            ...entityMutationBase,
+            entityKind: z.literal("list"),
+            kind: z.literal("list-set-archived"),
+            archived: z.boolean()
+          }) as unknown as z.ZodType<SyncEntityMutation>
+        }
+      ]
+    });
+    expect(registry.kinds).toEqual(["list-set-archived"]);
+    expect(registry.gates).toEqual({ "list-set-archived": entitySyncMutationGate("list") });
+    const mutation = {
+      schemaVersion: 1,
+      mutationId: "11111111-1111-4111-8111-111111111111",
+      clientId: "55555555-5555-4555-8555-555555555555",
+      clientSequence: "1",
+      entityKind: "list",
+      entityId: taskId,
+      baseRevision: "3",
+      kind: "list-set-archived",
+      archived: true
+    };
+    expect(registry.schema.safeParse(mutation).success).toBe(true);
+    expect(registry.schema.safeParse({ ...mutation, archived: "yes" }).success).toBe(false);
+  });
+
+  it("passes a registration's recordKeys to its entity gate", () => {
+    const recordKeys = (raw: Readonly<Record<string, unknown>>) => [`list:${String(raw.listId)}`];
+    const registry = entityMutationRegistry({
+      catalog: [
+        {
+          kind: "label-create",
+          entityKind: "label",
+          schema: z.object({
+            ...entityMutationBase,
+            entityKind: z.literal("label"),
+            kind: z.literal("label-create")
+          }) as unknown as z.ZodType<SyncEntityMutation>,
+          recordKeys
+        }
+      ]
+    });
+    expect(registry.gates).toEqual({
+      "label-create": entitySyncMutationGate("label", { recordKeys })
+    });
+    expect(
+      syncMutationRecordKeys(
+        { entityKind: "label", entityId: "label-one", kind: "label-create", listId: "list-a" },
+        registry.gates
+      )
+    ).toEqual(["label:label-one", "list:list-a"]);
+  });
+
+  it("parses no entity mutation until a family is registered", () => {
+    expect(SYNC_ENTITY_MUTATION_KINDS).toEqual([]);
+    expect(
+      syncEntityMutationSchema.safeParse({
+        schemaVersion: 1,
+        mutationId: "11111111-1111-4111-8111-111111111111",
+        clientId: "55555555-5555-4555-8555-555555555555",
+        clientSequence: "1",
+        entityKind: "list",
+        entityId: taskId,
+        baseRevision: null,
+        kind: "list-create"
+      }).success
+    ).toBe(false);
+  });
+});
+
+describe("entity mutation dispatch (ADR 0055)", () => {
+  const entityId = "33333333-3333-4333-8333-333333333333";
+
+  function entityMutation(kind: SyncEntityMutation["kind"], baseRevision: string | null) {
+    return {
+      schemaVersion: 1 as const,
+      mutationId: "11111111-1111-4111-8111-111111111111",
+      clientId: "55555555-5555-4555-8555-555555555555",
+      clientSequence: "1",
+      entityKind: "list" as const,
+      entityId,
+      baseRevision,
+      kind
+    };
+  }
+
+  function setup(latest: EntityChangeHead | null) {
+    const applied = { mutationId: "applied", status: "applied" as const, revision: "9" };
+    const apply = vi.fn(async () => applied);
+    const handlers: SyncEntityMutationHandlers = {
+      "list-create": { target: "entity", creates: true, apply },
+      "list-update": { target: "entity", creates: false, apply }
+    };
+    const storeResult = vi.fn<EntityMutationContext["storeResult"]>(async (result) => result);
+    const context = {
+      transaction: {},
+      ownerId: "66666666-6666-4666-8666-666666666666",
+      canonical: {},
+      advanced: {},
+      latestEntityChange: vi.fn(async () => latest),
+      storeResult
+    } as unknown as EntityMutationContext;
+    return { handlers, apply, storeResult, context, applied };
+  }
+
+  it("applies a create, unless its ID belonged to a removed entity", async () => {
+    const fresh = setup(null);
+    await expect(
+      dispatchSyncEntityMutation(fresh.context, entityMutation("list-create", null), fresh.handlers)
+    ).resolves.toBe(fresh.applied);
+
+    const removed = setup({ revision: 4n, changeKind: "delete" });
+    await dispatchSyncEntityMutation(
+      removed.context,
+      entityMutation("list-create", null),
+      removed.handlers
+    );
+    expect(removed.apply).not.toHaveBeenCalled();
+    expect(removed.storeResult.mock.calls[0]![0]).toMatchObject({
+      status: "conflict",
+      reason: "already-exists",
+      fields: [],
+      serverTask: null
+    });
+  });
+
+  it.each([
+    [
+      "no base revision",
+      null,
+      { revision: 4n, changeKind: "upsert" },
+      { status: "rejected", reason: "invalid" }
+    ],
+    [
+      "a removed entity",
+      "4",
+      { revision: 5n, changeKind: "delete" },
+      { status: "conflict", reason: "deleted" }
+    ],
+    [
+      "a base above the entity's head",
+      "6",
+      { revision: 5n, changeKind: "upsert" },
+      { status: "rejected", reason: "invalid" }
+    ],
+    ["a base on an entity with no change yet", "1", null, { status: "rejected", reason: "invalid" }]
+  ] as const)("settles an edit with %s before its handler", async (_, base, latest, outcome) => {
+    const edit = setup(latest);
+    await dispatchSyncEntityMutation(
+      edit.context,
+      entityMutation("list-update", base),
+      edit.handlers
+    );
+    expect(edit.apply).not.toHaveBeenCalled();
+    expect(edit.storeResult.mock.calls[0]![0]).toMatchObject(outcome);
+  });
+
+  it("hands a current edit to its handler, including an entity older than the entity log", async () => {
+    for (const [base, latest] of [
+      ["5", { revision: 5n, changeKind: "upsert" }],
+      ["0", null]
+    ] as const) {
+      const edit = setup(latest);
+      await expect(
+        dispatchSyncEntityMutation(edit.context, entityMutation("list-update", base), edit.handlers)
+      ).resolves.toBe(edit.applied);
+    }
+  });
+
+  it("rejects a kind without a handler", async () => {
+    const unknown = setup(null);
+    await dispatchSyncEntityMutation(
+      unknown.context,
+      entityMutation("list-move", "1"),
+      unknown.handlers
+    );
+    expect(unknown.storeResult.mock.calls[0]![0]).toMatchObject({
+      status: "rejected",
+      reason: "invalid"
+    });
   });
 });

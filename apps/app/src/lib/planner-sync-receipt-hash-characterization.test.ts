@@ -120,6 +120,29 @@ const requests: Record<string, Record<string, unknown>> = {
     labels: [{ name: "Calls", id: ids.label }]
   },
   delete: { ...base, kind: "delete" },
+  "set-status": {
+    ...base,
+    kind: "set-status",
+    status: {
+      position: 1,
+      isDefault: false,
+      category: "in_progress",
+      colorToken: "amber",
+      name: "Doing",
+      id: ids.label
+    },
+    expectedCategory: "in_progress",
+    previousStatusId: null,
+    statusId: ids.label,
+    catalogId: ids.other
+  },
+  "set-list-labels": {
+    ...base,
+    kind: "set-list-labels",
+    previousLabelIds: [ids.other],
+    labels: [{ name: "Design", id: ids.label }],
+    listId: ids.list
+  },
   // Track D (ADR 0034, 2026-11-08 amendment), recorded when the kinds were registered.
   "checklist-add": {
     ...base,
@@ -226,93 +249,103 @@ describe("sync receipt request hash characterization", () => {
   it("keeps each kind's parsed key order and legacy and canonical hashes", () => {
     expect(Object.fromEntries(Object.entries(requests).map(([name, raw]) => [name, hashes(raw)])))
       .toMatchInlineSnapshot(`
-      {
-        "assign-list": {
-          "canonical": "bcecf505e9dc982acb5e3796d08cbbb8d02c97d19c961c9584db336b40f50411",
-          "legacy": "75885b00a73716dea4a8dbedf40320b6e56ceefaf389562f5f13a955e276032f",
-          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"assign-list","listId":"00000000-0000-4000-8000-000000000004","previousListId":null,"expectedListVersion":2}",
-        },
-        "assign-list: Braindump": {
-          "canonical": "0de65c4a50dc907d3e88e6e487e491000c478623b3e6689ee7810b5bc152c8d4",
-          "legacy": "372bebac908f0bb588b7bf4513261ed19a46f8fc7a5964188cd7d1e7dd6b961c",
-          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"assign-list","listId":null,"previousListId":"00000000-0000-4000-8000-000000000004"}",
-        },
-        "checklist-add": {
-          "canonical": "6bea7722d5f32ce8f78bb33444736f1b04796c795f825e9522d7faec0e29923d",
-          "legacy": "fcf357d1997913d8b5537468bddcbe5a6ebb82dd2b6c390bab764456e71f5bd9",
-          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"checklist-add","items":[{"itemId":"00000000-0000-4000-8000-000000000005","taskId":"00000000-0000-4000-8000-000000000006","title":"Passport"}],"afterId":null,"beforeId":null,"childListId":"00000000-0000-4000-8000-000000000004","affectedTaskIds":["00000000-0000-4000-8000-000000000006"]}",
-        },
-        "checklist-remove": {
-          "canonical": "4b971b16fd98f5e2f2f0ccabb54912a31e6613cb95385837dc757df1d7d2f737",
-          "legacy": "f006056be741adf49d10185b8b50d7da47c41c7b70457fcebbf0afce4ae2bfe0",
-          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"checklist-remove","childTaskId":"00000000-0000-4000-8000-000000000006","affectedTaskIds":["00000000-0000-4000-8000-000000000006"]}",
-        },
-        "checklist-reorder": {
-          "canonical": "85136c57114dd1eb00afc383c0c89151764627ed5787fa6b598fb63541dbb4c3",
-          "legacy": "df4e8885683b63822c8e37104fe97f6538a3902d2449627058c7a756279dced5",
-          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"checklist-reorder","childTaskId":"00000000-0000-4000-8000-000000000006","afterId":"00000000-0000-4000-8000-000000000005","beforeId":null,"previousAfterId":null,"previousBeforeId":"00000000-0000-4000-8000-000000000005","affectedTaskIds":[]}",
-        },
-        "checklist-restore": {
-          "canonical": "7c4d20df64e1ad6019c24f3bbc4454d55f8d9f38bc07720f933d59a5698721ad",
-          "legacy": "005534f7186815fb94b6112640f0158e35f10a86c4d542a3f6f9e4b530b76d73",
-          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"checklist-restore","childTaskId":"00000000-0000-4000-8000-000000000006","itemId":"00000000-0000-4000-8000-000000000005","itemVersion":2,"title":"Passport","completed":true,"afterId":null,"beforeId":null,"affectedTaskIds":["00000000-0000-4000-8000-000000000006"]}",
-        },
-        "correct-completed-timeline": {
-          "canonical": "becd5469e3c9501396e177db606aa2fc5c1c3253a157dca63c9ebe90f75cd500",
-          "legacy": "1e5ed0089ccbca637517336a31fd2356de744032d732cfa1d1c3dcc63a5919d9",
-          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"correct-completed-timeline","plannedStartMinutes":540,"plannedMinutes":30,"completedAt":"2026-11-28T10:00:00.000Z","previousPlannedStartMinutes":null,"previousPlannedMinutes":null,"previousCompletedAt":"2026-11-28T10:00:00.000Z"}",
-        },
-        "create": {
-          "canonical": "064d91b784689d3e5dad35ca3905d6861e43be3eca3fc8583480076f37fcefa6",
-          "legacy": "06ae950386e76f521a2fd608ddc1657485abba492d7eea322ac189068118b4f7",
-          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":null,"kind":"create","task":{"id":"00000000-0000-4000-8000-000000000003","title":"Offline capture","notes":null,"plannedMinutes":30,"plannedStartMinutes":null,"priority":"high","plannedDate":"2026-11-28","backlogWeekStart":null,"dueDate":"2026-12-01","dueTime":"09:30","positionKey":"0000000000000000000000000000000000001024"}}",
-        },
-        "delete": {
-          "canonical": "60628b84296c897c4870655868292bb1cb1aacd9a3d1f34eb277da88f1171868",
-          "legacy": "d7bfe2dd01a754834f7fe44f628fff4fbf0ecc9e36f37e46d049ba87caf400e6",
-          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"delete"}",
-        },
-        "group-as-checklist": {
-          "canonical": "b16302bf9ed17a7014dc1cd612ec619e41ef324d4a3d617f5bd7cb2bbe4be71e",
-          "legacy": "54e2417c48a47407f94ba0d3f7d597c81e2eb0d1b8d9cb9715509f5351290f29",
-          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":null,"kind":"group-as-checklist","title":"Errands","parent":{"listId":null,"plannedDate":"2026-11-28","backlogWeekStart":null,"positionKey":"0000000000000000000000000000000000001024","organizationSortKey":1024},"sources":[{"taskId":"00000000-0000-4000-8000-000000000006","baseRevision":"3","itemId":"00000000-0000-4000-8000-000000000010","title":"Errand 1","completed":false,"listId":null,"plannedDate":"2026-11-28","backlogWeekStart":null},{"taskId":"00000000-0000-4000-8000-000000000005","baseRevision":"3","itemId":"00000000-0000-4000-8000-000000000011","title":"Errand 2","completed":true,"listId":null,"plannedDate":"2026-11-28","backlogWeekStart":null}],"affectedTaskIds":["00000000-0000-4000-8000-000000000006","00000000-0000-4000-8000-000000000005"]}",
-        },
-        "patch": {
-          "canonical": "5e1246b9ab5e778cac223093b13221cda01f57815fa9179eac43998e886356bb",
-          "legacy": "ec507c59ca8d819efa741f6905d8ba059cd21d46ea115ea699550aae5beacdc5",
-          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"patch","values":{"title":"Changed","notes":"Notes","priority":"low"},"expected":{"title":"Original","notes":null,"priority":"none"}}",
-        },
-        "patch: due date": {
-          "canonical": "bdb3aa631841d5201fd2d7be4f46d8a44f4b395d28102946210bd528c223dd49",
-          "legacy": "417720914418aa398847a8796b27c3332f0c730cc2a0b5803829969562be1423",
-          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"patch","values":{"dueDate":"2026-12-01","dueTime":null},"expected":{"dueDate":null,"dueTime":null}}",
-        },
-        "patch: legacy timeline without base": {
-          "canonical": "c4f509a97cb695315c30e4b74466660dbdbc1bc74955e9ac728d0bb0e3534f7c",
-          "legacy": "ff46932961075dd156f05ec870f366d3d704681f0f81bf2821bf8c7ecdac33ec",
-          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"patch","values":{"plannedStartMinutes":600},"expected":{"plannedStartMinutes":null}}",
-        },
-        "place": {
-          "canonical": "14164ab46107809a9af58357d7142c49c0201fe867a43a83fb99223ae9dd5814",
-          "legacy": "c0bb1495ee5f57f9bb690007014a9146d9d992e53fd3bdcc428b78ab52c6b69b",
-          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"place","plannedDate":"2026-11-29","backlogWeekStart":null,"positionKey":"0000000000000000000000000000000000001024","previousPlannedDate":"2026-11-28","previousBacklogWeekStart":null,"previousPositionKey":"0000000000000000000000000000000000001024","beforeId":null,"afterId":"00000000-0000-4000-8000-000000000006"}",
-        },
-        "set-completion": {
-          "canonical": "32d00f38cbc70c6b3c7e682dccfe81759c6b64c418d1355b99dde333c15b38a7",
-          "legacy": "18498d10627d1823effd13a7128b25488fecdbe44290269f9e1e437816669878",
-          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"set-completion","completed":true}",
-        },
-        "set-labels": {
-          "canonical": "6fa2ecb89f96092c80551f16475b1586c8935d3cb78ac1daac20fd20cbd7edf4",
-          "legacy": "47c7b85a5b44808a8c2e813afad2710aed98142ea662214e5746447747467438",
-          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"set-labels","labels":[{"id":"00000000-0000-4000-8000-000000000005","name":"Calls"}],"previousLabelIds":[]}",
-        },
-        "split-duration": {
-          "canonical": "5cd77bbf084085c3ee121572e16ff1060f6d139c23a58c5a41af643adcafd8d3",
-          "legacy": "ab032563cf493f7de43cb8f0c10f2f7e2c97735ae98e13f4b3b443a257044749",
-          "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"split-duration","createdTaskId":"00000000-0000-4000-8000-000000000006","originalPlannedMinutes":60,"createdPlannedMinutes":30,"expectedPlannedMinutes":90,"created":{"title":"Write report","notes":null,"priority":"none","plannedDate":"2026-11-28","backlogWeekStart":null,"plannedStartMinutes":600,"positionKey":"0000000000000000000000000000000000001024","organizationSortKey":2048,"listId":null,"dueDate":null,"dueTime":null,"labels":[]},"affectedTaskIds":["00000000-0000-4000-8000-000000000006"]}",
-        },
-      }
-    `);
+        {
+          "assign-list": {
+            "canonical": "bcecf505e9dc982acb5e3796d08cbbb8d02c97d19c961c9584db336b40f50411",
+            "legacy": "75885b00a73716dea4a8dbedf40320b6e56ceefaf389562f5f13a955e276032f",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"assign-list","listId":"00000000-0000-4000-8000-000000000004","previousListId":null,"expectedListVersion":2}",
+          },
+          "assign-list: Braindump": {
+            "canonical": "0de65c4a50dc907d3e88e6e487e491000c478623b3e6689ee7810b5bc152c8d4",
+            "legacy": "372bebac908f0bb588b7bf4513261ed19a46f8fc7a5964188cd7d1e7dd6b961c",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"assign-list","listId":null,"previousListId":"00000000-0000-4000-8000-000000000004"}",
+          },
+          "checklist-add": {
+            "canonical": "6bea7722d5f32ce8f78bb33444736f1b04796c795f825e9522d7faec0e29923d",
+            "legacy": "fcf357d1997913d8b5537468bddcbe5a6ebb82dd2b6c390bab764456e71f5bd9",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"checklist-add","items":[{"itemId":"00000000-0000-4000-8000-000000000005","taskId":"00000000-0000-4000-8000-000000000006","title":"Passport"}],"afterId":null,"beforeId":null,"childListId":"00000000-0000-4000-8000-000000000004","affectedTaskIds":["00000000-0000-4000-8000-000000000006"]}",
+          },
+          "checklist-remove": {
+            "canonical": "4b971b16fd98f5e2f2f0ccabb54912a31e6613cb95385837dc757df1d7d2f737",
+            "legacy": "f006056be741adf49d10185b8b50d7da47c41c7b70457fcebbf0afce4ae2bfe0",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"checklist-remove","childTaskId":"00000000-0000-4000-8000-000000000006","affectedTaskIds":["00000000-0000-4000-8000-000000000006"]}",
+          },
+          "checklist-reorder": {
+            "canonical": "85136c57114dd1eb00afc383c0c89151764627ed5787fa6b598fb63541dbb4c3",
+            "legacy": "df4e8885683b63822c8e37104fe97f6538a3902d2449627058c7a756279dced5",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"checklist-reorder","childTaskId":"00000000-0000-4000-8000-000000000006","afterId":"00000000-0000-4000-8000-000000000005","beforeId":null,"previousAfterId":null,"previousBeforeId":"00000000-0000-4000-8000-000000000005","affectedTaskIds":[]}",
+          },
+          "checklist-restore": {
+            "canonical": "7c4d20df64e1ad6019c24f3bbc4454d55f8d9f38bc07720f933d59a5698721ad",
+            "legacy": "005534f7186815fb94b6112640f0158e35f10a86c4d542a3f6f9e4b530b76d73",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"checklist-restore","childTaskId":"00000000-0000-4000-8000-000000000006","itemId":"00000000-0000-4000-8000-000000000005","itemVersion":2,"title":"Passport","completed":true,"afterId":null,"beforeId":null,"affectedTaskIds":["00000000-0000-4000-8000-000000000006"]}",
+          },
+          "correct-completed-timeline": {
+            "canonical": "becd5469e3c9501396e177db606aa2fc5c1c3253a157dca63c9ebe90f75cd500",
+            "legacy": "1e5ed0089ccbca637517336a31fd2356de744032d732cfa1d1c3dcc63a5919d9",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"correct-completed-timeline","plannedStartMinutes":540,"plannedMinutes":30,"completedAt":"2026-11-28T10:00:00.000Z","previousPlannedStartMinutes":null,"previousPlannedMinutes":null,"previousCompletedAt":"2026-11-28T10:00:00.000Z"}",
+          },
+          "create": {
+            "canonical": "064d91b784689d3e5dad35ca3905d6861e43be3eca3fc8583480076f37fcefa6",
+            "legacy": "06ae950386e76f521a2fd608ddc1657485abba492d7eea322ac189068118b4f7",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":null,"kind":"create","task":{"id":"00000000-0000-4000-8000-000000000003","title":"Offline capture","notes":null,"plannedMinutes":30,"plannedStartMinutes":null,"priority":"high","plannedDate":"2026-11-28","backlogWeekStart":null,"dueDate":"2026-12-01","dueTime":"09:30","positionKey":"0000000000000000000000000000000000001024"}}",
+          },
+          "delete": {
+            "canonical": "60628b84296c897c4870655868292bb1cb1aacd9a3d1f34eb277da88f1171868",
+            "legacy": "d7bfe2dd01a754834f7fe44f628fff4fbf0ecc9e36f37e46d049ba87caf400e6",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"delete"}",
+          },
+          "group-as-checklist": {
+            "canonical": "b16302bf9ed17a7014dc1cd612ec619e41ef324d4a3d617f5bd7cb2bbe4be71e",
+            "legacy": "54e2417c48a47407f94ba0d3f7d597c81e2eb0d1b8d9cb9715509f5351290f29",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":null,"kind":"group-as-checklist","title":"Errands","parent":{"listId":null,"plannedDate":"2026-11-28","backlogWeekStart":null,"positionKey":"0000000000000000000000000000000000001024","organizationSortKey":1024},"sources":[{"taskId":"00000000-0000-4000-8000-000000000006","baseRevision":"3","itemId":"00000000-0000-4000-8000-000000000010","title":"Errand 1","completed":false,"listId":null,"plannedDate":"2026-11-28","backlogWeekStart":null},{"taskId":"00000000-0000-4000-8000-000000000005","baseRevision":"3","itemId":"00000000-0000-4000-8000-000000000011","title":"Errand 2","completed":true,"listId":null,"plannedDate":"2026-11-28","backlogWeekStart":null}],"affectedTaskIds":["00000000-0000-4000-8000-000000000006","00000000-0000-4000-8000-000000000005"]}",
+          },
+          "patch": {
+            "canonical": "5e1246b9ab5e778cac223093b13221cda01f57815fa9179eac43998e886356bb",
+            "legacy": "ec507c59ca8d819efa741f6905d8ba059cd21d46ea115ea699550aae5beacdc5",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"patch","values":{"title":"Changed","notes":"Notes","priority":"low"},"expected":{"title":"Original","notes":null,"priority":"none"}}",
+          },
+          "patch: due date": {
+            "canonical": "bdb3aa631841d5201fd2d7be4f46d8a44f4b395d28102946210bd528c223dd49",
+            "legacy": "417720914418aa398847a8796b27c3332f0c730cc2a0b5803829969562be1423",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"patch","values":{"dueDate":"2026-12-01","dueTime":null},"expected":{"dueDate":null,"dueTime":null}}",
+          },
+          "patch: legacy timeline without base": {
+            "canonical": "c4f509a97cb695315c30e4b74466660dbdbc1bc74955e9ac728d0bb0e3534f7c",
+            "legacy": "ff46932961075dd156f05ec870f366d3d704681f0f81bf2821bf8c7ecdac33ec",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"patch","values":{"plannedStartMinutes":600},"expected":{"plannedStartMinutes":null}}",
+          },
+          "place": {
+            "canonical": "14164ab46107809a9af58357d7142c49c0201fe867a43a83fb99223ae9dd5814",
+            "legacy": "c0bb1495ee5f57f9bb690007014a9146d9d992e53fd3bdcc428b78ab52c6b69b",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"place","plannedDate":"2026-11-29","backlogWeekStart":null,"positionKey":"0000000000000000000000000000000000001024","previousPlannedDate":"2026-11-28","previousBacklogWeekStart":null,"previousPositionKey":"0000000000000000000000000000000000001024","beforeId":null,"afterId":"00000000-0000-4000-8000-000000000006"}",
+          },
+          "set-completion": {
+            "canonical": "32d00f38cbc70c6b3c7e682dccfe81759c6b64c418d1355b99dde333c15b38a7",
+            "legacy": "18498d10627d1823effd13a7128b25488fecdbe44290269f9e1e437816669878",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"set-completion","completed":true}",
+          },
+          "set-labels": {
+            "canonical": "6fa2ecb89f96092c80551f16475b1586c8935d3cb78ac1daac20fd20cbd7edf4",
+            "legacy": "47c7b85a5b44808a8c2e813afad2710aed98142ea662214e5746447747467438",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"set-labels","labels":[{"id":"00000000-0000-4000-8000-000000000005","name":"Calls"}],"previousLabelIds":[]}",
+          },
+          "set-list-labels": {
+            "canonical": "0c58eebdc4dfeba61f6737899cea960f2249e9ed16347cd32b56947dd1477978",
+            "legacy": "c897dc05ee95561acb25419a25ffd089409a5b9a47e49211b77e497005ad4e76",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"set-list-labels","listId":"00000000-0000-4000-8000-000000000004","labels":[{"id":"00000000-0000-4000-8000-000000000005","name":"Design"}],"previousLabelIds":["00000000-0000-4000-8000-000000000006"]}",
+          },
+          "set-status": {
+            "canonical": "f2e1a847f040c3003f28e95ee6f69e7eac6a32d2c07dd959bad0f44b24d0d119",
+            "legacy": "7d2298caf0e4d8b34323f631f51a8387ebae2d3b6eb2dbb5f11725fe93adf0e2",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"set-status","catalogId":"00000000-0000-4000-8000-000000000006","statusId":"00000000-0000-4000-8000-000000000005","previousStatusId":null,"expectedCategory":"in_progress","status":{"id":"00000000-0000-4000-8000-000000000005","name":"Doing","colorToken":"amber","category":"in_progress","isDefault":false,"position":1}}",
+          },
+          "split-duration": {
+            "canonical": "5cd77bbf084085c3ee121572e16ff1060f6d139c23a58c5a41af643adcafd8d3",
+            "legacy": "ab032563cf493f7de43cb8f0c10f2f7e2c97735ae98e13f4b3b443a257044749",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"split-duration","createdTaskId":"00000000-0000-4000-8000-000000000006","originalPlannedMinutes":60,"createdPlannedMinutes":30,"expectedPlannedMinutes":90,"created":{"title":"Write report","notes":null,"priority":"none","plannedDate":"2026-11-28","backlogWeekStart":null,"plannedStartMinutes":600,"positionKey":"0000000000000000000000000000000000001024","organizationSortKey":2048,"listId":null,"dueDate":null,"dueTime":null,"labels":[]},"affectedTaskIds":["00000000-0000-4000-8000-000000000006"]}",
+          },
+        }
+      `);
   });
 });

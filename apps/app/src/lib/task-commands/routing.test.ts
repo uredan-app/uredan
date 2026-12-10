@@ -46,11 +46,27 @@ describe("task command routing", () => {
     for (const kind of BASELINE_SYNC_MUTATION_KINDS) {
       expect(taskCommandRoute(kind, state(null, false), [taskRecordKey(taskA)])).toBe("outbox");
     }
-    // A later kind (Track D's checklist kinds) takes the online path until it is advertised.
-    for (const kind of SYNC_MUTATION_KINDS) {
-      expect(taskCommandRoute(kind, state(null, true), [taskRecordKey(taskA)])).toBe(
-        (BASELINE_SYNC_MUTATION_KINDS as readonly string[]).includes(kind) ? "outbox" : "online"
-      );
+    // Later kinds (Track C's and Track D's) are gated by the mutation switch: queued only while
+    // advertised.
+    const later = SYNC_MUTATION_KINDS.filter(
+      (kind) => !(BASELINE_SYNC_MUTATION_KINDS as readonly string[]).includes(kind)
+    );
+    expect(later).toEqual([
+      "set-status",
+      "set-list-labels",
+      "checklist-add",
+      "checklist-reorder",
+      "checklist-remove",
+      "checklist-restore",
+      "split-duration",
+      "group-as-checklist"
+    ]);
+    for (const kind of later) {
+      const records = [taskRecordKey(taskA)];
+      expect(taskCommandRoute(kind, state(null, true), records)).toBe("online");
+      expect(taskCommandRoute(kind, state(null, false), records)).toBe("needs-connection");
+      const on = { entityKinds: [], mutationKinds: [kind] };
+      expect(taskCommandRoute(kind, state(on, false), records)).toBe("outbox");
     }
   });
 

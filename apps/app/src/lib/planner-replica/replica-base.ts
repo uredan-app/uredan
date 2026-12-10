@@ -1,7 +1,7 @@
 import { parseCalendarEventsResponse } from "../calendar-events-client";
 import type { PlannerTask } from "../planner";
 import { positionKeyFromLegacySortKey } from "../planner-position";
-import type { SyncEntityKind, SyncTask } from "../planner-sync-protocol";
+import { isSyncEntityMutation, type SyncEntityKind, type SyncTask } from "../planner-sync-protocol";
 import {
   readPersistedStorage,
   readStorageEstimate,
@@ -63,7 +63,9 @@ import {
 } from "./storage";
 import { ReplicaTaskProjection } from "./projection";
 import { readEntities, resetEntityHistory } from "./entities";
+import { entityKindServed, projectEntities, type ProjectedEntityRecord } from "./entity-projection";
 import { heldOutboxRecords } from "./entity-dependencies";
+import { entityMutationTitle } from "./queued-mutations";
 import {
   emptySnapshot,
   isSyncTask,
@@ -187,6 +189,8 @@ export abstract class PlannerReplicaBase {
   /** The task-row steps of the peer changes in `pendingPeerRows`. */
   private pendingPeerSteps: ReplicaTaskRowsStep[] = [];
   private peerReload: Promise<void> | null = null;
+  /** The session checks peers' `active-session` messages started, run one at a time. */
+  private sessionPeerCheck: Promise<void> = Promise.resolve();
   protected initialized = false;
   /** A bootstrap adopted after construction, by a tab that shares this replica. */
   protected bootstrapOverride: PlannerReplicaBootstrap | undefined;
@@ -419,8 +423,54 @@ export abstract class PlannerReplicaBase {
       event.data.sessionBinding === this.options.syncScopeToken;
     if (sameOwner && sameSession) return;
     if (!this.initialized) return;
-    this.markPurged();
+    // A message can land after a newer write: this tab's own activation quarantines (null, null)
+    // before it activates, and that message may arrive after this tab initialized. The stored
+    // marker decides, and checks run in order, so close messages purge at most once.
+    this.sessionPeerCheck = this.sessionPeerCheck
+      .then(() => this.purgeUnlessSessionActive())
+      .catch(() => undefined);
   };
+
+  /**
+   * Purges this tab unless the stored active marker still names its session, the rule
+   * `assertSessionFence` applies to reads. Every sender commits the marker before it broadcasts,
+   * and IndexedDB starts this read-only transaction on `meta` only after any read-write one on
+   * `meta` created before it (an activation's included) has committed, so it never reads a marker
+   * mid-write. It only ever purges: a purged or closed tab stays as it is.
+   */
+  private async purgeUnlessSessionActive(): Promise<void> {
+    if (!this.initialized || this.purged || this.closedValue) return;
+    let active = false;
+    try {
+      active = await this.db.transaction("r", this.db.meta, async (transaction) => {
+        const tables = transactionTables(transaction);
+        const [meta, marker] = await Promise.all([
+          tables.meta.get(this.options.ownerId),
+          tables.meta.get(ACTIVE_REPLICA_META_KEY)
+        ]);
+        return this.storedSessionIsActive(meta, marker);
+      });
+    } catch {
+      // Without a readable marker the message decides, as it always did.
+      active = false;
+    }
+    if (active || !this.initialized || this.purged || this.closedValue) return;
+    this.markPurged();
+  }
+
+  private storedSessionIsActive(
+    meta: ReplicaMetaRecord | undefined,
+    marker: ReplicaMetaRecord | undefined
+  ): boolean {
+    if (!meta) return false;
+    try {
+      this.assertSessionFence(meta, marker);
+    } catch {
+      return false;
+    }
+    // The fence checks the owner only for a live replica; the message names one in every mode.
+    return marker?.activeOwnerId === this.options.ownerId;
+  }
 
   /** Forgets every in-memory row after a purge, session end, or account switch. */
   protected markPurged() {
@@ -1492,17 +1542,18 @@ export abstract class PlannerReplicaBase {
     );
     const held = heldOutboxRecords(outbox, conflicts);
     const queuedChanges: PlannerReplicaQueuedChange[] = outbox.map((pending) => {
-      const heldBy = held.get(pending.mutationId);
+      const heldByAll = held.get(pending.mutationId);
       return {
         mutationId: pending.mutationId,
         taskId: pending.taskId,
-        taskTitle:
-          this.projection.syncTask(pending.taskId)?.title ??
-          this.serverTitles.get(pending.taskId) ??
-          (pending.mutation.kind === "create" ? pending.mutation.task.title : "Task"),
+        taskTitle: isSyncEntityMutation(pending.mutation)
+          ? entityMutationTitle(pending.mutation, null)
+          : (this.projection.syncTask(pending.taskId)?.title ??
+            this.serverTitles.get(pending.taskId) ??
+            (pending.mutation.kind === "create" ? pending.mutation.task.title : "Task")),
         mutation: pending.mutation,
         failed: pending.mutationId === meta.lastFailedMutationId,
-        ...(heldBy === undefined ? {} : { heldBy })
+        ...(heldByAll === undefined ? {} : { heldBy: heldByAll[0]!, heldByAll })
       };
     });
     const pendingTaskIds = [...new Set(outbox.map(({ taskId }) => taskId))].sort();
@@ -1547,8 +1598,10 @@ export abstract class PlannerReplicaBase {
 
   /**
    * Every stored row of one entity kind (ADR 0055), read in one transaction behind the session
-   * fence. Rows exist only for kinds the server advertised and snapshotted; rows marked
-   * provisional were kept from a replaced history until the next snapshot of their kind.
+   * fence, for replica tests and diagnostics. It is neither gated nor overlaid: rows can be stale
+   * after a rollback, provisional rows were kept from a replaced history until the next snapshot
+   * of their kind, and this device's queued changes are missing. Surfaces and task commands read
+   * `readProjectedEntities` only.
    */
   async readEntities<Kind extends SyncEntityKind>(
     kind: Kind
@@ -1563,6 +1616,34 @@ export abstract class PlannerReplicaBase {
         const meta = await this.boundMeta(tables);
         this.assertSessionFence(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
         return readEntities(tables, this.options.ownerId, kind);
+      }
+    );
+  }
+
+  /**
+   * One entity kind as surfaces show it (ADR 0055): the stored server rows with this device's
+   * queued changes folded over them. Null while the replica cannot answer for the kind, because
+   * the server does not advertise it, the stores went stale after a rollback, or the kind's first
+   * snapshot has not completed; the surface then keeps its online catalog.
+   */
+  async readProjectedEntities<Kind extends SyncEntityKind>(
+    kind: Kind
+  ): Promise<ProjectedEntityRecord<Kind>[] | null> {
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized || this.purged) return null;
+    return await this.db.transaction(
+      "r",
+      [this.db.meta, this.db.outbox, ...replicaEntityStoreTables(this.db)],
+      async (transaction) => {
+        const tables = transactionTables(transaction);
+        const meta = await this.boundMeta(tables);
+        this.assertSessionFence(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+        if (!entityKindServed(meta, kind)) return null;
+        const [stored, outbox] = await Promise.all([
+          readEntities(tables, this.options.ownerId, kind),
+          tables.outbox.where("ownerId").equals(this.options.ownerId).toArray()
+        ]);
+        return projectEntities(kind, stored, outbox);
       }
     );
   }

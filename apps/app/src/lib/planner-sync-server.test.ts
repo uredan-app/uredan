@@ -926,6 +926,183 @@ describe("planner sync with a client newer than the server", () => {
     ]);
   });
 
+  it("holds Track C's kinds until UREDAN_SYNC_MUTATION_KINDS lists them", async () => {
+    const statusId = "99999999-9999-4999-8999-99999999999a";
+    const setStatus = {
+      schemaVersion: 1,
+      mutationId: "c0000000-0000-4000-8000-000000000001",
+      clientId: "33333333-3333-4333-8333-333333333333",
+      clientSequence: "1",
+      taskId,
+      baseRevision: "4",
+      kind: "set-status",
+      catalogId: "99999999-9999-4999-8999-99999999999b",
+      statusId,
+      previousStatusId: null,
+      expectedCategory: "in_progress",
+      status: {
+        id: statusId,
+        name: "Doing",
+        colorToken: "amber",
+        category: "in_progress",
+        isDefault: false,
+        position: 1
+      }
+    };
+    const setListLabels = {
+      schemaVersion: 1,
+      mutationId: "c0000000-0000-4000-8000-000000000002",
+      clientId: "33333333-3333-4333-8333-333333333333",
+      clientSequence: "2",
+      taskId: otherTaskId,
+      baseRevision: "4",
+      kind: "set-list-labels",
+      listId: "99999999-9999-4999-8999-99999999999c",
+      labels: [],
+      previousLabelIds: []
+    };
+    const run = async (enabledMutationKinds: string[]) => {
+      const { applyMutation, settleInvalidMutation, persistence } = persistenceFor({
+        deferInvalid: false
+      });
+      const { response } = await syncPlanner(
+        {
+          ownerId,
+          entitlement: { state: "active", canWrite: true, writeEndsAt: null },
+          now,
+          localToday: "2026-07-28",
+          clientRevision: PLANNER_SYNC_SERVER_ACCEPTED_REVISION,
+          enabledMutationKinds
+        },
+        {
+          schemaVersion: 1,
+          scopeToken,
+          cursor: "8",
+          continuation: null,
+          mutations: [setStatus, setListLabels]
+        },
+        persistence
+      );
+      expect(settleInvalidMutation).not.toHaveBeenCalled();
+      return {
+        applied: applyMutation.mock.calls.map(([input]) => input.mutation.kind),
+        results: response.results
+      };
+    };
+
+    // A revision-3 client learns each held change is deferred, with no receipt and no conflict.
+    expect(await run([])).toEqual({
+      applied: [],
+      results: [setStatus, setListLabels].map(({ mutationId }) => ({
+        mutationId,
+        status: "deferred",
+        reason: "gate-closed"
+      }))
+    });
+    expect((await run(["set-status"])).applied).toEqual(["set-status"]);
+    expect((await run(["set-status", "set-list-labels"])).applied).toEqual([
+      "set-status",
+      "set-list-labels"
+    ]);
+  });
+
+  it("holds back a List-label assignment whose List or label create waits", async () => {
+    const { applyMutation, settleInvalidMutation, persistence } = persistenceFor({
+      deferInvalid: true
+    });
+    const listId = "99999999-9999-4999-8999-999999999994";
+    const labelId = "99999999-9999-4999-8999-999999999995";
+    const readyListId = "99999999-9999-4999-8999-999999999996";
+    const readyLabelId = "99999999-9999-4999-8999-999999999997";
+    const entityBase = {
+      schemaVersion: 1,
+      clientId: "33333333-3333-4333-8333-333333333333",
+      baseRevision: null
+    };
+    // A List create and a List-scoped label create this release cannot read.
+    const listCreate = {
+      ...entityBase,
+      mutationId: "b0000000-0000-4000-8000-000000000001",
+      clientSequence: "1",
+      entityKind: "list",
+      entityId: listId,
+      kind: "list-create",
+      values: { name: "Errands" }
+    };
+    const labelCreate = {
+      ...entityBase,
+      mutationId: "b0000000-0000-4000-8000-000000000002",
+      clientSequence: "2",
+      entityKind: "label",
+      entityId: labelId,
+      kind: "label-create",
+      values: { name: "Calls", listId: readyListId }
+    };
+    const taskBase = {
+      schemaVersion: 1,
+      clientId: "33333333-3333-4333-8333-333333333333",
+      baseRevision: "4",
+      kind: "set-list-labels",
+      previousLabelIds: []
+    };
+    const inWaitingList = {
+      ...taskBase,
+      taskId,
+      mutationId: "b0000000-0000-4000-8000-000000000003",
+      clientSequence: "3",
+      listId,
+      labels: []
+    };
+    const withWaitingLabel = {
+      ...taskBase,
+      taskId: otherTaskId,
+      mutationId: "b0000000-0000-4000-8000-000000000004",
+      clientSequence: "4",
+      listId: readyListId,
+      labels: [
+        { id: readyLabelId, name: "Design" },
+        { id: labelId, name: "Calls" }
+      ]
+    };
+    const independent = {
+      ...taskBase,
+      taskId: "77777777-7777-4777-8777-777777777777",
+      mutationId: "b0000000-0000-4000-8000-000000000005",
+      clientSequence: "5",
+      listId: readyListId,
+      labels: [{ id: readyLabelId, name: "Design" }]
+    };
+
+    const { response } = await syncPlanner(
+      {
+        ownerId,
+        entitlement: { state: "active", canWrite: true, writeEndsAt: null },
+        now,
+        localToday: "2026-07-28",
+        clientRevision: PLANNER_SYNC_SERVER_ACCEPTED_REVISION + 1,
+        enabledMutationKinds: ["set-list-labels"]
+      },
+      {
+        schemaVersion: 1,
+        scopeToken,
+        cursor: "8",
+        continuation: null,
+        mutations: [listCreate, labelCreate, inWaitingList, withWaitingLabel, independent]
+      },
+      persistence
+    );
+
+    expect(settleInvalidMutation.mock.calls.map(([input]) => input.rawMutation.mutationId)).toEqual(
+      [listCreate.mutationId, labelCreate.mutationId]
+    );
+    expect(applyMutation.mock.calls.map(([input]) => input.mutation.mutationId)).toEqual([
+      independent.mutationId
+    ]);
+    expect(response.results).toEqual([
+      { mutationId: independent.mutationId, status: "applied", revision: "9" }
+    ]);
+  });
+
   it("refuses to send an entity continuation to a client that parses continuations strictly", async () => {
     const { persistence } = persistenceFor({ deferInvalid: false });
     vi.mocked(persistence.pullChanges).mockResolvedValue({

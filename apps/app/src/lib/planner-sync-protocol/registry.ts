@@ -2,15 +2,22 @@ import { z } from "zod";
 
 import { captureMutationSchemas } from "./capture";
 import { checklistMutationSchemas, checklistRecordKeys } from "./checklists";
+import type { SyncEntityKind, SyncEntityMutation, SyncEntityMutationKind } from "./entity-sync";
 import { fieldMutationSchemas, normalizeLegacyTimelinePatch } from "./fields";
 import {
   BASELINE_SYNC_MUTATION_GATE,
+  entitySyncMutationGate,
+  SWITCHED_SYNC_MUTATION_GATE,
   switchedSyncMutationGate,
-  type SyncMutationGate
+  type SyncMutationGate,
+  type SyncMutationGates,
+  type SyncMutationRecordKeys
 } from "./gates";
 import { labelMutationSchemas } from "./labels";
+import { listLabelMutationSchemas } from "./list-labels";
 import { organizationMutationSchemas } from "./organization";
 import { placementMutationSchemas } from "./placement";
+import { statusMutationSchemas } from "./status";
 import { trashMutationSchemas } from "./trash";
 
 /**
@@ -25,6 +32,8 @@ export const SYNC_MUTATION_SCHEMA_FAMILIES = {
   organization: organizationMutationSchemas,
   labels: labelMutationSchemas,
   trash: trashMutationSchemas,
+  status: statusMutationSchemas,
+  listLabels: listLabelMutationSchemas,
   checklists: checklistMutationSchemas
 } as const;
 
@@ -35,6 +44,8 @@ export const strictSyncMutationSchema = z.discriminatedUnion("kind", [
   ...organizationMutationSchemas,
   ...labelMutationSchemas,
   ...trashMutationSchemas,
+  ...statusMutationSchemas,
+  ...listLabelMutationSchemas,
   ...checklistMutationSchemas
 ]);
 
@@ -53,6 +64,8 @@ export const SYNC_MUTATION_KINDS = [
   "assign-list",
   "set-labels",
   "delete",
+  "set-status",
+  "set-list-labels",
   "checklist-add",
   "checklist-reorder",
   "checklist-remove",
@@ -82,11 +95,65 @@ const CHECKLIST_SYNC_MUTATION_GATE = switchedSyncMutationGate({
 });
 
 /**
- * Each registered kind's gate (ADR 0055, "Feature advertisement"), in registry order. A kind
- * added after revision 2 declares `SWITCHED_SYNC_MUTATION_GATE` or `entitySyncMutationGate(kind)`
- * from `./gates`.
+ * One registered entity-addressed mutation kind (ADR 0055): its schema, which extends
+ * `entityMutationBase` with a literal `kind` and `entityKind`, the entity kind whose switch
+ * gates it, and, for a kind that writes more than the entity it addresses, the other records
+ * it writes.
+ *
+ * `recordKeys` is fixed once a kind is registered: the server holds, and a client skips, the
+ * records it names while the kind's gate is closed, so a later build that named other records
+ * would order queued changes differently from the build that queued them. A kind that needs
+ * other records is a new kind.
  */
-export const SYNC_MUTATION_GATES = Object.freeze({
+export type SyncEntityMutationRegistration = {
+  readonly kind: SyncEntityMutationKind;
+  readonly entityKind: SyncEntityKind;
+  readonly schema: z.ZodType<SyncEntityMutation>;
+  readonly recordKeys?: SyncMutationRecordKeys;
+};
+
+export type SyncEntityMutationFamilies = Readonly<
+  Record<string, readonly SyncEntityMutationRegistration[]>
+>;
+
+/** What the entity mutation families derive: one schema, the kinds, and their gates. */
+export function entityMutationRegistry(families: SyncEntityMutationFamilies) {
+  const registrations = Object.values(families).flat();
+  const schemas = registrations.map(({ schema }) => schema);
+  return {
+    kinds: Object.freeze(registrations.map(({ kind }) => kind)) as readonly string[],
+    schema: (schemas.length === 0
+      ? z.never()
+      : z.union(
+          schemas as [z.ZodType<SyncEntityMutation>, ...z.ZodType<SyncEntityMutation>[]]
+        )) as z.ZodType<SyncEntityMutation>,
+    gates: Object.fromEntries(
+      registrations.map(({ kind, entityKind, recordKeys }) => [
+        kind,
+        entitySyncMutationGate(entityKind, recordKeys ? { recordKeys } : {})
+      ])
+    ) as SyncMutationGates
+  };
+}
+
+/**
+ * The registry of entity-addressed mutation kinds (ADR 0055), by family, like the task families
+ * above. Track B registers the catalog family. Every registered kind gets an `entity` gate in
+ * `SYNC_MUTATION_GATES`, open only while its entity kind and the kind itself are switched on, so
+ * one gate decides its advertisement, its deferral on the server (parsed or not), and its
+ * command route. Until a family is registered nothing parses
+ * here, so an entity mutation is settled exactly as before.
+ */
+export const SYNC_ENTITY_MUTATION_FAMILIES: SyncEntityMutationFamilies = {};
+
+const entityMutations = entityMutationRegistry(SYNC_ENTITY_MUTATION_FAMILIES);
+
+export const syncEntityMutationSchema: z.ZodType<SyncEntityMutation> = entityMutations.schema;
+
+/** The entity mutation kinds this build can apply, in registry order. */
+export const SYNC_ENTITY_MUTATION_KINDS: readonly string[] = entityMutations.kinds;
+
+const TASK_SYNC_MUTATION_GATES = {
   create: BASELINE_SYNC_MUTATION_GATE,
   patch: BASELINE_SYNC_MUTATION_GATE,
   "set-completion": BASELINE_SYNC_MUTATION_GATE,
@@ -95,6 +162,9 @@ export const SYNC_MUTATION_GATES = Object.freeze({
   "assign-list": BASELINE_SYNC_MUTATION_GATE,
   "set-labels": BASELINE_SYNC_MUTATION_GATE,
   delete: BASELINE_SYNC_MUTATION_GATE,
+  // Track C (ADRs 0032 and 0026, 2026-11-08 amendments).
+  "set-status": SWITCHED_SYNC_MUTATION_GATE,
+  "set-list-labels": SWITCHED_SYNC_MUTATION_GATE,
   // Track D (ADR 0034 amendment): each checklist kind is switched on on its own, and holds every
   // task it writes (`affectedTaskIds`) as well as the one it addresses.
   "checklist-add": CHECKLIST_SYNC_MUTATION_GATE,
@@ -103,4 +173,15 @@ export const SYNC_MUTATION_GATES = Object.freeze({
   "checklist-restore": CHECKLIST_SYNC_MUTATION_GATE,
   "split-duration": CHECKLIST_SYNC_MUTATION_GATE,
   "group-as-checklist": CHECKLIST_SYNC_MUTATION_GATE
-} satisfies Record<(typeof SYNC_MUTATION_KINDS)[number], SyncMutationGate>);
+} satisfies Record<(typeof SYNC_MUTATION_KINDS)[number], SyncMutationGate>;
+
+/**
+ * Each registered kind's gate (ADR 0055, "Feature advertisement"), in registry order: the task
+ * kinds, then the entity kinds. A task kind added after revision 2 declares
+ * `SWITCHED_SYNC_MUTATION_GATE` here; an entity kind gets `entitySyncMutationGate(entityKind)`
+ * from its registration.
+ */
+export const SYNC_MUTATION_GATES: SyncMutationGates = Object.freeze({
+  ...TASK_SYNC_MUTATION_GATES,
+  ...entityMutations.gates
+});

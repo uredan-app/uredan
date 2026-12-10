@@ -25,6 +25,8 @@ describe("sync mutation schema registry", () => {
       ["assign-list", "organization"],
       ["set-labels", "labels"],
       ["delete", "trash"],
+      ["set-status", "status"],
+      ["set-list-labels", "listLabels"],
       ["checklist-add", "checklists"],
       ["checklist-reorder", "checklists"],
       ["checklist-remove", "checklists"],

@@ -212,6 +212,35 @@ const cases: Case[] = [
     fields: ["lifecycle"]
   },
   {
+    name: "set-status",
+    mutation: mutation("set-status", {
+      catalogId: listId,
+      statusId: labelId,
+      previousStatusId: null,
+      expectedCategory: "in_progress",
+      status: {
+        id: labelId,
+        name: "Doing",
+        colorToken: "amber",
+        category: "in_progress",
+        isDefault: false,
+        position: 1
+      }
+    }),
+    capability: "assignTaskStatusV4",
+    fields: ["status"]
+  },
+  {
+    name: "set-list-labels",
+    mutation: mutation("set-list-labels", {
+      listId,
+      labels: [{ id: labelId, name: "Design" }],
+      previousLabelIds: []
+    }),
+    capability: "assignListLabelsV2",
+    fields: ["listLabels"]
+  },
+  {
     name: "checklist-add",
     mutation: mutation("checklist-add", {
       items: [{ itemId: itemIdA, taskId: childIdA, title: "Pack" }],
@@ -277,6 +306,104 @@ describe("canonical error mapping per handler", () => {
       await expect(apply(context, testCase.mutation, testCase.task)).rejects.toBe(error);
     });
   }
+});
+
+describe("Status and List-label expectation mapping", () => {
+  const statusCase = cases.find(({ name }) => name === "set-status")!;
+  const listLabelCase = cases.find(({ name }) => name === "set-list-labels")!;
+  const expectationError = (reason: string, code: "CONFLICT" | "NOT_FOUND" = "CONFLICT") =>
+    new ApplicationError(code, "Stubbed expectation.", { reason });
+
+  it.each([
+    ["status_scope_disabled", "CONFLICT"],
+    ["status_catalog_changed", "CONFLICT"],
+    ["status_changed", "CONFLICT"],
+    ["status_category_changed", "CONFLICT"],
+    ["status_missing", "NOT_FOUND"]
+  ] as const)("settles %s as a changed status that carries the task", async (reason, code) => {
+    const { context, canonicalConflict, storeResult } = contextFor(expectationError(reason, code), {
+      title: "Old"
+    });
+    await apply(context, statusCase.mutation);
+    expect(canonicalConflict).not.toHaveBeenCalled();
+    expect(storeResult.mock.calls[0]![0]).toEqual({
+      mutationId: statusCase.mutation.mutationId,
+      status: "conflict",
+      reason: "changed-field",
+      fields: ["status"],
+      serverTask: expect.objectContaining({ title: "Old" })
+    });
+  });
+
+  it.each([
+    ["list_changed", "CONFLICT", "changed-field", "listId"],
+    ["list_archived", "CONFLICT", "changed-field", "listLabels"],
+    ["list_labels_changed", "CONFLICT", "changed-field", "listLabels"],
+    ["label_archived", "CONFLICT", "changed-field", "listLabels"],
+    ["label_missing", "NOT_FOUND", "deleted", "listLabels"]
+  ] as const)("settles %s as %s on %s and keeps the task", async (reason, code, outcome, field) => {
+    const { context, canonicalConflict, storeResult } = contextFor(expectationError(reason, code), {
+      title: "Old"
+    });
+    await apply(context, listLabelCase.mutation);
+    expect(canonicalConflict).not.toHaveBeenCalled();
+    expect(storeResult.mock.calls[0]![0]).toEqual({
+      mutationId: listLabelCase.mutation.mutationId,
+      status: "conflict",
+      reason: outcome,
+      fields: [field],
+      serverTask: expect.objectContaining({ title: "Old" })
+    });
+  });
+
+  it("rejects an expectation failure as not-found when the task view is gone", async () => {
+    for (const [testCase, reason] of [
+      [statusCase, "status_changed"],
+      [listLabelCase, "list_labels_changed"]
+    ] as const) {
+      const { context, storeResult } = contextFor(expectationError(reason));
+      vi.mocked(context.currentSyncTask).mockResolvedValueOnce(null);
+      await apply(context, testCase.mutation);
+      expect(storeResult.mock.calls[0]![0]).toEqual({
+        mutationId: testCase.mutation.mutationId,
+        status: "rejected",
+        reason: "not-found"
+      });
+    }
+  });
+
+  it("sends the replica's expectations to the versioned capabilities", async () => {
+    const statusContext = contextFor(new ApplicationError("UNAVAILABLE", "Stubbed failure."));
+    statusContext.canonicalConflict.mockResolvedValueOnce(null);
+    await expect(apply(statusContext.context, statusCase.mutation)).rejects.toThrow();
+    expect(statusContext.throwing.mock.calls[0]).toEqual([
+      {},
+      {
+        idempotencyKey: statusCase.mutation.mutationId,
+        taskId,
+        expectedTaskVersion: 3,
+        statusId: labelId,
+        expectedCatalogId: listId,
+        previousStatusId: null,
+        expectedCategory: "in_progress"
+      }
+    ]);
+
+    const labelContext = contextFor(new ApplicationError("UNAVAILABLE", "Stubbed failure."));
+    labelContext.canonicalConflict.mockResolvedValueOnce(null);
+    await expect(apply(labelContext.context, listLabelCase.mutation)).rejects.toThrow();
+    expect(labelContext.throwing.mock.calls[0]).toEqual([
+      {},
+      {
+        idempotencyKey: listLabelCase.mutation.mutationId,
+        taskId,
+        listId,
+        expectedTaskVersion: 3,
+        labelIds: [labelId],
+        previousLabelIds: []
+      }
+    ]);
+  });
 });
 
 describe("create error mapping", () => {

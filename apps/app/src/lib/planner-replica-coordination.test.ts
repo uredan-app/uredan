@@ -2,6 +2,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach } from "vitest";
 
 import {
+  bootstrap,
   createPlannerReplica,
   describe,
   expect,
@@ -16,7 +17,9 @@ import {
 } from "./planner-replica-test-support";
 import { migratePlannerReplicaNamespace } from "./planner-replica";
 import {
+  activeReplicaMeta,
   NAMESPACE_MIGRATION_LOCK_NAME,
+  ReplicaDatabase,
   replicaChannelName,
   sessionChannelName,
   syncLockName
@@ -192,7 +195,7 @@ describe("planner browser replica coordination", () => {
     }
   });
 
-  it("clears an initialized replica after an incompatible active-session message", async () => {
+  it("clears an initialized replica after an active-session message only when the stored marker agrees", async () => {
     installBroadcastChannels();
     const databaseName = `replica-coordination-session-${crypto.randomUUID()}`;
     const factory = new IDBFactory();
@@ -200,6 +203,8 @@ describe("planner browser replica coordination", () => {
       options(databaseName, {
         mode: "mock",
         syncScopeToken: null,
+        // A bootstrap records this owner as the active one, as the planner's replica does.
+        bootstrap: bootstrap(),
         indexedDB: factory,
         IDBKeyRange,
         initialTasks: [task()],
@@ -207,19 +212,28 @@ describe("planner browser replica coordination", () => {
       })
     );
     const peer = new DeterministicBroadcastChannel(sessionChannelName(databaseName));
+    const storage = new ReplicaDatabase(databaseName, factory, IDBKeyRange);
+    const message = { kind: "active-session", ownerId: "owner-two", sessionBinding: null };
+    const checked = () =>
+      (replica as unknown as { sessionPeerCheck: Promise<void> }).sessionPeerCheck;
     try {
       await replica.initialize();
 
-      peer.postMessage({
-        kind: "active-session",
-        ownerId: "owner-two",
-        sessionBinding: null
-      });
+      // The stored marker still names this replica's owner: a stale message changes nothing.
+      peer.postMessage(message);
+      await checked();
+      expect(replica.getSnapshot()).toMatchObject({ initialized: true });
+
+      // Another owner's tab commits its marker, then broadcasts.
+      await storage.meta.put(activeReplicaMeta("owner-two", null));
+      peer.postMessage(message);
+      await checked();
 
       expect(replica.getSnapshot()).toMatchObject({ initialized: false, tasks: [] });
     } finally {
       peer.close();
       replica.close();
+      storage.close();
     }
   });
 
