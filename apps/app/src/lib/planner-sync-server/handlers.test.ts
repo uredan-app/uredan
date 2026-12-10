@@ -1,5 +1,12 @@
 import { ApplicationError } from "@uredan/application";
-import { positionKeyFromLegacySortKey, TaskConflictError, type Task } from "@uredan/db";
+import {
+  positionKeyFromLegacySortKey,
+  TaskConflictError,
+  TaskLabelReferenceArchivedError,
+  TaskLabelReferenceNotFoundError,
+  TaskListNotFoundError,
+  type Task
+} from "@uredan/db";
 import { describe, expect, it, vi } from "vitest";
 
 import { syncMutationSchema, type SyncMutation } from "../planner-sync-protocol";
@@ -9,9 +16,10 @@ import { SYNC_MUTATION_HANDLERS } from "./registry";
 /**
  * Each handler's mapping of a canonical capability failure (offline coverage
  * plan, step A2). A stub canonical application throws `ApplicationError`
- * CONFLICT, NOT_FOUND, and INVALID_INPUT; every mapping must pass the error,
- * its field list, and its metadata flag to `canonicalConflict` unchanged, and
- * rethrow when that maps nothing. `create` maps its errors itself.
+ * CONFLICT, NOT_FOUND, and INVALID_INPUT; every mapping must pass the error
+ * and its field list to `canonicalConflict` unchanged, and rethrow when that
+ * maps nothing. `create` maps its errors itself. Every conflict the mapping
+ * settles carries the metadata-complete task, so it takes no metadata flag.
  */
 
 const taskId = "22222222-2222-4222-8222-222222222222";
@@ -101,8 +109,6 @@ type Case = {
   syncTask?: Record<string, unknown>;
   capability: string;
   fields: string[];
-  /** The third `canonicalConflict` argument; undefined means the default, false. */
-  includeMetadata: boolean | undefined;
 };
 
 const cases: Case[] = [
@@ -110,8 +116,7 @@ const cases: Case[] = [
     name: "patch: task fields",
     mutation: mutation("patch", { values: { title: "New" }, expected: { title: "Old" } }),
     capability: "update",
-    fields: ["task"],
-    includeMetadata: false
+    fields: ["task"]
   },
   {
     name: "patch: Timeline start",
@@ -120,8 +125,7 @@ const cases: Case[] = [
       expected: { plannedStartMinutes: null }
     }),
     capability: "setTimeline",
-    fields: ["task"],
-    includeMetadata: false
+    fields: ["task"]
   },
   {
     name: "patch: set due date",
@@ -130,8 +134,7 @@ const cases: Case[] = [
       expected: { dueDate: null, dueTime: null }
     }),
     capability: "setDue",
-    fields: ["task"],
-    includeMetadata: true
+    fields: ["task"]
   },
   {
     name: "patch: clear due date",
@@ -141,15 +144,13 @@ const cases: Case[] = [
     }),
     syncTask: { dueDate: "2026-12-01", dueTime: "09:00" },
     capability: "clearDue",
-    fields: ["task"],
-    includeMetadata: true
+    fields: ["task"]
   },
   {
     name: "set-completion",
     mutation: mutation("set-completion", { completed: true }),
     capability: "setCompleted",
-    fields: ["completion"],
-    includeMetadata: undefined
+    fields: ["completion"]
   },
   {
     name: "correct-completed-timeline",
@@ -163,8 +164,7 @@ const cases: Case[] = [
     }),
     task: { ...current, completedAt: new Date(instant) } as Task,
     capability: "correctCompletedTimeline",
-    fields: ["plannedStartMinutes", "plannedMinutes", "completion"],
-    includeMetadata: undefined
+    fields: ["plannedStartMinutes", "plannedMinutes", "completion"]
   },
   {
     name: "place",
@@ -179,23 +179,20 @@ const cases: Case[] = [
       afterId: null
     }),
     capability: "move",
-    fields: ["placement"],
-    includeMetadata: undefined
+    fields: ["placement"]
   },
   {
     name: "assign-list: List",
     mutation: mutation("assign-list", { listId, previousListId: null, expectedListVersion: 2 }),
     capability: "assignOrganization",
-    fields: ["listId"],
-    includeMetadata: true
+    fields: ["listId"]
   },
   {
     name: "assign-list: Braindump",
     mutation: mutation("assign-list", { listId: null, previousListId: listId }),
     syncTask: { listId },
     capability: "assignOrganization",
-    fields: ["listId"],
-    includeMetadata: true
+    fields: ["listId"]
   },
   {
     name: "set-labels",
@@ -204,15 +201,13 @@ const cases: Case[] = [
       previousLabelIds: []
     }),
     capability: "assignLabels",
-    fields: ["labels"],
-    includeMetadata: true
+    fields: ["labels"]
   },
   {
     name: "delete",
     mutation: mutation("delete", {}),
     capability: "trash",
-    fields: ["lifecycle"],
-    includeMetadata: undefined
+    fields: ["lifecycle"]
   }
 ];
 
@@ -225,7 +220,7 @@ describe("canonical error mapping per handler", () => {
 
   for (const testCase of cases) {
     for (const code of CODES) {
-      it(`${testCase.name}: passes ${code} with its fields and metadata flag`, async () => {
+      it(`${testCase.name}: passes ${code} with its fields`, async () => {
         const error = new ApplicationError(code, "Stubbed failure.");
         const { context, canonicalConflict, throwing, settled } = contextFor(
           error,
@@ -235,10 +230,7 @@ describe("canonical error mapping per handler", () => {
         await expect(apply(context, testCase.mutation, testCase.task)).resolves.toBe(settled);
         expect(throwing).toHaveBeenCalledTimes(1);
         expect(canonicalConflict).toHaveBeenCalledTimes(1);
-        const [passedError, fields, includeMetadata] = canonicalConflict.mock.calls[0]!;
-        expect(passedError).toBe(error);
-        expect(fields).toEqual(testCase.fields);
-        expect(includeMetadata).toBe(testCase.includeMetadata);
+        expect(canonicalConflict.mock.calls[0]).toEqual([error, testCase.fields]);
       });
     }
 
@@ -295,4 +287,43 @@ describe("create error mapping", () => {
     await expect(apply(failing.context, create)).rejects.toBe(unavailable);
     expect(failing.storeResult).not.toHaveBeenCalled();
   });
+});
+
+describe("references to a List or label that changed elsewhere (ADR 0055)", () => {
+  const assignment = mutation("assign-list", {
+    listId,
+    previousListId: null,
+    expectedListVersion: 2
+  });
+  const labelling = mutation("set-labels", {
+    labels: [{ id: labelId, name: "Calls" }],
+    previousLabelIds: []
+  });
+
+  it.each([
+    ["a removed List", assignment, new TaskListNotFoundError(listId), "deleted", ["listId"]],
+    ["a removed label", labelling, new TaskLabelReferenceNotFoundError(), "deleted", ["labels"]],
+    [
+      "an archived label",
+      labelling,
+      new TaskLabelReferenceArchivedError(),
+      "changed-field",
+      ["labels"]
+    ]
+  ] as const)(
+    "settles %s as a conflict that keeps the task",
+    async (_, value, error, reason, fields) => {
+      const { context, canonicalConflict, storeResult } = contextFor(error);
+      await apply(context, value);
+      expect(canonicalConflict).not.toHaveBeenCalled();
+      expect(storeResult).toHaveBeenCalledTimes(1);
+      expect(storeResult.mock.calls[0]![0]).toMatchObject({
+        mutationId: value.mutationId,
+        status: "conflict",
+        reason,
+        fields,
+        serverTask: { listId: null, labels: [] }
+      });
+    }
+  );
 });

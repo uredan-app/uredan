@@ -1,6 +1,5 @@
 import type { Task } from "@uredan/db";
 
-import { serializeSyncTask } from "../planner-server";
 import type { SyncMutation, SyncMutationResult, SyncTask } from "../planner-sync-protocol";
 
 /** Outcome builders shared by every mutation family and the receipt layer. */
@@ -46,21 +45,27 @@ export function rejectedResult(
   };
 }
 
+/**
+ * A conflict. Its `serverTask` is the task as a pull sends it, with its List, labels, due date,
+ * and the rest (the handler context's `currentSyncTask()`), never a serialized `tasks` row: the
+ * client stores it as its server copy and rolls the task back to it.
+ */
 export function conflictResult(
   mutationId: string,
   reason: ConflictMutationResult["reason"],
   fields: string[],
-  serverTask: Task | null
+  serverTask: SyncTask | null
 ): ConflictMutationResult {
   return {
     mutationId,
     status: "conflict",
     reason,
     fields,
-    serverTask: serverTask ? serializeSyncTask(serverTask) : null
+    serverTask
   };
 }
 
+/** The same as `conflictResult`, under the name its earlier callers use. */
 export function metadataConflictResult(
   mutationId: string,
   reason: ConflictMutationResult["reason"],

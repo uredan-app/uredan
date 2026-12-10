@@ -861,7 +861,11 @@ export abstract class PlannerReplicaBase {
         indexedDB: this.options.indexedDB,
         IDBKeyRange: this.options.IDBKeyRange
       });
-      if (this.options.mode === "live" && this.options.syncScopeToken) {
+      if (
+        this.options.mode === "live" &&
+        this.options.syncScopeToken &&
+        !this.options.backgroundDrain
+      ) {
         await activatePlannerReplicaSession(this.options.ownerId, this.options.syncScopeToken, {
           databaseName: this.databaseName,
           indexedDB: this.options.indexedDB,
@@ -877,8 +881,11 @@ export abstract class PlannerReplicaBase {
       // Ask other tabs before the transaction: awaiting a BroadcastChannel reply
       // inside a Dexie transaction would let it commit early.
       const storedMeta = await this.db.meta.get(this.options.ownerId);
+      // The drain never migrates a projection, so it has no tab to ask.
       const newerProjectionTabOpen =
-        storedMeta !== undefined && storedProjectionVersion(storedMeta) > TASK_PROJECTION_VERSION
+        !this.options.backgroundDrain &&
+        storedMeta !== undefined &&
+        storedProjectionVersion(storedMeta) > TASK_PROJECTION_VERSION
           ? await this.newerProjectionTabOpen()
           : false;
       const at = this.now();
@@ -902,6 +909,15 @@ export abstract class PlannerReplicaBase {
               active.activeSessionBinding !== this.options.syncScopeToken
             ) {
               throw new Error("The authenticated planner session must be activated online.");
+            }
+          }
+          if (this.options.backgroundDrain) {
+            // The drain only uploads what a tab left. It never creates the owner's record, and a
+            // projection of another build is migrated by a tab of that build, whatever changed
+            // since the drain read it (ADR 0057 B).
+            if (!meta) throw new Error("The planner session is ending.");
+            if (storedProjectionVersion(meta) !== TASK_PROJECTION_VERSION) {
+              throw new Error("Another build's task projection is stored.");
             }
           }
           if (!meta) {

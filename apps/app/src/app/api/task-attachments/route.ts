@@ -34,8 +34,14 @@ export async function GET(request: Request): Promise<Response> {
 export async function POST(request: Request): Promise<Response> {
   try {
     const browser = await prepareBrowserTaskApplicationMutation(request);
-    const result = await browser.application.addAttachment(browser.principal, await request.json());
-    return Response.json({ attachment: withContentUrl(result.attachment) }, { status: 201 });
+    const result = await browser.application.addAttachmentV2(
+      browser.principal,
+      await request.json()
+    );
+    return Response.json(
+      { ...result, attachment: withContentUrl(result.attachment) },
+      { status: 201 }
+    );
   } catch (error) {
     return taskSystemRouteError(error);
   }

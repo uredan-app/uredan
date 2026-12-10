@@ -1,6 +1,10 @@
 "use client";
 
-import type { PlannerReplicaConflict, PlannerReplicaQueuedChange } from "@/lib/planner-replica";
+import type {
+  PlannerReplicaConflict,
+  PlannerReplicaQueuedChange,
+  PlannerReplicaTaskMetadataCatalog
+} from "@/lib/planner-replica";
 import { PlannerQueueRecoveryError } from "@/lib/planner-queue-recovery-error";
 import {
   Button,
@@ -28,9 +32,95 @@ type PlannerSyncConflictDialogProps = {
   onSyncRetry?: () => Promise<void>;
   syncDisabled?: boolean;
   returnFocusRef?: RefObject<HTMLButtonElement | null>;
+  /** What this device last read of the Lists and labels a conflict names; null when unknown. */
+  referenceCatalog?: ConflictReferenceCatalog | null;
 };
 
-function conflictSummary(conflict: PlannerReplicaConflict): string {
+/**
+ * What this device last read of its Lists and global labels. It tells a List or label archived
+ * on another device apart from a stale one (ADR 0055): retrying sends the archived reference
+ * again, so it can succeed only after the List or label is restored.
+ */
+export type ConflictReferenceCatalog = {
+  /** Archived Lists by ID, with their names. */
+  archivedLists: ReadonlyMap<string, string>;
+  /** The IDs of the active global labels. */
+  activeLabelIds: ReadonlySet<string>;
+};
+
+/** The reference catalog from the replica's saved task metadata catalog, or null without one. */
+export function conflictReferenceCatalog(
+  catalog: PlannerReplicaTaskMetadataCatalog | null
+): ConflictReferenceCatalog | null {
+  if (!catalog) return null;
+  return {
+    archivedLists: new Map(
+      catalog.lists
+        .filter(({ archivedAt }) => Boolean(archivedAt))
+        .map(({ id, name }) => [id, name])
+    ),
+    activeLabelIds: new Set(
+      catalog.globalLabels.filter(({ archived }) => !archived).map(({ id }) => id)
+    )
+  };
+}
+
+/** The names of the archived List or labels a `changed-field` conflict sent, or null. */
+function archivedReference(
+  conflict: PlannerReplicaConflict,
+  catalog: ConflictReferenceCatalog | null
+): { field: "listId" | "labels"; names: string[] } | null {
+  if (!catalog || conflict.status !== "conflict" || conflict.reason !== "changed-field") {
+    return null;
+  }
+  const mutation = conflict.mutation;
+  if (mutation.kind === "assign-list" && mutation.listId !== null) {
+    const name = catalog.archivedLists.get(mutation.listId);
+    return name === undefined ? null : { field: "listId", names: [name] };
+  }
+  if (mutation.kind === "set-labels" && conflict.serverTask !== null) {
+    // The server still has the labels this change started from, so it refused a label the change
+    // added rather than a concurrent label change.
+    const previous = new Set(mutation.previousLabelIds);
+    const server = conflict.serverTask.labels.map(({ id }) => id);
+    if (server.length !== previous.size || server.some((id) => !previous.has(id))) return null;
+    const names = mutation.labels
+      .filter(({ id }) => !previous.has(id) && !catalog.activeLabelIds.has(id))
+      .map(({ name }) => name);
+    return names.length === 0 ? null : { field: "labels", names };
+  }
+  return null;
+}
+
+function quotedNames(names: readonly string[]): string {
+  const quoted = names.map((name) => `“${name}”`);
+  return quoted.length === 1
+    ? quoted[0]!
+    : `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`;
+}
+
+function conflictSummary(
+  conflict: PlannerReplicaConflict,
+  catalog: ConflictReferenceCatalog | null
+): string {
+  const archived = archivedReference(conflict, catalog);
+  if (archived?.field === "listId") {
+    return `This change used the List ${quotedNames(archived.names)}, which was archived on another device. Restore the List to try the change again. Your attempted change is retained below.`;
+  }
+  if (archived?.field === "labels") {
+    return archived.names.length === 1
+      ? `This change added the label ${quotedNames(archived.names)}, which was archived on another device. Restore the label to try the change again. Your attempted change is retained below.`
+      : `This change added the labels ${quotedNames(archived.names)}, which were archived on another device. Restore the labels to try the change again. Your attempted change is retained below.`;
+  }
+  // ADR 0055, "Delete wins": the task is still active, but a List or label it referenced is gone.
+  if (conflict.reason === "deleted" && conflict.serverTask !== null) {
+    if (conflict.fields.includes("listId")) {
+      return "This change used a List that was removed on another device. Your attempted change is retained below.";
+    }
+    if (conflict.fields.includes("labels")) {
+      return "This change used a label that was removed on another device. Your attempted change is retained below.";
+    }
+  }
   if (conflict.reason === "deleted" || conflict.reason === "not-found") {
     return "This task was removed on another device. Your attempted change is retained below.";
   }
@@ -127,12 +217,18 @@ function isEntityCreate(mutation: PlannerReplicaConflict["mutation"]): boolean {
   return "entityKind" in mutation && mutation.kind.endsWith("-create");
 }
 
-function canRetry(conflict: PlannerReplicaConflict, canRetryReadOnly: boolean): boolean {
+function canRetry(
+  conflict: PlannerReplicaConflict,
+  canRetryReadOnly: boolean,
+  catalog: ConflictReferenceCatalog | null
+): boolean {
   if (conflict.status === "rejected") {
     return conflict.reason === "read-only" && canRetryReadOnly;
   }
   return (
     conflict.reason === "changed-field" &&
+    // A retry would send the archived List or label again and conflict again.
+    archivedReference(conflict, catalog) === null &&
     conflict.serverTask !== null &&
     conflict.mutation.kind !== "create" &&
     conflict.mutation.kind !== "delete"
@@ -191,7 +287,8 @@ export function PlannerSyncConflictDialog({
   onRestore,
   onSyncRetry,
   syncDisabled = false,
-  returnFocusRef
+  returnFocusRef,
+  referenceCatalog = null
 }: PlannerSyncConflictDialogProps) {
   const [workingId, setWorkingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -470,7 +567,7 @@ export function PlannerSyncConflictDialog({
                 <div className="grid gap-1">
                   <h3 className="font-medium">{conflict.taskTitle}</h3>
                   <p className="text-sm leading-6 text-muted-foreground">
-                    {conflictSummary(conflict)}
+                    {conflictSummary(conflict, referenceCatalog)}
                   </p>
                 </div>
                 <div className="rounded-md border border-border bg-background px-3 py-2 text-sm">
@@ -494,7 +591,7 @@ export function PlannerSyncConflictDialog({
                   >
                     {working ? "Saving…" : "Discard local change"}
                   </Button>
-                  {canRetry(conflict, canRetryReadOnly) ? (
+                  {canRetry(conflict, canRetryReadOnly, referenceCatalog) ? (
                     <Button
                       type="button"
                       disabled={Boolean(workingId)}

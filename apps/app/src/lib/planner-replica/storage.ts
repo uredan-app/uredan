@@ -727,6 +727,13 @@ export type PlannerReplicaOptions = {
   storageDurability?: StorageDurabilityEnvironment;
   /** How long to wait for a newer tab to answer the projection probe. */
   projectionProbeTimeoutMs?: number;
+  /**
+   * The Background Sync drain's replica (ADR 0057 B). The drain verified the session itself, so
+   * `initialize()` does not activate it again. It also never writes a projection or owner record a
+   * tab did not leave: another version's projection, or a missing record, ends `initialize()`
+   * with an error instead. Page replicas never set it.
+   */
+  backgroundDrain?: boolean;
 };
 
 export type PlannerReplicaBootstrapSnapshot = {
