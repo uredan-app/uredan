@@ -423,6 +423,8 @@ const taskApplicationDispatch: Record<
     application.applyListLabel(principal, input),
   "list_labels.assign": (application, principal, input) =>
     application.assignListLabels(principal, input),
+  "list_labels.assign_v2": (application, principal, input) =>
+    application.assignListLabelsV2(principal, input),
   "list_labels.remove": (application, principal, input) =>
     application.removeListLabel(principal, input),
   "statuses.list": (application, principal, input) => application.listStatuses(principal, input),
@@ -448,6 +450,8 @@ const taskApplicationDispatch: Record<
     application.getTaskStatusesV3(principal, input),
   "statuses.assign_v3": (application, principal, input) =>
     application.assignTaskStatusV3(principal, input),
+  "statuses.assign_v4": (application, principal, input) =>
+    application.assignTaskStatusV4(principal, input),
   "work_sessions.list": (application, principal, input) =>
     application.listWorkSessions(principal, input),
   "work_sessions.start": (application, principal, input) =>
@@ -564,6 +568,7 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "list_labels.get_for_task": "Get task List labels",
   "list_labels.apply": "Apply List-label command",
   "list_labels.assign": "Assign task List labels",
+  "list_labels.assign_v2": "Assign task List labels if unchanged",
   "list_labels.remove": "Permanently delete List label",
   "statuses.list": "List task statuses",
   "statuses.update": "Update task statuses",
@@ -577,6 +582,7 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "statuses.update_v3": "Update global and List task statuses",
   "statuses.get_for_tasks_v3": "Get global and List task statuses",
   "statuses.assign_v3": "Assign global or List task status",
+  "statuses.assign_v4": "Assign task status if its workflow is unchanged",
   "work_sessions.list": "List task integration work sessions",
   "work_sessions.start": "Start task integration work session",
   "work_sessions.update": "Update task integration work session",

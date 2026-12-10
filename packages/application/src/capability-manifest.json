@@ -1924,6 +1924,26 @@
       "exemption": null
     },
     {
+      "id": "list_labels.assign_v2",
+      "description": "Replace the labels from a task's current List, optionally only if the task is still in that List and its List labels are unchanged.",
+      "application": "list_labels.assign_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "list_labels.assign_v2.input.v2",
+      "outputSchema": "list_labels.assign_v2.output.v3",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/list-labels/route.ts",
+        "operation": "PUT"
+      },
+      "mcp": {
+        "tool": "list_labels_assign_v2",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "list_labels.remove",
       "description": "Permanently remove an archived List label without deleting its tasks.",
       "application": "list_labels.remove",
@@ -2319,6 +2339,26 @@
       },
       "mcp": {
         "tool": "statuses_assign_v3",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "statuses.assign_v4",
+      "description": "Assign a Status in an enabled global-task or List scope, optionally only if the task's workflow, current status, and the status's progress category are unchanged.",
+      "application": "statuses.assign_v4",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "statuses.assign_v4.input.v4",
+      "outputSchema": "statuses.assign_v4.output.v3",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/status/route.ts",
+        "operation": "PUT"
+      },
+      "mcp": {
+        "tool": "statuses_assign_v4",
         "scope": "tasks:write"
       },
       "exemption": null
