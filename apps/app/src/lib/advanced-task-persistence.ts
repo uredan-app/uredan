@@ -57,6 +57,7 @@ import {
   checklistItemTitle,
   CHECKLIST_RULE_MESSAGES,
   checklistRestoreApplied,
+  checklistRestoreChildChanged,
   checklistRestoreViolation,
   groupChecklistItems,
   groupParentPosition,
@@ -2859,7 +2860,12 @@ export function createAdvancedTaskPersistencePort(
               ? Promise.resolve([])
               : scoped.checklists.listForTask(ownerId, child.id)
           ]);
-          if (childLink || childRows.length > 0) {
+          if (
+            checklistRestoreChildChanged({
+              parentTaskId: childLink?.parentTaskId ?? null,
+              hasChecklist: childRows.length > 0
+            })
+          ) {
             throw new ApplicationError("CONFLICT", CHECKLIST_RULE_MESSAGES["nested-parent"]);
           }
           let childVersion = child.version;

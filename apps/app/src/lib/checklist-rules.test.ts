@@ -12,6 +12,7 @@ import {
   checklistListCascade,
   checklistPosition,
   checklistProgressOf,
+  checklistRestoreChildChanged,
   checklistRuleTask,
   groupChecklistItems,
   groupParentPosition,
@@ -245,6 +246,12 @@ describe("checklist commands", () => {
     expect(restoreChecklistItem(once, removal.removed, removal.anchor)).toEqual(once);
     const relinked = [...removal.items, item("b", "other-item")];
     expect(restoreChecklistItem(relinked, removal.removed, removal.anchor)).toEqual(relinked);
+  });
+
+  it("refuses to restore a child that joined another checklist or owns items since", () => {
+    expect(checklistRestoreChildChanged({ parentTaskId: null, hasChecklist: false })).toBe(false);
+    expect(checklistRestoreChildChanged({ parentTaskId: "other", hasChecklist: false })).toBe(true);
+    expect(checklistRestoreChildChanged({ parentTaskId: null, hasChecklist: true })).toBe(true);
   });
 
   it("keeps every child in its parent's current List", () => {

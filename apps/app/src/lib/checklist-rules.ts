@@ -1,20 +1,21 @@
 /**
  * The pure checklist, split, and grouping rules of ADR 0034's 2026-11-08 amendment.
  *
- * One implementation is meant to serve both sides. The versioned server capabilities the
- * amendment adds (`checklists.apply_v3`, `tasks.split_duration_v2`, and
- * `tasks.group_as_checklist_v4`, in #799) call these functions inside their owner-locked
- * transaction, and the offline replica will apply the same functions to its projection rows. A
- * command that succeeds locally then succeeds on the server unless its inputs changed meanwhile,
- * and the server result stays authoritative. This module is client-safe: it imports nothing from
- * the server, the database, or the browser.
+ * One implementation serves both sides. The versioned server capabilities the amendment adds
+ * (`checklists.apply_v3`, `tasks.split_duration_v2`, and `tasks.group_as_checklist_v4`) call
+ * these functions inside their owner-locked transaction, and every rule they apply lives here.
+ * The offline replica will apply the same functions to its projection rows for the six checklist
+ * sync kinds, which the server settles through those same capabilities. A command that succeeds
+ * locally then succeeds on the server unless its inputs changed meanwhile, and the server result
+ * stays authoritative. This module is client-safe: it imports nothing from the server, the
+ * database, or the browser.
  *
- * **Until those v3 capabilities ship, nothing calls this module, and no replica path may use it.**
- * It intentionally differs from the live server versions (`checklists.apply_v2`,
- * `tasks.split_duration` v1, and `tasks.group_as_checklist_v3`), which keep their own code and
- * behavior. A replica that applied these rules against them would predict results the live server
- * does not produce: for example, it would refuse a recurring parent (`recurring-parent`) that v2
- * accepts, and place a split copy (`splitCreatedPosition`) where v1 does not.
+ * **No replica path may use this module to predict the live earlier versions.** It intentionally
+ * differs from `checklists.apply_v2`, `tasks.split_duration` v1, and `tasks.group_as_checklist_v3`,
+ * which keep their own code and behavior and still serve the online browser paths. A replica that
+ * applied these rules to them would predict results they do not produce: for example, it would
+ * refuse a recurring parent (`recurring-parent`) that v2 accepts, and place a split copy
+ * (`splitCreatedPosition`) where v1 does not.
  * `checklist-rules.characterization.integration.test.ts` pins every rule here that equals the
  * live versions, with edge cases, and each intended difference:
  *
@@ -341,6 +342,17 @@ export function checklistRestoreApplied(
   return items.some(
     ({ id, taskId }) => id === removed.id || (removed.taskId !== null && taskId === removed.taskId)
   );
+}
+
+/**
+ * Whether a removed child can no longer rejoin its parent: since it was removed it joined another
+ * checklist or gained checklist rows of its own. Its state changed after the client saw it, so the
+ * server reports a conflict about the checklist rather than a rule refusal.
+ */
+export function checklistRestoreChildChanged(
+  child: Pick<ChecklistRuleTask, "parentTaskId" | "hasChecklist">
+): boolean {
+  return child.parentTaskId !== null || child.hasChecklist;
 }
 
 /** Restoring one item under `parent`: the parent rules and the item limit, as for an add. */
