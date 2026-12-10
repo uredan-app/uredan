@@ -1443,6 +1443,11 @@ function referencedEntityKeys(mutation: PlannerSyncMutation): string[] {
     return mutation.listId === null ? [] : [`list:${mutation.listId}`];
   }
   if (mutation.kind === "set-labels") return mutation.labels.map(({ id }) => `label:${id}`);
+  // A List-label assignment names its List and that List's labels (ADR 0026,
+  // 2026-11-08 amendment), so it waits for either one's create.
+  if (mutation.kind === "set-list-labels") {
+    return [`list:${mutation.listId}`, ...mutation.labels.map(({ id }) => `label:${id}`)];
+  }
   return [];
 }
 

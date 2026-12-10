@@ -180,6 +180,10 @@ function attemptedChange(conflict: Pick<PlannerReplicaConflict, "mutation">): st
       return mutation.labels.length > 0 ? "Change labels" : "Remove all labels";
     case "delete":
       return "Delete task";
+    case "set-status":
+      return `Set status to “${mutation.status.name}”`;
+    case "set-list-labels":
+      return mutation.labels.length > 0 ? "Change List labels" : "Remove all List labels";
     default:
       return entityAttemptedChange(mutation);
   }
