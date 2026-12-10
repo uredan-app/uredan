@@ -187,6 +187,8 @@ export abstract class PlannerReplicaBase {
   /** The task-row steps of the peer changes in `pendingPeerRows`. */
   private pendingPeerSteps: ReplicaTaskRowsStep[] = [];
   private peerReload: Promise<void> | null = null;
+  /** The session checks peers' `active-session` messages started, run one at a time. */
+  private sessionPeerCheck: Promise<void> = Promise.resolve();
   protected initialized = false;
   /** A bootstrap adopted after construction, by a tab that shares this replica. */
   protected bootstrapOverride: PlannerReplicaBootstrap | undefined;
@@ -419,8 +421,54 @@ export abstract class PlannerReplicaBase {
       event.data.sessionBinding === this.options.syncScopeToken;
     if (sameOwner && sameSession) return;
     if (!this.initialized) return;
-    this.markPurged();
+    // A message can land after a newer write: this tab's own activation quarantines (null, null)
+    // before it activates, and that message may arrive after this tab initialized. The stored
+    // marker decides, and checks run in order, so close messages purge at most once.
+    this.sessionPeerCheck = this.sessionPeerCheck
+      .then(() => this.purgeUnlessSessionActive())
+      .catch(() => undefined);
   };
+
+  /**
+   * Purges this tab unless the stored active marker still names its session, the rule
+   * `assertSessionFence` applies to reads. Every sender commits the marker before it broadcasts,
+   * and IndexedDB starts this read-only transaction on `meta` only after any read-write one on
+   * `meta` created before it (an activation's included) has committed, so it never reads a marker
+   * mid-write. It only ever purges: a purged or closed tab stays as it is.
+   */
+  private async purgeUnlessSessionActive(): Promise<void> {
+    if (!this.initialized || this.purged || this.closedValue) return;
+    let active = false;
+    try {
+      active = await this.db.transaction("r", this.db.meta, async (transaction) => {
+        const tables = transactionTables(transaction);
+        const [meta, marker] = await Promise.all([
+          tables.meta.get(this.options.ownerId),
+          tables.meta.get(ACTIVE_REPLICA_META_KEY)
+        ]);
+        return this.storedSessionIsActive(meta, marker);
+      });
+    } catch {
+      // Without a readable marker the message decides, as it always did.
+      active = false;
+    }
+    if (active || !this.initialized || this.purged || this.closedValue) return;
+    this.markPurged();
+  }
+
+  private storedSessionIsActive(
+    meta: ReplicaMetaRecord | undefined,
+    marker: ReplicaMetaRecord | undefined
+  ): boolean {
+    if (!meta) return false;
+    try {
+      this.assertSessionFence(meta, marker);
+    } catch {
+      return false;
+    }
+    // The fence checks the owner only for a live replica; the message names one in every mode.
+    return marker?.activeOwnerId === this.options.ownerId;
+  }
 
   /** Forgets every in-memory row after a purge, session end, or account switch. */
   protected markPurged() {
