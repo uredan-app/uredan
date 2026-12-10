@@ -261,3 +261,30 @@ until the rollout flips it.
 - **Verification.** Unit tests cover every guard and outcome against a real
   replica database and against the built worker with the switch on; e2e is not
   possible while the switch is off and is part of enabling it.
+
+## Amendment: drain hardening before the switch flips (2026-12-10)
+
+The #804 review found gaps that must close before
+`PLANNER_BACKGROUND_SYNC_ENABLED` is turned on. The switch stays off, so
+nothing a user sees changes yet.
+
+- **A tab that opens during a drain.** The drain holds the owner's sync lock
+  for its whole run, and stops before its next request once a tab leads. The
+  tab's first sync waits until the drain's current request ends. A hung
+  request is aborted at the run's 30-second deadline, or 10 seconds after it
+  started if that is later, so the wait is 40 seconds at most from the start
+  of the drain. That tab shows its usual syncing state meanwhile.
+- **Registration.** The page registers the tag again on each stuck phase, and
+  when it is hidden or unloaded with changes queued, whatever the phase. A tag
+  the browser fired while a tab was still open (the drain answers `busy` and
+  rejects, so the browser retries) is therefore not lost when that tab then
+  closes. A repeat registration coalesces, so this adds no requests and no UI.
+- **Pull cost.** A drain sends a request only while a change is uploadable, so
+  a run never refreshes data for its own sake, as decision B2 requires.
+- **Rejected.** Registering on every pending-count change, which adds nothing
+  the hide and unload registration doesn't already cover. Loading the drain
+  from a separate script on demand, which a service worker cannot do after
+  installation; the bundle is cut instead (see `docs/pwa.md`).
+- **Verification.** Unit tests cover a tab opening mid-drain, hung request and
+  session aborts, upload-only runs, a projection upgraded mid-drain, and the
+  registration hook. e2e remains part of enabling the switch.

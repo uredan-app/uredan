@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createContext, runInContext } from "node:vm";
+import { gzipSync } from "node:zlib";
 
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -717,6 +718,14 @@ describe("Background Sync in the worker (ADR 0057 B)", () => {
     expect(workerSource.length).toBeLessThan(backgroundSyncWorkerSource.length / 10);
   });
 
+  it("keeps the worker with the drain within its size budget", () => {
+    // Measured at 369 KiB minified and 106 KiB gzipped: Dexie, zod, and the replica's sync
+    // engine. zod's locales are left out, since the worker shows no validation messages.
+    expect(Buffer.byteLength(backgroundSyncWorkerSource)).toBeLessThan(400 * 1024);
+    expect(gzipSync(backgroundSyncWorkerSource).length).toBeLessThan(115 * 1024);
+    expect(backgroundSyncWorkerSource).not.toContain("Ungültige Eingabe");
+  });
+
   it("uploads queued changes when the tag fires, and shows no notification", async () => {
     const factory = new IDBFactory();
     const storage = await queuedChange(factory);
@@ -733,7 +742,6 @@ describe("Background Sync in the worker (ADR 0057 B)", () => {
     await expect(fired.wait).resolves.toBeDefined();
     expect(worker.fetcher.mock.calls.map(([request]) => request)).toEqual([
       "/api/sync/session",
-      "/api/sync/session",
       "/api/sync"
     ]);
     expect(await storage.outbox.count()).toBe(0);
@@ -741,7 +749,7 @@ describe("Background Sync in the worker (ADR 0057 B)", () => {
     storage.close();
   });
 
-  it("asks the browser to retry only while the server cannot be reached", async () => {
+  it("asks the browser to retry while the server cannot be reached", async () => {
     const factory = new IDBFactory();
     const storage = await queuedChange(factory);
     const offline = loadWorker({
@@ -768,29 +776,42 @@ describe("Background Sync in the worker (ADR 0057 B)", () => {
   it("keeps the fence, owner-switch, projection, and lock guards in the built worker", async () => {
     const coordinationKey = `${DEFAULT_REPLICA_DATABASE_NAME}:owner-one`;
     const leader = syncLeaderLockName(coordinationKey, await syncLeaderSessionKey("a".repeat(64)));
-    const guards: [string, (storage: ReplicaDatabase, locks: TestLockManager) => unknown][] = [
+    // A stopped session resolves; an open tab rejects, so the tag fires again if it closes first.
+    const guards: [
+      string,
+      (storage: ReplicaDatabase, locks: TestLockManager) => unknown,
+      "resolves" | "rejects"
+    ][] = [
       [
         "session-ending fence",
-        (storage) => storage.meta.update("owner-one", { sessionEnding: true })
+        (storage) => storage.meta.update("owner-one", { sessionEnding: true }),
+        "resolves"
       ],
       [
         "switched session",
         (storage) =>
-          storage.meta.update(ACTIVE_REPLICA_META_KEY, { activeSessionBinding: "b".repeat(64) })
+          storage.meta.update(ACTIVE_REPLICA_META_KEY, { activeSessionBinding: "b".repeat(64) }),
+        "resolves"
       ],
       [
         "newer projection",
         (storage) =>
-          storage.meta.update("owner-one", { taskProjectionVersion: TASK_PROJECTION_VERSION + 1 })
+          storage.meta.update("owner-one", { taskProjectionVersion: TASK_PROJECTION_VERSION + 1 }),
+        "resolves"
       ],
-      ["leading tab", (_storage, locks) => locks.request(leader, () => new Promise(() => {}))],
+      [
+        "leading tab",
+        (_storage, locks) => locks.request(leader, () => new Promise(() => {})),
+        "rejects"
+      ],
       [
         "syncing tab",
         (_storage, locks) =>
-          locks.request(syncLockName(coordinationKey), () => new Promise(() => {}))
+          locks.request(syncLockName(coordinationKey), () => new Promise(() => {})),
+        "rejects"
       ]
     ];
-    for (const [guard, arrange] of guards) {
+    for (const [guard, arrange, settles] of guards) {
       const factory = new IDBFactory();
       const storage = await queuedChange(factory);
       const locks = new TestLockManager();
@@ -801,7 +822,9 @@ describe("Background Sync in the worker (ADR 0057 B)", () => {
         locks,
         fetch: server(() => jsonResponse({ ownerId: "owner-one" }))
       });
-      await expect(worker.sync(PLANNER_BACKGROUND_SYNC_TAG).wait, guard).resolves.toBeDefined();
+      const wait = worker.sync(PLANNER_BACKGROUND_SYNC_TAG).wait;
+      if (settles === "resolves") await expect(wait, guard).resolves.toBeDefined();
+      else await expect(wait, guard).rejects.toThrow("Queued Planner changes will sync later.");
       expect(worker.fetcher, guard).not.toHaveBeenCalled();
       expect(await storage.outbox.count(), guard).toBe(1);
       storage.close();

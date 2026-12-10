@@ -5,11 +5,11 @@
  * leads: an open tab already drains the queue, so the worker only covers the time after the
  * last tab closed.
  *
- * Every guard ends the run without side effects. Only a transient failure, or a run that used up
- * its budget, asks the browser to fire the tag again.
+ * Every guard ends the run without side effects. A transient failure, a run that used up its
+ * budget, and a run that found a tab leading ask the browser to fire the tag again.
  */
+import { heldOutboxRecords } from "./entity-dependencies";
 import { createPlannerReplica, type PlannerReplicaSyncBudget } from "./replica";
-import { isRetryablePlannerReplicaActivationError } from "./session";
 import {
   ACTIVE_REPLICA_META_KEY,
   DEFAULT_REPLICA_DATABASE_NAME,
@@ -26,17 +26,26 @@ import { syncLeaderLockName, syncLeaderSessionKey } from "./sync-leader";
 export const PLANNER_BACKGROUND_DRAIN_MAX_REQUESTS = 5;
 /** How long one drain may keep starting requests (ADR 0057 B: 30 seconds). */
 export const PLANNER_BACKGROUND_DRAIN_DEADLINE_MS = 30_000;
+/**
+ * How long a request may run when it starts near the deadline. Every request aborts at the later
+ * of the deadline and this long after it started, so a hung request holds the owner's sync lock
+ * for at most 40 seconds in all.
+ */
+export const PLANNER_BACKGROUND_DRAIN_REQUEST_TIMEOUT_MS = 10_000;
 
 /**
- * What one drain did. Only `retry` asks the browser to fire the tag again; every other outcome
- * resolves, because running again would not change it.
+ * What one drain did. `retry` and `busy` ask the browser to fire the tag again; every other
+ * outcome resolves, because running again would not change it.
  */
 export type PlannerBackgroundDrainOutcome =
-  /** The queue is empty: every change reached the server. */
+  /** The queue holds nothing uploadable: every change reached the server. */
   | "drained"
   /** Nothing to do: no active live session, or nothing queued. */
   | "idle"
-  /** A tab leads or is syncing, so it drains the queue itself. */
+  /**
+   * A tab leads or syncs, or started to during this run, so it drains the queue itself. The
+   * browser fires the tag again later, in case that tab closes first.
+   */
   | "busy"
   /** What is left needs the owner: a conflict, or a change waiting on one. */
   | "needs-owner"
@@ -45,7 +54,7 @@ export type PlannerBackgroundDrainOutcome =
    * server, or stored by another build. The next tab decides.
    */
   | "stopped"
-  /** A transient failure or the budget ran out; the browser fires the tag again later. */
+  /** A transient failure, a request that timed out, or a spent budget. */
   | "retry";
 
 export type PlannerBackgroundDrainEnvironment = {
@@ -58,6 +67,8 @@ export type PlannerBackgroundDrainEnvironment = {
   IDBKeyRange?: typeof globalThis.IDBKeyRange;
   /** Monotonic milliseconds. */
   now?: () => number;
+  /** Replaces `PLANNER_BACKGROUND_DRAIN_REQUEST_TIMEOUT_MS`; tests shorten it. */
+  requestTimeoutMs?: number;
   /** Opens the replica's coordination channel, to tell open tabs to reread what the drain wrote. */
   openChannel?: (name: string) => Pick<BroadcastChannel, "postMessage" | "close"> | null;
 };
@@ -76,7 +87,7 @@ function defaultOpenChannel(name: string) {
 async function drainTarget(
   databaseName: string,
   environment: PlannerBackgroundDrainEnvironment
-): Promise<DrainTarget | "idle" | "stopped"> {
+): Promise<DrainTarget | "idle" | "needs-owner" | "stopped"> {
   const database = new ReplicaDatabase(
     databaseName,
     environment.indexedDB,
@@ -86,8 +97,8 @@ async function drainTarget(
     await database.open();
     return await database.transaction(
       "r",
-      [database.meta, database.outbox],
-      async (): Promise<DrainTarget | "idle" | "stopped"> => {
+      [database.meta, database.outbox, database.conflicts],
+      async (): Promise<DrainTarget | "idle" | "needs-owner" | "stopped"> => {
         const [active, activation] = await Promise.all([
           database.meta.get(ACTIVE_REPLICA_META_KEY),
           database.meta.get(SESSION_ACTIVATION_META_KEY)
@@ -102,8 +113,13 @@ async function drainTarget(
         // Another build's projection: a tab of the matching build migrates it first.
         if ((meta.taskProjectionVersion ?? 0) !== TASK_PROJECTION_VERSION) return "stopped";
         // ADR 0056 attachment uploads stay with the tab leader; they never drain from here.
-        const queued = await database.outbox.where("ownerId").equals(ownerId).count();
-        return queued > 0 ? { ownerId, sessionBinding } : "idle";
+        const queued = await database.outbox.where("ownerId").equals(ownerId).toArray();
+        if (queued.length === 0) return "idle";
+        // Only a change the sync would upload counts: one waiting on a conflict needs the owner,
+        // and a run for it alone would only pull.
+        const conflicts = await database.conflicts.where("ownerId").equals(ownerId).toArray();
+        const held = heldOutboxRecords(queued, conflicts);
+        return queued.length > held.size ? { ownerId, sessionBinding } : "needs-owner";
       }
     );
   } catch {
@@ -114,9 +130,17 @@ async function drainTarget(
   }
 }
 
-/** Whether a lock is free right now. Holding it for the probe makes a waiting tab wait a tick. */
-async function lockFree(locks: LockManager, name: string): Promise<boolean> {
-  return await locks.request(name, { ifAvailable: true }, async (lock) => lock !== null);
+/**
+ * Whether a tab leads or is about to: its leader lock is held or requested. `query()` looks
+ * without taking the lock, so a tab asking to lead never waits on the drain; without it the drain
+ * takes the lock for a moment instead.
+ */
+async function tabLeads(locks: LockManager, name: string): Promise<boolean> {
+  if (typeof locks.query === "function") {
+    const { held = [], pending = [] } = await locks.query();
+    return [...held, ...pending].some((lock) => lock.name === name);
+  }
+  return !(await locks.request(name, { ifAvailable: true }, async (lock) => lock !== null));
 }
 
 function retryableStatus(status: number): boolean {
@@ -124,30 +148,39 @@ function retryableStatus(status: number): boolean {
 }
 
 /**
- * Asks the server whether this browser's cookie still belongs to the stored owner and session,
- * before the replica's own activation would record a rejection for every tab.
+ * Asks the server once whether this browser's cookie still belongs to the stored owner and
+ * session. The drain's replica trusts this answer and does not activate the session again, so a
+ * rejection or a switched session never touches what the tabs stored.
  */
 async function verifySession(
   fetcher: typeof globalThis.fetch,
-  { ownerId, sessionBinding }: DrainTarget
+  { ownerId, sessionBinding }: DrainTarget,
+  timeoutMs: number
 ): Promise<"verified" | "retry" | "stopped"> {
-  let response: Response;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    response = await fetcher("/api/sync/session", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ scopeToken: sessionBinding })
-    });
-  } catch {
-    return "retry";
-  }
-  if (!response.ok) return retryableStatus(response.status) ? "retry" : "stopped";
-  try {
-    const payload = (await response.json()) as { ownerId?: unknown };
-    return payload.ownerId === ownerId ? "verified" : "stopped";
-  } catch {
-    return "retry";
+    let response: Response;
+    try {
+      response = await fetcher("/api/sync/session", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ scopeToken: sessionBinding }),
+        signal: controller.signal
+      });
+    } catch {
+      return "retry";
+    }
+    if (!response.ok) return retryableStatus(response.status) ? "retry" : "stopped";
+    try {
+      const payload = (await response.json()) as { ownerId?: unknown };
+      return payload.ownerId === ownerId ? "verified" : "stopped";
+    } catch {
+      return "retry";
+    }
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
@@ -165,16 +198,56 @@ export async function drainPlannerOutbox(
   if (typeof target === "string") return target;
 
   const coordinationKey = `${databaseName}:${target.ownerId}`;
-  const session = await syncLeaderSessionKey(target.sessionBinding);
-  if (!(await lockFree(locks, syncLeaderLockName(coordinationKey, session)))) return "busy";
-  if (!(await lockFree(locks, syncLockName(coordinationKey)))) return "busy";
+  const leaderLock = syncLeaderLockName(
+    coordinationKey,
+    await syncLeaderSessionKey(target.sessionBinding)
+  );
+  if (await tabLeads(locks, leaderLock)) return "busy";
+  // ADR 0057 B step 1: take the owner's sync lock without waiting, and hold it for the whole run.
+  // A tab syncing now keeps the queue; a tab that opens during the run waits for it, and the run
+  // stops at its next page once that tab leads.
+  return await locks.request(
+    syncLockName(coordinationKey),
+    { ifAvailable: true },
+    async (lock): Promise<PlannerBackgroundDrainOutcome> =>
+      lock
+        ? await drainHoldingSyncLock(environment, {
+            databaseName,
+            target,
+            leaderLock,
+            locks,
+            startedAt,
+            now
+          })
+        : "busy"
+  );
+}
 
-  const verified = await verifySession(environment.fetch, target);
+async function drainHoldingSyncLock(
+  environment: PlannerBackgroundDrainEnvironment,
+  run: {
+    databaseName: string;
+    target: DrainTarget;
+    leaderLock: string;
+    locks: LockManager;
+    startedAt: number;
+    now: () => number;
+  }
+): Promise<PlannerBackgroundDrainOutcome> {
+  const { databaseName, target } = run;
+  const requestTimeoutMs =
+    environment.requestTimeoutMs ?? PLANNER_BACKGROUND_DRAIN_REQUEST_TIMEOUT_MS;
+  const verified = await verifySession(environment.fetch, target, requestTimeoutMs);
   if (verified !== "verified") return verified;
 
+  // The deadline counts from the start of the run, so the session check uses up part of it.
   const budget: PlannerReplicaSyncBudget = {
     maxRequests: PLANNER_BACKGROUND_DRAIN_MAX_REQUESTS,
-    deadlineMs: Math.max(0, PLANNER_BACKGROUND_DRAIN_DEADLINE_MS - (now() - startedAt))
+    deadlineMs: Math.max(0, PLANNER_BACKGROUND_DRAIN_DEADLINE_MS - (run.now() - run.startedAt)),
+    minRequestMs: requestTimeoutMs,
+    // ADR 0057 B: never pull without pending work, and let a tab that now leads take over.
+    uploadsOnly: true,
+    shouldYield: () => tabLeads(run.locks, run.leaderLock)
   };
   const replica = createPlannerReplica({
     ownerId: target.ownerId,
@@ -183,20 +256,24 @@ export async function drainPlannerOutbox(
     indexedDB: environment.indexedDB,
     IDBKeyRange: environment.IDBKeyRange,
     fetch: environment.fetch,
-    sessionVerificationFetch: environment.fetch,
     syncScopeToken: target.sessionBinding,
+    // Verified above: no second activation, and never a projection migration (ADR 0057 B).
+    backgroundDrain: true,
+    // This run holds the owner's sync lock; the replica must not wait for it again.
+    syncLockHeld: true,
     // One attempt per request: the browser's own retry replaces in-call retries.
     retryDelaysMs: [0],
     syncLeadership: false,
-    monotonicNow: now,
+    monotonicNow: run.now,
     syncBudget: budget
   });
   let wrote = false;
   try {
     try {
       await replica.initialize();
-    } catch (error) {
-      return isRetryablePlannerReplicaActivationError(error) ? "retry" : "stopped";
+    } catch {
+      // The session changed or ended, or another build's projection is stored: a tab decides.
+      return "stopped";
     }
     const attempt = await replica
       .attemptBudgetedSync()
@@ -208,7 +285,7 @@ export async function drainPlannerOutbox(
         return attempt.error instanceof PlannerSyncTransientError ? "retry" : "stopped";
       case "incomplete":
         wrote = true;
-        return "retry";
+        return attempt.reason === "yielded" ? "busy" : "retry";
       case "synced": {
         wrote = true;
         const { pendingCount, conflicts } = replica.getSnapshot();

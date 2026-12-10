@@ -434,12 +434,20 @@ Automated coverage that exists in the repository:
     background probe and its path allowlist, deletion of a failed install's
     partial cache, and keeping the previously active build rather than the
     newest cache. With Background Sync switched off it has no `sync` handler;
-    built with it on, it drains a queued change without a notification, asks
-    the browser to retry only when the server cannot be reached, and keeps the
-    fence, switched-session, projection, and lock guards;
+    built with it on, it drains a queued change with one session check and no
+    notification, asks the browser to retry when the server cannot be reached
+    or a tab leads or syncs, keeps the fence, switched-session, and projection
+    guards, and stays within its size budget with English zod messages only;
   - `planner-replica-background-drain.test.ts` and
     `planner-replica-sync-budget.test.ts`: every drain guard and outcome, and
-    the sync budget stopping only between committed pages;
+    the sync budget stopping only between committed pages. The drain holds the
+    sync lock and yields to a tab that starts leading, aborts a hung request or
+    session check, stops once nothing is uploadable, and leaves a projection a
+    newer tab upgraded mid-run alone;
+  - `planner-replica-background-drain-option.test.ts`: the `backgroundDrain`
+    replica option, and that a tab without it still activates and migrates;
+  - `use-planner-background-sync.test.tsx`: registering again on each stuck
+    phase and on hide or unload with changes queued;
   - `background-sync.test.ts`: tag registration, which is off by default and
     never throws;
   - `planner-replica-durability.test.ts`: quota and storage-failure mapping,
@@ -561,7 +569,18 @@ The worker is a build output (ADR 0057, "Bundling"):
 - The build reads `PLANNER_BACKGROUND_SYNC_ENABLED` from
   `apps/app/src/lib/background-sync-config.ts` and inlines it. While it is off,
   the `sync` handler and the replica it loads are not in `sw.js` at all, so the
-  worker stays the size it was.
+  worker stays the size it was (about 7 KB minified). Since the esbuild bundle
+  is an ES-module build, its output starts with `"use strict"` and is not
+  byte-identical to the hand-written worker it replaced.
+- **Size with the switch on.** The drain brings Dexie, zod, and the replica's
+  sync engine: 369 KiB minified and 106 KiB gzipped, within a budget of
+  400 KiB and 115 KiB that `service-worker.test.ts` enforces. The build stubs
+  zod's `locales/index.js` with English alone (`englishZodLocalesOnly`),
+  because zod re-exports every locale as `z.locales`, which a bundle cannot
+  tree-shake; that alone was 143 KiB. The bundled `import()` evaluates the
+  drain only when the tag fires. A service worker cannot load it from a
+  separate file instead: it refuses dynamic `import()`, and `importScripts()`
+  fails for a script it did not fetch during installation.
 
 ### Background Sync
 
@@ -569,34 +588,53 @@ ADR 0057 decision B2: on Chromium, queued Planner changes upload after
 reconnection even when no tab is open. It ships behind
 `PLANNER_BACKGROUND_SYNC_ENABLED`, which is off.
 
-- **Registration.** While queued changes wait offline or after a failed sync,
-  the page registers the one-shot tag `uredan-outbox`
-  (`apps/app/src/lib/background-sync.ts`). Browsers without Background Sync,
-  a worker that is not yet active, or a refused registration change nothing:
-  the next open tab uploads the queue, as before.
+- **Registration.** `usePlannerBackgroundSync` registers the one-shot tag
+  `uredan-outbox` (`apps/app/src/lib/background-sync.ts`) on every phase
+  change while queued changes wait offline or after a failed sync, and
+  whenever the page is hidden or unloaded with changes queued. A tag the
+  browser fired while this tab was open is therefore registered again, and a
+  repeat registration coalesces. Browsers without Background Sync, a worker
+  that is not yet active, or a refused registration change nothing: the next
+  open tab uploads the queue, as before.
 - **Drain.** When the tag fires, the worker loads
   `planner-replica/background-drain.ts` and uploads through the replica's own
   sync engine. It needs no page: it reads the active owner and the stored
   session binding from the replica. It ends without a request or a write when:
-  - nothing is queued, or no live session is active (signed out, mock);
+  - nothing uploadable is queued, or no live session is active (signed out,
+    mock); a queue of changes that all wait on a conflict ends as
+    `needs-owner`;
   - the session-ending fence is set, the active session does not match the
     owner's record, or an activation is pending, failed, or cancelled;
   - the stored projection belongs to another build;
-  - a tab holds the sync leader lock or the sync lock, because that tab
-    uploads the queue itself;
+  - a tab holds or requests the sync leader lock (read with `locks.query()`),
+    or holds the sync lock, because that tab uploads the queue itself;
   - Web Locks are unavailable.
+- **Sync lock.** The drain takes the owner's sync lock with `ifAvailable` and
+  holds it through the session check, the replica's `initialize()`, and the
+  sync; its replica (`syncLockHeld`) does not request it again. A tab that
+  opens meanwhile waits for it, and before each request the drain stops if a
+  tab now leads. Every request aborts at the later of the 30-second deadline
+  and 10 seconds after it started, and the session check after 10 seconds, so
+  a hung request holds the lock for about 40 seconds at most.
 - **Session check.** Before the replica opens, the worker posts the stored
   binding to `/api/sync/session` with the cookie, as a page activation does
   (the ADR 0057 amendment to ADR 0010's hard-load rule). A 401, 403, 409, or a
   different owner stops the drain without recording anything, so the next
   page verifies again and decides. A network failure, 408, 429, or 5xx asks
-  the browser to retry.
+  the browser to retry. The drain's replica (`backgroundDrain`) trusts this
+  check and does not activate the session again, so it never writes the
+  activation marker a tab's new session could trip over. It never resets or
+  creates stored state either: another build's projection, even one a tab
+  upgraded during the check, ends the drain inside the write transaction.
 - **Budget.** One drain sends at most five sync requests within 30 seconds,
-  counted from the event. It stops only between committed pages, then asks the
-  browser to fire the tag again; the next run resumes from the committed
-  cursor.
-- **Outcome.** Only a transient failure or a spent budget rejects the event;
-  every other stop resolves it. The worker never shows a notification, never
+  counted from the event, and only while a queued change is uploadable: it
+  never pulls for its own sake, though it finishes an interrupted initial
+  snapshot that a queued change waits behind. It stops only between committed
+  pages, then asks the browser to fire the tag again; the next run resumes from
+  the committed cursor.
+- **Outcome.** A transient failure, a timed-out request, a spent budget, or a
+  tab that leads rejects the event, so the browser fires it again later; every
+  other stop resolves it. The worker never shows a notification, never
   uploads attachments, and uses no Periodic Background Sync.
 - **Open tabs.** A worker has no `window`, so its replica opens no
   coordination channel. After it writes, the drain posts one "reread

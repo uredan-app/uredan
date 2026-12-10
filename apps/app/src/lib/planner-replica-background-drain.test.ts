@@ -22,9 +22,10 @@ import {
   resetTabCoordination,
   TestLockManager
 } from "./planner-replica-tab-test-support";
-import { PLANNER_SYNC_SCHEMA_VERSION } from "./planner-sync-protocol";
+import { PLANNER_SYNC_BATCH_LIMIT, PLANNER_SYNC_SCHEMA_VERSION } from "./planner-sync-protocol";
 import {
   drainPlannerOutbox,
+  PLANNER_BACKGROUND_DRAIN_DEADLINE_MS,
   PLANNER_BACKGROUND_DRAIN_MAX_REQUESTS
 } from "./planner-replica/background-drain";
 import {
@@ -102,7 +103,7 @@ afterEach(async () => {
 });
 
 const taskId = (index: number) =>
-  `00000000-0000-4000-8000-0000000002${String(index).padStart(2, "0")}`;
+  `00000000-0000-4000-8000-${(0x200 + index).toString(16).padStart(12, "0")}`;
 
 /** A tab that activated a live session, queued `changes` edits, and closed. */
 async function closedTab(changes = 1) {
@@ -142,12 +143,8 @@ describe("Background Sync drain (ADR 0057 B)", () => {
     const remote = server();
     const run = drain(databaseName, remote.fetch);
     expect(await run.outcome).toBe("drained");
-    // Verified before the replica's own activation, then one upload.
-    expect(remote.requests.map(({ url }) => url)).toEqual([
-      "/api/sync/session",
-      "/api/sync/session",
-      "/api/sync"
-    ]);
+    // Verified once (the drain's replica does not activate again), then one upload.
+    expect(remote.requests.map(({ url }) => url)).toEqual(["/api/sync/session", "/api/sync"]);
     expect(remote.requests[0]!.body).toEqual({ scopeToken: binding });
     expect((remote.syncRequests()[0]!.body as PlannerSyncRequest).mutations).toHaveLength(2);
     expect(await storage.outbox.count()).toBe(0);
@@ -278,7 +275,10 @@ describe("Background Sync drain (ADR 0057 B)", () => {
   });
 
   it("stops after five requests and asks the browser to run again", async () => {
-    const { databaseName, storage } = await closedTab();
+    // One change more than five full batches.
+    const { databaseName, storage } = await closedTab(
+      PLANNER_SYNC_BATCH_LIMIT * PLANNER_BACKGROUND_DRAIN_MAX_REQUESTS + 1
+    );
     let cursor = 10;
     const endless = server({
       sync: ({ body }) => {
@@ -286,7 +286,6 @@ describe("Background Sync drain (ADR 0057 B)", () => {
         return jsonResponse(
           syncBody({
             cursor: String(cursor),
-            hasMore: true,
             results: (body as PlannerSyncRequest).mutations.map(({ mutationId }) => ({
               mutationId,
               status: "applied",
@@ -300,12 +299,13 @@ describe("Background Sync drain (ADR 0057 B)", () => {
     expect(await run.outcome).toBe("retry");
     expect(endless.syncRequests()).toHaveLength(PLANNER_BACKGROUND_DRAIN_MAX_REQUESTS);
     expect(await storage.meta.get(ownerId)).toMatchObject({ cursor: "15", lastError: null });
+    expect(await storage.outbox.count()).toBe(1);
     expect(run.channel.postMessage).toHaveBeenCalledWith({ kind: "changed", requestSync: false });
     storage.close();
   });
 
   it("stops after a deadline that counts the time before the first request", async () => {
-    const { databaseName, storage } = await closedTab();
+    const { databaseName, storage } = await closedTab(PLANNER_SYNC_BATCH_LIMIT * 3);
     let now = 0;
     let verifications = 0;
     const slow = server({
@@ -318,7 +318,6 @@ describe("Background Sync drain (ADR 0057 B)", () => {
         now += 6_000;
         return jsonResponse(
           syncBody({
-            hasMore: true,
             results: (body as PlannerSyncRequest).mutations.map(({ mutationId }) => ({
               mutationId,
               status: "applied",
@@ -359,5 +358,275 @@ describe("Background Sync drain (ADR 0057 B)", () => {
     expect(await drain(conflicted.databaseName, conflict.fetch).outcome).toBe("needs-owner");
     expect(await conflicted.storage.conflicts.count()).toBe(1);
     conflicted.storage.close();
+  });
+});
+
+/** A request that never answers, and rejects like `fetch` once its signal aborts. */
+function hangUntilAborted(signal: AbortSignal | null | undefined): Promise<Response> {
+  return new Promise<Response>((_resolve, reject) => {
+    const abort = () => reject(new DOMException("The request was aborted.", "AbortError"));
+    if (signal?.aborted) abort();
+    else signal?.addEventListener("abort", abort);
+  });
+}
+
+describe("Background Sync drain hardening (ADR 0057 B, #804 review)", () => {
+  it("holds the sync lock for the whole run and yields to a tab that starts leading", async () => {
+    const { databaseName, storage } = await closedTab();
+    const log: string[] = [];
+    const tabFetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body)) as PlannerSyncRequest;
+      log.push(`tab:start:${request.mutations.length}`);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      log.push("tab:end");
+      return acknowledge({ url: "/api/sync", body: request });
+    }) as unknown as typeof fetch;
+
+    let tab: ReturnType<typeof createPlannerReplica> | null = null;
+    let tabSync: Promise<unknown> | null = null;
+    const session = async () => {
+      // The user opens Planner while the drain verifies the session.
+      tab = createPlannerReplica({
+        ...options(databaseName, { fetch: tabFetch, bootstrap: bootstrap() }),
+        online: undefined,
+        syncLeadership: true
+      });
+      await tab.initialize();
+      tabSync = tab.attemptSync({ reason: "trigger" });
+      // The tab leads, and its first sync waits for the sync lock the drain holds.
+      await vi.waitFor(() =>
+        expect(locks.waiting(syncLockName(`${databaseName}:${ownerId}`))).toBe(1)
+      );
+      expect(tab.isSyncLeader).toBe(true);
+      expect(log).toEqual([]);
+      return jsonResponse({ ownerId });
+    };
+    const worker = server({
+      session,
+      sync: ({ body }) => {
+        log.push(`worker:start:${(body as PlannerSyncRequest).mutations.length}`);
+        return acknowledge({ url: "/api/sync", body });
+      }
+    });
+
+    const { outcome } = drain(databaseName, worker.fetch);
+    // The tab leads now: the drain stops before its first request, and asks to run again later.
+    expect(await outcome).toBe("busy");
+    await tabSync;
+    expect(tab!.isSyncLeader).toBe(true);
+    expect(log).toEqual(["tab:start:1", "tab:end"]);
+    expect(worker.syncRequests()).toHaveLength(0);
+    expect(await storage.outbox.count()).toBe(0);
+    tab!.close();
+    storage.close();
+  });
+
+  it("verifies the session once and never writes an activation marker", async () => {
+    const { databaseName, storage } = await closedTab();
+    const worker = server({
+      session: async () => {
+        // No activation is in progress while the drain waits for the server.
+        expect(await storage.meta.get(SESSION_ACTIVATION_META_KEY)).toBeUndefined();
+        return jsonResponse({ ownerId });
+      }
+    });
+    expect(await drain(databaseName, worker.fetch).outcome).toBe("drained");
+    expect(worker.requests.filter(({ url }) => url === "/api/sync/session")).toHaveLength(1);
+    expect(await storage.meta.get(SESSION_ACTIVATION_META_KEY)).toBeUndefined();
+    storage.close();
+  });
+
+  it("aborts a hung request and releases the sync lock", async () => {
+    const { databaseName, storage } = await closedTab();
+    let time = 0;
+    const hung = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === "/api/sync/session") {
+        // Verifying took the whole deadline: the one request the run may still send gets only
+        // the minimum time before it is aborted.
+        time = PLANNER_BACKGROUND_DRAIN_DEADLINE_MS;
+        return jsonResponse({ ownerId });
+      }
+      return await hangUntilAborted(init?.signal);
+    }) as unknown as typeof fetch;
+    const { outcome } = drain(databaseName, hung, { now: () => time, requestTimeoutMs: 20 });
+    expect(await outcome).toBe("retry");
+    expect(locks.isHeld(syncLockName(`${databaseName}:${ownerId}`))).toBe(false);
+    // The change stays queued for the next run.
+    expect(await storage.outbox.count()).toBe(1);
+    storage.close();
+  });
+
+  it("aborts a hung session check", async () => {
+    const { databaseName, storage } = await closedTab();
+    const hung = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => await hangUntilAborted(init?.signal)
+    ) as unknown as typeof fetch;
+    expect(await drain(databaseName, hung, { requestTimeoutMs: 20 }).outcome).toBe("retry");
+    expect(locks.isHeld(syncLockName(`${databaseName}:${ownerId}`))).toBe(false);
+    storage.close();
+  });
+
+  it("stops once nothing is uploadable instead of pulling the rest", async () => {
+    const { databaseName, storage } = await closedTab();
+    let syncRequests = 0;
+    const worker = server({
+      sync: ({ body }) => {
+        syncRequests += 1;
+        const revision = String(10 + syncRequests);
+        return jsonResponse(
+          syncBody({
+            cursor: revision,
+            // The server has more to send, but nothing is left to upload.
+            hasMore: true,
+            results: (body as PlannerSyncRequest).mutations.map(({ mutationId }) => ({
+              mutationId,
+              status: "applied",
+              revision
+            }))
+          })
+        );
+      }
+    });
+    expect(await drain(databaseName, worker.fetch).outcome).toBe("drained");
+    expect(syncRequests).toBe(1);
+    expect(await storage.outbox.count()).toBe(0);
+    expect(await drain(databaseName, worker.fetch).outcome).toBe("idle");
+    expect(syncRequests).toBe(1);
+    storage.close();
+  });
+
+  it("leaves a projection a newer-build tab upgraded during the drain alone", async () => {
+    const { databaseName, storage } = await closedTab();
+    // A service worker has no window: the replica opens no BroadcastChannel there.
+    vi.stubGlobal("window", undefined);
+    const worker = server({
+      session: async () => {
+        // Meanwhile a tab of the next build opens and upgrades the stored projection.
+        await storage.meta.update(ownerId, {
+          taskProjectionVersion: TASK_PROJECTION_VERSION + 1,
+          cursor: "42"
+        });
+        return jsonResponse({ ownerId });
+      }
+    });
+    try {
+      expect(await drain(databaseName, worker.fetch).outcome).toBe("stopped");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(await storage.meta.get(ownerId)).toMatchObject({
+      taskProjectionVersion: TASK_PROJECTION_VERSION + 1,
+      cursor: "42"
+    });
+    expect(worker.syncRequests()).toHaveLength(0);
+    expect(await storage.outbox.count()).toBe(1);
+    storage.close();
+  });
+  it("pulls the rest of an initial snapshot only for a change waiting behind it", async () => {
+    const databaseName = `replica-drain-${crypto.randomUUID()}`;
+    databases.push(databaseName);
+    const storage = new ReplicaDatabase(databaseName, indexedDB, IDBKeyRange);
+    const snapshotRevision = String((1n << 62n) + 9n);
+    const sent: PlannerSyncRequest[] = [];
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body)) as PlannerSyncRequest;
+      sent.push(request);
+      const results = request.mutations.map(({ mutationId }) => ({
+        mutationId,
+        status: "applied",
+        revision: "9"
+      }));
+      if (request.cursor === "9") return jsonResponse(syncBody({ cursor: "9", results }));
+      // Each scripted continuation names the page it asks for.
+      const page =
+        request.continuation === null ? 1 : Number(request.continuation.afterTaskId.slice(-2));
+      const last = page === 3;
+      return jsonResponse(
+        syncBody({
+          cursor: last ? "9" : "0",
+          hasMore: !last,
+          continuation: last ? null : { revision: snapshotRevision, afterTaskId: taskId(page + 1) },
+          results,
+          changes: [
+            {
+              kind: "upsert",
+              revision: "9",
+              task: task({ id: taskId(page), title: `Snapshot ${page}`, revision: "9" })
+            }
+          ]
+        })
+      );
+    }) as unknown as typeof fetch;
+    const budgeted = { maxRequests: 1, deadlineMs: 30_000, uploadsOnly: true };
+    const open = (budget?: typeof budgeted) =>
+      createPlannerReplica({
+        ...options(databaseName, { fetch: fetcher, initialTasks: [] }),
+        syncLeadership: false,
+        syncBudget: budget
+      });
+    const created = (index: number) => ({
+      id: taskId(50 + index),
+      title: `Queued offline ${index}`,
+      plannedDate: "2026-07-28",
+      backlogWeekStart: null
+    });
+
+    const first = open(budgeted);
+    await first.initialize();
+    await first.create(created(1));
+    expect(await first.attemptBudgetedSync()).toMatchObject({
+      status: "incomplete",
+      reason: "budget"
+    });
+    expect(await storage.meta.get(ownerId)).toMatchObject({
+      lastError: null,
+      cursor: "0",
+      fullySynced: false,
+      continuation: { revision: snapshotRevision, afterTaskId: taskId(2) }
+    });
+    // The upload went out with the first page; with nothing left, an upload-only run sends none.
+    expect(await first.attemptBudgetedSync()).toMatchObject({ status: "synced" });
+    expect(sent).toHaveLength(1);
+    // A change made now waits until the snapshot completes, so a run pulls one more page for it.
+    await first.create(created(2));
+    first.close();
+
+    const second = open(budgeted);
+    await second.initialize();
+    expect(await second.attemptBudgetedSync()).toMatchObject({ status: "incomplete" });
+    const meta = await storage.meta.get(ownerId);
+    expect(meta!.stagedChanges).toHaveLength(2);
+    expect(meta!.lastError).toBeNull();
+    second.close();
+
+    const page = open();
+    await page.initialize();
+    expect(await page.attemptSync()).toMatchObject({ status: "synced" });
+    // No page twice and none skipped; the waiting change uploads once the snapshot completes.
+    expect(
+      sent.map(({ continuation, mutations }) => [
+        continuation?.afterTaskId ?? null,
+        mutations.length
+      ])
+    ).toEqual([
+      [null, 1],
+      [taskId(2), 0],
+      [taskId(3), 0],
+      [null, 1]
+    ]);
+    expect(page.getSnapshot().tasks.map(({ title }) => title)).toEqual(
+      expect.arrayContaining(["Snapshot 1", "Snapshot 2", "Snapshot 3"])
+    );
+    expect(await storage.meta.get(ownerId)).toMatchObject({
+      cursor: "9",
+      continuation: null,
+      stagedChanges: [],
+      fullySynced: true,
+      lastError: null
+    });
+    expect(await storage.outbox.count()).toBe(0);
+    expect(await storage.conflicts.count()).toBe(0);
+    page.close();
+    storage.close();
   });
 });
