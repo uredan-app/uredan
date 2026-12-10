@@ -323,6 +323,10 @@ export function mutationFields(mutation: SyncMutation): string[] {
       return ["listId"];
     case "set-labels":
       return ["labels"];
+    case "set-status":
+      return ["status"];
+    case "set-list-labels":
+      return ["listLabels"];
     default:
       // A kind a newer build queued on this database.
       return [];
@@ -389,5 +393,45 @@ export function applyMutation(
       return { ...task, labels: mutation.labels, updatedAt: at };
     case "delete":
       return null;
+    case "set-status":
+      return applyStatusAssignment(task, mutation, at);
+    case "set-list-labels":
+      return applyListLabelAssignment(task, mutation, at);
   }
+}
+
+/**
+ * `set-status` on the replica (ADR 0032, 2026-11-08 amendment): the status the client resolved
+ * from its cached catalog, and the completion change `set-completion` would make locally. A
+ * Complete-category choice completes an open task and keeps an existing completion time; any
+ * other category reopens a completed task. The server still runs the canonical transition.
+ */
+export function applyStatusAssignment(
+  task: SyncTask,
+  mutation: Extract<SyncMutation, { kind: "set-status" }>,
+  at: string
+): SyncTask {
+  const completedAt = mutation.status.category === "complete" ? (task.completedAt ?? at) : null;
+  return { ...task, status: mutation.status, completedAt, updatedAt: at };
+}
+
+/**
+ * `set-list-labels` on the replica (ADR 0026, 2026-11-08 amendment): it replaces only the task's
+ * partition for its List. The row's label array carries no scope, so the partition is the
+ * assignment the client last saw (`previousLabelIds`); every other label, global ones included,
+ * stays in place. A task that left the List keeps its row unchanged, because the server answers
+ * that mutation with a conflict on `listId`.
+ */
+export function applyListLabelAssignment(
+  task: SyncTask,
+  mutation: Extract<SyncMutation, { kind: "set-list-labels" }>,
+  at: string
+): SyncTask {
+  if (task.listId !== mutation.listId) return task;
+  const replaced = new Set([...mutation.previousLabelIds, ...mutation.labels.map(({ id }) => id)]);
+  return {
+    ...task,
+    labels: [...task.labels.filter(({ id }) => !replaced.has(id)), ...mutation.labels],
+    updatedAt: at
+  };
 }

@@ -11,7 +11,7 @@ import { createPostgresTestHarness, type PostgresTestHarness } from "@uredan/db/
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TEST_NOW_HEADER } from "@/lib/clock";
-import { SYNC_MUTATION_KINDS } from "@/lib/planner-sync-protocol";
+import { openSyncMutationKinds, SYNC_MUTATION_GATES } from "@/lib/planner-sync-protocol";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { createPostgresSyncPersistence } from "@/lib/planner-sync-server";
 import { TEST_SESSION_HEADER, TEST_SESSION_SIGNATURE_HEADER } from "@/lib/runtime";
@@ -191,7 +191,10 @@ function features(entityKinds: string[]): string {
   return [
     "v1",
     ...entityKinds.map((kind) => `entity:${kind}`),
-    ...SYNC_MUTATION_KINDS.map((kind) => `mutation:${kind}`)
+    // No UREDAN_SYNC_MUTATION_KINDS here: only the kinds no switch closes.
+    ...openSyncMutationKinds({ mutationKinds: [], entityKinds }, SYNC_MUTATION_GATES).map(
+      (kind) => `mutation:${kind}`
+    )
   ].join(", ");
 }
 

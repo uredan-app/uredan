@@ -157,7 +157,7 @@ describePostgres("status and List-label review cases with disposable PostgreSQL"
     const labels = createTaskLabelRepository(harness.database);
     await labels.setArchived(ownerId, old!, true, 1);
     await labels.setArchived(ownerId, later!, true, 1);
-    // Today's behaviour while the ADR 0026 wording awaits an owner decision.
+    // ADR 0026 step 2, owner decision of 2026-12-10: an assigned archived label stays.
     const kept = await outcome(async () =>
       application.assignListLabelsV2(principal, {
         idempotencyKey: randomUUID(),

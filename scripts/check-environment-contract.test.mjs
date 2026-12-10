@@ -490,13 +490,14 @@ describe("URL and mode formats", () => {
   it("accepts only switchable, distinct offline mutation kinds", () => {
     const inventory = compliantApp();
     inventory.production.UREDAN_SYNC_MUTATION_KINDS = "";
+    inventory.preview.UREDAN_SYNC_MUTATION_KINDS = "set-status,set-list-labels";
     expect(evaluateApp(inventory).violations).toEqual([]);
 
-    // Revision-2 kinds are always on and never listed; no later kind is switchable yet.
+    // Revision-2 kinds are always on and never listed.
     inventory.production.UREDAN_SYNC_MUTATION_KINDS = "patch";
     inventory.preview.UREDAN_SYNC_MUTATION_KINDS = "set-status,set-status";
     const message = (target) =>
-      `UREDAN_SYNC_MUTATION_KINDS must be empty or a comma-separated list of distinct switchable mutation kinds (none yet) without spaces in ${target}.`;
+      `UREDAN_SYNC_MUTATION_KINDS must be empty or a comma-separated list of distinct switchable mutation kinds (set-status, set-list-labels) without spaces in ${target}.`;
     expect(evaluateApp(inventory).violations).toEqual([message("production"), message("preview")]);
   });
 
