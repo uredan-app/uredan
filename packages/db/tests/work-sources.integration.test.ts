@@ -2090,4 +2090,40 @@ describePostgres("GitHub work-source persistence", () => {
       }
     });
   });
+
+  it("leaves every public table empty after the harness reset, webhook deliveries included", async () => {
+    // Deliveries reference no owner, so only an explicit truncate clears them; a row left
+    // behind made the next run's first delivery look like a duplicate.
+    await createWorkSourceRepository(harness.database).recordWebhookDelivery(
+      {
+        deliveryHash: "f".repeat(64),
+        event: "issues",
+        action: "edited",
+        outcome: "ignored",
+        urgent: false
+      },
+      now
+    );
+    await expect(
+      harness.queryRows("select count(*)::int as count from github_webhook_deliveries")
+    ).resolves.toEqual([{ count: 1 }]);
+
+    await harness.reset();
+
+    const tables = await harness.queryRows<{ name: string }>(
+      `select table_name as name
+       from information_schema.tables
+       where table_schema = 'public' and table_type = 'BASE TABLE'
+       order by table_name`
+    );
+    expect(tables.length).toBeGreaterThan(50);
+    const nonEmpty: string[] = [];
+    for (const { name } of tables) {
+      const [row] = await harness.queryRows<{ found: boolean }>(
+        `select exists (select 1 from "${name}") as found`
+      );
+      if (row?.found) nonEmpty.push(name);
+    }
+    expect(nonEmpty).toEqual([]);
+  });
 });
