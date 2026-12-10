@@ -22,7 +22,7 @@ export async function GET(request: Request): Promise<Response> {
 export async function POST(request: Request): Promise<Response> {
   try {
     const browser = await prepareAdvancedBrowserTaskApplicationMutation(request);
-    const result = await browser.application.createRecurrence(
+    const result = await browser.application.createRecurrenceV2(
       browser.principal,
       await readAdvancedTaskJsonObject(request)
     );

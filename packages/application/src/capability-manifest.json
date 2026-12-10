@@ -1244,6 +1244,26 @@
       "exemption": null
     },
     {
+      "id": "recurrence.create_v2",
+      "description": "Create one recurring series and report the committed version of each task it created or changed.",
+      "application": "recurrence.create_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "recurrence.create_v2.input.v1",
+      "outputSchema": "recurrence.create_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/recurrence/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "tasks_recurrence_create_v2",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "recurrence.apply",
       "description": "Apply a versioned recurring-series command and materialize at most one next occurrence.",
       "application": "recurrence.apply",
@@ -1259,6 +1279,26 @@
       },
       "mcp": {
         "tool": "tasks_recurrence_apply",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "recurrence.apply_v2",
+      "description": "Apply one recurrence command and report the committed version of each task the transition created or changed.",
+      "application": "recurrence.apply_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "recurrence.apply_v2.input.v1",
+      "outputSchema": "recurrence.apply_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/recurrence/[seriesId]/route.ts",
+        "operation": "PATCH"
+      },
+      "mcp": {
+        "tool": "tasks_recurrence_apply_v2",
         "scope": "tasks:write"
       },
       "exemption": null
@@ -1344,6 +1384,26 @@
       "exemption": null
     },
     {
+      "id": "reminders.set_v3",
+      "description": "Create or replace one exact, due-relative, or planned-start-relative task reminder using the saved timezone while updating recurring defaults, and report the task's committed version.",
+      "application": "reminders.set_v3",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "reminders.set_v3.input.v1",
+      "outputSchema": "reminders.set_v3.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/reminder/route.ts",
+        "operation": "PUT"
+      },
+      "mcp": {
+        "tool": "tasks_reminder_set_v3",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "reminders.cancel",
       "description": "Cancel a task reminder and its pending delivery schedule.",
       "application": "reminders.cancel",
@@ -1359,6 +1419,26 @@
       },
       "mcp": {
         "tool": "tasks_reminder_cancel",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "reminders.cancel_v2",
+      "description": "Cancel one task reminder and report the task's committed version.",
+      "application": "reminders.cancel_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "reminders.cancel_v2.input.v1",
+      "outputSchema": "reminders.cancel_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/reminder/route.ts",
+        "operation": "DELETE"
+      },
+      "mcp": {
+        "tool": "tasks_reminder_cancel_v2",
         "scope": "tasks:write"
       },
       "exemption": null
@@ -1384,6 +1464,26 @@
       "exemption": null
     },
     {
+      "id": "reminders.snooze_v2",
+      "description": "Snooze one delivered task reminder and report the task's committed version.",
+      "application": "reminders.snooze_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "reminders.snooze_v2.input.v1",
+      "outputSchema": "reminders.snooze_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/reminder/route.ts",
+        "operation": "PATCH:snooze"
+      },
+      "mcp": {
+        "tool": "tasks_reminder_snooze_v2",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "reminders.dismiss",
       "description": "Dismiss the current delivered reminder without scheduling another handoff.",
       "application": "reminders.dismiss",
@@ -1399,6 +1499,26 @@
       },
       "mcp": {
         "tool": "tasks_reminder_dismiss",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "reminders.dismiss_v2",
+      "description": "Dismiss one delivered task reminder and report the task's committed version.",
+      "application": "reminders.dismiss_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "reminders.dismiss_v2.input.v1",
+      "outputSchema": "reminders.dismiss_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-system/tasks/[taskId]/reminder/route.ts",
+        "operation": "PATCH:dismiss"
+      },
+      "mcp": {
+        "tool": "tasks_reminder_dismiss_v2",
         "scope": "tasks:write"
       },
       "exemption": null

@@ -365,20 +365,32 @@ const taskApplicationDispatch: Record<
   "recurrence.get": (application, principal, input) => application.getRecurrence(principal, input),
   "recurrence.create": (application, principal, input) =>
     application.createRecurrence(principal, input),
+  "recurrence.create_v2": (application, principal, input) =>
+    application.createRecurrenceV2(principal, input),
   "recurrence.apply": (application, principal, input) =>
     application.applyRecurrence(principal, input),
+  "recurrence.apply_v2": (application, principal, input) =>
+    application.applyRecurrenceV2(principal, input),
   "recurrence.set_preview_visibility": (application, principal, input) =>
     application.setRecurrencePreviewVisibility(principal, input),
   "reminders.get": (application, principal, input) => application.getReminder(principal, input),
   "reminders.set": (application, principal, input) => application.setReminder(principal, input),
   "reminders.set_v2": (application, principal, input) =>
     application.setReminderV2(principal, input),
+  "reminders.set_v3": (application, principal, input) =>
+    application.setReminderV3(principal, input),
   "reminders.cancel": (application, principal, input) =>
     application.cancelReminder(principal, input),
+  "reminders.cancel_v2": (application, principal, input) =>
+    application.cancelReminderV2(principal, input),
   "reminders.snooze": (application, principal, input) =>
     application.snoozeReminder(principal, input),
+  "reminders.snooze_v2": (application, principal, input) =>
+    application.snoozeReminderV2(principal, input),
   "reminders.dismiss": (application, principal, input) =>
     application.dismissReminder(principal, input),
+  "reminders.dismiss_v2": (application, principal, input) =>
+    application.dismissReminderV2(principal, input),
   "checklists.get": (application, principal, input) => application.getChecklist(principal, input),
   "checklists.get_v2": (application, principal, input) =>
     application.getChecklistTasks(principal, input),
@@ -531,14 +543,20 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "lists.remove": "Remove List",
   "recurrence.get": "Get recurring series",
   "recurrence.create": "Create recurring series",
+  "recurrence.create_v2": "Create recurring series with task versions",
   "recurrence.apply": "Apply recurrence command",
+  "recurrence.apply_v2": "Apply recurrence command with task versions",
   "recurrence.set_preview_visibility": "Dismiss or restore planned repeat date",
   "reminders.get": "Get task reminder",
   "reminders.set": "Set task reminder",
   "reminders.set_v2": "Set task reminder from due or scheduled time",
+  "reminders.set_v3": "Set task reminder with task version",
   "reminders.cancel": "Cancel task reminder",
+  "reminders.cancel_v2": "Cancel task reminder with task version",
   "reminders.snooze": "Snooze delivered reminder",
+  "reminders.snooze_v2": "Snooze delivered reminder with task version",
   "reminders.dismiss": "Dismiss delivered reminder",
+  "reminders.dismiss_v2": "Dismiss delivered reminder with task version",
   "checklists.get": "Get task checklist",
   "checklists.get_v2": "Get canonical checklist tasks",
   "checklists.apply": "Apply checklist command",
