@@ -6,13 +6,17 @@ import { createPlannerReplica, type PlannerReplica } from "@/lib/planner-replica
 import { stubTableMethod } from "@/lib/planner-replica-test-support";
 
 import {
+  applyLocalTaskDetails,
   copyDuplicateServerDetails,
+  createLocallyOrOnServer,
   duplicateCanonicalTask,
   duplicateNeedsServerDetails,
-  duplicateTaskLocally,
+  duplicateTask,
   duplicateTaskProjection,
+  LocalTaskCreateUnavailableError,
+  localTaskDetailFailureMessage,
   partitionDuplicateLabels
-} from "./task-client-duplication";
+} from "./capture";
 
 const source: PlannerTask = {
   id: "source",
@@ -34,6 +38,7 @@ const COPY_ID = "00000000-0000-4000-8000-0000000000c1";
 const LIST_ID = "00000000-0000-4000-8000-0000000000a1";
 const GLOBAL_LABEL_ID = "00000000-0000-4000-8000-0000000000b1";
 const replicaSource: PlannerTask = { ...source, listId: LIST_ID };
+const focusLabels = new Map([[GLOBAL_LABEL_ID, { name: "Focus", listId: null }]]);
 
 async function openReplica(): Promise<PlannerReplica> {
   let next = 0;
@@ -184,13 +189,20 @@ describe("shared task duplication", () => {
   it("commits the copy, its List, and its global labels in one replica write", async () => {
     const replica = await openReplica();
     try {
-      const result = await duplicateTaskLocally({
-        source: { ...replicaSource, dueTime: "09:30" },
-        replica,
-        id: COPY_ID,
-        globalLabels: [{ id: GLOBAL_LABEL_ID, name: "Focus" }],
-        listVersion: () => 7
-      });
+      const result = await duplicateTask(
+        { replica },
+        {
+          source: {
+            ...replicaSource,
+            dueTime: "09:30",
+            labelIds: [GLOBAL_LABEL_ID],
+            labels: ["Focus"]
+          },
+          id: COPY_ID,
+          labelsById: focusLabels,
+          listVersion: () => 7
+        }
+      );
 
       expect(result).toMatchObject({
         task: {
@@ -205,8 +217,8 @@ describe("shared task duplication", () => {
           listId: LIST_ID,
           labelIds: [GLOBAL_LABEL_ID]
         },
-        metadataFailures: [],
-        retryDetails: null
+        failures: [],
+        retryList: null
       });
       // Three outbox records, one transaction: every record has the same instant and
       // consecutive client sequences.
@@ -227,20 +239,17 @@ describe("shared task duplication", () => {
   it("keeps the local copy and reports the List when its version is unknown", async () => {
     const replica = await openReplica();
     try {
-      const result = await duplicateTaskLocally({
-        source: replicaSource,
-        replica,
-        id: COPY_ID,
-        globalLabels: [],
-        listVersion: () => null
-      });
+      const result = await duplicateTask(
+        { replica },
+        { source: replicaSource, id: COPY_ID, labelsById: new Map(), listVersion: () => null }
+      );
       expect(result.task).toMatchObject({ id: COPY_ID, listId: null });
-      expect(result.metadataFailures).toEqual(["List"]);
+      expect(result.failures).toEqual(["List"]);
       expect(replica.getSnapshot().queuedChanges.map(({ mutation }) => mutation.kind)).toEqual([
         "create"
       ]);
 
-      const retried = await result.retryDetails!();
+      const retried = await result.retryList!();
       expect(retried).toMatchObject({ failures: ["List"], retry: expect.any(Function) });
     } finally {
       replica.close();
@@ -266,13 +275,15 @@ describe("shared task duplication", () => {
         }
       );
       await expect(
-        duplicateTaskLocally({
-          source: replicaSource,
-          replica,
-          id: COPY_ID,
-          globalLabels: [{ id: GLOBAL_LABEL_ID, name: "Focus" }],
-          listVersion: () => 7
-        })
+        duplicateTask(
+          { replica },
+          {
+            source: { ...replicaSource, labelIds: [GLOBAL_LABEL_ID], labels: ["Focus"] },
+            id: COPY_ID,
+            labelsById: focusLabels,
+            listVersion: () => 7
+          }
+        )
       ).rejects.toMatchObject({ code: "quota" });
       restore();
       expect(replica.getSnapshot()).toMatchObject({ pendingCount: 0, tasks: [] });
@@ -388,5 +399,100 @@ describe("shared task duplication", () => {
       })
     ).resolves.toEqual(["List labels", "checklist"]);
     expect(request).not.toHaveBeenCalled();
+  });
+});
+
+const createdTask: PlannerTask = {
+  id: "task",
+  title: "Capture",
+  priority: "none",
+  plannedDate: null,
+  backlogWeekStart: null,
+  completed: false,
+  rolloverCount: 0,
+  sortKey: 1024,
+  version: 1
+};
+
+describe("local task details after a create", () => {
+  it("retries only the failed step, on the same task, with a refreshed List version", async () => {
+    let listVersion: number | null = null;
+    const replica = {
+      assignList: vi.fn(async (taskId: string, listId: string | null, version?: number) => ({
+        ...createdTask,
+        id: taskId,
+        listId,
+        version: version ?? 0
+      })),
+      setLabels: vi.fn(async (taskId: string) => ({ ...createdTask, id: taskId, version: 2 }))
+    };
+    const first = await applyLocalTaskDetails(replica, "task", {
+      listId: "work",
+      listVersion: () => listVersion,
+      globalLabels: [{ id: "focus", name: "Focus" }]
+    });
+    expect(first.failures).toEqual(["List"]);
+    expect(replica.assignList).not.toHaveBeenCalled();
+    expect(replica.setLabels).toHaveBeenCalledOnce();
+    expect(localTaskDetailFailureMessage("Capture", first.failures)).toBe(
+      "Capture was created, but its List still needs to be applied."
+    );
+
+    listVersion = 4;
+    const retried = await first.retry!();
+    expect(replica.assignList).toHaveBeenCalledWith("task", "work", 4);
+    expect(replica.setLabels).toHaveBeenCalledOnce();
+    expect(retried).toMatchObject({ failures: [], retry: null, task: { id: "task" } });
+  });
+
+  it("reports both details when both local steps fail", async () => {
+    const replica = {
+      assignList: vi.fn().mockRejectedValue(new Error("Storage failed")),
+      setLabels: vi.fn().mockRejectedValue(new Error("Storage failed"))
+    };
+    const result = await applyLocalTaskDetails(replica, "task", {
+      listId: "work",
+      listVersion: () => 3,
+      globalLabels: [{ id: "focus", name: "Focus" }]
+    });
+    expect(result).toMatchObject({ task: null, failures: ["List", "labels"] });
+    expect(localTaskDetailFailureMessage("Copy", result.failures, "duplicated")).toBe(
+      "Copy was duplicated, but its List and labels still need to be applied."
+    );
+  });
+});
+
+describe("local-first create with a server fallback", () => {
+  it("uses the server only when the replica could not create the task and the browser is online", async () => {
+    const createOnServer = vi.fn(async () => "server");
+    const unavailable = async () => {
+      throw new LocalTaskCreateUnavailableError(new Error("IndexedDB is unavailable."));
+    };
+    await expect(
+      createLocallyOrOnServer({ createLocally: unavailable, createOnServer, online: () => true })
+    ).resolves.toBe("server");
+    await expect(
+      createLocallyOrOnServer({ createLocally: unavailable, createOnServer, online: () => false })
+    ).rejects.toThrow("IndexedDB is unavailable.");
+    expect(createOnServer).toHaveBeenCalledOnce();
+
+    // A failure after anything was written locally never creates a second task on the server.
+    await expect(
+      createLocallyOrOnServer({
+        createLocally: async () => {
+          throw new Error("The selected List is no longer available.");
+        },
+        createOnServer,
+        online: () => true
+      })
+    ).rejects.toThrow("The selected List is no longer available.");
+    await expect(
+      createLocallyOrOnServer({
+        createLocally: async () => "local",
+        createOnServer,
+        online: () => true
+      })
+    ).resolves.toBe("local");
+    expect(createOnServer).toHaveBeenCalledOnce();
   });
 });

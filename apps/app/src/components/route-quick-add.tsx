@@ -40,7 +40,7 @@ import {
   createLocallyOrOnServer,
   LocalTaskCreateUnavailableError,
   localTaskDetailFailureMessage
-} from "./task-client/task-client-local-details";
+} from "@/lib/task-commands/capture";
 
 export type RouteQuickAddProps = {
   offlineReplicaOwnerId: string | null;
