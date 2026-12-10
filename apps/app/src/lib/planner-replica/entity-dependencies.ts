@@ -1,3 +1,8 @@
+import {
+  SYNC_MUTATION_GATES,
+  syncMutationRecordKeys,
+  type SyncMutationGates
+} from "../planner-sync-protocol";
 import { outboxEntityKey, type PlannerReplicaConflict, type ReplicaOutboxRecord } from "./storage";
 
 /**
@@ -79,6 +84,40 @@ export function heldOutboxRecords(
     held.set(record.mutationId, waitsFor);
     // Later mutations of a held record's own entity wait for everything it waits for.
     blockers.set(own, waitsFor);
+  }
+  return held;
+}
+
+/**
+ * Queued records a closed gate holds in this sync (ADR 0055, "Rollback"): those the server
+ * answered with `deferred`, and every later record that writes or references a record one of
+ * them writes. The server holds the same records, so the client skips them and uploads the
+ * records behind them instead of resending the held ones.
+ */
+export function gateHeldOutboxRecords(
+  outbox: readonly ReplicaOutboxRecord[],
+  deferredMutationIds: ReadonlySet<string>,
+  gates: SyncMutationGates = SYNC_MUTATION_GATES
+): Set<string> {
+  const held = new Set<string>();
+  if (deferredMutationIds.size === 0) return held;
+  const heldKeys = new Set<string>();
+  const ordered = [...outbox].sort((left, right) =>
+    left.sequenceKey.localeCompare(right.sequenceKey)
+  );
+  for (const record of ordered) {
+    const raw = record.mutation as unknown as Record<string, unknown>;
+    const writes = [...new Set([outboxEntityKey(record), ...syncMutationRecordKeys(raw, gates)])];
+    const reads = referencedEntityKeys(record.mutation as unknown as MutationShape);
+    if (
+      !deferredMutationIds.has(record.mutationId) &&
+      !writes.some((key) => heldKeys.has(key)) &&
+      !reads.some((key) => heldKeys.has(key))
+    ) {
+      continue;
+    }
+    held.add(record.mutationId);
+    for (const key of writes) heldKeys.add(key);
   }
   return held;
 }

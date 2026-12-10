@@ -34,6 +34,7 @@ import {
   uploadedMutation
 } from "./planner-replica/queued-mutations";
 import {
+  PlannerReplicaClosedKindError,
   ReplicaDatabase,
   syncLockName,
   type PlannerReplicaConflict,
@@ -380,25 +381,25 @@ describe("entity-addressed mutations in the replica outbox (ADR 0055 B0)", () =>
     // Before any sync, the replica has seen no advertisement.
     await expect(
       replica.write((write) => write.appendEntity(listMutation("list-create", { name: "Errands" })))
-    ).rejects.toThrow("does not accept list-create");
+    ).rejects.toThrow(PlannerReplicaClosedKindError);
 
     await replica.sync();
     // Registered and switched on, but not advertised: a newer server switched it on.
     await expect(
       replica.write((write) => write.appendEntity(listMutation("list-rename", { name: "Errands" })))
-    ).rejects.toThrow("does not accept list-rename");
+    ).rejects.toThrow(PlannerReplicaClosedKindError);
     // Advertised as a mutation kind while its entity kind is switched off.
     features = "v1, mutation:list-create";
     await replica.sync();
     await expect(
       replica.write((write) => write.appendEntity(listMutation("list-create", { name: "Errands" })))
-    ).rejects.toThrow("does not accept list-create");
+    ).rejects.toThrow(PlannerReplicaClosedKindError);
     // A kind this build does not register.
     features = "v1, entity:list, mutation:list-create, mutation:list-unknown";
     await replica.sync();
     await expect(
       replica.write((write) => write.appendEntity(listMutation("list-unknown")))
-    ).rejects.toThrow("does not accept list-unknown");
+    ).rejects.toThrow(PlannerReplicaClosedKindError);
     // Open, but not the registered shape: nothing is queued and the sequence is not spent.
     const sequenceBefore = (await database.meta.get(ownerId))?.clientSequence;
     await expect(

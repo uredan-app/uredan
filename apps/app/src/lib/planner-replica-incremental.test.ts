@@ -1,5 +1,5 @@
 import { IDBFactory } from "fake-indexeddb";
-import { afterEach } from "vitest";
+import { afterEach, vi } from "vitest";
 
 import {
   createPlannerReplica,
@@ -16,7 +16,6 @@ import {
   stubTableMethod,
   syncTasksToPlannerTasks,
   task,
-  vi,
   type PlannerSyncRequest,
   type PlannerTask,
   type SyncTask
@@ -37,6 +36,20 @@ import {
   type MultiRowMutationEffects
 } from "./planner-replica/task-materialization";
 import type { SyncMutation } from "./planner-sync-protocol";
+
+// The outbox queues only registered kinds (ADR 0055). The multi-row test's stand-in kind is
+// registered here as always open, like a revision-2 kind.
+vi.mock("./planner-sync-protocol/registry", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./planner-sync-protocol/registry")>();
+  const gates = await import("./planner-sync-protocol/gates");
+  return {
+    ...original,
+    SYNC_MUTATION_GATES: {
+      ...original.SYNC_MUTATION_GATES,
+      "test-split": gates.BASELINE_SYNC_MUTATION_GATE
+    }
+  };
+});
 
 afterEach(() => {
   resetTabCoordination();

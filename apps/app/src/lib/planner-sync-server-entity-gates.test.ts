@@ -60,7 +60,14 @@ function persistence() {
   } satisfies PlannerSyncPersistence;
 }
 
-async function sync(mutations: unknown[], enabledEntityKinds: ("list" | "label")[]) {
+/** Every test kind of the `list` entity kind. */
+const LIST_KINDS = ["list-create", "list-rename", "list-move", "list-set-archived"];
+
+async function sync(
+  mutations: unknown[],
+  enabledEntityKinds: ("list" | "label")[],
+  enabledMutationKinds: string[] = LIST_KINDS
+) {
   const store = persistence();
   const { response } = await syncPlanner(
     {
@@ -70,6 +77,7 @@ async function sync(mutations: unknown[], enabledEntityKinds: ("list" | "label")
       localToday: "2026-07-28",
       clientRevision: 3,
       enabledEntityKinds,
+      enabledMutationKinds,
       entityKinds: enabledEntityKinds
     },
     {
@@ -84,25 +92,37 @@ async function sync(mutations: unknown[], enabledEntityKinds: ("list" | "label")
   return { store, response };
 }
 
-describe("entity mutation kinds behind the entity-kind gate (ADR 0055)", () => {
-  it("leaves a parsed entity mutation and the later ones of its entity unsettled while its entity kind is off", async () => {
+const deferred = (sequence: string) => ({
+  mutationId: entityMutation(sequence).mutationId,
+  status: "deferred",
+  reason: "gate-closed"
+});
+
+describe("entity mutation kinds behind the two-switch entity gate (ADR 0055)", () => {
+  it("holds a parsed entity mutation and the later ones of its entity while its entity kind is off", async () => {
     const { store, response } = await sync(
       [entityMutation("1"), entityMutation("2", { archived: false })],
       []
     );
     expect(store.applyMutation).not.toHaveBeenCalled();
     expect(store.settleInvalidMutation).not.toHaveBeenCalled();
-    expect(response.results).toEqual([]);
+    expect(response.results).toEqual([deferred("1"), deferred("2")]);
   });
 
-  it("leaves a malformed mutation of a switched-off kind unsettled too, without a receipt", async () => {
+  it("holds it while its entity kind is on but the mutation kind is not", async () => {
+    const { store, response } = await sync([entityMutation("1")], ["list"], ["list-create"]);
+    expect(store.applyMutation).not.toHaveBeenCalled();
+    expect(response.results).toEqual([deferred("1")]);
+  });
+
+  it("holds a malformed mutation of a switched-off kind too, without a receipt", async () => {
     const { store, response } = await sync([entityMutation("1", { archived: "yes" })], []);
     expect(store.applyMutation).not.toHaveBeenCalled();
     expect(store.settleInvalidMutation).not.toHaveBeenCalled();
-    expect(response.results).toEqual([]);
+    expect(response.results).toEqual([deferred("1")]);
   });
 
-  it("applies a parsed entity mutation once its entity kind is on, in its parsed form", async () => {
+  it("applies a parsed entity mutation once both switches are on, in its parsed form", async () => {
     const { store, response } = await sync([entityMutation("1")], ["list"]);
     expect(store.applyMutation).toHaveBeenCalledTimes(1);
     // The registered schema parsed it: its defaulted field is present.
@@ -115,7 +135,7 @@ describe("entity mutation kinds behind the entity-kind gate (ADR 0055)", () => {
     ]);
   });
 
-  it("settles a malformed mutation of a switched-on kind as invalid", async () => {
+  it("settles a malformed mutation of an open kind as invalid", async () => {
     const { store, response } = await sync([entityMutation("1", { archived: "yes" })], ["list"]);
     expect(store.applyMutation).not.toHaveBeenCalled();
     expect(response.results).toEqual([
@@ -123,19 +143,42 @@ describe("entity mutation kinds behind the entity-kind gate (ADR 0055)", () => {
     ]);
   });
 
-  it("advertises and routes an entity kind's mutations only while that entity kind is on", () => {
-    expect(advertisedSyncMutationKinds({ mutationKinds: [], entityKinds: [] })).not.toContain(
-      "list-create"
+  it("never parses an entity-addressed mutation against the task schemas", async () => {
+    // Routed by its shape to the registered entity schemas, never to the task kinds.
+    const { store, response } = await sync(
+      [entityMutation("1", { kind: "list-move", baseRevision: "3" })],
+      ["list"]
     );
-    const advertised = advertisedSyncMutationKinds({ mutationKinds: [], entityKinds: ["list"] });
-    expect(advertised).toEqual(
-      expect.arrayContaining(["list-create", "list-rename", "list-move", "list-set-archived"])
+    expect(store.applyMutation.mock.calls[0]![0].mutation).toMatchObject({
+      entityKind: "list",
+      kind: "list-move"
+    });
+    expect(response.results).toEqual([
+      { mutationId: entityMutation("1").mutationId, status: "applied", revision: "9" }
+    ]);
+  });
+
+  it("advertises and routes an entity kind's mutations only while both switches are on", () => {
+    expect(advertisedSyncMutationKinds({ mutationKinds: LIST_KINDS, entityKinds: [] })).toEqual(
+      expect.not.arrayContaining(["list-create"])
     );
+    expect(
+      advertisedSyncMutationKinds({ mutationKinds: ["label-create"], entityKinds: ["list"] })
+    ).toEqual(expect.not.arrayContaining(["list-create", "label-create"]));
+    const advertised = advertisedSyncMutationKinds({
+      mutationKinds: [...LIST_KINDS, "label-create"],
+      entityKinds: ["list"]
+    });
+    expect(advertised).toEqual(expect.arrayContaining(LIST_KINDS));
     expect(advertised).not.toContain("label-create");
 
-    const features = { entityKinds: ["list"], mutationKinds: advertised };
-    expect(taskCommandRoute("list-create", { features, online: false })).toBe("outbox");
-    expect(taskCommandRoute("label-create", { features, online: false })).toBe("needs-connection");
-    expect(taskCommandRoute("label-create", { features, online: true })).toBe("online");
+    const state = (online: boolean) => ({
+      features: { entityKinds: ["list"], mutationKinds: advertised },
+      online,
+      queuedRecordKeys: new Set<string>()
+    });
+    expect(taskCommandRoute("list-create", state(false), [`list:${listId}`])).toBe("outbox");
+    expect(taskCommandRoute("label-create", state(false), [])).toBe("needs-connection");
+    expect(taskCommandRoute("label-create", state(true), [])).toBe("online");
   });
 });

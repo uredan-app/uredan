@@ -5,7 +5,7 @@ import {
   SYNC_MUTATION_GATES,
   syncEntityMutationKey,
   syncEntityMutationSchema,
-  syncMutationKindOpen,
+  syncMutationKindQueueable,
   type SyncEntityMutation,
   type SyncMutation,
   type SyncTask
@@ -20,6 +20,7 @@ import {
   taskEntityKey,
   ACTIVE_REPLICA_META_KEY,
   COMPACTION_SORT_KEY_STEP,
+  PlannerReplicaClosedKindError,
   PositionCompactionRequiredError,
   syncLockName,
   type PlannerReplicaCompletedTimelineCorrection,
@@ -192,6 +193,14 @@ class ReplicaWriteTransaction implements PlannerReplicaWrite {
   }
 
   async append(partial: PlannerReplicaMutationInput): Promise<SyncMutation> {
+    // The outbox never takes a kind the server's advertisement, as this transaction reads it,
+    // leaves closed, whatever path the command took (ADR 0055, "Feature advertisement").
+    if (
+      !this.operations.writesServerState &&
+      !syncMutationKindQueueable(partial.kind, this.meta.syncFeatures, SYNC_MUTATION_GATES)
+    ) {
+      throw new PlannerReplicaClosedKindError(partial.kind);
+    }
     this.sequence = nextSequence(this.sequence);
     const mutation = {
       ...partial,
@@ -224,14 +233,11 @@ class ReplicaWriteTransaction implements PlannerReplicaWrite {
     if (this.operations.writesServerState) {
       throw new Error("Entity changes are queued only by a replica that syncs with the server.");
     }
-    // The same gate as `commandRoute`, under the advertisement this transaction read: a command
-    // that skipped routing cannot queue a kind the server would leave unsettled.
-    const features = this.meta.syncFeatures;
-    if (
-      !features?.mutationKinds.includes(partial.kind) ||
-      !syncMutationKindOpen(partial.kind, features, SYNC_MUTATION_GATES)
-    ) {
-      throw new Error(`The server does not accept ${partial.kind} changes from this device yet.`);
+    // The same guard as `append`: under the advertisement this transaction read, a command that
+    // skipped routing cannot queue a kind the server would leave unsettled (ADR 0055, "Feature
+    // advertisement"). An entity kind is never always open, so it needs both switches advertised.
+    if (!syncMutationKindQueueable(partial.kind, this.meta.syncFeatures, SYNC_MUTATION_GATES)) {
+      throw new PlannerReplicaClosedKindError(partial.kind);
     }
     const sequence = nextSequence(this.sequence);
     // Stored in the registered schema's parsed form and uploaded exactly as stored, so a retry

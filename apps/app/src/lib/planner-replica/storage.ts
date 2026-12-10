@@ -72,6 +72,19 @@ export class PositionCompactionRequiredError extends Error {
     this.name = "PositionCompactionRequiredError";
   }
 }
+
+/**
+ * A write tried to queue a mutation kind whose gate the server's last advertisement leaves
+ * closed (ADR 0055, "Feature advertisement"). The write rolls back; the command shows the
+ * "needs a connection" state instead. Command routing already refuses this, so it only follows a
+ * command that skipped `commandRoute` or raced a new advertisement.
+ */
+export class PlannerReplicaClosedKindError extends Error {
+  constructor(readonly kind: string) {
+    super("This change needs a connection.");
+    this.name = "PlannerReplicaClosedKindError";
+  }
+}
 export type ReplicaEntitlement = PlannerSyncResponse["entitlement"];
 export type PlannerReplicaBootstrap = {
   schemaVersion: 1;
@@ -243,24 +256,22 @@ export type ReplicaStatusCatalogRecord = {
 };
 
 /**
- * Every entity store (ADR 0055) and how its rows name their owner: an `ownerId` index, or
- * `ownerId` as the primary key for a store with one row per owner. Sign-out, the session fence,
- * the orphan sweep at session activation, history resets (provisional marking), and the
- * transactions that apply or reset entity state all iterate this list. A new store is added by
- * declaring it in a new Dexie version, registering it here, and adding its
- * `ReplicaTransactionTables` entry; none of those paths changes.
+ * Every entity store (ADR 0055). Each must key its rows' owner by `ownerId`, as an index or as
+ * the whole primary key of a store with one row per owner; `planner-replica-entity-store-registry`
+ * checks that against the declared schema. Sign-out, the session fence, the orphan sweep at
+ * session activation, history resets (provisional marking), and the transactions that apply or
+ * reset entity state all iterate this list. A new store is added by declaring it in a new Dexie
+ * version, registering it here, and adding its `ReplicaTransactionTables` entry; none of those
+ * paths changes.
  */
 export const REPLICA_ENTITY_STORES = Object.freeze([
-  { table: "lists", owner: "index" },
-  { table: "labels", owner: "index" },
-  { table: "savedViews", owner: "index" },
-  { table: "plannerPreferences", owner: "primary-key" },
-  { table: "trashedTasks", owner: "index" },
-  { table: "statusCatalogs", owner: "index" }
-] as const satisfies readonly {
-  table: keyof ReplicaTransactionTables;
-  owner: "index" | "primary-key";
-}[]);
+  { table: "lists" },
+  { table: "labels" },
+  { table: "savedViews" },
+  { table: "plannerPreferences" },
+  { table: "trashedTasks" },
+  { table: "statusCatalogs" }
+] as const satisfies readonly { table: keyof ReplicaTransactionTables }[]);
 export type ReplicaEntityStoreName = (typeof REPLICA_ENTITY_STORES)[number]["table"];
 
 /** The store of each entity kind. */
@@ -553,8 +564,8 @@ export function transactionTables(transaction: Transaction): ReplicaTransactionT
 }
 
 /**
- * One owner's rows in a registered entity store, whichever way the store keys its owner. Typed
- * loosely on purpose: the callers clear, sweep, or mark rows, never read their payloads.
+ * One owner's rows in a registered entity store, through its `ownerId` index or primary key.
+ * Typed loosely on purpose: the callers clear, sweep, or mark rows, never read their payloads.
  */
 export function ownerEntityStoreRows(
   tables: ReplicaTransactionTables,
@@ -571,11 +582,10 @@ export async function entityStoreOwners(
   tables: ReplicaTransactionTables,
   store: (typeof REPLICA_ENTITY_STORES)[number]
 ): Promise<string[]> {
+  // `ownerId` is an index or the whole primary key of every registered store, so its unique
+  // values are always owners, never a compound key.
   const table = tables[store.table] as Table<{ ownerId: string }, unknown>;
-  const keys =
-    store.owner === "primary-key"
-      ? await table.toCollection().primaryKeys()
-      : await table.orderBy("ownerId").uniqueKeys();
+  const keys = await table.orderBy("ownerId").uniqueKeys();
   return keys.map(String);
 }
 
