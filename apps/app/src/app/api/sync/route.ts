@@ -35,7 +35,9 @@ import {
   parsePlannerSyncCursorAnchor,
   parsePlannerSyncProtocolRevision,
   plannerSyncRequestEnvelopeSchema,
-  SYNC_MUTATION_KINDS,
+  isSyncEntityMutation,
+  SYNC_MUTATION_GATES,
+  syncEntityMutationSchema,
   syncMutationSchema,
   type PlannerSyncRequestEnvelope,
   type PlannerSyncEntityResponse,
@@ -67,10 +69,9 @@ function requestId(request: Request): string | null {
   return value && /^[A-Za-z0-9_.:-]{1,128}$/.test(value) ? value : null;
 }
 
+/** A registered kind, task or entity (ADR 0055), as logged; anything else is "unknown". */
 function loggedMutationKind(kind: unknown): string {
-  return typeof kind === "string" && (SYNC_MUTATION_KINDS as readonly string[]).includes(kind)
-    ? kind
-    : "unknown";
+  return typeof kind === "string" && Object.hasOwn(SYNC_MUTATION_GATES, kind) ? kind : "unknown";
 }
 
 function requestMetadata(input: PlannerSyncRequestEnvelope | null, clientRevision: number) {
@@ -195,7 +196,11 @@ function invalidMutationMetadata(
 ) {
   const invalid = input.mutations.flatMap((item, index) => {
     if (gateHeldIndexes.has(index)) return [];
-    const parsed = syncMutationSchema.safeParse(item);
+    // Validated as the server validates it: an entity-addressed mutation (ADR 0055) only
+    // against the registered entity kinds.
+    const parsed = isSyncEntityMutation(item)
+      ? syncEntityMutationSchema.safeParse(item)
+      : syncMutationSchema.safeParse(item);
     return parsed.success ? [] : [{ index, issues: parsed.error.issues }];
   });
   if (invalid.length === 0) return null;

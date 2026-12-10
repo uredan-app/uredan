@@ -9,6 +9,7 @@ import {
   switchedSyncMutationGate,
   switchedSyncMutationKinds,
   SYNC_ENTITY_KINDS,
+  SYNC_ENTITY_MUTATION_KINDS,
   SYNC_MUTATION_GATES,
   SYNC_MUTATION_KINDS,
   syncMutationKindAlwaysOpen,
@@ -52,13 +53,16 @@ const testGates: SyncMutationGates = {
 };
 const off = { mutationKinds: [], entityKinds: [] };
 
+/** Every registered kind in registry order: the task kinds, then the entity kinds (ADR 0055). */
+const REGISTERED_KINDS = [...SYNC_MUTATION_KINDS, ...SYNC_ENTITY_MUTATION_KINDS];
+
 describe("the revision-2 baseline", () => {
   it("is frozen and gated as baseline, in registry order", () => {
     expect(BASELINE_SYNC_MUTATION_KINDS).toEqual(MAIN_ADVERTISED_KINDS);
     expect(Object.isFrozen(BASELINE_SYNC_MUTATION_KINDS)).toBe(true);
-    expect(Object.keys(SYNC_MUTATION_GATES)).toEqual([...SYNC_MUTATION_KINDS]);
+    expect(Object.keys(SYNC_MUTATION_GATES)).toEqual(REGISTERED_KINDS);
     expect(
-      SYNC_MUTATION_KINDS.filter((kind) => syncMutationKindAlwaysOpen(kind, SYNC_MUTATION_GATES))
+      REGISTERED_KINDS.filter((kind) => syncMutationKindAlwaysOpen(kind, SYNC_MUTATION_GATES))
     ).toEqual([...BASELINE_SYNC_MUTATION_KINDS]);
   });
 
@@ -83,13 +87,13 @@ describe("the revision-2 baseline", () => {
         }),
         entityKinds: allEntities
       })
-    ).toEqual([...SYNC_MUTATION_KINDS]);
+    ).toEqual(REGISTERED_KINDS);
     // Each later kind alone, with its entity kind on when its gate names one.
     for (const kind of switchable) {
       const gate = (SYNC_MUTATION_GATES as SyncMutationGates)[kind]!;
       const entityKinds = gate.type === "entity" ? [gate.entityKind] : [];
       expect(advertisedSyncMutationKinds({ mutationKinds: [kind], entityKinds })).toEqual(
-        SYNC_MUTATION_KINDS.filter((item) => item === kind || MAIN_ADVERTISED_KINDS.includes(item))
+        REGISTERED_KINDS.filter((item) => item === kind || MAIN_ADVERTISED_KINDS.includes(item))
       );
     }
     for (const kind of BASELINE_SYNC_MUTATION_KINDS) {

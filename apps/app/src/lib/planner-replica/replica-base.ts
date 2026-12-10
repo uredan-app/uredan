@@ -1,7 +1,7 @@
 import { parseCalendarEventsResponse } from "../calendar-events-client";
 import type { PlannerTask } from "../planner";
 import { positionKeyFromLegacySortKey } from "../planner-position";
-import type { SyncEntityKind, SyncTask } from "../planner-sync-protocol";
+import { isSyncEntityMutation, type SyncEntityKind, type SyncTask } from "../planner-sync-protocol";
 import {
   readPersistedStorage,
   readStorageEstimate,
@@ -63,7 +63,9 @@ import {
 } from "./storage";
 import { ReplicaTaskProjection } from "./projection";
 import { readEntities, resetEntityHistory } from "./entities";
+import { entityKindServed, projectEntities, type ProjectedEntityRecord } from "./entity-projection";
 import { heldOutboxRecords } from "./entity-dependencies";
+import { entityMutationTitle } from "./queued-mutations";
 import {
   emptySnapshot,
   isSyncTask,
@@ -1540,17 +1542,18 @@ export abstract class PlannerReplicaBase {
     );
     const held = heldOutboxRecords(outbox, conflicts);
     const queuedChanges: PlannerReplicaQueuedChange[] = outbox.map((pending) => {
-      const heldBy = held.get(pending.mutationId);
+      const heldByAll = held.get(pending.mutationId);
       return {
         mutationId: pending.mutationId,
         taskId: pending.taskId,
-        taskTitle:
-          this.projection.syncTask(pending.taskId)?.title ??
-          this.serverTitles.get(pending.taskId) ??
-          (pending.mutation.kind === "create" ? pending.mutation.task.title : "Task"),
+        taskTitle: isSyncEntityMutation(pending.mutation)
+          ? entityMutationTitle(pending.mutation, null)
+          : (this.projection.syncTask(pending.taskId)?.title ??
+            this.serverTitles.get(pending.taskId) ??
+            (pending.mutation.kind === "create" ? pending.mutation.task.title : "Task")),
         mutation: pending.mutation,
         failed: pending.mutationId === meta.lastFailedMutationId,
-        ...(heldBy === undefined ? {} : { heldBy })
+        ...(heldByAll === undefined ? {} : { heldBy: heldByAll[0]!, heldByAll })
       };
     });
     const pendingTaskIds = [...new Set(outbox.map(({ taskId }) => taskId))].sort();
@@ -1595,8 +1598,10 @@ export abstract class PlannerReplicaBase {
 
   /**
    * Every stored row of one entity kind (ADR 0055), read in one transaction behind the session
-   * fence. Rows exist only for kinds the server advertised and snapshotted; rows marked
-   * provisional were kept from a replaced history until the next snapshot of their kind.
+   * fence, for replica tests and diagnostics. It is neither gated nor overlaid: rows can be stale
+   * after a rollback, provisional rows were kept from a replaced history until the next snapshot
+   * of their kind, and this device's queued changes are missing. Surfaces and task commands read
+   * `readProjectedEntities` only.
    */
   async readEntities<Kind extends SyncEntityKind>(
     kind: Kind
@@ -1611,6 +1616,34 @@ export abstract class PlannerReplicaBase {
         const meta = await this.boundMeta(tables);
         this.assertSessionFence(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
         return readEntities(tables, this.options.ownerId, kind);
+      }
+    );
+  }
+
+  /**
+   * One entity kind as surfaces show it (ADR 0055): the stored server rows with this device's
+   * queued changes folded over them. Null while the replica cannot answer for the kind, because
+   * the server does not advertise it, the stores went stale after a rollback, or the kind's first
+   * snapshot has not completed; the surface then keeps its online catalog.
+   */
+  async readProjectedEntities<Kind extends SyncEntityKind>(
+    kind: Kind
+  ): Promise<ProjectedEntityRecord<Kind>[] | null> {
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized || this.purged) return null;
+    return await this.db.transaction(
+      "r",
+      [this.db.meta, this.db.outbox, ...replicaEntityStoreTables(this.db)],
+      async (transaction) => {
+        const tables = transactionTables(transaction);
+        const meta = await this.boundMeta(tables);
+        this.assertSessionFence(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+        if (!entityKindServed(meta, kind)) return null;
+        const [stored, outbox] = await Promise.all([
+          readEntities(tables, this.options.ownerId, kind),
+          tables.outbox.where("ownerId").equals(this.options.ownerId).toArray()
+        ]);
+        return projectEntities(kind, stored, outbox);
       }
     );
   }

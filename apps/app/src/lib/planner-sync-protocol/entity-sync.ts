@@ -209,6 +209,53 @@ export const entityMutationBase = {
   baseRevision: revisionSchema.nullable()
 } as const;
 
+/**
+ * An entity mutation kind: its entity kind, a hyphen, and the operation, such as `list-create`
+ * or `saved-view-set-archived` (ADR 0055, "Protocol evolution"). The prefix keeps every entity
+ * kind apart from the task kinds, and the token fits the receipt pattern, so an older server
+ * can still record it.
+ */
+export type SyncEntityMutationKind = `${SyncEntityKind}-${string}`;
+
+const syncEntityMutationKindSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9-]{0,39}$/)
+  .refine((kind): kind is SyncEntityMutationKind =>
+    SYNC_ENTITY_KINDS.some((entityKind) => kind.startsWith(`${entityKind}-`))
+  );
+
+/**
+ * Any entity-addressed mutation as the sync plumbing sees it: the base and its kind. Each
+ * registered kind's own schema validates the rest; the outbox, receipts, and rebase only need
+ * the address.
+ */
+export const syncEntityMutationShapeSchema = z
+  .object({
+    ...entityMutationBase,
+    entityKind: z.enum(SYNC_ENTITY_KINDS),
+    kind: syncEntityMutationKindSchema
+  })
+  .refine(({ entityKind, kind }) => kind.startsWith(`${entityKind}-`), {
+    message: "An entity mutation kind starts with its entity kind.",
+    path: ["kind"]
+  });
+export type SyncEntityMutation = z.infer<typeof syncEntityMutationShapeSchema>;
+
+/** True for a mutation addressed to an entity (ADR 0055) instead of a task. */
+export function isSyncEntityMutation(mutation: object): mutation is SyncEntityMutation {
+  const candidate = mutation as { entityKind?: unknown; entityId?: unknown; taskId?: unknown };
+  return (
+    typeof candidate.entityKind === "string" &&
+    typeof candidate.entityId === "string" &&
+    candidate.taskId === undefined
+  );
+}
+
+/** The record an entity mutation addresses, in the outbox's `entityKey` form. */
+export function syncEntityMutationKey(mutation: SyncEntityMutation): string {
+  return `${mutation.entityKind}:${mutation.entityId}`;
+}
+
 /** Fields that let the server store a receipt for an entity mutation it cannot apply. */
 export const syncEntityMutationReceiptIdentitySchema = z.object({
   mutationId: z.uuid(),

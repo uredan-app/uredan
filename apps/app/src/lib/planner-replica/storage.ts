@@ -6,6 +6,7 @@ import type { PersistentStorageResult, StorageDurabilityEnvironment } from "../s
 import type { CalendarEventProjection } from "../calendar-events-client";
 import type { EntitlementView, PlannerTask, TaskPriority } from "../planner";
 import type {
+  PlannerSyncMutation,
   PlannerSyncResponse,
   SyncChange,
   SyncContinuation,
@@ -151,7 +152,7 @@ export type ReplicaOutboxRecord = {
    */
   entityKey?: string;
   sequenceKey: string;
-  mutation: SyncMutation;
+  mutation: PlannerSyncMutation;
   createdAt: string;
   attempts: number;
 };
@@ -354,7 +355,7 @@ export type PlannerReplicaConflict = {
   taskId: string;
   /** As on `ReplicaOutboxRecord`; indexed from Dexie schema 5. */
   entityKey?: string;
-  mutation: SyncMutation;
+  mutation: PlannerSyncMutation;
   status: "conflict" | "rejected" | "paused";
   /** Original immutable intent, retained for reversible queue recovery. */
   queuedRecord?: ReplicaOutboxRecord;
@@ -648,13 +649,16 @@ export type PlannerReplicaQueuedChange = {
   mutationId: string;
   taskId: string;
   taskTitle: string;
-  mutation: SyncMutation;
+  mutation: PlannerSyncMutation;
   failed: boolean;
   /**
-   * The entity create this change waits for (ADR 0055): it references that entity, or an earlier
-   * change of its own record does, and the create needs attention. It is not uploaded meanwhile.
+   * The first entity create this change waits for (ADR 0055): it references that entity, or an
+   * earlier change of its own record does, and the create needs attention. It is not uploaded
+   * meanwhile.
    */
   heldBy?: string;
+  /** Every entity create this change waits for, `heldBy` first; discarding any sets it aside. */
+  heldByAll?: readonly string[];
 };
 
 export type PlannerReplicaPendingCreate = {

@@ -13,6 +13,7 @@ import {
   listOwnerChanges,
   lockTaskSyncOwner,
   ownerChangeExists,
+  ownerEntityChanges,
   profiles,
   readOwnerRevisionAnchorChange,
   readOwnerTaskSyncPosition,
@@ -35,6 +36,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 
 import {
   isSyncEntityKind,
+  isSyncEntityMutation,
   PLANNER_SYNC_CHANGE_LIMIT,
   PLANNER_SYNC_ENTITY_CLIENT_REVISION,
   PLANNER_SYNC_SCHEMA_VERSION,
@@ -50,8 +52,10 @@ import {
   syncMutationRecordKeys,
   syncMutationReceiptIdentitySchema,
   syncMutationResultSchema,
+  syncEntityMutationSchema,
   syncMutationSchema,
   type PlannerSyncEntityResponse,
+  type PlannerSyncMutation,
   type PlannerSyncRequestEnvelope,
   type PlannerSyncResponse,
   type SyncChange,
@@ -61,6 +65,7 @@ import {
   type SyncEntitySnapshotPage,
   type SyncEntitySnapshotRequest,
   type SyncDeferredMutationResult,
+  type SyncEntityMutation,
   type SyncMutation,
   type SyncMutationResult,
   type SyncTask
@@ -74,7 +79,13 @@ import {
   createCanonicalAdvancedSyncApplication,
   createCanonicalSyncApplication
 } from "./planner-sync-server/canonical";
-import { dispatchSyncMutation, legacyReceiptMutationKind } from "./planner-sync-server/registry";
+import type { SyncEntityMutationHandlers } from "./planner-sync-server/context";
+import {
+  dispatchSyncEntityMutation,
+  dispatchSyncMutation,
+  legacyReceiptMutationKind,
+  SYNC_ENTITY_MUTATION_HANDLERS
+} from "./planner-sync-server/registry";
 import {
   conflictResult,
   rejectedResult,
@@ -105,7 +116,8 @@ type StoredOwnerTaskChange = Extract<OwnerChange, { source: "task" }>;
 export interface PlannerSyncPersistence {
   applyMutation(input: {
     ownerId: string;
-    mutation: SyncMutation;
+    /** A task mutation, or an entity mutation of a registered kind (ADR 0055). */
+    mutation: PlannerSyncMutation;
     /** The item exactly as the client sent it, before schema defaults. */
     rawMutation: unknown;
     canWrite: boolean;
@@ -178,13 +190,14 @@ export type PlannerSyncOutcome = {
 export class PlannerSyncExecutionError extends Error {
   readonly phase: "mutation" | "pull" | "response";
   readonly mutationIndex: number | null;
-  readonly mutationKind: SyncMutation["kind"] | null;
+  /** A parsed, registered kind: a task kind, or an entity kind (ADR 0055). */
+  readonly mutationKind: PlannerSyncMutation["kind"] | null;
 
   constructor(input: {
     cause: unknown;
     phase: "mutation" | "pull" | "response";
     mutationIndex?: number;
-    mutationKind?: SyncMutation["kind"] | null;
+    mutationKind?: PlannerSyncMutation["kind"] | null;
   }) {
     super("Planner synchronization failed.", { cause: input.cause });
     this.name = "PlannerSyncExecutionError";
@@ -390,6 +403,38 @@ function receiptValues(
 }
 
 /**
+ * An entity mutation's receipt (ADR 0055): it is addressed by its entity, whose ID goes in the
+ * `task_id` column with `entity_kind` set, exactly as an unparsed entity mutation's receipt is.
+ * No legacy server knows these kinds, so only the canonical hash identifies the request.
+ */
+function entityReceiptValues(
+  ownerId: string,
+  mutation: SyncEntityMutation,
+  canonicalHash: string,
+  result: PersistedMutationResult,
+  now: Date
+): typeof syncMutationReceipts.$inferInsert {
+  return {
+    ownerId,
+    mutationId: mutation.mutationId,
+    clientId: mutation.clientId,
+    clientSequence: BigInt(mutation.clientSequence),
+    taskId: mutation.entityId,
+    entityKind: mutation.entityKind,
+    mutationKind: "patch",
+    protocolMutationKind: mutation.kind,
+    requestHash: canonicalHash,
+    canonicalRequestHash: canonicalHash,
+    status: result.status,
+    reason: result.status === "applied" ? null : result.reason,
+    conflictFields: result.status === "conflict" ? result.fields : [],
+    appliedRevision:
+      result.status === "applied" && result.revision !== null ? BigInt(result.revision) : null,
+    createdAt: now
+  };
+}
+
+/**
  * The outcome a receipt recorded, replayed for a retry. A conflict carries the task as it is now,
  * metadata-complete as `currentSyncTaskOf` reads it, so a retry whose first response was lost
  * rolls the client back to the same task, with its List, labels, due date, and the rest.
@@ -551,7 +596,17 @@ function pullTaskSerializer(
     );
 }
 
-function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyncPersistence {
+function createPostgresSyncPersistence(
+  database: Database = getDb(),
+  options: {
+    /**
+     * The entity handlers to dispatch to; the registry by default. Tests pass their own to
+     * exercise the entity path before a kind is registered.
+     */
+    entityHandlers?: SyncEntityMutationHandlers;
+  } = {}
+): PlannerSyncPersistence {
+  const entityHandlers = options.entityHandlers ?? SYNC_ENTITY_MUTATION_HANDLERS;
   async function applyMutationOnce({
     ownerId,
     mutation,
@@ -560,11 +615,14 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
     now
   }: {
     ownerId: string;
-    mutation: SyncMutation;
+    mutation: PlannerSyncMutation;
     rawMutation: unknown;
     canWrite: boolean;
     now: Date;
   }): Promise<SyncMutationResult> {
+    if (isSyncEntityMutation(mutation)) {
+      return applyEntityMutationOnce({ ownerId, mutation, rawMutation, canWrite, now });
+    }
     const hashes: MutationRequestHashes = {
       canonical: canonicalMutationRequestHash(rawMutation),
       legacy: legacyMutationRequestHash(mutation)
@@ -720,6 +778,126 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
             storeResult
           },
           mutation
+        );
+      },
+      {
+        isolationLevel: "read committed",
+        accessMode: "read write"
+      }
+    );
+  }
+
+  /**
+   * Applies one entity-addressed mutation (ADR 0055) with the task path's replay rules: the
+   * owner lock, the receipt replay, the client's receipt horizon, and the read-only gate, in
+   * the same order. Only the address and the dispatch differ.
+   */
+  async function applyEntityMutationOnce({
+    ownerId,
+    mutation,
+    rawMutation,
+    canWrite,
+    now
+  }: {
+    ownerId: string;
+    mutation: SyncEntityMutation;
+    rawMutation: unknown;
+    canWrite: boolean;
+    now: Date;
+  }): Promise<SyncMutationResult> {
+    const canonicalHash = canonicalMutationRequestHash(rawMutation);
+    return database.transaction(
+      async (transaction) => {
+        await lockTaskSyncOwner(transaction, ownerId);
+        const [profile] = await transaction
+          .select({ userId: profiles.userId, timezone: profiles.timezone })
+          .from(profiles)
+          .where(eq(profiles.userId, ownerId))
+          .limit(1);
+        if (!profile) {
+          throw new Error("The authenticated planner profile was not found.");
+        }
+
+        const [receipt] = await transaction
+          .select()
+          .from(syncMutationReceipts)
+          .where(
+            and(
+              eq(syncMutationReceipts.ownerId, ownerId),
+              eq(syncMutationReceipts.mutationId, mutation.mutationId)
+            )
+          )
+          .limit(1);
+        if (receipt) {
+          if (!receiptMatchesRequest(receipt, { canonical: canonicalHash, legacy: null })) {
+            return rejectedResult(mutation.mutationId, "invalid");
+          }
+          return resultFromReceipt(receipt, mutation.mutationId, null);
+        }
+
+        const horizonState = await receiptHorizonState(transaction, ownerId, mutation);
+        const storeResult = async (
+          result: PersistedMutationResult
+        ): Promise<SyncMutationResult> => {
+          await transaction
+            .insert(syncMutationReceipts)
+            .values(entityReceiptValues(ownerId, mutation, canonicalHash, result, now));
+          if (horizonState === "unreceived") {
+            await forgetUnreceivedSequence(
+              transaction,
+              ownerId,
+              mutation.clientId,
+              mutation.clientSequence
+            );
+          }
+          return result;
+        };
+        if (horizonState === "pruned") {
+          return storeResult(rejectedResult(mutation.mutationId, "invalid"));
+        }
+        if (!canWrite) {
+          return storeResult(rejectedResult(mutation.mutationId, "read-only"));
+        }
+
+        const latestEntityChange = async () => {
+          const [change] = await transaction
+            .select({
+              revision: ownerEntityChanges.revision,
+              changeKind: ownerEntityChanges.changeKind
+            })
+            .from(ownerEntityChanges)
+            .where(
+              and(
+                eq(ownerEntityChanges.ownerId, ownerId),
+                eq(ownerEntityChanges.entityKind, mutation.entityKind),
+                eq(ownerEntityChanges.entityId, mutation.entityId)
+              )
+            )
+            .orderBy(desc(ownerEntityChanges.revision))
+            .limit(1);
+          if (!change) return null;
+          return {
+            revision: change.revision,
+            changeKind: change.changeKind === "delete" ? ("delete" as const) : ("upsert" as const)
+          };
+        };
+
+        return dispatchSyncEntityMutation(
+          {
+            transaction,
+            ownerId,
+            canonical: createCanonicalSyncApplication(transaction, ownerId, now, profile.timezone),
+            advanced: createCanonicalAdvancedSyncApplication(
+              transaction,
+              ownerId,
+              now,
+              profile.timezone
+            ),
+            latestEntityChange,
+            storeResult
+          },
+          mutation,
+          entityHandlers
         );
       },
       {
@@ -1224,7 +1402,8 @@ function unknownKindFromEntityClient(
     // of its record, so it is settled as invalid like any other bad input.
     typeof kind === "string" &&
     RECEIPT_KIND_TOKEN.test(kind) &&
-    knownMutationKind(kind) === null
+    // Registered task and entity kinds alike (ADR 0055): a registered kind is never unknown.
+    !Object.hasOwn(SYNC_MUTATION_GATES, kind)
   );
 }
 
@@ -1241,8 +1420,25 @@ function entityKindSwitchedOff(
   );
 }
 
-/** Entities a task mutation references besides its own task (ADR 0055). */
-function referencedEntityKeys(mutation: SyncMutation): string[] {
+/**
+ * One uploaded mutation, validated on its own against the schema its shape selects: an
+ * entity-addressed mutation (ADR 0055) only against the registered entity kinds, and any other
+ * only against the task kinds. An open entity kind therefore never reaches the task schema and
+ * settles as `rejected/invalid` only when its own schema refuses it.
+ */
+function parsePlannerSyncMutation(
+  rawMutation: Record<string, unknown>
+): { success: true; data: PlannerSyncMutation } | { success: false } {
+  const parsed = isSyncEntityMutation(rawMutation)
+    ? syncEntityMutationSchema.safeParse(rawMutation)
+    : syncMutationSchema.safeParse(rawMutation);
+  return parsed.success ? { success: true, data: parsed.data } : { success: false };
+}
+
+/** Entities a mutation references besides the record it addresses (ADR 0055). */
+function referencedEntityKeys(mutation: PlannerSyncMutation): string[] {
+  // Entity kinds add the records they reference with the kinds themselves (Track B).
+  if (isSyncEntityMutation(mutation)) return [];
   if (mutation.kind === "assign-list") {
     return mutation.listId === null ? [] : [`list:${mutation.listId}`];
   }
@@ -1313,7 +1509,7 @@ export async function syncPlanner(
       continue;
     }
     // Each mutation is validated on its own so one poison item cannot block the batch.
-    const parsed = syncMutationSchema.safeParse(rawMutation);
+    const parsed = parsePlannerSyncMutation(rawMutation);
     // A mutation that references an entity whose own mutation was left
     // unsettled waits too, as does every later mutation of its record, so an
     // assignment never reaches the server before the List or label it names.

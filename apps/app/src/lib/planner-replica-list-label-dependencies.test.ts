@@ -85,16 +85,35 @@ describe("List-label dependencies in queue review", () => {
     const held = heldOutboxRecords([later, assignment], conflicts);
 
     expect([...held]).toEqual([
-      ["m1", `create-${labelId}`],
-      ["m2", `create-${labelId}`]
+      ["m1", [`create-${labelId}`]],
+      ["m2", [`create-${labelId}`]]
     ]);
   });
 
   it("holds an assignment behind its List's create and lets an unrelated one through", () => {
     const assignment = record(setListLabels("m1", "1", []), "0000000001");
     expect([...heldOutboxRecords([assignment], [createConflict("list", listId)])]).toEqual([
-      ["m1", `create-${listId}`]
+      ["m1", [`create-${listId}`]]
     ]);
     expect(heldOutboxRecords([assignment], [createConflict("label", labelId)]).size).toBe(0);
+  });
+
+  it("holds an assignment behind both its List's and a label's create, and loses neither", () => {
+    const assignment = record(
+      setListLabels("m1", "1", [
+        { id: readyLabelId, name: "Design" },
+        { id: labelId, name: "Calls" }
+      ]),
+      "0000000001"
+    );
+    const later = record(setListLabels("m2", "2", []), "0000000002");
+    const conflicts = [createConflict("label", labelId), createConflict("list", listId)];
+
+    // Each record maps to the flat list of every create it waits for, in the order it names
+    // them: its List, then its labels. The task's later change inherits both through the task.
+    expect([...heldOutboxRecords([later, assignment], conflicts)]).toEqual([
+      ["m1", [`create-${listId}`, `create-${labelId}`]],
+      ["m2", [`create-${listId}`, `create-${labelId}`]]
+    ]);
   });
 });

@@ -634,7 +634,7 @@ describe("atomic multi-mutation replica write (Wave 2)", () => {
       }
     };
     MULTI_ROW_MUTATION_EFFECTS[kind] = effects;
-    let uploaded: SyncMutation[] = [];
+    let uploaded: PlannerSyncRequest["mutations"] = [];
     const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       uploaded = (JSON.parse(String(init?.body)) as PlannerSyncRequest).mutations;
       // The server confirms nothing yet but changes the source task's title meanwhile.

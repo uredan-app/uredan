@@ -66,31 +66,38 @@ function conflictEntityKey(conflict: PlannerReplicaConflict): string {
 }
 
 /**
- * Queued records held back from upload, each mapped to the mutation ID of the entity create it
- * waits for. A create needs attention while it is a conflict, a rejection, or set aside.
+ * Queued records held back from upload, each mapped to the mutation IDs of every entity create it
+ * waits for, each once, in the order the record names them: the records it writes, then the
+ * records it references. A create needs attention while it is a conflict, a rejection, or set
+ * aside. A record waits for each create it references or writes, and for every create that
+ * an earlier held record writing one of the same records waits for (its own record, plus the
+ * records its gate's `recordKeys` declare), so discarding any one of them sets it aside.
  */
 export function heldOutboxRecords(
   outbox: readonly ReplicaOutboxRecord[],
-  conflicts: readonly PlannerReplicaConflict[]
-): Map<string, string> {
-  const blockers = new Map<string, string>();
+  conflicts: readonly PlannerReplicaConflict[],
+  gates: SyncMutationGates = SYNC_MUTATION_GATES
+): Map<string, readonly string[]> {
+  const blockers = new Map<string, readonly string[]>();
   for (const conflict of conflicts) {
     if (!isEntityCreate(conflict.mutation as unknown as MutationShape)) continue;
-    blockers.set(conflictEntityKey(conflict), conflict.mutationId);
+    const key = conflictEntityKey(conflict);
+    blockers.set(key, [...(blockers.get(key) ?? []), conflict.mutationId]);
   }
-  const held = new Map<string, string>();
+  const held = new Map<string, readonly string[]>();
   if (blockers.size === 0) return held;
   const ordered = [...outbox].sort((left, right) =>
     left.sequenceKey.localeCompare(right.sequenceKey)
   );
   for (const record of ordered) {
-    const own = outboxEntityKey(record);
-    const keys = [own, ...referencedEntityKeys(record.mutation as unknown as MutationShape)];
-    const blocker = keys.map((key) => blockers.get(key)).find((value) => value !== undefined);
-    if (blocker === undefined) continue;
-    held.set(record.mutationId, blocker);
-    // Later mutations of a held record's own entity wait with it.
-    if (!blockers.has(own)) blockers.set(own, blocker);
+    const raw = record.mutation as unknown as Record<string, unknown>;
+    const writes = [...new Set([outboxEntityKey(record), ...syncMutationRecordKeys(raw, gates)])];
+    const keys = [...writes, ...referencedEntityKeys(record.mutation as unknown as MutationShape)];
+    const waitsFor = [...new Set(keys.flatMap((key) => blockers.get(key) ?? []))];
+    if (waitsFor.length === 0) continue;
+    held.set(record.mutationId, waitsFor);
+    // Later mutations of any record a held record writes wait for everything it waits for.
+    for (const key of writes) blockers.set(key, waitsFor);
   }
   return held;
 }
