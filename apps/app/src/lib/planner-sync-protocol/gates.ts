@@ -1,6 +1,14 @@
 import type { SyncEntityKind } from "./entity-sync";
 
 /**
+ * Every record a raw mutation writes, as `task:<id>` or `<entityKind>:<id>` keys, computed from
+ * the raw input because the gate decides before the mutation is parsed. A kind that writes more
+ * than the record it addresses, such as a split that also creates a task, declares one with its
+ * gate. It must not throw, and it reads untrusted input: return only the keys it can find.
+ */
+export type SyncMutationRecordKeys = (rawMutation: Readonly<Record<string, unknown>>) => unknown[];
+
+/**
  * How a registered mutation kind is switched on (ADR 0055, "Feature advertisement" and
  * "Rollback"). Every kind in the registry declares one gate:
  *
@@ -8,17 +16,22 @@ import type { SyncEntityKind } from "./entity-sync";
  *   advertised, applied, and queued.
  * - `mutation-switch`: on while `UREDAN_SYNC_MUTATION_KINDS` lists it, such as Track C's
  *   `set-status`.
- * - `entity`: on while its entity kind is listed in `UREDAN_SYNC_ENTITY_KINDS`, such as Track B's
- *   `list-create` with `list`.
+ * - `entity`: on while its entity kind is listed in `UREDAN_SYNC_ENTITY_KINDS` **and** the kind
+ *   itself is listed in `UREDAN_SYNC_MUTATION_KINDS`, such as Track B's `list-create` with
+ *   `list`. Reads turn on first; each write kind's turn-on is its own change.
  *
  * A kind whose gate is closed is not advertised, so no client queues it. One a client queued
- * while it was open is left unsettled on the server, with no receipt and no conflict, until the
- * gate opens again.
+ * while it was open is held on the server, with no receipt and no conflict, until the gate opens
+ * again; a revision-3 client is told so with a `deferred` result.
  */
 export type SyncMutationGate =
   | { readonly type: "baseline" }
-  | { readonly type: "mutation-switch" }
-  | { readonly type: "entity"; readonly entityKind: SyncEntityKind };
+  | { readonly type: "mutation-switch"; readonly recordKeys?: SyncMutationRecordKeys }
+  | {
+      readonly type: "entity";
+      readonly entityKind: SyncEntityKind;
+      readonly recordKeys?: SyncMutationRecordKeys;
+    };
 
 export type SyncMutationGates = Readonly<Record<string, SyncMutationGate>>;
 
@@ -34,8 +47,20 @@ export type SyncMutationGateSwitches = {
 export const BASELINE_SYNC_MUTATION_GATE = Object.freeze({ type: "baseline" } as const);
 export const SWITCHED_SYNC_MUTATION_GATE = Object.freeze({ type: "mutation-switch" } as const);
 
-export function entitySyncMutationGate<Kind extends SyncEntityKind>(entityKind: Kind) {
-  return Object.freeze({ type: "entity", entityKind } as const);
+/** A `mutation-switch` gate for a kind that writes more records than it addresses. */
+export function switchedSyncMutationGate(options: { recordKeys: SyncMutationRecordKeys }) {
+  return Object.freeze({ type: "mutation-switch", recordKeys: options.recordKeys } as const);
+}
+
+export function entitySyncMutationGate<Kind extends SyncEntityKind>(
+  entityKind: Kind,
+  options: { recordKeys?: SyncMutationRecordKeys } = {}
+) {
+  return Object.freeze(
+    options.recordKeys
+      ? ({ type: "entity", entityKind, recordKeys: options.recordKeys } as const)
+      : ({ type: "entity", entityKind } as const)
+  );
 }
 
 const NOTHING_SWITCHED_ON: SyncMutationGateSwitches = Object.freeze({
@@ -64,7 +89,9 @@ export function syncMutationKindOpen(
     case "mutation-switch":
       return switches.mutationKinds.includes(kind);
     case "entity":
-      return switches.entityKinds.includes(gate.entityKind);
+      return (
+        switches.entityKinds.includes(gate.entityKind) && switches.mutationKinds.includes(kind)
+      );
   }
 }
 
@@ -86,6 +113,25 @@ export function syncMutationKindSwitchedOff(
   );
 }
 
+/**
+ * Whether a client may queue a kind under the server's last advertisement: a revision-2 kind
+ * always; a later kind only while the server advertises it and that advertisement opens its
+ * gate. Command routing and the replica's outbox both decide with this.
+ */
+export function syncMutationKindQueueable(
+  kind: string,
+  advertisement: SyncMutationGateSwitches | null | undefined,
+  gates: SyncMutationGates
+): boolean {
+  if (syncMutationKindAlwaysOpen(kind, gates)) return true;
+  return (
+    advertisement !== null &&
+    advertisement !== undefined &&
+    advertisement.mutationKinds.includes(kind) &&
+    syncMutationKindOpen(kind, advertisement, gates)
+  );
+}
+
 /** The open kinds, in registry order: what the server advertises. */
 export function openSyncMutationKinds(
   switches: SyncMutationGateSwitches,
@@ -94,7 +140,59 @@ export function openSyncMutationKinds(
   return Object.keys(gates).filter((kind) => syncMutationKindOpen(kind, switches, gates));
 }
 
-/** The kinds `UREDAN_SYNC_MUTATION_KINDS` may list. */
+/** The kinds `UREDAN_SYNC_MUTATION_KINDS` may list: every kind that is not revision 2. */
 export function switchedSyncMutationKinds(gates: SyncMutationGates): string[] {
-  return Object.keys(gates).filter((kind) => gateOf(kind, gates)?.type === "mutation-switch");
+  return Object.keys(gates).filter((kind) => {
+    const type = gateOf(kind, gates)?.type;
+    return type !== undefined && type !== "baseline";
+  });
+}
+
+/** The record key of a task (ADR 0055, "Ordering and dependencies"). */
+export function taskRecordKey(taskId: string): string {
+  return `task:${taskId}`;
+}
+
+/** The record key of an entity (ADR 0055, "Ordering and dependencies"). */
+export function entityRecordKey(entityKind: string, entityId: string): string {
+  return `${entityKind}:${entityId}`;
+}
+
+/**
+ * The record a raw mutation addresses: `entityKind:entityId` for an entity-addressed mutation
+ * (ADR 0055), `task:<id>` for a task mutation, or null for input that names neither.
+ */
+export function syncMutationAddressKey(rawMutation: Readonly<Record<string, unknown>>) {
+  if (typeof rawMutation.entityKind === "string" && typeof rawMutation.entityId === "string") {
+    return entityRecordKey(rawMutation.entityKind, rawMutation.entityId);
+  }
+  return typeof rawMutation.taskId === "string" ? taskRecordKey(rawMutation.taskId) : null;
+}
+
+/**
+ * Every record a raw mutation writes: the one it addresses, plus those its kind's gate declares.
+ * The server holds all of them while it holds the mutation, and the client skips later changes
+ * of any of them in the same sync, so no record overtakes a held change that writes it.
+ */
+export function syncMutationRecordKeys(
+  rawMutation: Readonly<Record<string, unknown>>,
+  gates: SyncMutationGates
+): string[] {
+  const keys = new Set<string>();
+  const address = syncMutationAddressKey(rawMutation);
+  if (address !== null) keys.add(address);
+  const kind = rawMutation.kind;
+  const gate = typeof kind === "string" ? gateOf(kind, gates) : undefined;
+  if (gate && gate.type !== "baseline" && gate.recordKeys) {
+    let declared: unknown[] = [];
+    try {
+      declared = gate.recordKeys(rawMutation);
+    } catch {
+      // Malformed input names no further records; the address still holds it in order.
+    }
+    for (const key of Array.isArray(declared) ? declared : []) {
+      if (typeof key === "string" && key.length > 0) keys.add(key);
+    }
+  }
+  return [...keys];
 }
