@@ -7,7 +7,8 @@ import {
   BASELINE_SYNC_MUTATION_GATE,
   entitySyncMutationGate,
   type SyncMutationGate,
-  type SyncMutationGates
+  type SyncMutationGates,
+  type SyncMutationRecordKeys
 } from "./gates";
 import { labelMutationSchemas } from "./labels";
 import { organizationMutationSchemas } from "./organization";
@@ -72,13 +73,20 @@ export const BASELINE_SYNC_MUTATION_KINDS = Object.freeze([
 
 /**
  * One registered entity-addressed mutation kind (ADR 0055): its schema, which extends
- * `entityMutationBase` with a literal `kind` and `entityKind`, and the entity kind whose switch
- * gates it.
+ * `entityMutationBase` with a literal `kind` and `entityKind`, the entity kind whose switch
+ * gates it, and, for a kind that writes more than the entity it addresses, the other records
+ * it writes.
+ *
+ * `recordKeys` is fixed once a kind is registered: the server holds, and a client skips, the
+ * records it names while the kind's gate is closed, so a later build that named other records
+ * would order queued changes differently from the build that queued them. A kind that needs
+ * other records is a new kind.
  */
 export type SyncEntityMutationRegistration = {
   readonly kind: SyncEntityMutationKind;
   readonly entityKind: SyncEntityKind;
   readonly schema: z.ZodType<SyncEntityMutation>;
+  readonly recordKeys?: SyncMutationRecordKeys;
 };
 
 export type SyncEntityMutationFamilies = Readonly<
@@ -97,16 +105,20 @@ export function entityMutationRegistry(families: SyncEntityMutationFamilies) {
           schemas as [z.ZodType<SyncEntityMutation>, ...z.ZodType<SyncEntityMutation>[]]
         )) as z.ZodType<SyncEntityMutation>,
     gates: Object.fromEntries(
-      registrations.map(({ kind, entityKind }) => [kind, entitySyncMutationGate(entityKind)])
+      registrations.map(({ kind, entityKind, recordKeys }) => [
+        kind,
+        entitySyncMutationGate(entityKind, recordKeys ? { recordKeys } : {})
+      ])
     ) as SyncMutationGates
   };
 }
 
 /**
  * The registry of entity-addressed mutation kinds (ADR 0055), by family, like the task families
- * above. Track B registers the catalog family. Every registered kind is gated by its entity
- * kind in `SYNC_MUTATION_GATES`, so one gate decides its advertisement, its deferral on the
- * server (parsed or not), and its command route. Until a family is registered nothing parses
+ * above. Track B registers the catalog family. Every registered kind gets an `entity` gate in
+ * `SYNC_MUTATION_GATES`, open only while its entity kind and the kind itself are switched on, so
+ * one gate decides its advertisement, its deferral on the server (parsed or not), and its
+ * command route. Until a family is registered nothing parses
  * here, so an entity mutation is settled exactly as before.
  */
 export const SYNC_ENTITY_MUTATION_FAMILIES: SyncEntityMutationFamilies = {};

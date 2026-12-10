@@ -849,13 +849,20 @@ Added on 2026-12-08 for Track B of the
 review and read rules of the entity-store section above.
 
 - **Registration.** A track registers each entity mutation kind once, in
-  `SYNC_ENTITY_MUTATION_FAMILIES` (`planner-sync-protocol/registry.ts`), with its entity kind and
-  schema. The parse schema, `SYNC_ENTITY_MUTATION_KINDS`, and an `entity` gate per kind in
+  `SYNC_ENTITY_MUTATION_FAMILIES` (`planner-sync-protocol/registry.ts`), with its entity kind,
+  its schema, and, for a kind that writes more than the entity it addresses, its `recordKeys`.
+  The parse schema, `SYNC_ENTITY_MUTATION_KINDS`, and an `entity` gate per kind in
   `SYNC_MUTATION_GATES` are derived from that list, so a registered kind cannot skip the gate.
-- **Queueing.** `write.appendEntity` checks, in the write's transaction, that the stored
-  advertisement names the kind and opens its gate, then parses the mutation with the registered
-  schema. It stores the parsed form. A refused or invalid mutation queues nothing and spends no
-  client sequence.
+  The gate is open only while the entity kind and the mutation kind are both switched on.
+  `recordKeys` is fixed once a kind is registered; a kind that needs other records is a new kind.
+- **Parsing.** The server, and the route's invalid-mutation diagnostics, validate an
+  entity-addressed mutation only against the registered entity kinds and any other mutation only
+  against the task kinds.
+- **Queueing.** `write.appendEntity` applies the same guard as `append`
+  (`syncMutationKindQueueable` under the stored advertisement, else
+  `PlannerReplicaClosedKindError`), then parses the mutation with the registered schema. It
+  stores the parsed form. A refused or invalid mutation queues nothing and spends no client
+  sequence.
 - **Upload.** An entity mutation is uploaded exactly as stored and never re-parsed, so a retry
   sends the bytes its receipt was hashed from, whichever build sends it.
 - **Applied results.** The rebase that deletes an applied (or duplicate) entity mutation folds it
@@ -863,8 +870,8 @@ review and read rules of the entity-store section above.
   the server's change arrives, which replaces it. An older change, or a snapshot taken before the
   mutation, cannot bring back the earlier state. A stored row already at that revision or newer
   is left alone, and a result without a revision writes a provisional row.
-- **Held changes.** A held record waits for every create it references and for every create that
-  an earlier held record of its own entity waits for. `queuedChanges[].heldByAll` lists them all,
+- **Held changes.** A held record waits for every create it references or writes, and for every
+  create that an earlier held record writing one of the same records waits for. `queuedChanges[].heldByAll` lists them all,
   and `heldBy` is the first. Discarding any one of them sets the record aside, and queue review
   lists the record under each of those creates.
 - **Reads.** Surfaces and task commands read the catalog through

@@ -20,7 +20,11 @@ import {
   type PlannerSyncRequest
 } from "./planner-replica-test-support";
 import { TestLockManager } from "./planner-replica-tab-test-support";
-import { PLANNER_SYNC_SCHEMA_VERSION } from "./planner-sync-protocol";
+import {
+  entitySyncMutationGate,
+  PLANNER_SYNC_SCHEMA_VERSION,
+  SYNC_MUTATION_GATES
+} from "./planner-sync-protocol";
 import { heldOutboxRecords } from "./planner-replica/entity-dependencies";
 import {
   ENTITY_MUTATION_FOLDS,
@@ -856,6 +860,30 @@ describe("set-aside entity creates and their dependents (ADR 0055)", () => {
       m2: [createTwo, createOne],
       m3: [createTwo, createOne]
     });
+
+    // A held record also holds the later changes of every record its gate's recordKeys declare.
+    const gates = {
+      ...SYNC_MUTATION_GATES,
+      "label-attach": entitySyncMutationGate("label", {
+        recordKeys: (raw) => [`list:${String(raw.listId)}`]
+      })
+    };
+    const attach = {
+      kind: "label-attach",
+      entityKind: "label",
+      entityId: labelOne,
+      listId: listA
+    };
+    const declared = heldOutboxRecords(
+      [
+        record("2", attach, `label:${labelOne}`),
+        record("3", { kind: "list-rename", entityKind: "list", entityId: listA }, `list:${listA}`),
+        record("4", { kind: "patch", taskId }, `task:${taskId}`)
+      ],
+      [labelCreateConflict(createOne, labelOne, "1")],
+      gates
+    );
+    expect(Object.fromEntries(declared)).toEqual({ m2: [createOne], m3: [createOne] });
   });
 });
 

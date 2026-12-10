@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
   entityMutationBase,
   entitySyncMutationGate,
+  syncMutationRecordKeys,
   SYNC_ENTITY_MUTATION_KINDS,
   SYNC_MUTATION_GATES,
   SYNC_MUTATION_KINDS,
@@ -245,6 +246,33 @@ describe("entity mutation registry (ADR 0055)", () => {
     };
     expect(registry.schema.safeParse(mutation).success).toBe(true);
     expect(registry.schema.safeParse({ ...mutation, archived: "yes" }).success).toBe(false);
+  });
+
+  it("passes a registration's recordKeys to its entity gate", () => {
+    const recordKeys = (raw: Readonly<Record<string, unknown>>) => [`list:${String(raw.listId)}`];
+    const registry = entityMutationRegistry({
+      catalog: [
+        {
+          kind: "label-create",
+          entityKind: "label",
+          schema: z.object({
+            ...entityMutationBase,
+            entityKind: z.literal("label"),
+            kind: z.literal("label-create")
+          }) as unknown as z.ZodType<SyncEntityMutation>,
+          recordKeys
+        }
+      ]
+    });
+    expect(registry.gates).toEqual({
+      "label-create": entitySyncMutationGate("label", { recordKeys })
+    });
+    expect(
+      syncMutationRecordKeys(
+        { entityKind: "label", entityId: "label-one", kind: "label-create", listId: "list-a" },
+        registry.gates
+      )
+    ).toEqual(["label:label-one", "list:list-a"]);
   });
 
   it("parses no entity mutation until a family is registered", () => {

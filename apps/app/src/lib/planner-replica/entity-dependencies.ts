@@ -58,12 +58,14 @@ function conflictEntityKey(conflict: PlannerReplicaConflict): string {
 /**
  * Queued records held back from upload, each mapped to the mutation IDs of every entity create it
  * waits for, in conflict order. A create needs attention while it is a conflict, a rejection, or
- * set aside. A record waits for each create it references and for every create an earlier held
- * record of its own entity waits for, so discarding any one of them sets it aside.
+ * set aside. A record waits for each create it references or writes, and for every create that
+ * an earlier held record writing one of the same records waits for (its own record, plus the
+ * records its gate's `recordKeys` declare), so discarding any one of them sets it aside.
  */
 export function heldOutboxRecords(
   outbox: readonly ReplicaOutboxRecord[],
-  conflicts: readonly PlannerReplicaConflict[]
+  conflicts: readonly PlannerReplicaConflict[],
+  gates: SyncMutationGates = SYNC_MUTATION_GATES
 ): Map<string, readonly string[]> {
   const blockers = new Map<string, readonly string[]>();
   for (const conflict of conflicts) {
@@ -77,13 +79,14 @@ export function heldOutboxRecords(
     left.sequenceKey.localeCompare(right.sequenceKey)
   );
   for (const record of ordered) {
-    const own = outboxEntityKey(record);
-    const keys = [own, ...referencedEntityKeys(record.mutation as unknown as MutationShape)];
+    const raw = record.mutation as unknown as Record<string, unknown>;
+    const writes = [...new Set([outboxEntityKey(record), ...syncMutationRecordKeys(raw, gates)])];
+    const keys = [...writes, ...referencedEntityKeys(record.mutation as unknown as MutationShape)];
     const waitsFor = [...new Set(keys.flatMap((key) => blockers.get(key) ?? []))];
     if (waitsFor.length === 0) continue;
     held.set(record.mutationId, waitsFor);
-    // Later mutations of a held record's own entity wait for everything it waits for.
-    blockers.set(own, waitsFor);
+    // Later mutations of any record a held record writes wait for everything it waits for.
+    for (const key of writes) blockers.set(key, waitsFor);
   }
   return held;
 }
