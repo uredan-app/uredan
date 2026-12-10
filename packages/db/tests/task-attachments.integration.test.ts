@@ -7,7 +7,9 @@ import {
   createTaskAttachmentRepository,
   createTaskRepository,
   listOwnerChanges,
-  readOwnerTaskSyncPosition
+  readOwnerTaskSyncPosition,
+  type TaskAttachmentTaskVersions,
+  type TaskAttachmentWriteObserver
 } from "../src";
 import { createPostgresTestHarness, type PostgresTestHarness } from "../src/testing";
 
@@ -423,5 +425,86 @@ describePostgres("task attachments with disposable PostgreSQL", () => {
         changeKind: "upsert"
       }
     ]);
+  });
+
+  it("reports the version each attachment write leaves its task at", async () => {
+    const taskRepository = createTaskRepository(harness.database);
+    const attachmentRepository = createTaskAttachmentRepository(harness.database);
+    const task = await taskRepository.create(ownerId, { title: "Versions", plannedDate: null });
+    const storedVersion = async () =>
+      (
+        await harness.queryRows<{ version: number }>("select version from tasks where id = $1", [
+          task.id
+        ])
+      )[0]!.version;
+    const attachment = (id: number, filename: string, contentType: string) => ({
+      id: `20000000-0000-4000-8000-${id.toString(16).padStart(12, "0")}`,
+      taskId: task.id,
+      filename,
+      contentType,
+      sizeBytes: 64,
+      pathname: `task-attachments/owner/${filename}`
+    });
+    const brief = attachment(0x31, "brief.pdf", "application/pdf");
+    const photo = attachment(0x32, "photo.png", "image/png");
+    /** Runs one write and returns the versions it reported. */
+    const reportsOf = async (
+      write: (observer: TaskAttachmentWriteObserver) => Promise<unknown>
+    ) => {
+      const reports: TaskAttachmentTaskVersions[] = [];
+      await write({ onTaskVersion: (versions) => reports.push(versions) });
+      return reports;
+    };
+    const unchanged = (version: number) => [{ previousTaskVersion: version, taskVersion: version }];
+
+    // A document leaves the version as it was: both versions are the current one.
+    const initial = await storedVersion();
+    await expect(
+      reportsOf((observer) => attachmentRepository.create(ownerId, brief, observer))
+    ).resolves.toEqual(unchanged(initial));
+    await expect(storedVersion()).resolves.toBe(initial);
+
+    // Another device renames the task. The next write reports the version that rename left as
+    // its previous version, so a client still holding the old one does not adopt the result.
+    await taskRepository.update(ownerId, task.id, { title: "Versions, renamed" });
+    const renamed = await storedVersion();
+    expect(renamed).toBeGreaterThan(initial);
+
+    // The first image bumps the task from the version it had.
+    const [afterPhoto] = await reportsOf((observer) =>
+      attachmentRepository.create(ownerId, photo, observer)
+    );
+    expect(afterPhoto!.previousTaskVersion).toBe(renamed);
+    expect(afterPhoto!.taskVersion).toBeGreaterThan(renamed);
+    await expect(storedVersion()).resolves.toBe(afterPhoto!.taskVersion);
+
+    // A replay writes nothing and reports the current version as both.
+    await expect(
+      reportsOf((observer) => attachmentRepository.create(ownerId, photo, observer))
+    ).resolves.toEqual(unchanged(afterPhoto!.taskVersion));
+
+    // Removing the document leaves the version; removing the preview bumps it.
+    await expect(
+      reportsOf((observer) => attachmentRepository.remove(ownerId, brief.id, observer))
+    ).resolves.toEqual(unchanged(afterPhoto!.taskVersion));
+    await attachmentRepository.create(ownerId, brief);
+    const [afterRemoval] = await reportsOf((observer) =>
+      attachmentRepository.remove(ownerId, photo.id, observer)
+    );
+    expect(afterRemoval!.previousTaskVersion).toBe(afterPhoto!.taskVersion);
+    expect(afterRemoval!.taskVersion).toBeGreaterThan(afterPhoto!.taskVersion);
+    await expect(storedVersion()).resolves.toBe(afterRemoval!.taskVersion);
+
+    // In Trash, a removal still reports the task's version.
+    await taskRepository.trash(ownerId, task.id, { expectedVersion: afterRemoval!.taskVersion });
+    const trashed = await storedVersion();
+    await expect(
+      reportsOf((observer) => attachmentRepository.remove(ownerId, brief.id, observer))
+    ).resolves.toEqual(unchanged(trashed));
+
+    // An attachment that is gone reports nothing, as nothing changed.
+    await expect(
+      reportsOf((observer) => attachmentRepository.remove(ownerId, brief.id, observer))
+    ).resolves.toEqual([]);
   });
 });
