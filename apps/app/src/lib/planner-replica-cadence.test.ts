@@ -21,6 +21,7 @@ import {
   resetTabCoordination,
   TestLockManager
 } from "./planner-replica-tab-test-support";
+import type { PlannerTask } from "./planner";
 import type { PlannerReplica, PlannerReplicaSyncOptions } from "./planner-replica";
 import {
   PLANNER_SYNC_ACTIVE_INTERVAL_MS,
@@ -508,12 +509,41 @@ describe("leader cadence", () => {
 
   it("keeps 30 seconds when a pull echoes this device's own online command", async () => {
     const { clock, now } = manualClock();
-    // A reminder, recurrence, checklist, split, or restore goes through an online endpoint; the
-    // server records it at a new revision, and the next pull echoes it.
+    // A split or restore goes through an online endpoint that returns the whole task; the server
+    // records it at a new revision, and the next pull echoes it.
     const fetcher = echoFetch(task({ title: "Original", version: 1, revision: "2" }));
     const replica = openReplica(fetcher, now);
     await replica.initialize();
     await replica.applyCanonicalTasks([seededPlannerTask({ title: "Original", version: 1 })]);
+    await replica.sync();
+
+    clock.now += PLANNER_SYNC_ACTIVE_INTERVAL_MS;
+    await replica.attemptSync({ reason: "interval" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    replica.close();
+  });
+
+  it.each<[string, Partial<PlannerTask>]>([
+    [
+      "reminder",
+      {
+        reminder: {
+          localDate: "2026-07-28",
+          localTime: "09:00",
+          timezone: "Europe/Zagreb",
+          status: "scheduled"
+        }
+      }
+    ],
+    ["recurrence", { recurrenceStatus: "active" }]
+  ])("keeps 30 seconds when a pull echoes this device's own %s edit", async (_kind, values) => {
+    const { clock, now } = manualClock();
+    // The reminder and recurrence endpoints bump the task's version without returning the task;
+    // the inspector passes the version they report with the changed values.
+    const fetcher = echoFetch(task({ title: "Original", version: 1, revision: "2" }));
+    const replica = openReplica(fetcher, now);
+    await replica.initialize();
+    await replica.applyCanonicalTaskValues(task().id, { ...values, version: 1 });
     await replica.sync();
 
     clock.now += PLANNER_SYNC_ACTIVE_INTERVAL_MS;

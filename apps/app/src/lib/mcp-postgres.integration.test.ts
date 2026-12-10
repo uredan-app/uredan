@@ -21,6 +21,13 @@ import {
   PATCH as updateBrowserTask
 } from "../app/api/tasks/[taskId]/route";
 import { PUT as reorderBrowserTasks } from "../app/api/tasks/reorder/route";
+import { POST as createBrowserRecurrence } from "../app/api/task-system/recurrence/route";
+import { PATCH as applyBrowserRecurrence } from "../app/api/task-system/recurrence/[seriesId]/route";
+import {
+  DELETE as cancelBrowserReminder,
+  PATCH as actOnBrowserReminder,
+  PUT as setBrowserReminder
+} from "../app/api/task-system/tasks/[taskId]/reminder/route";
 import {
   GET as listBrowserSourcesV2,
   DELETE as detachBrowserSourceV2
@@ -291,6 +298,290 @@ describePostgres("MCP and browser conformance with disposable PostgreSQL", () =>
       );
     }
   );
+
+  it("gives browser and MCP reminder results the task version they committed at", async () => {
+    // ADR 0057 A.3: the client records this version so the next pull's echo is not remote.
+    const tasks = createTaskRepository();
+    // Far in the future, so neither transport's clock puts the reminder in the past.
+    const schedule = { kind: "exact", localDate: "2030-01-07", localTime: "09:30" };
+    const browserTask = await tasks.create(ownerA, {
+      title: "Water the plants",
+      plannedDate: today
+    });
+    const browser = await setBrowserReminder(
+      browserRequest(`/api/task-system/tasks/${browserTask.id}/reminder`, "PUT", {
+        idempotencyKey: "c1000000-0000-4000-8000-000000000001",
+        reminderId: "c2000000-0000-4000-8000-000000000001",
+        expectedVersion: null,
+        schedule
+      }),
+      context(browserTask.id)
+    );
+    expect(browser.status).toBe(200);
+    const browserVersion = (await tasks.getById(ownerA, browserTask.id))!.version;
+    expect(browserVersion).toBeGreaterThan(browserTask.version);
+    expect(await browser.json()).toMatchObject({ taskVersion: browserVersion });
+
+    const mcpTask = await tasks.create(ownerA, { title: "Call the plumber", plannedDate: today });
+    const mcp: ToolResult = await rpc("tools/call", {
+      name: "tasks_reminder_set_v3",
+      arguments: {
+        taskId: mcpTask.id,
+        idempotencyKey: "c1000000-0000-4000-8000-000000000002",
+        reminderId: "c2000000-0000-4000-8000-000000000002",
+        expectedVersion: null,
+        schedule
+      }
+    });
+    expect(mcp.isError).not.toBe(true);
+    const mcpVersion = (await tasks.getById(ownerA, mcpTask.id))!.version;
+    expect(mcpVersion).toBeGreaterThan(mcpTask.version);
+    expect(mcp.structuredContent).toMatchObject({ taskVersion: mcpVersion });
+
+    // The original tool keeps its strict result, so an existing client never sees the field.
+    const originalTask = await tasks.create(ownerA, { title: "Book a table", plannedDate: today });
+    const original: ToolResult = await rpc("tools/call", {
+      name: "tasks_reminder_set_v2",
+      arguments: {
+        taskId: originalTask.id,
+        idempotencyKey: "c1000000-0000-4000-8000-000000000003",
+        reminderId: "c2000000-0000-4000-8000-000000000003",
+        expectedVersion: null,
+        schedule
+      }
+    });
+    expect(original.isError).not.toBe(true);
+    expect(original.structuredContent).not.toHaveProperty("taskVersion");
+  });
+
+  it("shares reminder cancel, snooze, and dismiss with MCP, and replays a retry from either", async () => {
+    const tasks = createTaskRepository();
+    const schedule = { kind: "exact", localDate: "2030-01-07", localTime: "09:30" };
+    let sequence = 0;
+    const nextId = (prefix: string) =>
+      `${prefix}-0000-4000-8000-${String((sequence += 1)).padStart(12, "0")}`;
+    const tool = async (name: string, args: Record<string, unknown>) => {
+      const result: ToolResult = await rpc("tools/call", { name, arguments: args });
+      expect(result.isError, result.content[0]?.text).not.toBe(true);
+      return result.structuredContent as Record<string, unknown> & { reminder: unknown };
+    };
+    /** A task with a reminder at version 1, delivered when snoozing or dismissing needs it. */
+    async function remindedTask(title: string, delivered: boolean) {
+      const task = await tasks.create(ownerA, { title, plannedDate: today });
+      const reminderId = nextId("d2000000");
+      await tool("tasks_reminder_set_v3", {
+        taskId: task.id,
+        idempotencyKey: nextId("d1000000"),
+        reminderId,
+        expectedVersion: null,
+        schedule
+      });
+      if (delivered) {
+        await harness.queryRows(
+          `update task_reminders set status = 'delivered', delivered_at = now() where owner_id = $1 and id = $2`,
+          [ownerA, reminderId]
+        );
+      }
+      return { taskId: task.id, reminderId };
+    }
+    const comparable = (result: Record<string, unknown> & { reminder: unknown }) => {
+      const {
+        id: _id,
+        taskId: _taskId,
+        deliveryKey: _key,
+        ...reminder
+      } = result.reminder as {
+        id: string;
+        taskId: string;
+        deliveryKey: string;
+      };
+      return { reminder, reportsTaskVersion: "taskVersion" in result };
+    };
+
+    for (const { action, name, extra } of [
+      { action: "cancel", name: "tasks_reminder_cancel_v2", extra: {} },
+      {
+        action: "snooze",
+        name: "tasks_reminder_snooze_v2",
+        extra: { localDate: "2030-01-08", localTime: "10:00" }
+      },
+      { action: "dismiss", name: "tasks_reminder_dismiss_v2", extra: {} }
+    ] as const) {
+      const delivered = action !== "cancel";
+      const target = await remindedTask(`Browser ${action}`, delivered);
+      const input = {
+        idempotencyKey: nextId("d3000000"),
+        reminderId: target.reminderId,
+        expectedVersion: 1,
+        ...extra
+      };
+      const path = `/api/task-system/tasks/${target.taskId}/reminder`;
+      const send = () =>
+        action === "cancel"
+          ? cancelBrowserReminder(browserRequest(path, "DELETE", input), context(target.taskId))
+          : actOnBrowserReminder(
+              browserRequest(path, "PATCH", { action, ...input }),
+              context(target.taskId)
+            );
+      const first = await send();
+      expect(first.status, action).toBe(200);
+      const browser = await first.json();
+      const browserVersion = (await tasks.getById(ownerA, target.taskId))!.version;
+      expect(browser.taskVersion, action).toBe(browserVersion);
+
+      const mcpTarget = await remindedTask(`MCP ${action}`, delivered);
+      const mcpInput = {
+        taskId: mcpTarget.taskId,
+        idempotencyKey: nextId("d3000000"),
+        reminderId: mcpTarget.reminderId,
+        expectedVersion: 1,
+        ...extra
+      };
+      const mcp = await tool(name, mcpInput);
+      expect(mcp.taskVersion, action).toBe(
+        (await tasks.getById(ownerA, mcpTarget.taskId))!.version
+      );
+      // The same capability behind both: the same reminder state and a reported version.
+      expect(comparable(mcp), action).toEqual(comparable(browser));
+
+      // A retry after a lost response, from either transport, replays the stored reminder. A
+      // replay leaves out the task version, which may have moved on since.
+      const replayed = { reminder: browser.reminder };
+      const browserRetry = await send();
+      expect(browserRetry.status, action).toBe(200);
+      expect(await browserRetry.json(), action).toEqual(replayed);
+      expect(await tool(name, { taskId: target.taskId, ...input }), action).toEqual(replayed);
+      expect(await tool(name, mcpInput), action).toEqual({ reminder: mcp.reminder });
+      expect((await tasks.getById(ownerA, target.taskId))!.version, action).toBe(browserVersion);
+    }
+  });
+
+  it("shares recurrence create and complete versions with MCP, and replays a retry", async () => {
+    const tasks = createTaskRepository();
+    const template = {
+      title: "Water the plants",
+      notes: null,
+      plannedMinutes: null,
+      priority: "none",
+      organization: { kind: "braindump" },
+      labelIds: [],
+      checklistTitles: [],
+      reminder: null
+    };
+    const create = (taskId: string, seriesId: string, idempotencyKey: string) => ({
+      idempotencyKey,
+      seriesId,
+      taskId,
+      anchorDate: today,
+      anchorKind: "planned_date",
+      rule: { kind: "daily", interval: 1, endsOn: null },
+      template
+    });
+    const complete = (taskId: string, nextOccurrenceId: string, idempotencyKey: string) => ({
+      kind: "complete",
+      expectedVersion: 1,
+      idempotencyKey,
+      occurrenceId: taskId,
+      nextOccurrenceId
+    });
+    const versionsOf = async (...taskIds: string[]) =>
+      Object.fromEntries(
+        await Promise.all(
+          taskIds.map(async (taskId) => [taskId, (await tasks.getById(ownerA, taskId))!.version])
+        )
+      );
+
+    // Browser.
+    const browserTask = await tasks.create(ownerA, { title: template.title, plannedDate: today });
+    const browserSeriesId = "e1000000-0000-4000-8000-000000000001";
+    const browserCreate = create(
+      browserTask.id,
+      browserSeriesId,
+      "e2000000-0000-4000-8000-000000000001"
+    );
+    const created = await createBrowserRecurrence(
+      browserRequest("/api/task-system/recurrence", "POST", browserCreate)
+    );
+    expect(created.status).toBe(201);
+    const browserCreated = await created.json();
+    expect(browserCreated.taskVersions).toEqual(await versionsOf(browserTask.id));
+
+    const browserNext = "e3000000-0000-4000-8000-000000000001";
+    const browserComplete = {
+      command: complete(browserTask.id, browserNext, "e4000000-0000-4000-8000-000000000001")
+    };
+    const applyPath = `/api/task-system/recurrence/${browserSeriesId}`;
+    const sendComplete = () =>
+      applyBrowserRecurrence(browserRequest(applyPath, "PATCH", browserComplete), {
+        params: Promise.resolve({ seriesId: browserSeriesId })
+      });
+    const completed = await sendComplete();
+    expect(completed.status).toBe(200);
+    const browserCompleted = await completed.json();
+    // Completing closes one occurrence and creates the next: both tasks, at their stored versions.
+    expect(browserCompleted.taskVersions).toEqual(await versionsOf(browserTask.id, browserNext));
+
+    // MCP.
+    const mcpTask = await tasks.create(ownerA, { title: template.title, plannedDate: today });
+    const mcpSeriesId = "e1000000-0000-4000-8000-000000000002";
+    const mcpCreate: ToolResult = await rpc("tools/call", {
+      name: "tasks_recurrence_create_v2",
+      arguments: create(mcpTask.id, mcpSeriesId, "e2000000-0000-4000-8000-000000000002")
+    });
+    expect(mcpCreate.isError, mcpCreate.content[0]?.text).not.toBe(true);
+    expect(mcpCreate.structuredContent!.taskVersions).toEqual(await versionsOf(mcpTask.id));
+    const mcpNext = "e3000000-0000-4000-8000-000000000002";
+    const mcpComplete = {
+      seriesId: mcpSeriesId,
+      command: complete(mcpTask.id, mcpNext, "e4000000-0000-4000-8000-000000000002")
+    };
+    const mcpCompleted: ToolResult = await rpc("tools/call", {
+      name: "tasks_recurrence_apply_v2",
+      arguments: mcpComplete
+    });
+    expect(mcpCompleted.isError, mcpCompleted.content[0]?.text).not.toBe(true);
+    expect(mcpCompleted.structuredContent!.taskVersions).toEqual(
+      await versionsOf(mcpTask.id, mcpNext)
+    );
+    expect(Object.keys(mcpCompleted.structuredContent!).sort()).toEqual(
+      Object.keys(browserCompleted).sort()
+    );
+
+    // Retries replay the stored series without versions, from either transport, and write
+    // nothing. (MCP's first request rolled the browser's overdue tasks to its real date.)
+    const beforeRetries = await versionsOf(browserTask.id, browserNext, mcpTask.id, mcpNext);
+    const { taskVersions: _browserVersions, ...browserReplay } = browserCompleted;
+    const browserRetry = await sendComplete();
+    expect(browserRetry.status).toBe(200);
+    expect(await browserRetry.json()).toEqual(browserReplay);
+    const crossRetry: ToolResult = await rpc("tools/call", {
+      name: "tasks_recurrence_apply_v2",
+      arguments: { seriesId: browserSeriesId, ...browserComplete }
+    });
+    expect(crossRetry.isError, crossRetry.content[0]?.text).not.toBe(true);
+    // Browser requests here carry a fixed test date and MCP the real one, so only the preview
+    // dates differ.
+    expect(crossRetry.structuredContent).toEqual({
+      ...browserReplay,
+      futureDates: expect.any(Array)
+    });
+    const mcpRetry: ToolResult = await rpc("tools/call", {
+      name: "tasks_recurrence_apply_v2",
+      arguments: mcpComplete
+    });
+    expect(mcpRetry.isError, mcpRetry.content[0]?.text).not.toBe(true);
+    const { taskVersions: _mcpVersions, ...mcpReplay } = mcpCompleted.structuredContent!;
+    expect(mcpRetry.structuredContent).toEqual(mcpReplay);
+    const createRetry: ToolResult = await rpc("tools/call", {
+      name: "tasks_recurrence_create_v2",
+      arguments: browserCreate
+    });
+    expect(createRetry.isError, createRetry.content[0]?.text).not.toBe(true);
+    expect(createRetry.structuredContent).not.toHaveProperty("taskVersions");
+    expect(await versionsOf(browserTask.id, browserNext, mcpTask.id, mcpNext)).toEqual(
+      beforeRetries
+    );
+  });
 
   it("negotiates stateless JSON and discovers the registry's exact original tools", async () => {
     const initialized = await rpc("initialize", {

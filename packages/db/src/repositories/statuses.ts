@@ -382,7 +382,10 @@ async function projectTaskStatuses<TQueryResult extends PgQueryResultHKT>(
         privateVersion: effective.privateCatalog?.version ?? null,
         statuses: effective.definitions
       },
-      status
+      status,
+      // The definition the owner chose in this catalog, or null when nothing was chosen. `status`
+      // is what the task shows, which may instead be a default.
+      selectedStatusId: stored?.statusId ?? null
     });
   }
   return result;
@@ -886,7 +889,8 @@ export function createTaskStatusRepository<
             privateVersion: effective.privateCatalog?.version ?? null,
             statuses: effective.definitions
           },
-          status
+          status,
+          selectedStatusId: statusId
         };
       });
     }

@@ -20,8 +20,9 @@ import { POST } from "./route";
 /**
  * Opt-in cost benchmark for `/api/sync` (LF-31, LF-32). It seeds one owner with
  * a realistic history and reports statement counts and wall time for an empty
- * poll, a 25-mutation upload, and a new-device bootstrap. It is not part of
- * `test:db`; run it explicitly against a disposable PostgreSQL:
+ * poll, a 25-mutation upload, and a new-device bootstrap. `test:db` collects it
+ * with every other `.integration.test.` file but skips it unless
+ * `UREDAN_RUN_SYNC_COST=1`; run it explicitly against a disposable PostgreSQL:
  *
  *   UREDAN_RUN_DB_INTEGRATION=1 UREDAN_RUN_SYNC_COST=1 \
  *     pnpm --filter @uredan/app exec vitest run src/app/api/sync/sync-cost.integration.test.ts
