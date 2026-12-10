@@ -1,11 +1,11 @@
 import { z } from "zod";
 
 import { captureMutationSchemas } from "./capture";
-import { checklistMutationSchemas } from "./checklists";
+import { checklistMutationSchemas, checklistRecordKeys } from "./checklists";
 import { fieldMutationSchemas, normalizeLegacyTimelinePatch } from "./fields";
 import {
   BASELINE_SYNC_MUTATION_GATE,
-  SWITCHED_SYNC_MUTATION_GATE,
+  switchedSyncMutationGate,
   type SyncMutationGate
 } from "./gates";
 import { labelMutationSchemas } from "./labels";
@@ -77,6 +77,10 @@ export const BASELINE_SYNC_MUTATION_KINDS = Object.freeze([
   "delete"
 ] as const);
 
+const CHECKLIST_SYNC_MUTATION_GATE = switchedSyncMutationGate({
+  recordKeys: checklistRecordKeys
+});
+
 /**
  * Each registered kind's gate (ADR 0055, "Feature advertisement"), in registry order. A kind
  * added after revision 2 declares `SWITCHED_SYNC_MUTATION_GATE` or `entitySyncMutationGate(kind)`
@@ -91,11 +95,12 @@ export const SYNC_MUTATION_GATES = Object.freeze({
   "assign-list": BASELINE_SYNC_MUTATION_GATE,
   "set-labels": BASELINE_SYNC_MUTATION_GATE,
   delete: BASELINE_SYNC_MUTATION_GATE,
-  // Track D (ADR 0034 amendment): each checklist kind is switched on on its own.
-  "checklist-add": SWITCHED_SYNC_MUTATION_GATE,
-  "checklist-reorder": SWITCHED_SYNC_MUTATION_GATE,
-  "checklist-remove": SWITCHED_SYNC_MUTATION_GATE,
-  "checklist-restore": SWITCHED_SYNC_MUTATION_GATE,
-  "split-duration": SWITCHED_SYNC_MUTATION_GATE,
-  "group-as-checklist": SWITCHED_SYNC_MUTATION_GATE
+  // Track D (ADR 0034 amendment): each checklist kind is switched on on its own, and holds every
+  // task it writes (`affectedTaskIds`) as well as the one it addresses.
+  "checklist-add": CHECKLIST_SYNC_MUTATION_GATE,
+  "checklist-reorder": CHECKLIST_SYNC_MUTATION_GATE,
+  "checklist-remove": CHECKLIST_SYNC_MUTATION_GATE,
+  "checklist-restore": CHECKLIST_SYNC_MUTATION_GATE,
+  "split-duration": CHECKLIST_SYNC_MUTATION_GATE,
+  "group-as-checklist": CHECKLIST_SYNC_MUTATION_GATE
 } satisfies Record<(typeof SYNC_MUTATION_KINDS)[number], SyncMutationGate>);

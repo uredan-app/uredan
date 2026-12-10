@@ -12,7 +12,7 @@ import {
 /**
  * The checklist family behind the real mutation-kind switch (ADR 0034, 2026-11-08 amendment;
  * ADR 0055, "Rollout"). Each kind is off until `UREDAN_SYNC_MUTATION_KINDS` lists it, and each is
- * listed on its own.
+ * listed on its own. A held change also holds every task its `affectedTaskIds` names.
  */
 
 const ownerId = "11111111-1111-4111-8111-111111111111";
@@ -20,6 +20,17 @@ const parentId = "22222222-2222-4222-8222-222222222221";
 const otherId = "22222222-2222-4222-8222-222222222222";
 const childId = "77777777-7777-4777-8777-777777777777";
 const itemId = "88888888-8888-4888-8888-888888888888";
+const copyId = "99999999-9999-4999-8999-999999999991";
+const groupId = "99999999-9999-4999-8999-999999999992";
+const sourceA = "99999999-9999-4999-8999-999999999993";
+const sourceB = "99999999-9999-4999-8999-999999999994";
+const elsewhereId = "99999999-9999-4999-8999-999999999995";
+
+const deferred = (mutationId: string) => ({
+  mutationId,
+  status: "deferred",
+  reason: "gate-closed"
+});
 
 function base(taskId: string, mutationId: string, clientSequence: string) {
   return {
@@ -96,7 +107,7 @@ async function sync(
 }
 
 describe("checklist kinds behind the mutation-kind switch", () => {
-  it("leaves a checklist change and its record's later changes unsettled while its kind is off", async () => {
+  it("holds a checklist change and its record's later changes while its kind is off", async () => {
     const { applyMutation, settleInvalidMutation, response } = await sync(
       [checklistAdd, laterOfParent, unrelated],
       // Another checklist kind being on does not open this one.
@@ -106,7 +117,54 @@ describe("checklist kinds behind the mutation-kind switch", () => {
       unrelated.mutationId
     ]);
     expect(settleInvalidMutation).not.toHaveBeenCalled();
-    expect(response.results.map(({ mutationId }) => mutationId)).toEqual([unrelated.mutationId]);
+    expect(response.results).toEqual([
+      deferred(checklistAdd.mutationId),
+      deferred(laterOfParent.mutationId),
+      { mutationId: unrelated.mutationId, status: "applied", revision: "9" }
+    ]);
+  });
+
+  it("also holds later changes of every other task a held split, add, or group writes", async () => {
+    const split = {
+      ...base(otherId, "b0000000-0000-4000-8000-000000000001", "1"),
+      kind: "split-duration",
+      createdTaskId: copyId,
+      affectedTaskIds: [copyId]
+    };
+    const group = {
+      ...base(groupId, "b0000000-0000-4000-8000-000000000002", "2"),
+      baseRevision: null,
+      kind: "group-as-checklist",
+      affectedTaskIds: [sourceA, sourceB]
+    };
+    const editOf = (taskId: string, mutationId: string, clientSequence: string) => ({
+      ...base(taskId, mutationId, clientSequence),
+      kind: "patch",
+      values: { title: "Later" },
+      expected: { title: "Before" }
+    });
+    const editCopy = editOf(copyId, "b0000000-0000-4000-8000-000000000003", "3");
+    const editSource = editOf(sourceB, "b0000000-0000-4000-8000-000000000004", "4");
+    const editChild = editOf(childId, "b0000000-0000-4000-8000-000000000005", "5");
+    const editElsewhere = editOf(elsewhereId, "b0000000-0000-4000-8000-000000000006", "6");
+
+    // Only these raw fields matter to the hold, which runs before parsing.
+    const { applyMutation, response } = await sync(
+      [split, group, checklistAdd, editCopy, editSource, editChild, editElsewhere],
+      []
+    );
+    expect(applyMutation.mock.calls.map(([input]) => input.mutation.mutationId)).toEqual([
+      editElsewhere.mutationId
+    ]);
+    expect(response.results.map(({ mutationId, status }) => [mutationId, status])).toEqual([
+      [split.mutationId, "deferred"],
+      [group.mutationId, "deferred"],
+      [checklistAdd.mutationId, "deferred"],
+      [editCopy.mutationId, "deferred"],
+      [editSource.mutationId, "deferred"],
+      [editChild.mutationId, "deferred"],
+      [editElsewhere.mutationId, "applied"]
+    ]);
   });
 
   it("applies the queue in order once the kind is listed", async () => {

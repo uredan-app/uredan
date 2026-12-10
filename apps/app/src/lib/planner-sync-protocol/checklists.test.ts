@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  affectedTaskIdsOf,
   checklistAddMutationSchema,
   checklistMutationSchemas,
   checklistRemoveMutationSchema,
   checklistReorderMutationSchema,
   checklistRestoreMutationSchema,
   CHECKLIST_MUTATION_KINDS,
+  checklistRecordKeys,
   groupAsChecklistMutationSchema,
   splitDurationMutationSchema
 } from "./checklists";
@@ -227,9 +227,16 @@ describe("checklist sync mutation schemas", () => {
     ).toBe(false);
   });
 
-  it("reads affectedTaskIds from any mutation, and nothing from one without them", () => {
-    expect(affectedTaskIdsOf(add)).toEqual([id(30), id(31)]);
-    expect(affectedTaskIdsOf({})).toEqual([]);
-    expect(affectedTaskIdsOf({ affectedTaskIds: "not a list" })).toEqual([]);
+  it("declares every other task a mutation writes as a record key, from raw input", () => {
+    expect(checklistRecordKeys(add)).toEqual([`task:${id(30)}`, `task:${id(31)}`]);
+    expect(checklistRecordKeys(split)).toEqual([`task:${id(40)}`]);
+    expect(checklistRecordKeys(group)).toEqual([`task:${id(50)}`, `task:${id(51)}`]);
+    expect(checklistRecordKeys(reorder)).toEqual([]);
+    // Malformed input names no further records and never throws.
+    expect(checklistRecordKeys({})).toEqual([]);
+    expect(checklistRecordKeys({ affectedTaskIds: "not a list" })).toEqual([]);
+    expect(checklistRecordKeys({ affectedTaskIds: [7, "", null, id(30)] })).toEqual([
+      `task:${id(30)}`
+    ]);
   });
 });

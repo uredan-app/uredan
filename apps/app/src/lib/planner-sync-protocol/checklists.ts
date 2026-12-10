@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { taskRecordKey } from "./gates";
 import { mutationBase } from "./mutation-base";
 import {
   backlogWeekStartSchema,
@@ -293,9 +294,16 @@ export const CHECKLIST_MUTATION_KINDS = [
 /** A mutation of this family. Once registered, these kinds are part of `SyncMutation`. */
 export type ChecklistSyncMutation = z.infer<(typeof checklistMutationSchemas)[number]>;
 
-/** The other tasks a mutation writes, for mutations of any kind. */
-export function affectedTaskIdsOf(mutation: { affectedTaskIds?: unknown }): string[] {
-  return Array.isArray(mutation.affectedTaskIds)
-    ? mutation.affectedTaskIds.filter((id): id is string => typeof id === "string")
-    : [];
+/**
+ * The other tasks a checklist mutation writes, as record keys, for its gate's `recordKeys`: new
+ * checklist children, the child a removal or restore changes, the split copy, or the grouped
+ * sources. The gate reads raw input before parsing, so this never throws and keeps only string
+ * IDs; the address (`taskId`) is added by `syncMutationRecordKeys`.
+ */
+export function checklistRecordKeys(rawMutation: Readonly<Record<string, unknown>>): string[] {
+  const ids = rawMutation.affectedTaskIds;
+  if (!Array.isArray(ids)) return [];
+  return ids
+    .filter((id): id is string => typeof id === "string" && id.length > 0)
+    .map(taskRecordKey);
 }
