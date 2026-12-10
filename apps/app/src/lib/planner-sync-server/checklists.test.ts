@@ -257,7 +257,7 @@ describe("checklist sync handlers", () => {
     const error = conflict("CONFLICT");
     const changed = contextFor({ error });
     await apply("checklist-add", changed.context);
-    expect(changed.canonicalConflict).toHaveBeenCalledWith(error, ["checklist"], true);
+    expect(changed.canonicalConflict).toHaveBeenCalledWith(error, ["checklist"]);
   });
 
   it("settles a reorder of a child that left the checklist as applied, without a write", async () => {

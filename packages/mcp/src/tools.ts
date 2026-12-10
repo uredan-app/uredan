@@ -276,6 +276,10 @@ const taskApplicationDispatch: Record<
   "attachments.add": (application, principal, input) => application.addAttachment(principal, input),
   "attachments.remove": (application, principal, input) =>
     application.removeAttachment(principal, input),
+  "attachments.add_v2": (application, principal, input) =>
+    application.addAttachmentV2(principal, input),
+  "attachments.remove_v2": (application, principal, input) =>
+    application.removeAttachmentV2(principal, input),
   "tasks.list_v2": (application, principal, input) => application.list(principal, input),
   "tasks.query": (application, principal, input) => application.query(principal, input),
   "tasks.get_v2": (application, principal, input) => application.get(principal, input),
@@ -493,6 +497,8 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "attachments.list": "List task attachments",
   "attachments.add": "Attach a file to a task",
   "attachments.remove": "Remove a task attachment",
+  "attachments.add_v2": "Attach a file to a task with task version",
+  "attachments.remove_v2": "Remove a task attachment with task version",
   "tasks.list_v2": "List tasks",
   "tasks.query": "Query tasks",
   "tasks.get_v2": "Get task",

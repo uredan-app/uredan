@@ -77,7 +77,6 @@ import {
 import { dispatchSyncMutation, legacyReceiptMutationKind } from "./planner-sync-server/registry";
 import {
   conflictResult,
-  metadataConflictResult,
   rejectedResult,
   requireTaskRevision,
   type PersistedMutationResult
@@ -673,8 +672,7 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
             : canonicalTaskRepository.getById(ownerId, mutation.taskId);
         const canonicalConflict = async (
           error: unknown,
-          fields: string[],
-          includeMetadata = false
+          fields: string[]
         ): Promise<SyncMutationResult | null> => {
           if (error instanceof ApplicationError) {
             if (error.code === "INVALID_INPUT") {
@@ -689,26 +687,20 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
               );
             }
             if (error.code === "CONFLICT") {
-              const metadataTask = includeMetadata ? await currentSyncTask() : null;
               return storeResult(
-                metadataTask
-                  ? metadataConflictResult(
-                      mutation.mutationId,
-                      "changed-field",
-                      fields,
-                      metadataTask
-                    )
-                  : conflictResult(mutation.mutationId, "changed-field", fields, await loadTask())
+                conflictResult(
+                  mutation.mutationId,
+                  "changed-field",
+                  fields,
+                  await currentSyncTask()
+                )
               );
             }
             return null;
           }
           if (error instanceof TaskConflictError) {
-            const metadataTask = includeMetadata ? await currentSyncTask() : null;
             return storeResult(
-              metadataTask
-                ? metadataConflictResult(mutation.mutationId, "changed-field", fields, metadataTask)
-                : conflictResult(mutation.mutationId, "changed-field", fields, await loadTask())
+              conflictResult(mutation.mutationId, "changed-field", fields, await currentSyncTask())
             );
           }
           return null;

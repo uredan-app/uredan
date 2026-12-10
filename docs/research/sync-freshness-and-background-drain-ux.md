@@ -229,3 +229,62 @@ The standard-flow step delta is zero.
   `use-planner-session.test.ts`.
 - **Playwright, Chromium, one worker:** `sync-leader-tabs.spec.ts`, `sync-activity.spec.ts`, and
   the smoke suite.
+
+## Amendment: Background Sync ships switched off (2026-12-08)
+
+Track F's third change ships decision B2 behind
+`PLANNER_BACKGROUND_SYNC_ENABLED = false`, so nothing a user sees changes
+until the rollout flips it.
+
+- **Outcome when on.** On Chromium, a change made offline reaches the server
+  after reconnection even if every Uredan tab closed first. Other devices and
+  MCP clients see it sooner, and the durability warning clears sooner.
+- **Journey and insertion point.** No new step, control, or message. The page
+  registers the one-shot tag only while queued changes are stuck offline or
+  after a failed sync; the existing offline and sync-error states are
+  unchanged. When the owner next opens Uredan, the queue is already empty, or
+  the tab uploads the rest as before.
+- **States.** No notification, badge, toast, or sound is ever shown, so
+  ADR 0010's silent healthy sync holds. A rejected session, a session-ending
+  fence, an account switch, or another build's projection leaves the queue for
+  the next page, which shows its usual state. Conflicts stay for the owner to
+  review in the existing queue review. Safari and Firefox have no Background
+  Sync and keep today's behavior, including the durability warning.
+- **Rejected for this change.** Holding the leader lock during a drain: a tab
+  opened meanwhile would follow a leader that never answers. Running when a
+  tab leads: that tab already uploads. Recording the server's rejection from
+  the worker: the next page verifies again and decides, as today.
+- **Rollback.** Turn the constant off; the next build has no `sync` handler.
+- **Verification.** Unit tests cover every guard and outcome against a real
+  replica database and against the built worker with the switch on; e2e is not
+  possible while the switch is off and is part of enabling it.
+
+## Amendment: drain hardening before the switch flips (2026-12-10)
+
+The #804 review found gaps that must close before
+`PLANNER_BACKGROUND_SYNC_ENABLED` is turned on. The switch stays off, so
+nothing a user sees changes yet.
+
+- **A tab that opens during a drain.** The drain holds the owner's sync lock
+  for its whole run, and stops before its next request once a tab leads. The
+  tab's first sync waits until the drain's current request ends. A hung
+  request is aborted at the run's 30-second deadline, or 10 seconds after it
+  started if that is later, so the wait is 40 seconds at most from the start
+  of the drain. That tab shows its usual syncing state meanwhile.
+- **Registration.** The page registers the tag again on each stuck phase, and
+  when it is hidden or unloaded with changes queued, whatever the phase. A tag
+  the browser fired while a tab was still open (the drain answers `busy` and
+  rejects, so the browser retries) is therefore not lost when that tab then
+  closes. A repeat registration coalesces, so this adds no requests and no UI.
+- **Pull cost.** A drain sends a request only while a change is uploadable, so
+  a run never refreshes data for its own sake, as decision B2 requires.
+- **Attachments.** A drain uploads queued task changes only, never files
+  (ADR 0056). A file waits for the next sync in an open tab, which runs the
+  attachment transfer under its own deadline.
+- **Rejected.** Registering on every pending-count change, which adds nothing
+  the hide and unload registration doesn't already cover. Loading the drain
+  from a separate script on demand, which a service worker cannot do after
+  installation; the bundle is cut instead (see `docs/pwa.md`).
+- **Verification.** Unit tests cover a tab opening mid-drain, hung request and
+  session aborts, upload-only runs, a projection upgraded mid-drain, and the
+  registration hook. e2e remains part of enabling the switch.

@@ -30,6 +30,10 @@ import { POST } from "./route";
  * Track B (review of #796) re-recorded it once more: a replayed conflict receipt now carries the
  * metadata-complete server task, as the first response did, so the replayed stale rename shows
  * the task's List and List order instead of none.
+ *
+ * Then once more, for the first response: every conflict now carries that same metadata-complete
+ * task instead of a serialized `tasks` row. Here only `organizationSortKey` moves, from null to the
+ * task's Braindump or List order, because no conflicting task has a List, label, or due date then.
  */
 const integrationEnabled = process.env.UREDAN_RUN_DB_INTEGRATION === "1";
 const describePostgres = integrationEnabled ? describe.sequential : describe.skip;

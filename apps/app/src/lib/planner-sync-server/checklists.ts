@@ -95,7 +95,7 @@ export const checklistMutationHandlers: SyncMutationHandlers<ChecklistKind> = {
         if (ruleOf(error) !== null) {
           return storeResult(rejectedResult(mutation.mutationId, "invalid"));
         }
-        const result = await canonicalConflict(error, ["checklist"], true);
+        const result = await canonicalConflict(error, ["checklist"]);
         if (result) return result;
         throw error;
       }
@@ -125,7 +125,7 @@ export const checklistMutationHandlers: SyncMutationHandlers<ChecklistKind> = {
         if (error instanceof ApplicationError && error.code === "NOT_FOUND") {
           return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
         }
-        const result = await canonicalConflict(error, ["checklist"], true);
+        const result = await canonicalConflict(error, ["checklist"]);
         if (result) return result;
         throw error;
       }
@@ -146,7 +146,7 @@ export const checklistMutationHandlers: SyncMutationHandlers<ChecklistKind> = {
           command: { kind: "remove", childTaskId: mutation.childTaskId }
         });
       } catch (error) {
-        const result = await canonicalConflict(error, ["checklist"], true);
+        const result = await canonicalConflict(error, ["checklist"]);
         if (result) return result;
         throw error;
       }
@@ -185,7 +185,7 @@ export const checklistMutationHandlers: SyncMutationHandlers<ChecklistKind> = {
           // The child joined another checklist or gained its own items meanwhile.
           return checklistConflict(context, mutation.mutationId, "changed-field");
         }
-        const result = await canonicalConflict(error, ["checklist"], true);
+        const result = await canonicalConflict(error, ["checklist"]);
         if (result) return result;
         throw error;
       }
@@ -234,7 +234,7 @@ export const checklistMutationHandlers: SyncMutationHandlers<ChecklistKind> = {
               : rejectedResult(mutation.mutationId, "invalid")
           );
         }
-        const result = await canonicalConflict(error, ["plannedMinutes"], true);
+        const result = await canonicalConflict(error, ["plannedMinutes"]);
         if (result) return result;
         throw error;
       }
@@ -246,10 +246,25 @@ export const checklistMutationHandlers: SyncMutationHandlers<ChecklistKind> = {
     legacyReceiptKind: "patch",
     target: "new-task",
     async apply(context, mutation) {
-      const { transaction, ownerId, advanced, loadTask, latestTaskChange, storeResult } = context;
+      const {
+        transaction,
+        ownerId,
+        advanced,
+        loadTask,
+        latestTaskChange,
+        currentSyncTask,
+        storeResult
+      } = context;
       const existing = await loadTask(true);
       if (existing || (await latestTaskChange())?.changeKind === "delete") {
-        return storeResult(conflictResult(mutation.mutationId, "already-exists", [], existing));
+        return storeResult(
+          conflictResult(
+            mutation.mutationId,
+            "already-exists",
+            [],
+            existing ? await currentSyncTask() : null
+          )
+        );
       }
 
       // Versions are read under the owner lock; the comparison that matters is `expected`.

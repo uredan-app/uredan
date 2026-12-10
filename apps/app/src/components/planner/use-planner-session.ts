@@ -2,6 +2,7 @@
 
 import type { SyncActivityTracker } from "@/lib/sync-activity";
 
+import { usePlannerBackgroundSync } from "@/hooks/use-planner-background-sync";
 import { usePlannerTabReplica } from "@/hooks/use-planner-tab-replica";
 import { readAndMigrateStorageValue } from "@/lib/browser-storage-migration";
 import {
@@ -288,6 +289,10 @@ export function usePlannerSession({
     if (!usesReplica || !replicaStartupReady || offlineRestore) return;
     void syncReplica();
   }, [offlineRestore, replicaStartupReady, syncReplica, usesReplica]);
+
+  // Queued changes: ask the browser to upload them once it is online, even after every tab has
+  // closed (ADR 0057 B; off until its rollout switch flips).
+  usePlannerBackgroundSync(replicaSnapshot);
 
   useEffect(() => {
     if (!offlineRestore) return;

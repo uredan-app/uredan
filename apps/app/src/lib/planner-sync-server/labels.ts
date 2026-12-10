@@ -49,7 +49,7 @@ export const labelMutationHandlers: SyncMutationHandlers<"set-labels"> = {
             metadataConflictResult(mutation.mutationId, "changed-field", ["labels"], currentView)
           );
         }
-        const result = await canonicalConflict(error, ["labels"], true);
+        const result = await canonicalConflict(error, ["labels"]);
         if (result) return result;
         throw error;
       }
