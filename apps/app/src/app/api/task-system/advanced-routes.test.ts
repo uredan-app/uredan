@@ -6,19 +6,21 @@ const routeMocks = vi.hoisted(() => {
     applyChecklistTasks: vi.fn(),
     applyLabel: vi.fn(),
     applyListLabel: vi.fn(),
-    applyRecurrence: vi.fn(),
+    applyRecurrenceV2: vi.fn(),
     applySavedView: vi.fn(),
     assignLabels: vi.fn(),
     assignListLabels: vi.fn(),
+    assignListLabelsV2: vi.fn(),
     assignTaskStatus: vi.fn(),
     assignTaskStatusV2: vi.fn(),
     assignTaskStatusV3: vi.fn(),
+    assignTaskStatusV4: vi.fn(),
     cancelImport: vi.fn(),
-    cancelReminder: vi.fn(),
+    cancelReminderV2: vi.fn(),
     commitImport: vi.fn(),
     convertChecklistItemToTask: vi.fn(),
-    createRecurrence: vi.fn(),
-    dismissReminder: vi.fn(),
+    createRecurrenceV2: vi.fn(),
+    dismissReminderV2: vi.fn(),
     getChecklist: vi.fn(),
     getChecklistTasks: vi.fn(),
     getImportStatus: vi.fn(),
@@ -43,8 +45,8 @@ const routeMocks = vi.hoisted(() => {
     rollbackImport: vi.fn(),
     setRecurrencePreviewVisibility: vi.fn(),
     setReminder: vi.fn(),
-    setReminderV2: vi.fn(),
-    snoozeReminder: vi.fn(),
+    setReminderV3: vi.fn(),
+    snoozeReminderV2: vi.fn(),
     updateStatusCatalog: vi.fn(),
     updateStatusCatalogV2: vi.fn(),
     updateStatusCatalogV3: vi.fn()
@@ -155,7 +157,7 @@ describe("advanced task-system routes", () => {
     expect(
       (await createRecurrence(request("/api/task-system/recurrence", "POST", createBody))).status
     ).toBe(201);
-    expect(routeMocks.application.createRecurrence).toHaveBeenCalledWith(principal, createBody);
+    expect(routeMocks.application.createRecurrenceV2).toHaveBeenCalledWith(principal, createBody);
 
     await applyRecurrence(
       request(`/api/task-system/recurrence/${seriesId}`, "PATCH", {
@@ -164,7 +166,7 @@ describe("advanced task-system routes", () => {
       }),
       { params: Promise.resolve({ seriesId }) }
     );
-    expect(routeMocks.application.applyRecurrence).toHaveBeenCalledWith(principal, {
+    expect(routeMocks.application.applyRecurrenceV2).toHaveBeenCalledWith(principal, {
       seriesId,
       command: { kind: "pause" }
     });
@@ -198,7 +200,7 @@ describe("advanced task-system routes", () => {
       }),
       routeContext
     );
-    expect(routeMocks.application.setReminderV2).toHaveBeenCalledWith(principal, {
+    expect(routeMocks.application.setReminderV3).toHaveBeenCalledWith(principal, {
       taskId,
       localDate: "2026-08-11"
     });
@@ -209,7 +211,7 @@ describe("advanced task-system routes", () => {
       }),
       routeContext
     );
-    expect(routeMocks.application.cancelReminder).toHaveBeenCalledWith(principal, {
+    expect(routeMocks.application.cancelReminderV2).toHaveBeenCalledWith(principal, {
       taskId,
       reminderId: "44444444-4444-4444-8444-444444444444"
     });
@@ -223,7 +225,7 @@ describe("advanced task-system routes", () => {
       }),
       routeContext
     );
-    expect(routeMocks.application.snoozeReminder).toHaveBeenCalledWith(principal, {
+    expect(routeMocks.application.snoozeReminderV2).toHaveBeenCalledWith(principal, {
       taskId,
       reminderId: "44444444-4444-4444-8444-444444444444",
       localDate: "2026-08-12",
@@ -237,7 +239,7 @@ describe("advanced task-system routes", () => {
       }),
       routeContext
     );
-    expect(routeMocks.application.dismissReminder).toHaveBeenCalledWith(principal, {
+    expect(routeMocks.application.dismissReminderV2).toHaveBeenCalledWith(principal, {
       taskId,
       reminderId: "44444444-4444-4444-8444-444444444444"
     });
@@ -397,7 +399,9 @@ describe("advanced task-system routes", () => {
       taskId,
       listId
     });
-    expect(routeMocks.application.assignListLabels).toHaveBeenCalledWith(principal, {
+    // ADR 0026 (2026-11-08): the route uses v2, which keeps v1's behaviour without a base.
+    expect(routeMocks.application.assignListLabels).not.toHaveBeenCalled();
+    expect(routeMocks.application.assignListLabelsV2).toHaveBeenCalledWith(principal, {
       taskId,
       listId,
       expectedTaskVersion: 2,
@@ -500,7 +504,9 @@ describe("advanced task-system routes", () => {
       }),
       { params: Promise.resolve({ taskId }) }
     );
-    expect(routeMocks.application.assignTaskStatusV3).toHaveBeenCalledWith(principal, {
+    // ADR 0032 (2026-11-08): the route uses v4, which keeps v3's behaviour without expectations.
+    expect(routeMocks.application.assignTaskStatusV3).not.toHaveBeenCalled();
+    expect(routeMocks.application.assignTaskStatusV4).toHaveBeenCalledWith(principal, {
       taskId,
       statusId: labelId,
       expectedTaskVersion: 2

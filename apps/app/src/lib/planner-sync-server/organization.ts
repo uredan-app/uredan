@@ -1,3 +1,5 @@
+import { TaskListNotFoundError } from "@uredan/db";
+
 import type { SyncMutationHandlers } from "./context";
 import {
   appliedResult,
@@ -36,6 +38,13 @@ export const organizationMutationHandlers: SyncMutationHandlers<"assign-list"> =
           ...(mutation.listId === null ? {} : { expectedListVersion: mutation.expectedListVersion })
         });
       } catch (error) {
+        // ADR 0055, "Delete wins": a List removed elsewhere settles the assignment as a
+        // `deleted` conflict on `listId`; the task itself is still active.
+        if (error instanceof TaskListNotFoundError) {
+          return storeResult(
+            metadataConflictResult(mutation.mutationId, "deleted", ["listId"], currentView)
+          );
+        }
         const result = await canonicalConflict(error, ["listId"], true);
         if (result) return result;
         throw error;

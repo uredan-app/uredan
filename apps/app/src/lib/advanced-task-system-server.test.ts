@@ -13,6 +13,7 @@ import {
   advancedMutationResources,
   replayAdvancedTaskMutation,
   resolveReminderLocalDateTime,
+  UnreplayableAdvancedTaskMutationError,
   type AdvancedRepositories
 } from "./advanced-task-persistence";
 
@@ -32,6 +33,7 @@ describe("advanced browser task application", () => {
   it.each([
     ["statuses.assign_v2", "getTaskStatusesV2"],
     ["statuses.assign_v3", "getTaskStatusesV3"],
+    ["statuses.assign_v4", "getTaskStatusesV3"],
     ["statuses.update_v2", "listStatusesV2"],
     ["statuses.update_v3", "listStatusesV3"]
   ] as const)("replays %s using its matching versioned read", async (operation, readMethod) => {
@@ -162,8 +164,16 @@ describe("advanced browser task application", () => {
     ).resolves.toEqual(output);
   });
 
-  it.each(["reminders.snooze", "reminders.dismiss"] as const)(
-    "replays %s from the authoritative reminder state",
+  it.each([
+    "reminders.set_v2",
+    "reminders.set_v3",
+    "reminders.cancel_v2",
+    "reminders.snooze",
+    "reminders.snooze_v2",
+    "reminders.dismiss",
+    "reminders.dismiss_v2"
+  ] as const)(
+    "replays %s from the authoritative reminder state, without a task version",
     async (operation) => {
       const taskId = "11111111-1111-4111-8111-111111111111";
       const reminder = {
@@ -187,6 +197,134 @@ describe("advanced browser task application", () => {
       expect(getReminder).toHaveBeenCalledWith(ownerId, taskId);
     }
   );
+
+  it("fails loudly for an operation it cannot replay", async () => {
+    await expect(
+      replayAdvancedTaskMutation({
+        operation: "reminders.unknown" as never,
+        ownerId,
+        payload: {},
+        repositories: {} as AdvancedRepositories,
+        port: {} as AdvancedTaskApplicationPort
+      })
+    ).rejects.toBeInstanceOf(UnreplayableAdvancedTaskMutationError);
+  });
+
+  describe("a retried reminder or recurrence write that already committed", () => {
+    const taskId = "11111111-1111-4111-8111-111111111111";
+    const reminderId = "22222222-2222-4222-8222-222222222222";
+    const seriesId = "33333333-3333-4333-8333-333333333333";
+    const nextTaskId = "44444444-4444-4444-8444-444444444444";
+    const idempotencyKey = "55555555-5555-4555-8555-555555555555";
+    const template = {
+      title: "Morning review",
+      notes: null,
+      plannedMinutes: null,
+      priority: "none" as const,
+      organization: { kind: "braindump" as const },
+      labelIds: [],
+      checklistTitles: [],
+      reminder: null
+    };
+    const series = {
+      id: seriesId,
+      version: 2,
+      status: "active" as const,
+      timezone: "Europe/Zagreb",
+      anchorKind: "planned_date" as const,
+      rule: { kind: "daily" as const, interval: 1, endsOn: null, occurrenceCount: null },
+      template,
+      currentOccurrence: { id: taskId, sequence: 1, anchorDate: "2026-08-10" }
+    };
+    const reminder = {
+      id: reminderId,
+      taskId,
+      version: 2,
+      localDate: "2026-08-11",
+      localTime: "09:30",
+      timezone: "Europe/Zagreb",
+      schedule: { kind: "exact" as const },
+      resolved: { instant: "2026-08-11T07:30:00.000Z", resolution: "exact" as const },
+      status: "scheduled" as const,
+      deliveryKey: `${reminderId}:v2`,
+      deliveredAt: null,
+      suspensionReason: null,
+      cancellationReason: null
+    };
+    const reminderWrite = { idempotencyKey, reminderId, taskId, expectedVersion: 1 };
+    const recurrenceCreate = {
+      idempotencyKey,
+      seriesId,
+      taskId,
+      anchorDate: "2026-08-10",
+      anchorKind: "planned_date",
+      rule: { kind: "daily", interval: 1, endsOn: null },
+      template
+    };
+    const recurrenceApply = {
+      seriesId,
+      command: {
+        kind: "complete",
+        expectedVersion: 1,
+        idempotencyKey,
+        occurrenceId: taskId,
+        nextOccurrenceId: nextTaskId
+      }
+    };
+    const schedule = { kind: "exact", localDate: "2026-08-11", localTime: "09:30" };
+
+    /** The browser application with a receipt that always replays, as a retry after commit. */
+    function retried(port: AdvancedTaskApplicationPort) {
+      const executeIdempotently: AdvancedTaskApplicationDependencies["executeIdempotently"] =
+        async (input) =>
+          (await replayAdvancedTaskMutation({
+            operation: input.operation,
+            ownerId: input.ownerId,
+            payload: input.payload,
+            localToday: context.today,
+            repositories: {} as AdvancedRepositories,
+            port
+          })) as never;
+      return createAdvancedBrowserTaskApplication(context, { port, executeIdempotently });
+    }
+
+    it.each([
+      ["createRecurrence", recurrenceCreate],
+      ["createRecurrenceV2", recurrenceCreate],
+      ["applyRecurrence", recurrenceApply],
+      ["applyRecurrenceV2", recurrenceApply]
+    ] as const)("answers %s with the stored series and its preview", async (method, input) => {
+      const getRecurrence = vi.fn().mockResolvedValue(series);
+      const listRecurrenceExceptionDates = vi.fn().mockResolvedValue(["2026-08-12"]);
+      const browser = retried(fakePort({ getRecurrence, listRecurrenceExceptionDates }));
+      const result = await browser.application[method](browser.principal, input);
+      expect(result.series).toEqual(series);
+      expect(result.futureDates.length).toBeGreaterThan(0);
+      expect(result.futureDates).not.toContain("2026-08-12");
+      // The task may have changed since: a replay never reports a version.
+      expect(result).not.toHaveProperty("taskVersions");
+      expect(getRecurrence).toHaveBeenCalledWith(ownerId, { seriesId });
+    });
+
+    it.each([
+      ["setReminder", { ...reminderWrite, schedule }],
+      ["setReminderV2", { ...reminderWrite, schedule }],
+      ["setReminderV3", { ...reminderWrite, schedule }],
+      ["cancelReminder", reminderWrite],
+      ["cancelReminderV2", reminderWrite],
+      ["snoozeReminder", { ...reminderWrite, localDate: "2026-08-11", localTime: "10:00" }],
+      ["snoozeReminderV2", { ...reminderWrite, localDate: "2026-08-11", localTime: "10:00" }],
+      ["dismissReminder", reminderWrite],
+      ["dismissReminderV2", reminderWrite]
+    ] as const)("answers %s with the stored reminder", async (method, input) => {
+      const getReminder = vi.fn().mockResolvedValue(reminder);
+      const browser = retried(fakePort({ getReminder }));
+      await expect(browser.application[method](browser.principal, input)).resolves.toEqual({
+        reminder
+      });
+      expect(getReminder).toHaveBeenCalledWith(ownerId, taskId);
+    });
+  });
 
   it("replays canonical checklist task writes from the authoritative relationship state", async () => {
     const taskId = "11111111-1111-4111-8111-111111111111";
