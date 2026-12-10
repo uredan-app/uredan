@@ -113,6 +113,85 @@ export const checklistCommandSchema = z.discriminatedUnion("kind", [
     .strict()
 ]);
 
+/**
+ * Where a v3 command puts an item: after the item `afterItemId` (its predecessor) or before the
+ * item `beforeItemId` (its successor). Anchors are item IDs, so a legacy title-only row anchors
+ * as well as a linked child. A missing anchor falls back to the other one, then to the original
+ * edge, then to the end (ADR 0034, 2026-11-08 amendment). Both null appends.
+ */
+const checklistAnchorShape = {
+  afterItemId: advancedEntityIdSchema.nullable(),
+  beforeItemId: advancedEntityIdSchema.nullable()
+};
+
+/**
+ * `checklists.apply_v3` commands. They address canonical children by task ID and take the IDs of
+ * anything they create from the caller, so a queued offline command stays valid when the
+ * checklist changed meanwhile: the server counts items under the owner lock instead of checking
+ * an expected count, version, or index. An `add` or `restore` that already happened changes
+ * nothing. Legacy title-only rows keep `checklists.apply_v2`.
+ */
+export const checklistTaskCommandV3Schema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("add"),
+      items: z
+        .array(
+          z
+            .object({
+              itemId: advancedEntityIdSchema,
+              taskId: advancedEntityIdSchema,
+              title: checklistItemTitleSchema
+            })
+            .strict()
+        )
+        .min(1)
+        .max(100)
+        .refine(
+          (items) => uniqueValues(items.flatMap(({ itemId, taskId }) => [itemId, taskId])),
+          "New checklist item and task IDs must be unique."
+        ),
+      ...checklistAnchorShape
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("reorder"),
+      childTaskId: advancedEntityIdSchema,
+      ...checklistAnchorShape
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("remove"),
+      childTaskId: advancedEntityIdSchema
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("restore"),
+      childTaskId: advancedEntityIdSchema,
+      itemId: advancedEntityIdSchema,
+      /** The item's version when it was removed; the restore advances it. */
+      itemVersion: entityVersionSchema,
+      ...checklistAnchorShape
+    })
+    .strict()
+]);
+
+/** What a v3 `remove` returns so the caller can offer Undo through a v3 `restore`. */
+export const checklistUndoTokenV3Schema = z
+  .object({
+    childTaskId: advancedEntityIdSchema,
+    itemId: advancedEntityIdSchema,
+    itemVersion: entityVersionSchema,
+    ...checklistAnchorShape
+  })
+  .strict();
+
+export type ChecklistTaskCommandV3 = z.output<typeof checklistTaskCommandV3Schema>;
+export type ChecklistUndoTokenV3 = z.output<typeof checklistUndoTokenV3Schema>;
+
 export type ChecklistItem = z.output<typeof checklistItemSchema>;
 export type ChecklistTaskItem = z.output<typeof checklistTaskItemSchema>;
 export type ChecklistCommand = z.output<typeof checklistCommandSchema>;

@@ -1,12 +1,14 @@
 import { z } from "zod";
 
 import { captureMutationSchemas } from "./capture";
+import { checklistMutationSchemas, checklistRecordKeys } from "./checklists";
 import type { SyncEntityKind, SyncEntityMutation, SyncEntityMutationKind } from "./entity-sync";
 import { fieldMutationSchemas, normalizeLegacyTimelinePatch } from "./fields";
 import {
   BASELINE_SYNC_MUTATION_GATE,
   entitySyncMutationGate,
   SWITCHED_SYNC_MUTATION_GATE,
+  switchedSyncMutationGate,
   type SyncMutationGate,
   type SyncMutationGates,
   type SyncMutationRecordKeys
@@ -31,7 +33,8 @@ export const SYNC_MUTATION_SCHEMA_FAMILIES = {
   labels: labelMutationSchemas,
   trash: trashMutationSchemas,
   status: statusMutationSchemas,
-  listLabels: listLabelMutationSchemas
+  listLabels: listLabelMutationSchemas,
+  checklists: checklistMutationSchemas
 } as const;
 
 export const strictSyncMutationSchema = z.discriminatedUnion("kind", [
@@ -42,7 +45,8 @@ export const strictSyncMutationSchema = z.discriminatedUnion("kind", [
   ...labelMutationSchemas,
   ...trashMutationSchemas,
   ...statusMutationSchemas,
-  ...listLabelMutationSchemas
+  ...listLabelMutationSchemas,
+  ...checklistMutationSchemas
 ]);
 
 export const syncMutationSchema = z.preprocess(
@@ -61,7 +65,13 @@ export const SYNC_MUTATION_KINDS = [
   "set-labels",
   "delete",
   "set-status",
-  "set-list-labels"
+  "set-list-labels",
+  "checklist-add",
+  "checklist-reorder",
+  "checklist-remove",
+  "checklist-restore",
+  "split-duration",
+  "group-as-checklist"
 ] as const satisfies readonly z.infer<typeof strictSyncMutationSchema>["kind"][];
 
 /**
@@ -79,6 +89,10 @@ export const BASELINE_SYNC_MUTATION_KINDS = Object.freeze([
   "set-labels",
   "delete"
 ] as const);
+
+const CHECKLIST_SYNC_MUTATION_GATE = switchedSyncMutationGate({
+  recordKeys: checklistRecordKeys
+});
 
 /**
  * One registered entity-addressed mutation kind (ADR 0055): its schema, which extends
@@ -150,7 +164,15 @@ const TASK_SYNC_MUTATION_GATES = {
   delete: BASELINE_SYNC_MUTATION_GATE,
   // Track C (ADRs 0032 and 0026, 2026-11-08 amendments).
   "set-status": SWITCHED_SYNC_MUTATION_GATE,
-  "set-list-labels": SWITCHED_SYNC_MUTATION_GATE
+  "set-list-labels": SWITCHED_SYNC_MUTATION_GATE,
+  // Track D (ADR 0034 amendment): each checklist kind is switched on on its own, and holds every
+  // task it writes (`affectedTaskIds`) as well as the one it addresses.
+  "checklist-add": CHECKLIST_SYNC_MUTATION_GATE,
+  "checklist-reorder": CHECKLIST_SYNC_MUTATION_GATE,
+  "checklist-remove": CHECKLIST_SYNC_MUTATION_GATE,
+  "checklist-restore": CHECKLIST_SYNC_MUTATION_GATE,
+  "split-duration": CHECKLIST_SYNC_MUTATION_GATE,
+  "group-as-checklist": CHECKLIST_SYNC_MUTATION_GATE
 } satisfies Record<(typeof SYNC_MUTATION_KINDS)[number], SyncMutationGate>;
 
 /**

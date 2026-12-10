@@ -936,6 +936,15 @@ changes.
 - **Limit.** A gate closed for more than 90 days can lose a held change to sync history retention,
   which is then rejected as invalid when the gate reopens. See the turn-off runbook in
   [deployment](./deployment.md#offline-sync-kind-switches).
+- **Registered switch kinds.** Track D's six kinds, `checklist-add`, `checklist-reorder`,
+  `checklist-remove`, `checklist-restore`, `split-duration`, and `group-as-checklist` (ADR 0034,
+  2026-11-08 amendment), are each listed on their own.
+  - Their gates declare `recordKeys`: the task the mutation addresses plus every task in its
+    `affectedTaskIds` (new checklist children, the split copy, the grouped sources). The server
+    and the replica therefore hold every task such a change writes, not only the one it names.
+  - None is turned on before the client projects it through `MULTI_ROW_MUTATION_EFFECTS`. Until
+    then no client queues them. The Review dialog and the replica's single-row projection
+    already name them, so a later turn-on changes no copy.
 
 ## Entity-store registry and schema 6
 

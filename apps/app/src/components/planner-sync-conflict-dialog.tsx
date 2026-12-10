@@ -184,6 +184,20 @@ function attemptedChange(conflict: Pick<PlannerReplicaConflict, "mutation">): st
       return `Set status to “${mutation.status.name}”`;
     case "set-list-labels":
       return mutation.labels.length > 0 ? "Change List labels" : "Remove all List labels";
+    case "checklist-add":
+      return mutation.items.length === 1
+        ? `Add checklist item “${mutation.items[0]?.title ?? ""}”`
+        : `Add ${mutation.items.length} checklist items`;
+    case "checklist-reorder":
+      return "Reorder checklist";
+    case "checklist-remove":
+      return "Remove checklist item";
+    case "checklist-restore":
+      return "Restore checklist item";
+    case "split-duration":
+      return `Split into ${mutation.originalPlannedMinutes} and ${mutation.createdPlannedMinutes} minutes`;
+    case "group-as-checklist":
+      return `Group ${mutation.sources.length} tasks as “${mutation.title}”`;
     default:
       return entityAttemptedChange(mutation);
   }

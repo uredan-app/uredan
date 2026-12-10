@@ -24,6 +24,12 @@ import {
  * modules; it must keep matching. It records the structure of every exported
  * schema and the exact outcome, including issue codes, paths and messages, of
  * a corpus that reaches each mutation kind and each of its refinements.
+ *
+ * Registering a later kind changes only what lists the union: the structure
+ * digests of `syncMutationSchema` and `plannerSyncRequestSchema`, the kind
+ * list, and the invalid-discriminator message. Track D's six kinds did exactly
+ * that on 2026-12-08; `planner-sync-protocol/checklists.test.ts` covers their
+ * refinements.
  */
 
 const ids = {
@@ -417,7 +423,13 @@ describe("planner sync protocol characterization", () => {
       "set-labels",
       "delete",
       "set-status",
-      "set-list-labels"
+      "set-list-labels",
+      "checklist-add",
+      "checklist-reorder",
+      "checklist-remove",
+      "checklist-restore",
+      "split-duration",
+      "group-as-checklist"
     ]);
   });
 

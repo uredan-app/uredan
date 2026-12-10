@@ -25,6 +25,8 @@ import { SYNC_MUTATION_HANDLERS } from "./registry";
 const taskId = "22222222-2222-4222-8222-222222222222";
 const listId = "33333333-3333-4333-8333-333333333333";
 const labelId = "44444444-4444-4444-8444-444444444444";
+const childIdA = "77777777-7777-4777-8777-777777777777";
+const itemIdA = "88888888-8888-4888-8888-888888888888";
 const instant = "2026-11-27T10:00:00.000Z";
 const positionKey = positionKeyFromLegacySortKey(1024);
 const CODES = ["CONFLICT", "NOT_FOUND", "INVALID_INPUT"] as const;
@@ -237,13 +239,47 @@ const cases: Case[] = [
     }),
     capability: "assignListLabelsV2",
     fields: ["listLabels"]
+  },
+  {
+    name: "checklist-add",
+    mutation: mutation("checklist-add", {
+      items: [{ itemId: itemIdA, taskId: childIdA, title: "Pack" }],
+      afterId: null,
+      beforeId: null,
+      childListId: null,
+      affectedTaskIds: [childIdA]
+    }),
+    capability: "applyChecklistTasksV3",
+    fields: ["checklist"]
+  },
+  {
+    name: "checklist-remove",
+    mutation: mutation("checklist-remove", {
+      childTaskId: childIdA,
+      affectedTaskIds: [childIdA]
+    }),
+    capability: "applyChecklistTasksV3",
+    fields: ["checklist"]
   }
 ];
 
+/**
+ * Kinds that settle some of these codes themselves, before `canonicalConflict`: a reorder of a
+ * child that left is applied, a restore of a child deleted forever is `deleted`, and a split or
+ * group refusal names its rule. `planner-sync-server/checklists.test.ts` covers their mapping.
+ */
+const SELF_MAPPING_KINDS = new Set([
+  "create",
+  "checklist-reorder",
+  "checklist-restore",
+  "split-duration",
+  "group-as-checklist"
+]);
+
 describe("canonical error mapping per handler", () => {
-  it("covers every kind except create", () => {
+  it("covers every kind that passes these codes through", () => {
     expect(new Set(cases.map(({ mutation: value }) => value.kind))).toEqual(
-      new Set(Object.keys(SYNC_MUTATION_HANDLERS).filter((kind) => kind !== "create"))
+      new Set(Object.keys(SYNC_MUTATION_HANDLERS).filter((kind) => !SELF_MAPPING_KINDS.has(kind)))
     );
   });
 

@@ -9,6 +9,7 @@ import {
   evaluateEnvironmentInventory,
   parseEnvironmentContractArguments,
   readExamplePlaceholders,
+  SYNC_MUTATION_SWITCH_KINDS,
   validateContractSources
 } from "./check-environment-contract.mjs";
 
@@ -493,11 +494,15 @@ describe("URL and mode formats", () => {
     inventory.preview.UREDAN_SYNC_MUTATION_KINDS = "set-status,set-list-labels";
     expect(evaluateApp(inventory).violations).toEqual([]);
 
-    // Revision-2 kinds are always on and never listed.
+    // Each Track D checklist kind is switched on on its own.
+    inventory.production.UREDAN_SYNC_MUTATION_KINDS = "checklist-add,split-duration";
+    expect(evaluateApp(inventory).violations).toEqual([]);
+
+    // Revision-2 kinds are always on and never listed, and a kind is listed once.
     inventory.production.UREDAN_SYNC_MUTATION_KINDS = "patch";
-    inventory.preview.UREDAN_SYNC_MUTATION_KINDS = "set-status,set-status";
+    inventory.preview.UREDAN_SYNC_MUTATION_KINDS = "checklist-add,checklist-add";
     const message = (target) =>
-      `UREDAN_SYNC_MUTATION_KINDS must be empty or a comma-separated list of distinct switchable mutation kinds (set-status, set-list-labels) without spaces in ${target}.`;
+      `UREDAN_SYNC_MUTATION_KINDS must be empty or a comma-separated list of distinct switchable mutation kinds (${SYNC_MUTATION_SWITCH_KINDS.join(", ")}) without spaces in ${target}.`;
     expect(evaluateApp(inventory).violations).toEqual([message("production"), message("preview")]);
   });
 

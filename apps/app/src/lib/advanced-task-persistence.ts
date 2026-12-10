@@ -38,6 +38,7 @@ import {
   tasks,
   TaskConflictError,
   TaskNotFoundError,
+  type Task,
   type TaskImportBatchView,
   type TaskLabel,
   type AdvancedMutationResult,
@@ -47,7 +48,35 @@ import {
   type TaskSavedView,
   type TaskView
 } from "@uredan/db";
+import { and, eq } from "drizzle-orm";
 import sharp from "sharp";
+import {
+  addChecklistItems,
+  checklistAddViolation,
+  checklistChildFields,
+  checklistChildListId,
+  checklistItemTitle,
+  CHECKLIST_RULE_MESSAGES,
+  checklistRestoreApplied,
+  checklistRestoreChildChanged,
+  checklistRestoreViolation,
+  groupChecklistItems,
+  groupParentPosition,
+  groupSourceChanges,
+  groupSourceViolation,
+  legacySortKeyOf,
+  newChecklistAdditions,
+  planChecklistGroup,
+  removeChecklistItem,
+  reorderChecklistItem,
+  restoreChecklistItem,
+  splitCreatedPosition,
+  splitCreatedStartMinutes,
+  splitSourceViolation,
+  type ChecklistPosition,
+  type ChecklistRuleItem,
+  type ChecklistRuleViolation
+} from "./checklist-rules";
 import { createTaskReminderRepository, signalReminderSchedule } from "./reminder-wakeup";
 
 export type AdvancedRepositories = {
@@ -617,6 +646,59 @@ function canonicalChecklistTasks(
       version
     }))
   );
+}
+
+/** Refuses a checklist rule violation with the message the server has always used for it. */
+function requireChecklistRule(violation: ChecklistRuleViolation | null): void {
+  if (violation === null) return;
+  throw new ApplicationError("CONFLICT", CHECKLIST_RULE_MESSAGES[violation], {
+    details: { rule: violation }
+  });
+}
+
+/** A task's position facts as the checklist rules read them. */
+function checklistPositionOf(task: Task | TaskView): ChecklistPosition {
+  return {
+    id: task.id,
+    positionKey: task.positionKey ?? positionKeyFromLegacySortKey(task.sortKey),
+    organizationSortKey: "organizationSortKey" in task ? task.organizationSortKey : task.sortKey
+  };
+}
+
+/**
+ * Stores a position key the rules chose exactly, with the legacy sort key it stands for, as sync
+ * placement does. Creating a task derives its key from a numeric sort key, which cannot hold
+ * every key between two neighbours.
+ *
+ * Only for a task this owner transaction just created: the create recorded the task at this
+ * revision, and a pull serves its current row, so the adjustment needs no change of its own
+ * (`task-change-log-contract.test.ts`, "same-revision adjustments").
+ */
+async function storeExactPositionKey(
+  database: TaskRepositoryDatabase,
+  ownerId: string,
+  created: Pick<Task, "id" | "positionKey" | "sortKey">,
+  positionKey: string
+): Promise<void> {
+  const sortKey = legacySortKeyOf(positionKey);
+  if (created.positionKey === positionKey && created.sortKey === sortKey) return;
+  await database
+    .update(tasks)
+    .set({ positionKey, sortKey })
+    .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, created.id)));
+}
+
+/** A checklist rule item as the checklist repository stores it. */
+function checklistItemRecord({ id, taskId, title, completed, version }: ChecklistRuleItem) {
+  return { id, linkedTaskId: taskId, title, completed, version };
+}
+
+function placementOf(task: TaskView) {
+  return {
+    listId: task.listId,
+    plannedDate: task.plannedDate,
+    backlogWeekStart: task.backlogWeekStart
+  };
 }
 
 function canonicalSavedView(view: TaskSavedView): taskAdvancedLabelsAndSavedViews.SavedTaskView {
@@ -2722,6 +2804,376 @@ export function createAdvancedTaskPersistencePort(
       });
     },
 
+    async applyChecklistTasksV3(ownerId, input) {
+      return repositories().tasks.runOwnerTransaction(ownerId, async (database) => {
+        const scoped = repositoriesFor(database);
+        const parent = await scoped.tasks.getById(ownerId, input.taskId);
+        if (!parent) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+        const [parentLink, recurrence, currentRows] = await Promise.all([
+          scoped.checklists.getParentForLinkedTask(ownerId, parent.id),
+          scoped.recurrence.getByTask(ownerId, parent.id),
+          scoped.checklists.listForTask(ownerId, parent.id)
+        ]);
+        const parentFacts = {
+          parentTaskId: parentLink?.parentTaskId ?? null,
+          recurring: recurrence !== null
+        };
+        const current = canonicalChecklistTasks(currentRows);
+        const unchanged = () => ({
+          taskId: parent.id,
+          taskVersion: parent.version,
+          items: current,
+          undo: null
+        });
+        const command = input.command;
+        let next: ChecklistRuleItem[];
+        let undo: taskAdvancedChecklists.ChecklistUndoTokenV3 | null = null;
+
+        if (command.kind === "add") {
+          requireChecklistRule(checklistAddViolation(parentFacts, current, command.items));
+          const pending = newChecklistAdditions(current, command.items);
+          // An add that already happened changes nothing.
+          if (pending.length === 0) return unchanged();
+          const fields = checklistChildFields(parent);
+          for (const item of pending) {
+            await scoped.tasks.createWithTaskSystemMetadata(ownerId, {
+              id: item.taskId,
+              title: checklistItemTitle(item.title),
+              ...fields
+            });
+          }
+          next = addChecklistItems(current, command.items, command);
+        } else if (command.kind === "reorder") {
+          const moved = reorderChecklistItem(current, command.childTaskId, command);
+          if (!moved) throw new ApplicationError("NOT_FOUND", "The checklist task was not found.");
+          next = moved;
+        } else if (command.kind === "remove") {
+          const removal = removeChecklistItem(current, command.childTaskId);
+          // Removing a child that is no longer linked here already happened.
+          if (!removal) return unchanged();
+          const child = await scoped.tasks.getById(ownerId, command.childTaskId);
+          if (child) {
+            await scoped.tasks.trash(
+              ownerId,
+              child.id,
+              { expectedVersion: child.version },
+              async (taskDatabase) => {
+                await cancelTaskLifecycleReminder(
+                  repositoriesFor(taskDatabase).reminders,
+                  ownerId,
+                  child.id,
+                  "task_trashed"
+                );
+              }
+            );
+          }
+          next = removal.items;
+          undo = {
+            childTaskId: command.childTaskId,
+            itemId: removal.removed.id,
+            itemVersion: removal.removed.version,
+            ...removal.anchor
+          };
+        } else {
+          // A restore that already happened changes nothing.
+          if (
+            checklistRestoreApplied(current, { id: command.itemId, taskId: command.childTaskId })
+          ) {
+            return unchanged();
+          }
+          requireChecklistRule(checklistRestoreViolation(parentFacts, current));
+          const child = await scoped.tasks.getByIdIncludingTrash(ownerId, command.childTaskId);
+          if (!child) {
+            throw new ApplicationError("NOT_FOUND", "The checklist task was not found.");
+          }
+          const [childLink, childRows] = await Promise.all([
+            scoped.checklists.getParentForLinkedTask(ownerId, child.id),
+            "deletedAt" in child
+              ? Promise.resolve([])
+              : scoped.checklists.listForTask(ownerId, child.id)
+          ]);
+          if (
+            checklistRestoreChildChanged({
+              parentTaskId: childLink?.parentTaskId ?? null,
+              hasChecklist: childRows.length > 0
+            })
+          ) {
+            throw new ApplicationError("CONFLICT", CHECKLIST_RULE_MESSAGES["nested-parent"]);
+          }
+          let childVersion = child.version;
+          if ("deletedAt" in child) {
+            childVersion = (
+              await scoped.tasks.restore(ownerId, child.id, { expectedVersion: child.version })
+            ).version;
+          }
+          // The child rejoins its parent's current List.
+          const listId = checklistChildListId(parent);
+          if (child.listId !== listId) {
+            await scoped.lists.assignTasks(
+              ownerId,
+              { taskIds: [child.id], listId },
+              { expectedVersions: { [child.id]: childVersion } }
+            );
+          }
+          next = restoreChecklistItem(
+            current,
+            {
+              id: command.itemId,
+              taskId: child.id,
+              title: child.title,
+              completed: child.completedAt !== null,
+              version: command.itemVersion
+            },
+            command
+          );
+        }
+
+        const persisted = await scoped.checklists.replace(ownerId, parent.id, {
+          expectedTaskVersion: parent.version,
+          expectedItemVersions: Object.fromEntries(
+            currentRows.map(({ id, version }) => [id, version])
+          ),
+          items: next.map(checklistItemRecord)
+        });
+        return {
+          taskId: parent.id,
+          taskVersion: persisted.taskVersion,
+          items: canonicalChecklistTasks(persisted.items),
+          undo
+        };
+      });
+    },
+
+    async splitTaskDurationV2(ownerId, input) {
+      return repositories().tasks.runOwnerTransaction(ownerId, async (database) => {
+        const scoped = repositoriesFor(database);
+        const source = await scoped.tasks.getById(ownerId, input.sourceTaskId);
+        if (!source) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+        if (input.expected && source.plannedMinutes !== input.expected.plannedMinutes) {
+          throw new ApplicationError("CONFLICT", "The task estimate changed before it was split.", {
+            details: { fields: ["plannedMinutes"] }
+          });
+        }
+        if (source.version !== input.expectedVersion) {
+          throw new ApplicationError("CONFLICT", "The task changed before it was split.");
+        }
+        const [recurrence, parentLink] = await Promise.all([
+          scoped.recurrence.getByTask(ownerId, source.id),
+          scoped.checklists.getParentForLinkedTask(ownerId, source.id)
+        ]);
+        requireChecklistRule(
+          splitSourceViolation({
+            completed: source.completedAt !== null,
+            plannedMinutes: source.plannedMinutes,
+            calendarEvent: source.originKind !== null,
+            recurring: recurrence !== null,
+            parentTaskId: parentLink?.parentTaskId ?? null
+          })
+        );
+
+        const [globalLabels, listLabels, placementTasks, listTasks] = await Promise.all([
+          scoped.labels.getForTask(ownerId, source.id),
+          source.listId
+            ? scoped.labels.getForTask(ownerId, source.id, { listId: source.listId })
+            : Promise.resolve([]),
+          scoped.tasks.getPlacement(ownerId, {
+            plannedDate: source.plannedDate,
+            backlogWeekStart: source.backlogWeekStart
+          }),
+          scoped.lists.getTasks(ownerId, source.listId)
+        ]);
+        const position = splitCreatedPosition(
+          checklistPositionOf(source),
+          placementTasks.map(checklistPositionOf),
+          listTasks.map(checklistPositionOf)
+        );
+        const updatedSource = await scoped.tasks.update(
+          ownerId,
+          source.id,
+          { plannedMinutes: input.originalPlannedMinutes },
+          { expectedVersion: source.version }
+        );
+        let created = await scoped.tasks.createWithTaskSystemMetadata(ownerId, {
+          id: input.createdTaskId,
+          title: source.title,
+          notes: source.notes,
+          plannedMinutes: input.createdPlannedMinutes,
+          plannedStartMinutes: splitCreatedStartMinutes(
+            source.plannedStartMinutes,
+            input.originalPlannedMinutes
+          ),
+          priority: source.priority,
+          plannedDate: source.plannedDate,
+          backlogWeekStart: source.backlogWeekStart,
+          sortKey: legacySortKeyOf(position.positionKey),
+          listId: source.listId,
+          organizationSortKey: position.organizationSortKey,
+          dueDate: source.dueDate,
+          dueTime: source.dueTime
+        });
+        await storeExactPositionKey(database, ownerId, created, position.positionKey);
+        if (globalLabels.length > 0) {
+          const assigned = await scoped.labels.setTaskLabels(ownerId, created.id, {
+            expectedTaskVersion: created.version,
+            labelIds: globalLabels.map(({ id }) => id)
+          });
+          created = { ...created, version: assigned.taskVersion };
+        }
+        if (source.listId && listLabels.length > 0) {
+          const assigned = await scoped.labels.setTaskLabels(
+            ownerId,
+            created.id,
+            {
+              expectedTaskVersion: created.version,
+              labelIds: listLabels.map(({ id }) => id)
+            },
+            { listId: source.listId }
+          );
+          created = { ...created, version: assigned.taskVersion };
+        }
+        return {
+          sourceTaskId: updatedSource.id,
+          sourceTaskVersion: updatedSource.version,
+          originalPlannedMinutes: input.originalPlannedMinutes,
+          createdTaskId: created.id,
+          createdTaskVersion: created.version,
+          createdPlannedMinutes: input.createdPlannedMinutes
+        };
+      });
+    },
+
+    async groupTasksAsChecklistTasksV4(ownerId, input) {
+      return repositories().tasks.runOwnerTransaction(ownerId, async (database) => {
+        const scoped = repositoriesFor(database);
+        const sourceTasks = await Promise.all(
+          input.sourceTaskIds.map((taskId) => scoped.tasks.getById(ownerId, taskId))
+        );
+        const facts = await Promise.all(
+          sourceTasks.map(async (task) => {
+            if (!task) return null;
+            const [parentLink, recurrence, childRows] = await Promise.all([
+              scoped.checklists.getParentForLinkedTask(ownerId, task.id),
+              scoped.recurrence.getByTask(ownerId, task.id),
+              scoped.checklists.listForTask(ownerId, task.id)
+            ]);
+            return {
+              task,
+              parentTaskId: parentLink?.parentTaskId ?? null,
+              hasChecklist: childRows.length > 0,
+              recurring: recurrence !== null
+            };
+          })
+        );
+        // With expectations, any difference refuses the whole group as one conflict.
+        if (input.expected) {
+          const changed = new Set<string>();
+          for (const [index, fact] of facts.entries()) {
+            if (!fact) {
+              changed.add("task");
+              continue;
+            }
+            const expected = input.expected[input.sourceTaskIds[index]!]!;
+            for (const field of groupSourceChanges(
+              { ...fact, ...placementOf(fact.task) },
+              expected
+            )) {
+              changed.add(field);
+            }
+          }
+          if (changed.size > 0) {
+            throw new ApplicationError(
+              "CONFLICT",
+              "A selected task changed before the group was created.",
+              { details: { fields: [...changed] } }
+            );
+          }
+        }
+        if (facts.some((fact) => fact === null)) {
+          throw new ApplicationError("NOT_FOUND", "A selected task was not found.");
+        }
+        const sources = facts as NonNullable<(typeof facts)[number]>[];
+        for (const fact of sources) {
+          if (fact.task.version !== input.expectedVersions[fact.task.id]) {
+            throw new ApplicationError(
+              "CONFLICT",
+              "A selected task changed before the group was created."
+            );
+          }
+          requireChecklistRule(groupSourceViolation(fact));
+        }
+
+        const tasksToGroup = sources.map(({ task }) => task);
+        const plan = planChecklistGroup(tasksToGroup);
+        const [unplacedTasks, braindumpTasks] = await Promise.all([
+          plan.placement
+            ? Promise.resolve([])
+            : scoped.tasks.getPlacement(ownerId, { plannedDate: null, backlogWeekStart: null }),
+          plan.sharesList ? Promise.resolve([]) : scoped.lists.getTasks(ownerId, null)
+        ]);
+        const position = groupParentPosition(
+          checklistPositionOf(tasksToGroup[0]!),
+          plan,
+          unplacedTasks.map(checklistPositionOf),
+          braindumpTasks.map(checklistPositionOf)
+        );
+        const parent = await scoped.tasks.createWithTaskSystemMetadata(ownerId, {
+          id: input.parentTaskId,
+          title: input.title,
+          notes: null,
+          plannedMinutes: null,
+          plannedStartMinutes: null,
+          priority: "none",
+          plannedDate: plan.placement?.plannedDate ?? null,
+          backlogWeekStart: plan.placement?.backlogWeekStart ?? null,
+          sortKey: legacySortKeyOf(position.positionKey),
+          listId: plan.listId,
+          organizationSortKey: position.organizationSortKey,
+          dueDate: null,
+          dueTime: null
+        });
+        await storeExactPositionKey(database, ownerId, parent, position.positionKey);
+
+        let linkedTasks = tasksToGroup;
+        if (!plan.sharesList) {
+          linkedTasks = await scoped.lists.assignTasks(
+            ownerId,
+            { taskIds: input.sourceTaskIds, listId: null },
+            { expectedVersions: input.expectedVersions }
+          );
+        }
+        const linkedById = new Map(linkedTasks.map((task) => [task.id, task]));
+        const items = groupChecklistItems(
+          input.sourceTaskIds.map((taskId) => {
+            const task = linkedById.get(taskId)!;
+            return { id: task.id, title: task.title, completed: task.completedAt !== null };
+          }),
+          input.sourceTaskIds.map((_, index) => input.itemIds?.[index] ?? randomUUID())
+        );
+
+        const checklist = await scoped.checklists.replace(ownerId, parent.id, {
+          expectedTaskVersion: parent.version,
+          expectedItemVersions: {},
+          items: items.map(checklistItemRecord)
+        });
+
+        linkedTasks = await scoped.tasks.touchRelationshipMetadata(ownerId, {
+          taskIds: input.sourceTaskIds,
+          expectedVersions: Object.fromEntries(linkedTasks.map(({ id, version }) => [id, version])),
+          clearPlacement: true
+        });
+
+        return {
+          parentTaskId: parent.id,
+          parentTaskVersion: checklist.taskVersion,
+          parentListId: plan.listId,
+          items: canonicalChecklistTasks(checklist.items),
+          sourceTaskVersions: Object.fromEntries(
+            linkedTasks.map(({ id, version }) => [id, version])
+          )
+        };
+      });
+    },
+
     async reorderListTasks(ownerId, input) {
       const reordered = await repositories().lists.reorderTasksWithPlannerDays(
         ownerId,
@@ -4126,7 +4578,10 @@ export async function replayAdvancedTaskMutation(input: {
         undo: null
       };
     }
-    case "checklists.apply_v2": {
+    case "checklists.apply_v2":
+    // A replayed v3 command returns the checklist as it is now. Like v2, it carries no Undo
+    // token: the removed item's former neighbours cannot be read back after the removal.
+    case "checklists.apply_v3": {
       return {
         ...(await input.port.getChecklistTasks(input.ownerId, String(payload.taskId))),
         undo: null
@@ -4157,7 +4612,8 @@ export async function replayAdvancedTaskMutation(input: {
       };
     }
     case "tasks.group_as_checklist_v2":
-    case "tasks.group_as_checklist_v3": {
+    case "tasks.group_as_checklist_v3":
+    case "tasks.group_as_checklist_v4": {
       const parentTaskId = String(payload.parentTaskId);
       const sourceTaskIds = Array.isArray(payload.sourceTaskIds)
         ? payload.sourceTaskIds.map(String)
@@ -4180,7 +4636,8 @@ export async function replayAdvancedTaskMutation(input: {
         sourceTaskVersions: Object.fromEntries(sourceTasks.map((task) => [task!.id, task!.version]))
       };
     }
-    case "tasks.split_duration": {
+    case "tasks.split_duration":
+    case "tasks.split_duration_v2": {
       const sourceTaskId = String(payload.sourceTaskId);
       const createdTaskId = String(payload.createdTaskId);
       const [source, created] = await Promise.all([

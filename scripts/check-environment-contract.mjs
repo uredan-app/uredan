@@ -44,7 +44,16 @@ const SYNC_ENTITY_KINDS = Object.freeze([
  * entity kind. Revision-2 kinds are always on and never listed.
  * `planner-sync-mutation-gates.test.ts` keeps this equal to the app's registry.
  */
-export const SYNC_MUTATION_SWITCH_KINDS = Object.freeze(["set-status", "set-list-labels"]);
+export const SYNC_MUTATION_SWITCH_KINDS = Object.freeze([
+  "set-status",
+  "set-list-labels",
+  "checklist-add",
+  "checklist-reorder",
+  "checklist-remove",
+  "checklist-restore",
+  "split-duration",
+  "group-as-checklist"
+]);
 
 function variable(name, descriptor = {}) {
   return Object.freeze({

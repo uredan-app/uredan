@@ -46,11 +46,21 @@ describe("task command routing", () => {
     for (const kind of BASELINE_SYNC_MUTATION_KINDS) {
       expect(taskCommandRoute(kind, state(null, false), [taskRecordKey(taskA)])).toBe("outbox");
     }
-    // Track C's kinds are gated by the mutation switch: queued only while advertised.
+    // Later kinds (Track C's and Track D's) are gated by the mutation switch: queued only while
+    // advertised.
     const later = SYNC_MUTATION_KINDS.filter(
       (kind) => !(BASELINE_SYNC_MUTATION_KINDS as readonly string[]).includes(kind)
     );
-    expect(later).toEqual(["set-status", "set-list-labels"]);
+    expect(later).toEqual([
+      "set-status",
+      "set-list-labels",
+      "checklist-add",
+      "checklist-reorder",
+      "checklist-remove",
+      "checklist-restore",
+      "split-duration",
+      "group-as-checklist"
+    ]);
     for (const kind of later) {
       const records = [taskRecordKey(taskA)];
       expect(taskCommandRoute(kind, state(null, true), records)).toBe("online");
@@ -58,6 +68,16 @@ describe("task command routing", () => {
       const on = { entityKinds: [], mutationKinds: [kind] };
       expect(taskCommandRoute(kind, state(on, false), records)).toBe("outbox");
     }
+  });
+
+  it("routes each checklist kind on its own switch", () => {
+    const features = { entityKinds: [], mutationKinds: ["checklist-add"] };
+    const records = [taskRecordKey(taskA)];
+    expect(taskCommandRoute("checklist-add", state(features, false), records)).toBe("outbox");
+    expect(taskCommandRoute("split-duration", state(features, true), records)).toBe("online");
+    expect(taskCommandRoute("group-as-checklist", state(features, false), records)).toBe(
+      "needs-connection"
+    );
   });
 
   it("queues an entity-gated kind only while both its entity kind and itself are advertised", () => {

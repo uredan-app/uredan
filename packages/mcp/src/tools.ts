@@ -414,6 +414,12 @@ const taskApplicationDispatch: Record<
     application.groupTasksAsChecklistTasksV3(principal, input),
   "tasks.split_duration": (application, principal, input) =>
     application.splitTaskDuration(principal, input),
+  "checklists.apply_v3": (application, principal, input) =>
+    application.applyChecklistTasksV3(principal, input),
+  "tasks.split_duration_v2": (application, principal, input) =>
+    application.splitTaskDurationV2(principal, input),
+  "tasks.group_as_checklist_v4": (application, principal, input) =>
+    application.groupTasksAsChecklistTasksV4(principal, input),
   "tasks.reorder_in_list": (application, principal, input) =>
     application.reorderListTasks(principal, input),
   "lists.get_custom_icon": (application, principal, input) =>
@@ -577,6 +583,9 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "tasks.group_as_checklist_v2": "Group canonical tasks as checklist tasks",
   "tasks.group_as_checklist_v3": "Group canonical tasks under one placed checklist parent",
   "tasks.split_duration": "Split task duration",
+  "checklists.apply_v3": "Add, reorder, remove, or restore checklist tasks by anchor",
+  "tasks.split_duration_v2": "Split task duration with an expected estimate",
+  "tasks.group_as_checklist_v4": "Group tasks as a checklist with expected source state",
   "tasks.reorder_in_list": "Reorder tasks in List",
   "lists.get_custom_icon": "Get custom List icon",
   "lists.set_custom_icon": "Set custom List icon",

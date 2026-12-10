@@ -6,6 +6,7 @@ import type {
   SyncMutationResult
 } from "../planner-sync-protocol";
 import { captureMutationHandlers } from "./capture";
+import { checklistMutationHandlers } from "./checklists";
 import type {
   EntityMutationContext,
   LegacyReceiptMutationKind,
@@ -36,7 +37,8 @@ export const SYNC_MUTATION_HANDLER_FAMILIES = {
   labels: labelMutationHandlers,
   trash: trashMutationHandlers,
   status: statusMutationHandlers,
-  listLabels: listLabelMutationHandlers
+  listLabels: listLabelMutationHandlers,
+  checklists: checklistMutationHandlers
 } as const;
 
 export const SYNC_MUTATION_HANDLERS: SyncMutationHandlers<SyncMutation["kind"]> = {
@@ -47,7 +49,8 @@ export const SYNC_MUTATION_HANDLERS: SyncMutationHandlers<SyncMutation["kind"]> 
   ...labelMutationHandlers,
   ...trashMutationHandlers,
   ...statusMutationHandlers,
-  ...listLabelMutationHandlers
+  ...listLabelMutationHandlers,
+  ...checklistMutationHandlers
 };
 
 export function legacyReceiptMutationKind(kind: SyncMutation["kind"]): LegacyReceiptMutationKind {

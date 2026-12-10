@@ -162,6 +162,18 @@ export type AdvancedTaskApplicationPort = {
     ownerId: string,
     input: SchemaInput<"tasks.split_duration">
   ): Promise<SchemaOutput<"tasks.split_duration">>;
+  applyChecklistTasksV3(
+    ownerId: string,
+    input: SchemaInput<"checklists.apply_v3">
+  ): Promise<SchemaOutput<"checklists.apply_v3">>;
+  splitTaskDurationV2(
+    ownerId: string,
+    input: SchemaInput<"tasks.split_duration_v2">
+  ): Promise<SchemaOutput<"tasks.split_duration_v2">>;
+  groupTasksAsChecklistTasksV4(
+    ownerId: string,
+    input: SchemaInput<"tasks.group_as_checklist_v4">
+  ): Promise<SchemaOutput<"tasks.group_as_checklist_v4">>;
   reorderListTasks(
     ownerId: string,
     input: SchemaInput<"tasks.reorder_in_list">
@@ -785,6 +797,36 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
         input,
         ({ idempotencyKey }) => idempotencyKey,
         (port, ownerId, parsed) => port.splitTaskDuration(ownerId, parsed)
+      );
+    },
+
+    applyChecklistTasksV3(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "checklists.apply_v3",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        (port, ownerId, parsed) => port.applyChecklistTasksV3(ownerId, parsed)
+      );
+    },
+
+    splitTaskDurationV2(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "tasks.split_duration_v2",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        (port, ownerId, parsed) => port.splitTaskDurationV2(ownerId, parsed)
+      );
+    },
+
+    groupTasksAsChecklistTasksV4(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "tasks.group_as_checklist_v4",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        (port, ownerId, parsed) => port.groupTasksAsChecklistTasksV4(ownerId, parsed)
       );
     },
 
