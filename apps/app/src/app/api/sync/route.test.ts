@@ -110,6 +110,7 @@ function syncOutcome(response: unknown, cursorAnchor: string | null = null) {
 describe("planner sync route", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   beforeEach(() => {
@@ -389,6 +390,42 @@ describe("planner sync route", () => {
     );
   });
 
+  it("gives a revision-3 sync the mutation switches it advertises, and earlier clients none", async () => {
+    routeMocks.enforceRateLimit.mockResolvedValue(undefined);
+    vi.stubEnv("UREDAN_SYNC_MUTATION_KINDS", "patch,not-a-kind");
+    const request = syncRequest({ cursor: "1", mutations: [] });
+    request.headers.set("x-uredan-sync-client", "3");
+
+    const response = await POST(request);
+
+    expect(response.status).toBe(200);
+    // Only kinds gated by the mutation switch are read from it; none is registered yet.
+    expect(routeMocks.syncPlanner).toHaveBeenCalledWith(
+      expect.objectContaining({ clientRevision: 3, enabledMutationKinds: [] }),
+      expect.anything()
+    );
+    // Every revision-2 kind stays advertised, in registry order.
+    expect(response.headers.get("x-uredan-sync-features")).toBe(
+      [
+        "v1",
+        ...[
+          "create",
+          "patch",
+          "set-completion",
+          "correct-completed-timeline",
+          "place",
+          "assign-list",
+          "set-labels",
+          "delete"
+        ].map((kind) => `mutation:${kind}`)
+      ].join(", ")
+    );
+
+    routeMocks.syncPlanner.mockClear();
+    await POST(syncRequest({ cursor: "1", mutations: [] }));
+    expect(routeMocks.syncPlanner.mock.calls[0]?.[0]).not.toHaveProperty("enabledMutationKinds");
+  });
+
   it("still refuses a mutation without an addressable mutation ID", async () => {
     const response = await POST(
       syncRequest({
@@ -514,6 +551,34 @@ describe("planner sync route", () => {
     expect(routeMocks.syncPlanner).not.toHaveBeenCalled();
   });
 
+  it("logs a malformed mutation a closed gate holds as held, never as invalid", async () => {
+    routeMocks.enforceRateLimit.mockResolvedValue(undefined);
+    const warn = vi.mocked(console.warn);
+    const malformed = { ...patchMutation(), values: { title: "x".repeat(600) } };
+    routeMocks.syncPlanner.mockResolvedValueOnce({
+      ...syncOutcome({
+        schemaVersion: 1,
+        results: [],
+        changes: [],
+        cursor: "8",
+        continuation: null,
+        hasMore: false,
+        serverNow: now.toISOString(),
+        entitlement: { state: "read_only", canWrite: false, writeEndsAt: now.toISOString() }
+      }),
+      gateHeldMutationIndexes: [0]
+    });
+
+    const response = await POST(syncRequest({ cursor: "7", mutations: [malformed] }));
+
+    expect(response.status).toBe(200);
+    expect(warn).not.toHaveBeenCalledWith("planner_sync_mutation_invalid", expect.anything());
+    expect(console.info).toHaveBeenCalledWith(
+      "planner_sync_completed",
+      expect.objectContaining({ gateHeldMutationCount: 1, mutationCount: 1 })
+    );
+  });
+
   it("settles an invalid mutation per item and logs only its validation codes and paths", async () => {
     routeMocks.enforceRateLimit.mockResolvedValue(undefined);
     const warn = vi.mocked(console.warn);
@@ -618,7 +683,8 @@ describe("planner sync route", () => {
       resultStatuses: { conflict: 1 },
       resultReasons: { "changed-field": 1 },
       changeCount: 0,
-      hasMore: false
+      hasMore: false,
+      gateHeldMutationCount: 0
     });
     const serializedLog = JSON.stringify(info.mock.calls);
     expect(serializedLog).not.toContain("Private server title");

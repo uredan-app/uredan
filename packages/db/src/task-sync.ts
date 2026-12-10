@@ -239,7 +239,8 @@ export const OWNER_ENTITY_KINDS = [
   "label",
   "saved-view",
   "planner-preferences",
-  "trashed-task"
+  "trashed-task",
+  "attachment"
 ] as const;
 export type OwnerEntityKind = (typeof OWNER_ENTITY_KINDS)[number];
 
@@ -247,13 +248,14 @@ export type OwnerEntityKind = (typeof OWNER_ENTITY_KINDS)[number];
 export const PLANNER_PREFERENCES_ENTITY_ID = "00000000-0000-0000-0000-000000000000";
 
 /**
- * Records one catalog, preference, or Trash write at a new owner revision
- * (ADR 0055, Release B). Every writer of `task_lists`, `task_labels`,
- * `task_saved_views`, the planning-preference columns of `profiles`, or
- * `task_trash` calls it in the same transaction, which must be READ COMMITTED
- * and hold the owner lock. When one write touches an entity twice, its last
- * change wins. Writers that already allocated a task revision in the same
- * transaction pass it as `revision`, so the write stays one revision group.
+ * Records one catalog, preference, Trash, or attachment write at a new owner
+ * revision (ADR 0055, Release B; ADR 0056). Every writer of `task_lists`,
+ * `task_labels`, `task_saved_views`, the planning-preference columns of
+ * `profiles`, `task_trash`, or `task_attachments` calls it in the same
+ * transaction, which must be READ COMMITTED and hold the owner lock. When one
+ * write touches an entity twice, its last change wins. Writers that already
+ * allocated a task revision in the same transaction pass it as `revision`, so
+ * the write stays one revision group.
  */
 export async function recordOwnerEntityWrite<TQueryResult extends PgQueryResultHKT>(
   database: TaskSyncDatabase<TQueryResult>,

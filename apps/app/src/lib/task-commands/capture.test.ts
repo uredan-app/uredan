@@ -1,18 +1,35 @@
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PlannerTask } from "@/lib/planner";
 import { createPlannerReplica, type PlannerReplica } from "@/lib/planner-replica";
 import { stubTableMethod } from "@/lib/planner-replica-test-support";
 
+const attachDraftsToTask = vi.hoisted(() => vi.fn(async () => ({ attachments: [], failures: [] })));
+vi.mock("@/lib/task-attachments-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/task-attachments-client")>()),
+  attachDraftsToTask
+}));
+
 import {
+  applyLocalTaskDetails,
+  assignCaptureListLabels,
+  captureTask,
+  CaptureListUnavailableError,
   copyDuplicateServerDetails,
+  createLocallyOrOnServer,
   duplicateCanonicalTask,
   duplicateNeedsServerDetails,
-  duplicateTaskLocally,
+  duplicateTask,
   duplicateTaskProjection,
-  partitionDuplicateLabels
-} from "./task-client-duplication";
+  LocalTaskCreateUnavailableError,
+  localTaskDetailFailureMessage,
+  partitionCaptureLabels,
+  partitionDuplicateLabels,
+  retryCaptureDetails,
+  uploadCaptureAttachments,
+  type CaptureSyncReplica
+} from "./capture";
 
 const source: PlannerTask = {
   id: "source",
@@ -34,6 +51,7 @@ const COPY_ID = "00000000-0000-4000-8000-0000000000c1";
 const LIST_ID = "00000000-0000-4000-8000-0000000000a1";
 const GLOBAL_LABEL_ID = "00000000-0000-4000-8000-0000000000b1";
 const replicaSource: PlannerTask = { ...source, listId: LIST_ID };
+const focusLabels = new Map([[GLOBAL_LABEL_ID, { name: "Focus", listId: null }]]);
 
 async function openReplica(): Promise<PlannerReplica> {
   let next = 0;
@@ -184,13 +202,20 @@ describe("shared task duplication", () => {
   it("commits the copy, its List, and its global labels in one replica write", async () => {
     const replica = await openReplica();
     try {
-      const result = await duplicateTaskLocally({
-        source: { ...replicaSource, dueTime: "09:30" },
-        replica,
-        id: COPY_ID,
-        globalLabels: [{ id: GLOBAL_LABEL_ID, name: "Focus" }],
-        listVersion: () => 7
-      });
+      const result = await duplicateTask(
+        { replica },
+        {
+          source: {
+            ...replicaSource,
+            dueTime: "09:30",
+            labelIds: [GLOBAL_LABEL_ID],
+            labels: ["Focus"]
+          },
+          id: COPY_ID,
+          labelsById: focusLabels,
+          listVersion: () => 7
+        }
+      );
 
       expect(result).toMatchObject({
         task: {
@@ -205,8 +230,8 @@ describe("shared task duplication", () => {
           listId: LIST_ID,
           labelIds: [GLOBAL_LABEL_ID]
         },
-        metadataFailures: [],
-        retryDetails: null
+        failures: [],
+        retryList: null
       });
       // Three outbox records, one transaction: every record has the same instant and
       // consecutive client sequences.
@@ -224,23 +249,43 @@ describe("shared task duplication", () => {
     }
   });
 
+  it("drops a due time the source keeps without a due date", async () => {
+    const replica = await openReplica();
+    try {
+      const result = await duplicateTask(
+        { replica },
+        {
+          source: { ...replicaSource, dueDate: null, dueTime: "09:30" },
+          id: COPY_ID,
+          labelsById: new Map(),
+          listVersion: () => 7
+        }
+      );
+
+      expect(result.task).toMatchObject({ id: COPY_ID, dueDate: null, dueTime: null });
+      const create = replica
+        .getSnapshot()
+        .queuedChanges.find(({ mutation }) => mutation.kind === "create")?.mutation;
+      expect(create).toMatchObject({ task: { dueDate: null, dueTime: null } });
+    } finally {
+      replica.close();
+    }
+  });
+
   it("keeps the local copy and reports the List when its version is unknown", async () => {
     const replica = await openReplica();
     try {
-      const result = await duplicateTaskLocally({
-        source: replicaSource,
-        replica,
-        id: COPY_ID,
-        globalLabels: [],
-        listVersion: () => null
-      });
+      const result = await duplicateTask(
+        { replica },
+        { source: replicaSource, id: COPY_ID, labelsById: new Map(), listVersion: () => null }
+      );
       expect(result.task).toMatchObject({ id: COPY_ID, listId: null });
-      expect(result.metadataFailures).toEqual(["List"]);
+      expect(result.failures).toEqual(["List"]);
       expect(replica.getSnapshot().queuedChanges.map(({ mutation }) => mutation.kind)).toEqual([
         "create"
       ]);
 
-      const retried = await result.retryDetails!();
+      const retried = await result.retryList!();
       expect(retried).toMatchObject({ failures: ["List"], retry: expect.any(Function) });
     } finally {
       replica.close();
@@ -266,13 +311,15 @@ describe("shared task duplication", () => {
         }
       );
       await expect(
-        duplicateTaskLocally({
-          source: replicaSource,
-          replica,
-          id: COPY_ID,
-          globalLabels: [{ id: GLOBAL_LABEL_ID, name: "Focus" }],
-          listVersion: () => 7
-        })
+        duplicateTask(
+          { replica },
+          {
+            source: { ...replicaSource, labelIds: [GLOBAL_LABEL_ID], labels: ["Focus"] },
+            id: COPY_ID,
+            labelsById: focusLabels,
+            listVersion: () => 7
+          }
+        )
       ).rejects.toMatchObject({ code: "quota" });
       restore();
       expect(replica.getSnapshot()).toMatchObject({ pendingCount: 0, tasks: [] });
@@ -388,5 +435,268 @@ describe("shared task duplication", () => {
       })
     ).resolves.toEqual(["List labels", "checklist"]);
     expect(request).not.toHaveBeenCalled();
+  });
+});
+
+const createdTask: PlannerTask = {
+  id: "task",
+  title: "Capture",
+  priority: "none",
+  plannedDate: null,
+  backlogWeekStart: null,
+  completed: false,
+  rolloverCount: 0,
+  sortKey: 1024,
+  version: 1
+};
+
+describe("local task details after a create", () => {
+  it("retries only the failed step, on the same task, with a refreshed List version", async () => {
+    let listVersion: number | null = null;
+    const replica = {
+      assignList: vi.fn(async (taskId: string, listId: string | null, version?: number) => ({
+        ...createdTask,
+        id: taskId,
+        listId,
+        version: version ?? 0
+      })),
+      setLabels: vi.fn(async (taskId: string) => ({ ...createdTask, id: taskId, version: 2 }))
+    };
+    const first = await applyLocalTaskDetails(replica, "task", {
+      listId: "work",
+      listVersion: () => listVersion,
+      globalLabels: [{ id: "focus", name: "Focus" }]
+    });
+    expect(first.failures).toEqual(["List"]);
+    expect(replica.assignList).not.toHaveBeenCalled();
+    expect(replica.setLabels).toHaveBeenCalledOnce();
+    expect(localTaskDetailFailureMessage("Capture", first.failures)).toBe(
+      "Capture was created, but its List still needs to be applied."
+    );
+
+    listVersion = 4;
+    const retried = await first.retry!();
+    expect(replica.assignList).toHaveBeenCalledWith("task", "work", 4);
+    expect(replica.setLabels).toHaveBeenCalledOnce();
+    expect(retried).toMatchObject({ failures: [], retry: null, task: { id: "task" } });
+  });
+
+  it("reports both details when both local steps fail", async () => {
+    const replica = {
+      assignList: vi.fn().mockRejectedValue(new Error("Storage failed")),
+      setLabels: vi.fn().mockRejectedValue(new Error("Storage failed"))
+    };
+    const result = await applyLocalTaskDetails(replica, "task", {
+      listId: "work",
+      listVersion: () => 3,
+      globalLabels: [{ id: "focus", name: "Focus" }]
+    });
+    expect(result).toMatchObject({ task: null, failures: ["List", "labels"] });
+    expect(localTaskDetailFailureMessage("Copy", result.failures, "duplicated")).toBe(
+      "Copy was duplicated, but its List and labels still need to be applied."
+    );
+  });
+});
+
+describe("local-first create with a server fallback", () => {
+  it("uses the server only when the replica could not create the task and the browser is online", async () => {
+    const createOnServer = vi.fn(async () => "server");
+    const unavailable = async () => {
+      throw new LocalTaskCreateUnavailableError(new Error("IndexedDB is unavailable."));
+    };
+    await expect(
+      createLocallyOrOnServer({ createLocally: unavailable, createOnServer, online: () => true })
+    ).resolves.toBe("server");
+    await expect(
+      createLocallyOrOnServer({ createLocally: unavailable, createOnServer, online: () => false })
+    ).rejects.toThrow("IndexedDB is unavailable.");
+    expect(createOnServer).toHaveBeenCalledOnce();
+
+    // A failure after anything was written locally never creates a second task on the server.
+    await expect(
+      createLocallyOrOnServer({
+        createLocally: async () => {
+          throw new Error("The selected List is no longer available.");
+        },
+        createOnServer,
+        online: () => true
+      })
+    ).rejects.toThrow("The selected List is no longer available.");
+    await expect(
+      createLocallyOrOnServer({
+        createLocally: async () => "local",
+        createOnServer,
+        online: () => true
+      })
+    ).resolves.toBe("local");
+    expect(createOnServer).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Quick Add capture", () => {
+  const LIST_LABEL_ID = "00000000-0000-4000-8000-0000000000b2";
+  const OTHER_LIST_LABEL_ID = "00000000-0000-4000-8000-0000000000b3";
+  const labelsById = new Map([
+    [GLOBAL_LABEL_ID, { id: GLOBAL_LABEL_ID, name: "Focus", listId: null }],
+    [LIST_LABEL_ID, { id: LIST_LABEL_ID, name: "Client", listId: LIST_ID }],
+    [OTHER_LIST_LABEL_ID, { id: OTHER_LIST_LABEL_ID, name: "Home", listId: "other-list" }]
+  ]);
+  const input = {
+    title: "Call the printer",
+    plannedMinutes: 30,
+    priority: "medium" as const,
+    plannedDate: "2026-08-14",
+    backlogWeekStart: null,
+    dueDate: "2026-08-15",
+    dueTime: "16:00"
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    attachDraftsToTask.mockClear();
+  });
+
+  it("keeps global labels and labels of the selected List apart, and drops the rest", () => {
+    expect(
+      partitionCaptureLabels(
+        [GLOBAL_LABEL_ID, LIST_LABEL_ID, OTHER_LIST_LABEL_ID, "unknown"],
+        LIST_ID,
+        labelsById
+      )
+    ).toEqual({
+      globalLabels: [labelsById.get(GLOBAL_LABEL_ID)],
+      listLabels: [labelsById.get(LIST_LABEL_ID)]
+    });
+    expect(partitionCaptureLabels([LIST_LABEL_ID], null, labelsById)).toEqual({
+      globalLabels: [],
+      listLabels: []
+    });
+  });
+
+  it("commits the task, its List, and its global label in one write and returns its List labels", async () => {
+    const replica = await openReplica();
+    try {
+      const result = await captureTask(
+        { replica },
+        { ...input, listId: LIST_ID, labelIds: [GLOBAL_LABEL_ID, LIST_LABEL_ID] },
+        { labelsById, listAvailable: () => true, listVersion: () => 7 }
+      );
+
+      expect(result).toMatchObject({
+        task: { title: "Call the printer", listId: LIST_ID, labelIds: [GLOBAL_LABEL_ID] },
+        failures: [],
+        retry: null,
+        listLabels: [labelsById.get(LIST_LABEL_ID)]
+      });
+      expect(replica.getSnapshot().queuedChanges.map(({ mutation }) => mutation.kind)).toEqual([
+        "create",
+        "assign-list",
+        "set-labels"
+      ]);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("refuses a List the device does not offer before writing anything", async () => {
+    const replica = await openReplica();
+    try {
+      await expect(
+        captureTask(
+          { replica },
+          { ...input, listId: LIST_ID, labelIds: [GLOBAL_LABEL_ID] },
+          { labelsById, listAvailable: () => false, listVersion: () => 7 }
+        )
+      ).rejects.toThrow(CaptureListUnavailableError);
+      expect(replica.getSnapshot().queuedChanges).toEqual([]);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("retries a List whose version was unknown on the same task until it is applied", async () => {
+    const replica = await openReplica();
+    try {
+      let version: number | null = null;
+      const result = await captureTask(
+        { replica },
+        { ...input, listId: LIST_ID, labelIds: [] },
+        { labelsById, listAvailable: () => true, listVersion: () => version }
+      );
+      expect(result).toMatchObject({ task: { listId: null }, failures: ["List"] });
+
+      const applied: unknown[] = [];
+      const retry = retryCaptureDetails("Call the printer", result.retry!, (attempt) =>
+        applied.push(attempt.failures)
+      );
+      await expect(retry()).rejects.toThrow(
+        "Call the printer was created, but its List still needs to be applied."
+      );
+      version = 7;
+      await expect(retry()).resolves.toBeUndefined();
+      expect(applied).toEqual([["List"], []]);
+      expect(replica.getSnapshot().tasks.find(({ id }) => id === result.task.id)).toMatchObject({
+        listId: LIST_ID
+      });
+    } finally {
+      replica.close();
+    }
+  });
+
+  /** A replica whose create the server has already acknowledged. */
+  function acknowledgedReplica(taskId: string, version: number) {
+    const snapshot = { tasks: [{ id: taskId, version }], pendingCreates: [], conflicts: [] };
+    return {
+      sync: vi.fn(async () => snapshot),
+      getSnapshot: () => snapshot,
+      subscribe: () => () => undefined
+    } as unknown as CaptureSyncReplica & { sync: ReturnType<typeof vi.fn> };
+  }
+
+  it("assigns List labels with the synced task version, then syncs the result", async () => {
+    const replica = acknowledgedReplica("task", 3);
+    const fetch = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ taskId: "task", taskVersion: 4, labels: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" }
+        })
+    );
+    vi.stubGlobal("fetch", fetch);
+
+    await assignCaptureListLabels(replica, {
+      taskId: "task",
+      listId: LIST_ID,
+      labelIds: [LIST_LABEL_ID],
+      idempotencyKey: "labels-key"
+    });
+
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/task-system/tasks/task/list-labels",
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({
+          idempotencyKey: "labels-key",
+          expectedTaskVersion: 3,
+          listId: LIST_ID,
+          labelIds: [LIST_LABEL_ID]
+        })
+      })
+    );
+    // Once to wait for the acknowledgement, once to read back the assignment.
+    expect(replica.sync).toHaveBeenCalledTimes(2);
+  });
+
+  it("uploads staged attachments only after the server acknowledges the task", async () => {
+    const replica = acknowledgedReplica("task", 1);
+    const drafts = [{ id: "draft", kind: "image_url" as const, url: "https://example.test/a.png" }];
+
+    await uploadCaptureAttachments(replica, "owner", "task", drafts);
+
+    expect(replica.sync).toHaveBeenCalledOnce();
+    expect(attachDraftsToTask).toHaveBeenCalledWith("owner", "task", drafts);
+    expect(replica.sync.mock.invocationCallOrder[0]).toBeLessThan(
+      attachDraftsToTask.mock.invocationCallOrder[0]!
+    );
   });
 });

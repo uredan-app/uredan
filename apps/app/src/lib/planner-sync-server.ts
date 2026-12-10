@@ -42,8 +42,12 @@ import {
   plannerSyncEntityResponseSchema,
   plannerSyncResponseSchema,
   SYNC_CONTINUATION_ENTITY_TASK_ID,
+  SYNC_MUTATION_GATES,
   SYNC_MUTATION_KINDS,
+  syncDeferredMutationResultSchema,
   syncEntityMutationReceiptIdentitySchema,
+  syncMutationKindSwitchedOff,
+  syncMutationRecordKeys,
   syncMutationReceiptIdentitySchema,
   syncMutationResultSchema,
   syncMutationSchema,
@@ -56,6 +60,7 @@ import {
   type SyncEntityKind,
   type SyncEntitySnapshotPage,
   type SyncEntitySnapshotRequest,
+  type SyncDeferredMutationResult,
   type SyncMutation,
   type SyncMutationResult
 } from "./planner-sync-protocol";
@@ -167,6 +172,11 @@ export type PlannerSyncOutcome = {
   response: PlannerSyncResponse | PlannerSyncEntityResponse;
   /** Sent as a header so that strict revision-1 response parsers never see it. */
   cursorAnchor: string | null;
+  /**
+   * The request's mutations held because a closed gate holds a change that writes their record,
+   * so the route logs them as held, never as invalid.
+   */
+  gateHeldMutationIndexes?: number[];
 };
 
 export class PlannerSyncExecutionError extends Error {
@@ -209,6 +219,13 @@ export interface PlannerSyncContext {
   entityKinds?: readonly SyncEntityKind[];
   /** Entity snapshots a revision-3 client asked for, limited to `entityKinds`. */
   entitySnapshots?: readonly SyncEntitySnapshotRequest[];
+  /**
+   * Mutation kinds switched on through `UREDAN_SYNC_MUTATION_KINDS`. A
+   * registered kind whose gate is closed, by this list or by
+   * `enabledEntityKinds`, stays unsettled, so opening it again applies it.
+   * Revision-2 kinds are always open.
+   */
+  enabledMutationKinds?: readonly string[];
 }
 
 /** Wraps an admission rejection so the route sees the original error, not a pull failure. */
@@ -1214,18 +1231,6 @@ function entityKindSwitchedOff(
   );
 }
 
-/**
- * The record a raw mutation addresses: `entityKind:entityId` for an
- * entity-addressed mutation (ADR 0055), `task:<id>` for a task mutation.
- * Later mutations of a record whose mutation was left unsettled wait for it.
- */
-function mutationEntityKey(rawMutation: Record<string, unknown>): string | null {
-  if (typeof rawMutation.entityKind === "string" && typeof rawMutation.entityId === "string") {
-    return `${rawMutation.entityKind}:${rawMutation.entityId}`;
-  }
-  return typeof rawMutation.taskId === "string" ? `task:${rawMutation.taskId}` : null;
-}
-
 /** Entities a task mutation references besides its own task (ADR 0055). */
 function referencedEntityKeys(mutation: SyncMutation): string[] {
   if (mutation.kind === "assign-list") {
@@ -1240,7 +1245,7 @@ export async function syncPlanner(
   request: PlannerSyncRequestEnvelope,
   persistence: PlannerSyncPersistence = createPostgresSyncPersistence()
 ): Promise<PlannerSyncOutcome> {
-  const results: SyncMutationResult[] = [];
+  const results: (SyncMutationResult | SyncDeferredMutationResult)[] = [];
   const clientRevision = context.clientRevision ?? 1;
   // A client newer than this server (for example during a rollback) may send
   // mutations this build cannot read yet. They stay unsettled without a
@@ -1255,19 +1260,51 @@ export async function syncPlanner(
     clientRevision >= PLANNER_SYNC_ENTITY_CLIENT_REVISION ? [...(context.entityKinds ?? [])] : [];
   // Keyed by `entityKind:entityId`, with `task:<id>` for tasks (ADR 0055).
   const deferredEntityKeys = new Set<string>();
+  // The gates the route also advertises from (ADR 0055, "Feature advertisement").
+  const gateSwitches = {
+    mutationKinds: context.enabledMutationKinds ?? [],
+    entityKinds: context.enabledEntityKinds ?? []
+  };
+  // The records a closed gate holds: a held change writes them, so later changes wait too.
+  const gateHeldKeys = new Set<string>();
+  const gateHeldMutationIndexes: number[] = [];
+  // Only a revision-3 client parses a `deferred` result; an earlier one sees an unsettled item.
+  const reportsDeferred = clientRevision >= PLANNER_SYNC_ENTITY_CLIENT_REVISION;
   for (const [mutationIndex, rawMutation] of request.mutations.entries()) {
-    const entityKey = mutationEntityKey(rawMutation);
-    if (entityKey !== null && deferredEntityKeys.has(entityKey)) continue;
+    // Every record the mutation writes, including those its kind's gate declares.
+    const recordKeys = syncMutationRecordKeys(rawMutation, SYNC_MUTATION_GATES);
+    const hold = (gateHeld: boolean) => {
+      for (const key of recordKeys) {
+        deferredEntityKeys.add(key);
+        if (gateHeld) gateHeldKeys.add(key);
+      }
+      if (!gateHeld) return;
+      gateHeldMutationIndexes.push(mutationIndex);
+      const deferred = syncDeferredMutationResultSchema.safeParse({
+        mutationId: rawMutation.mutationId,
+        status: "deferred",
+        reason: "gate-closed"
+      });
+      if (reportsDeferred && deferred.success) results.push(deferred.data);
+    };
+    if (recordKeys.some((key) => deferredEntityKeys.has(key))) {
+      hold(recordKeys.some((key) => gateHeldKeys.has(key)));
+      continue;
+    }
+    // A registered kind whose gate is closed here waits without a receipt or a
+    // conflict, parsed or not, and so does every later mutation of its records.
+    if (syncMutationKindSwitchedOff(rawMutation.kind, gateSwitches, SYNC_MUTATION_GATES)) {
+      hold(true);
+      continue;
+    }
     // Each mutation is validated on its own so one poison item cannot block the batch.
     const parsed = syncMutationSchema.safeParse(rawMutation);
     // A mutation that references an entity whose own mutation was left
     // unsettled waits too, as does every later mutation of its record, so an
     // assignment never reaches the server before the List or label it names.
-    if (
-      parsed.success &&
-      referencedEntityKeys(parsed.data).some((key) => deferredEntityKeys.has(key))
-    ) {
-      if (entityKey !== null) deferredEntityKeys.add(entityKey);
+    const referenced = parsed.success ? referencedEntityKeys(parsed.data) : [];
+    if (referenced.some((key) => deferredEntityKeys.has(key))) {
+      hold(referenced.some((key) => gateHeldKeys.has(key)));
       continue;
     }
     try {
@@ -1289,7 +1326,7 @@ export async function syncPlanner(
               unknownKindFromEntityClient(rawMutation, clientRevision)
           });
       if (result === null) {
-        if (entityKey !== null) deferredEntityKeys.add(entityKey);
+        hold(false);
         continue;
       }
       results.push(result);
@@ -1374,7 +1411,8 @@ export async function syncPlanner(
           ...fields,
           ...(snapshots ? { entitySnapshots: snapshots.pages } : {})
         }),
-        cursorAnchor: pull.cursorAnchor ?? null
+        cursorAnchor: pull.cursorAnchor ?? null,
+        gateHeldMutationIndexes
       };
     }
     if (pull.continuation?.afterEntity !== undefined) {
@@ -1384,7 +1422,8 @@ export async function syncPlanner(
     // The strict schema also refuses an entity change addressed to such a client.
     return {
       response: plannerSyncResponseSchema.parse(fields),
-      cursorAnchor: pull.cursorAnchor ?? null
+      cursorAnchor: pull.cursorAnchor ?? null,
+      gateHeldMutationIndexes
     };
   } catch (cause) {
     throw new PlannerSyncExecutionError({ cause, phase: "response" });

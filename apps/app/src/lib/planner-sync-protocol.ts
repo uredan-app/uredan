@@ -28,6 +28,30 @@ export {
   SYNC_ENTITY_KIND_PATTERN
 } from "./planner-sync-protocol/primitives";
 export { SYNC_MUTATION_KINDS, syncMutationSchema } from "./planner-sync-protocol/registry";
+export {
+  BASELINE_SYNC_MUTATION_KINDS,
+  SYNC_MUTATION_GATES
+} from "./planner-sync-protocol/registry";
+export {
+  BASELINE_SYNC_MUTATION_GATE,
+  entityRecordKey,
+  entitySyncMutationGate,
+  openSyncMutationKinds,
+  SWITCHED_SYNC_MUTATION_GATE,
+  switchedSyncMutationGate,
+  switchedSyncMutationKinds,
+  syncMutationAddressKey,
+  syncMutationKindAlwaysOpen,
+  syncMutationKindOpen,
+  syncMutationKindQueueable,
+  syncMutationKindSwitchedOff,
+  syncMutationRecordKeys,
+  taskRecordKey,
+  type SyncMutationGate,
+  type SyncMutationGates,
+  type SyncMutationGateSwitches,
+  type SyncMutationRecordKeys
+} from "./planner-sync-protocol/gates";
 export { syncTaskPlacementSchema, syncTaskSchema } from "./planner-sync-protocol/task";
 export {
   entityMutationBase,
@@ -246,6 +270,22 @@ function syncMutationResultSchemaFor(mode: SchemaMode) {
 
 export const syncMutationResultSchema = syncMutationResultSchemaFor("strict");
 
+/**
+ * A mutation the server holds because its kind's gate is closed there, or because an earlier
+ * held change writes the same record (ADR 0055, "Rollback"). Only a revision-3 client receives
+ * it. It is not a settlement: the change stays queued, without an error or backoff, and the
+ * client uploads the records behind it in the same sync.
+ */
+function syncDeferredMutationResultSchemaFor(mode: SchemaMode) {
+  return objectSchema(mode, {
+    mutationId: z.uuid(),
+    status: z.literal("deferred"),
+    reason: degradable(mode, z.enum(["gate-closed"]), "gate-closed", "result.deferred.reason")
+  });
+}
+
+export const syncDeferredMutationResultSchema = syncDeferredMutationResultSchemaFor("strict");
+
 const entitlementStateSchema = z.enum(["trialing", "active", "past_due", "expired", "read_only"]);
 
 function plannerSyncResponseSchemaFor<State extends z.ZodType<string>>(
@@ -289,6 +329,9 @@ function plannerSyncEntityResponseSchemaFor<State extends z.ZodType<string>>(
   entitlementState: State
 ) {
   return plannerSyncResponseSchemaFor(mode, entitlementState).extend({
+    results: z.array(
+      z.union([syncMutationResultSchemaFor(mode), syncDeferredMutationResultSchemaFor(mode)])
+    ),
     changes: z
       .array(z.union([syncChangeSchemaFor(mode), syncEntityChangeSchemaFor(mode)]))
       .max(PLANNER_SYNC_CHANGE_LIMIT),
@@ -390,6 +433,7 @@ export type PlannerSyncRequest = z.infer<typeof plannerSyncRequestSchema>;
 export type PlannerSyncRequestEnvelope = z.infer<typeof plannerSyncRequestEnvelopeSchema>;
 export type SyncChange = z.infer<typeof syncChangeSchema>;
 export type SyncMutationResult = z.infer<typeof syncMutationResultSchema>;
+export type SyncDeferredMutationResult = z.infer<typeof syncDeferredMutationResultSchema>;
 export type PlannerSyncResponse = z.infer<typeof plannerSyncResponseSchema>;
 export type PlannerSyncEntityResponse = z.infer<typeof plannerSyncEntityResponseSchema>;
 export type SyncContinuation = z.infer<typeof syncContinuationSchema>;

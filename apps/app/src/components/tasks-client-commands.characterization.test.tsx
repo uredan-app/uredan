@@ -1,0 +1,1385 @@
+// @vitest-environment happy-dom
+
+/**
+ * Characterization of the Task Library's task commands (LF-38). Each case records what a command
+ * does today, through the callback the Tasks card or menu calls, so moving the command into
+ * `task-commands/` can be checked against unchanged expectations.
+ */
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { IDBFactory } from "fake-indexeddb";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  QuickAddPanelProps,
+  QuickAddValue,
+  TaskActionsDropdownMenuProps,
+  TaskAttachmentDraft,
+  TaskCardProps
+} from "@uredan/ui";
+import type { PlannerReplica, PlannerReplicaOptions } from "@/lib/planner-replica";
+import {
+  entitlement,
+  IDBKeyRange,
+  instant,
+  jsonResponse,
+  options,
+  syncTasksToPlannerTasks,
+  type PlannerTask,
+  type SyncTask
+} from "@/lib/planner-replica-test-support";
+import {
+  catalogResponse,
+  createAliaser,
+  FakeTaskServer,
+  errorResponse,
+  fixtureAttachment,
+  fixtureIds,
+  fixtureSourceTask,
+  isCommandRequest,
+  listLabelsResponse,
+  parseRequestBody,
+  queuedMutations,
+  quickAddKeys,
+  quickAddValue,
+  recordNotifications,
+  submitOutcome,
+  type RecordedAttachmentUpload,
+  type RecordedRequest
+} from "./page-client-commands-test-support";
+
+// Each case mounts the whole Task Library over IndexedDB; a loaded runner needs the headroom.
+vi.setConfig({ testTimeout: 180_000, hookTimeout: 60_000 });
+
+const injected = vi.hoisted(() => ({
+  replicaOptions: {} as Partial<PlannerReplicaOptions>,
+  replicas: [] as PlannerReplica[],
+  cards: new Map<string, TaskCardProps>(),
+  menus: new Map<string, TaskActionsDropdownMenuProps>(),
+  quickAddShell: null as { onActivate: (trigger: HTMLButtonElement | null) => void } | null,
+  quickAdd: null as QuickAddPanelProps | null,
+  owner: "",
+  acknowledged: ((_taskId: string) => false) as (taskId: string) => boolean,
+  attachmentUploads: [] as RecordedAttachmentUpload[]
+}));
+
+vi.mock("@/lib/planner-replica", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/planner-replica")>();
+  return {
+    ...actual,
+    createPlannerReplica(input: PlannerReplicaOptions) {
+      const replica = actual.createPlannerReplica({ ...input, ...injected.replicaOptions });
+      injected.replicas.push(replica);
+      return replica;
+    }
+  };
+});
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() })
+}));
+vi.mock("@/components/authenticated-product-shell", () => ({
+  AUTHENTICATED_PRODUCT_IDENTITY_ID: "test-product-identity",
+  ProductShellActions: () => null,
+  useProductShellAccount: () => undefined,
+  useProductShellQuickAdd: (options: {
+    onActivate: (trigger: HTMLButtonElement | null) => void;
+  }) => {
+    injected.quickAddShell = options;
+  },
+  useAuthenticatedProductShell: () => ({
+    braindumpCollapsed: true,
+    focusBraindumpToggle: vi.fn(),
+    setBraindumpCollapsed: vi.fn(),
+    setMobileNavigationHidden: vi.fn()
+  })
+}));
+vi.mock("@/hooks/use-desktop-fine-pointer", () => ({ useDesktopFinePointer: () => false }));
+vi.mock("@/lib/task-completion-sound", () => ({
+  playTaskCompletionSound: vi.fn(),
+  prepareTaskCompletionSound: vi.fn()
+}));
+vi.mock("./tasks/task-view-sortable-list", () => ({
+  TaskViewSortableList: ({
+    tasks,
+    renderTask
+  }: {
+    tasks: PlannerTask[];
+    renderTask: (task: PlannerTask) => ReactNode;
+  }) => tasks.map((task) => <div key={task.id}>{renderTask(task)}</div>)
+}));
+// The card and its action menu are the seam: their callbacks are the Task Library's command
+// entry points. Everything Tasks does after a callback (replica writes, sync, page merges,
+// requests, notices) stays real.
+vi.mock("@/components/task-card", () => ({
+  TaskThumbnailCacheProvider: ({ children }: { children: ReactNode }) => children,
+  TaskCard: (props: TaskCardProps) => {
+    injected.cards.set(props.task.id, props);
+    return (
+      <div data-characterized-task={props.task.id}>
+        {props.task.title}
+        {props.planningControl}
+      </div>
+    );
+  }
+}));
+vi.mock("@uredan/ui", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@uredan/ui")>()),
+  TaskActionsDropdownMenu: (props: TaskActionsDropdownMenuProps) => {
+    injected.menus.set(props.taskTitle, props);
+    return null;
+  },
+  TaskActionsContextMenuContent: () => null,
+  // The Quick Add panel's submit callback is the Task Library's Quick Add command.
+  QuickAddPopup: ({ children }: { children: ReactNode }) => children,
+  QuickAddPanel: (props: QuickAddPanelProps) => {
+    injected.quickAdd = props;
+    return null;
+  }
+}));
+// Uploads are recorded with whether the server already had the task, and never sent.
+vi.mock("@/lib/task-attachments-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/task-attachments-client")>()),
+  attachDraftsToTask: async (
+    ownerId: string,
+    taskId: string,
+    drafts: readonly TaskAttachmentDraft[]
+  ) => {
+    injected.attachmentUploads.push({
+      taskId,
+      drafts: drafts.map(({ id }) => id),
+      ownedByUser: ownerId === injected.owner,
+      acknowledged: injected.acknowledged(taskId)
+    });
+    return { attachments: [], failures: [] };
+  }
+}));
+
+import { TasksClient } from "./tasks-client";
+
+type ReplicaSnapshot = ReturnType<PlannerReplica["getSnapshot"]>;
+
+function replicaReaches(
+  replica: PlannerReplica,
+  ready: (snapshot: ReplicaSnapshot) => boolean
+): Promise<void> {
+  return new Promise((resolve) => {
+    const unsubscribe = replica.subscribe(() => {
+      if (!ready(replica.getSnapshot())) return;
+      unsubscribe();
+      resolve();
+    });
+    if (ready(replica.getSnapshot())) {
+      unsubscribe();
+      resolve();
+    }
+  });
+}
+
+async function until(assertion: () => void): Promise<void> {
+  await vi.waitFor(
+    async () => {
+      await act(async () => undefined);
+      assertion();
+    },
+    { timeout: 60_000, interval: 25 }
+  );
+}
+
+let container: HTMLDivElement;
+let root: Root;
+let online: boolean;
+let owner: string;
+let requests: RecordedRequest[];
+let server: FakeTaskServer;
+/** Answers a command request, or returns undefined to fall through to the catalog. */
+let route: (method: string, path: string, body: unknown) => Response | undefined;
+let notices: ReturnType<typeof recordNotifications>;
+
+function replica(): PlannerReplica {
+  return injected.replicas[0]!;
+}
+
+function card(taskId: string): TaskCardProps {
+  const props = injected.cards.get(taskId);
+  expect(props, `Tasks card ${taskId}`).toBeDefined();
+  return props!;
+}
+
+function menu(title: string): TaskActionsDropdownMenuProps {
+  const props = injected.menus.get(title);
+  expect(props, `Tasks menu ${title}`).toBeDefined();
+  return props!;
+}
+
+function statusMessage(): string {
+  return container.querySelector('p.sr-only[role="status"]')?.textContent ?? "";
+}
+
+function page(tasks: readonly SyncTask[]) {
+  return {
+    tasks: tasks.map((task) => ({ ...task, sortKey: 1024 })),
+    nextCursor: null,
+    total: tasks.length
+  };
+}
+
+let inFlight = 0;
+
+/** Counts a request as in flight until it answers, so a wait can tell the page is quiet. */
+function tracked(fetcher: typeof fetch): typeof fetch {
+  return (async (...args: Parameters<typeof fetch>) => {
+    inFlight += 1;
+    try {
+      return await fetcher(...args);
+    } finally {
+      inFlight -= 1;
+    }
+  }) as typeof fetch;
+}
+
+/**
+ * Waits until no request is in flight and the replica is idle, four polls in a row. Unless
+ * `queued` is allowed (offline), the outbox must also be empty.
+ */
+async function settled({ queued = false }: { queued?: boolean } = {}): Promise<void> {
+  const deadline = Date.now() + 60_000;
+  let quiet = 0;
+  while (quiet < 4) {
+    if (Date.now() > deadline) throw new Error("The page did not settle.");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    const snapshot = replica().getSnapshot();
+    const idle = queued
+      ? inFlight === 0 && snapshot.phase !== "syncing"
+      : inFlight === 0 && snapshot.phase === "idle" && snapshot.pendingCount === 0;
+    quiet = idle ? quiet + 1 : 0;
+  }
+}
+
+async function mount(seed: SyncTask[]) {
+  injected.cards.clear();
+  injected.menus.clear();
+  injected.replicas = [];
+  injected.quickAddShell = null;
+  injected.quickAdd = null;
+  injected.attachmentUploads = [];
+  server = new FakeTaskServer(seed);
+  // A distinct owner per case keeps a replica left open by a failed case out of the next one.
+  owner = `owner-${crypto.randomUUID()}`;
+  injected.owner = owner;
+  const fakeServer = server;
+  injected.acknowledged = (taskId) => fakeServer.tasks.has(taskId);
+  injected.replicaOptions = options(`tasks-commands-${crypto.randomUUID()}`, {
+    ownerId: owner,
+    initialTasks: seed,
+    fetch: tracked(server.fetch),
+    online: () => online,
+    retryDelaysMs: [0]
+  });
+  await act(async () => {
+    root.render(
+      <TasksClient
+        initialTasks={syncTasksToPlannerTasks(seed)}
+        initialView="all"
+        initialCompletion="active"
+        today="2026-07-28"
+        timeZone="Europe/Zagreb"
+        mode="live"
+        entitlement={entitlement}
+        user={{ id: owner, name: "Test owner", email: "owner@example.test" }}
+        offlineReplicaOwnerId={owner}
+        offlineReplicaSessionBinding={"a".repeat(64)}
+      />
+    );
+  });
+  await act(async () => {
+    await replicaReaches(replica(), (snapshot) => snapshot.initialized || !!snapshot.storageError);
+  });
+  expect(replica().getSnapshot().storageError).toBeNull();
+  if (online) {
+    await until(() => expect(replica().getSnapshot().lastSyncedAt).toBe(instant));
+  }
+  // Every catalog read has answered before a command runs.
+  await until(() => {
+    const props = card(fixtureIds.source);
+    expect(menu(props.task.title).mutationDisabled).toBe(false);
+    expect(
+      requests.filter(({ path }) => path === `/api/task-system/lists/${fixtureIds.list}/labels`)
+    ).not.toHaveLength(0);
+  });
+  await settled();
+  requests.length = 0;
+  server.uploads.length = 0;
+  notices.records.length = 0;
+}
+
+/** Task IDs in the order their cards render, once each. */
+function visibleCards(): string[] {
+  return [
+    ...new Set(
+      [...container.querySelectorAll("[data-characterized-task]")].map((element) =>
+        element.getAttribute("data-characterized-task")!
+      )
+    )
+  ];
+}
+
+/** The notifications a command produced. The sync status line has its own coverage. */
+function commandNotifications() {
+  return notices.records.filter(({ id }) => !String(id ?? "").endsWith("-sync-status"));
+}
+
+async function untilNotified(id: string): Promise<void> {
+  await until(() => expect(notices.records.map((record) => record.id)).toContain(id));
+}
+
+/**
+ * Everything a command did, with generated identifiers aliased. `extra` is aliased after the
+ * rest, so it never renumbers what the other fields show.
+ */
+function trace(extra: Record<string, unknown> = {}) {
+  const alias = createAliaser();
+  return alias({
+    status: statusMessage(),
+    cards: visibleCards().map((id) => {
+      // Tasks hands each card its whole PlannerTask; the card type names only what it renders.
+      const task = card(id).task as unknown as PlannerTask;
+      return {
+        id,
+        title: task.title,
+        listId: task.listId ?? null,
+        labelIds: task.labelIds ?? []
+      };
+    }),
+    queued: queuedMutations(replica()),
+    uploaded: server.uploads,
+    requests: requests.filter(isCommandRequest),
+    notifications: commandNotifications(),
+    ...extra
+  });
+}
+
+/** The page's error lines. */
+function alerts(): string[] {
+  return [...container.querySelectorAll('[role="alert"]')].map(
+    (element) => element.textContent ?? ""
+  );
+}
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  vi.stubGlobal("IDBKeyRange", IDBKeyRange);
+  online = true;
+  vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  window.localStorage.clear();
+  window.history.replaceState({}, "", "/tasks");
+  requests = [];
+  server = new FakeTaskServer([]);
+  route = () => undefined;
+  notices = recordNotifications();
+  inFlight = 0;
+  vi.stubGlobal(
+    "fetch",
+    tracked(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "https://app.uredan.test");
+      const method = init?.method ?? "GET";
+      const path = url.pathname;
+      const body = parseRequestBody(init);
+      requests.push({ method, path, body });
+      const command = route(method, path, body);
+      if (command) return command;
+      if (method === "GET" && path === "/api/task-system/tasks") {
+        if (url.searchParams.get("placement") === "unscheduled") return jsonResponse(page([]));
+        return jsonResponse(page(server.list()));
+      }
+      const catalog = catalogResponse(url);
+      if (catalog) return catalog;
+      throw new Error(`Unexpected Tasks request: ${method} ${path}`);
+    })
+  );
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(async () => {
+  await act(async () => {
+    for (const replica of injected.replicas) {
+      await replicaReaches(replica, (snapshot) => snapshot.phase !== "syncing");
+      await replica.purge();
+    }
+    root.unmount();
+  });
+  container.remove();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const checklistItems = [
+  { id: "00000000-0000-4000-8000-0000000000f1", title: "Outline", completed: false, version: 1 },
+  { id: "00000000-0000-4000-8000-0000000000f2", title: "Sources", completed: true, version: 1 }
+];
+
+/** Server answers for the online details of a duplicate: List labels and the checklist. */
+function duplicateDetailRoutes(options: { listLabels?: "fail" } = {}) {
+  route = (method, path, body) => {
+    if (method === "GET" && path === `/api/task-system/tasks/${fixtureIds.source}/checklist`) {
+      return jsonResponse({ taskVersion: 4, items: checklistItems });
+    }
+    const copy = /^\/api\/task-system\/tasks\/([^/]+)\/(list-labels|checklist)$/.exec(path);
+    if (!copy || copy[1] === fixtureIds.source) return undefined;
+    if (method === "PUT" && copy[2] === "list-labels") {
+      if (options.listLabels === "fail") return errorResponse(503);
+      const updated = server.update(copy[1]!, (current) => ({
+        labels: [...current.labels, { id: fixtureIds.listLabel, name: "Client" }]
+      }));
+      return jsonResponse({
+        taskId: copy[1],
+        taskVersion: updated.version,
+        labels: updated.labels.map((label) => ({
+          ...label,
+          normalizedName: label.name.toLocaleLowerCase()
+        }))
+      });
+    }
+    if (method === "PATCH" && copy[2] === "checklist") {
+      const { command } = body as { command: { items: Array<{ id: string; title: string }> } };
+      const updated = server.update(copy[1]!, () => ({
+        checklistProgress: { completed: 0, total: command.items.length }
+      }));
+      return jsonResponse({
+        taskVersion: updated.version,
+        items: command.items.map((item) => ({ ...item, completed: false, version: 1 }))
+      });
+    }
+    return undefined;
+  };
+}
+
+describe("Tasks Duplicate", () => {
+  const sourceWithDetails = () =>
+    fixtureSourceTask({
+      labels: [
+        { id: fixtureIds.globalLabel, name: "Focus" },
+        { id: fixtureIds.listLabel, name: "Client" }
+      ],
+      checklistProgress: { completed: 1, total: 2 }
+    });
+
+  async function duplicate(taskId = fixtureIds.source) {
+    await act(async () => {
+      await menu(card(taskId).task.title).duplicate.onSelect();
+    });
+  }
+
+  it("copies the task, its List, and its global label locally, then the rest online", async () => {
+    await mount([sourceWithDetails()]);
+    duplicateDetailRoutes();
+
+    await duplicate();
+    await until(() =>
+      expect(
+        requests.some(({ method, path }) => method === "PATCH" && /checklist$/.test(path))
+      ).toBe(true)
+    );
+    await settled();
+
+    expect(trace()).toMatchInlineSnapshot(`
+      {
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+              "<listLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<new:1>",
+            "labelIds": [
+              "<globalLabel>",
+              "<listLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "expectedTaskVersion": 3,
+              "idempotencyKey": "<new:3>",
+              "labelIds": [
+                "<listLabel>",
+              ],
+              "listId": "<list>",
+            },
+            "method": "PUT",
+            "path": "/api/task-system/tasks/<new:1>/list-labels",
+          },
+          {
+            "body": null,
+            "method": "GET",
+            "path": "/api/task-system/tasks/<source>/checklist",
+          },
+          {
+            "body": {
+              "command": {
+                "expectedItemCount": 0,
+                "idempotencyKey": "<new:4>",
+                "items": [
+                  {
+                    "id": "<new:5>",
+                    "title": "Outline",
+                  },
+                ],
+                "kind": "add_many",
+              },
+              "expectedTaskVersion": 4,
+            },
+            "method": "PATCH",
+            "path": "/api/task-system/tasks/<new:1>/checklist",
+          },
+        ],
+        "status": "Duplicated Draft the brief.",
+        "uploaded": [
+          {
+            "baseRevision": null,
+            "clientId": "<new:2>",
+            "clientSequence": "1",
+            "kind": "create",
+            "schemaVersion": 1,
+            "task": {
+              "backlogWeekStart": null,
+              "dueDate": "2026-07-30",
+              "dueTime": "09:30",
+              "id": "<new:1>",
+              "notes": "Keep it short",
+              "plannedDate": "2026-07-28",
+              "plannedMinutes": 45,
+              "plannedStartMinutes": null,
+              "positionKey": "0000000000000000000000000512000000000000",
+              "priority": "high",
+              "title": "Draft the brief",
+            },
+            "taskId": "<new:1>",
+          },
+          {
+            "baseRevision": "0",
+            "clientId": "<new:2>",
+            "clientSequence": "2",
+            "expectedListVersion": 3,
+            "kind": "assign-list",
+            "listId": "<list>",
+            "previousListId": null,
+            "schemaVersion": 1,
+            "taskId": "<new:1>",
+          },
+          {
+            "baseRevision": "0",
+            "clientId": "<new:2>",
+            "clientSequence": "3",
+            "kind": "set-labels",
+            "labels": [
+              {
+                "id": "<globalLabel>",
+                "name": "Focus",
+              },
+            ],
+            "previousLabelIds": [],
+            "schemaVersion": 1,
+            "taskId": "<new:1>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("copies locally while offline and says which details need a connection", async () => {
+    await mount([sourceWithDetails()]);
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+
+    await duplicate();
+    await untilNotified("tasks-task-duplicate-details");
+    await settled({ queued: true });
+
+    expect(trace()).toMatchInlineSnapshot(`
+      {
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+              "<listLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<new:1>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [
+          {
+            "description": "Its checklist and List labels can be copied only while online. The original task was not changed.",
+            "id": "tasks-task-duplicate-details",
+            "kind": "warning",
+            "title": "Task duplicated with fewer details",
+          },
+        ],
+        "queued": [
+          {
+            "baseRevision": null,
+            "clientId": "<new:2>",
+            "clientSequence": "1",
+            "kind": "create",
+            "schemaVersion": 1,
+            "task": {
+              "backlogWeekStart": null,
+              "dueDate": "2026-07-30",
+              "dueTime": "09:30",
+              "id": "<new:1>",
+              "notes": "Keep it short",
+              "plannedDate": "2026-07-28",
+              "plannedMinutes": 45,
+              "plannedStartMinutes": null,
+              "positionKey": "0000000000000000000000000512000000000000",
+              "priority": "high",
+              "title": "Draft the brief",
+            },
+            "taskId": "<new:1>",
+          },
+          {
+            "baseRevision": "0",
+            "clientId": "<new:2>",
+            "clientSequence": "2",
+            "expectedListVersion": 3,
+            "kind": "assign-list",
+            "listId": "<list>",
+            "previousListId": null,
+            "schemaVersion": 1,
+            "taskId": "<new:1>",
+          },
+          {
+            "baseRevision": "0",
+            "clientId": "<new:2>",
+            "clientSequence": "3",
+            "kind": "set-labels",
+            "labels": [
+              {
+                "id": "<globalLabel>",
+                "name": "Focus",
+              },
+            ],
+            "previousLabelIds": [],
+            "schemaVersion": 1,
+            "taskId": "<new:1>",
+          },
+        ],
+        "requests": [],
+        "status": "Duplicated Draft the brief.",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("leaves out a label the catalog does not know and reports it", async () => {
+    await mount([
+      fixtureSourceTask({
+        labels: [
+          { id: fixtureIds.globalLabel, name: "Focus" },
+          { id: fixtureIds.unknownLabel, name: "Gone" }
+        ],
+        checklistProgress: null
+      })
+    ]);
+
+    await duplicate();
+    await untilNotified("tasks-task-duplicate-details");
+    await settled();
+
+    expect(trace()).toMatchInlineSnapshot(`
+      {
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+              "<unknownLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<new:1>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [
+          {
+            "description": "Its labels could not be copied. The original task was not changed.",
+            "id": "tasks-task-duplicate-details",
+            "kind": "warning",
+            "title": "Task duplicated with fewer details",
+          },
+        ],
+        "queued": [],
+        "requests": [],
+        "status": "Duplicated Draft the brief.",
+        "uploaded": [
+          {
+            "baseRevision": null,
+            "clientId": "<new:2>",
+            "clientSequence": "1",
+            "kind": "create",
+            "schemaVersion": 1,
+            "task": {
+              "backlogWeekStart": null,
+              "dueDate": "2026-07-30",
+              "dueTime": "09:30",
+              "id": "<new:1>",
+              "notes": "Keep it short",
+              "plannedDate": "2026-07-28",
+              "plannedMinutes": 45,
+              "plannedStartMinutes": null,
+              "positionKey": "0000000000000000000000000512000000000000",
+              "priority": "high",
+              "title": "Draft the brief",
+            },
+            "taskId": "<new:1>",
+          },
+          {
+            "baseRevision": "0",
+            "clientId": "<new:2>",
+            "clientSequence": "2",
+            "expectedListVersion": 3,
+            "kind": "assign-list",
+            "listId": "<list>",
+            "previousListId": null,
+            "schemaVersion": 1,
+            "taskId": "<new:1>",
+          },
+          {
+            "baseRevision": "0",
+            "clientId": "<new:2>",
+            "clientSequence": "3",
+            "kind": "set-labels",
+            "labels": [
+              {
+                "id": "<globalLabel>",
+                "name": "Focus",
+              },
+            ],
+            "previousLabelIds": [],
+            "schemaVersion": 1,
+            "taskId": "<new:1>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("offers to retry a List the catalog does not know, on the same copy", async () => {
+    await mount([fixtureSourceTask({ listId: fixtureIds.unknownList, checklistProgress: null })]);
+
+    await duplicate();
+    await untilNotified("tasks-task-duplicate");
+    await settled();
+
+    expect(trace()).toMatchInlineSnapshot(`
+      {
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<unknownList>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<new:1>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": null,
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [
+          {
+            "action": "Retry",
+            "description": "Its List could not be copied. The original task was not changed.",
+            "id": "tasks-task-duplicate",
+            "kind": "action",
+            "title": "Task duplicated with fewer details",
+          },
+        ],
+        "queued": [],
+        "requests": [],
+        "status": "Duplicated Draft the brief.",
+        "uploaded": [
+          {
+            "baseRevision": null,
+            "clientId": "<new:2>",
+            "clientSequence": "1",
+            "kind": "create",
+            "schemaVersion": 1,
+            "task": {
+              "backlogWeekStart": null,
+              "dueDate": "2026-07-30",
+              "dueTime": "09:30",
+              "id": "<new:1>",
+              "notes": "Keep it short",
+              "plannedDate": "2026-07-28",
+              "plannedMinutes": 45,
+              "plannedStartMinutes": null,
+              "positionKey": "0000000000000000000000000512000000000000",
+              "priority": "high",
+              "title": "Draft the brief",
+            },
+            "taskId": "<new:1>",
+          },
+          {
+            "baseRevision": "0",
+            "clientId": "<new:2>",
+            "clientSequence": "2",
+            "kind": "set-labels",
+            "labels": [
+              {
+                "id": "<globalLabel>",
+                "name": "Focus",
+              },
+            ],
+            "previousLabelIds": [],
+            "schemaVersion": 1,
+            "taskId": "<new:1>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("reports the details the server could not copy", async () => {
+    await mount([
+      fixtureSourceTask({
+        labels: [{ id: fixtureIds.listLabel, name: "Client" }],
+        checklistProgress: null
+      })
+    ]);
+    duplicateDetailRoutes({ listLabels: "fail" });
+
+    await duplicate();
+    await untilNotified("tasks-task-duplicate-details");
+    await settled();
+
+    expect(trace()).toMatchInlineSnapshot(`
+      {
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<listLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<new:1>",
+            "labelIds": [],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [
+          {
+            "description": "Its List labels could not be copied. The original task was not changed.",
+            "id": "tasks-task-duplicate-details",
+            "kind": "warning",
+            "title": "Task duplicated with fewer details",
+          },
+        ],
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "expectedTaskVersion": 2,
+              "idempotencyKey": "<new:3>",
+              "labelIds": [
+                "<listLabel>",
+              ],
+              "listId": "<list>",
+            },
+            "method": "PUT",
+            "path": "/api/task-system/tasks/<new:1>/list-labels",
+          },
+        ],
+        "status": "Duplicated Draft the brief.",
+        "uploaded": [
+          {
+            "baseRevision": null,
+            "clientId": "<new:2>",
+            "clientSequence": "1",
+            "kind": "create",
+            "schemaVersion": 1,
+            "task": {
+              "backlogWeekStart": null,
+              "dueDate": "2026-07-30",
+              "dueTime": "09:30",
+              "id": "<new:1>",
+              "notes": "Keep it short",
+              "plannedDate": "2026-07-28",
+              "plannedMinutes": 45,
+              "plannedStartMinutes": null,
+              "positionKey": "0000000000000000000000000512000000000000",
+              "priority": "high",
+              "title": "Draft the brief",
+            },
+            "taskId": "<new:1>",
+          },
+          {
+            "baseRevision": "0",
+            "clientId": "<new:2>",
+            "clientSequence": "2",
+            "expectedListVersion": 3,
+            "kind": "assign-list",
+            "listId": "<list>",
+            "previousListId": null,
+            "schemaVersion": 1,
+            "taskId": "<new:1>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("writes nothing and says so when the device cannot store the copy", async () => {
+    await mount([fixtureSourceTask({ checklistProgress: null })]);
+    vi.spyOn(replica(), "write").mockRejectedValue(new Error("QuotaExceededError"));
+
+    await duplicate();
+    await untilNotified("tasks-task-duplicate");
+    await settled();
+
+    expect(trace()).toMatchInlineSnapshot(`
+      {
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [
+          {
+            "description": "The original task was not changed. Try again.",
+            "id": "tasks-task-duplicate",
+            "kind": "error",
+            "title": "Task wasn’t duplicated",
+          },
+        ],
+        "queued": [],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+});
+
+describe("Tasks Quick Add", () => {
+  /** Every Quick Add field, with a global and a List label. */
+  const completeValue = () =>
+    quickAddValue({
+      listId: fixtureIds.list,
+      labelIds: [fixtureIds.globalLabel, fixtureIds.listLabel],
+      plannedDestination: "2026-07-28",
+      dueDate: "2026-07-31",
+      dueTime: "16:00",
+      priority: "medium",
+      plannedMinutes: 30
+    });
+
+  async function quickAdd(value: QuickAddValue, attachments: TaskAttachmentDraft[] = []) {
+    await act(async () => {
+      injected.quickAddShell!.onActivate(null);
+    });
+    await until(() => expect(injected.quickAdd).not.toBeNull());
+    let outcome: Awaited<ReturnType<typeof submitOutcome>> | undefined;
+    await act(async () => {
+      outcome = await submitOutcome(() =>
+        Promise.resolve(injected.quickAdd!.onSubmit(value, quickAddKeys, attachments, null))
+      );
+    });
+    return outcome!;
+  }
+
+  it("creates the task, its List, and its global label locally, then the rest once synced", async () => {
+    await mount([fixtureSourceTask()]);
+    route = (method, path) => listLabelsResponse(server, method, path);
+
+    const outcome = await quickAdd(completeValue(), [fixtureAttachment()]);
+    await until(() => expect(injected.attachmentUploads).toHaveLength(1));
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts(), attachmentUploads: injected.attachmentUploads }))
+      .toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "attachmentUploads": [
+          {
+            "acknowledged": true,
+            "drafts": [
+              "<attachment>",
+            ],
+            "ownedByUser": true,
+            "taskId": "<new:1>",
+          },
+        ],
+        "cards": [
+          {
+            "id": "<new:1>",
+            "labelIds": [
+              "<globalLabel>",
+              "<listLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Call the printer",
+          },
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": "created",
+        },
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "expectedTaskVersion": 3,
+              "idempotencyKey": "<labelAssignment>",
+              "labelIds": [
+                "<listLabel>",
+              ],
+              "listId": "<list>",
+            },
+            "method": "PUT",
+            "path": "/api/task-system/tasks/<new:1>/list-labels",
+          },
+        ],
+        "status": "",
+        "uploaded": [
+          {
+            "baseRevision": null,
+            "clientId": "<new:2>",
+            "clientSequence": "1",
+            "kind": "create",
+            "schemaVersion": 1,
+            "task": {
+              "backlogWeekStart": null,
+              "dueDate": "2026-07-31",
+              "dueTime": "16:00",
+              "id": "<new:1>",
+              "notes": null,
+              "plannedDate": "2026-07-28",
+              "plannedMinutes": 30,
+              "plannedStartMinutes": null,
+              "positionKey": "0000000000000000000000000512000000000000",
+              "priority": "medium",
+              "title": "Call the printer",
+            },
+            "taskId": "<new:1>",
+          },
+          {
+            "baseRevision": "0",
+            "clientId": "<new:2>",
+            "clientSequence": "2",
+            "expectedListVersion": 3,
+            "kind": "assign-list",
+            "listId": "<list>",
+            "previousListId": null,
+            "schemaVersion": 1,
+            "taskId": "<new:1>",
+          },
+          {
+            "baseRevision": "0",
+            "clientId": "<new:2>",
+            "clientSequence": "3",
+            "kind": "set-labels",
+            "labels": [
+              {
+                "id": "<globalLabel>",
+                "name": "Focus",
+              },
+            ],
+            "previousLabelIds": [],
+            "schemaVersion": 1,
+            "taskId": "<new:1>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("saves the task, its List, and its global label on this device while offline", async () => {
+    await mount([fixtureSourceTask()]);
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+
+    const outcome = await quickAdd(
+      quickAddValue({ listId: fixtureIds.list, labelIds: [fixtureIds.globalLabel] }),
+      [fixtureAttachment()]
+    );
+    await until(() => expect(alerts()).not.toHaveLength(0));
+    await settled({ queued: true });
+
+    expect(trace({ outcome, alerts: alerts(), attachmentUploads: injected.attachmentUploads }))
+      .toMatchInlineSnapshot(`
+      {
+        "alerts": [
+          "The task was created, but one or more attachments could not be uploaded. Add the failed files again from task details.Try again",
+        ],
+        "attachmentUploads": [],
+        "cards": [],
+        "notifications": [],
+        "outcome": {
+          "result": "created",
+        },
+        "queued": [
+          {
+            "baseRevision": null,
+            "clientId": "<new:2>",
+            "clientSequence": "1",
+            "kind": "create",
+            "schemaVersion": 1,
+            "task": {
+              "backlogWeekStart": null,
+              "dueDate": null,
+              "dueTime": null,
+              "id": "<new:1>",
+              "notes": null,
+              "plannedDate": null,
+              "plannedMinutes": null,
+              "plannedStartMinutes": null,
+              "positionKey": "0000000000000000000000001024000000000000",
+              "priority": "none",
+              "title": "Call the printer",
+            },
+            "taskId": "<new:1>",
+          },
+          {
+            "baseRevision": "0",
+            "clientId": "<new:2>",
+            "clientSequence": "2",
+            "expectedListVersion": 3,
+            "kind": "assign-list",
+            "listId": "<list>",
+            "previousListId": null,
+            "schemaVersion": 1,
+            "taskId": "<new:1>",
+          },
+          {
+            "baseRevision": "0",
+            "clientId": "<new:2>",
+            "clientSequence": "3",
+            "kind": "set-labels",
+            "labels": [
+              {
+                "id": "<globalLabel>",
+                "name": "Focus",
+              },
+            ],
+            "previousLabelIds": [],
+            "schemaVersion": 1,
+            "taskId": "<new:1>",
+          },
+        ],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("offers to apply the List labels again when the server refuses them", async () => {
+    await mount([fixtureSourceTask()]);
+    route = (method, path) => listLabelsResponse(server, method, path, { fail: true });
+
+    const outcome = await quickAdd(
+      quickAddValue({ listId: fixtureIds.list, labelIds: [fixtureIds.listLabel] })
+    );
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<new:1>",
+            "labelIds": [],
+            "listId": "<list>",
+            "title": "Call the printer",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "followUp": {
+            "id": "quick-add-list-labels:<new:1>",
+            "message": "Call the printer was created, but its List labels still need to be applied.",
+          },
+        },
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "expectedTaskVersion": 2,
+              "idempotencyKey": "<labelAssignment>",
+              "labelIds": [
+                "<listLabel>",
+              ],
+              "listId": "<list>",
+            },
+            "method": "PUT",
+            "path": "/api/task-system/tasks/<new:1>/list-labels",
+          },
+        ],
+        "status": "",
+        "uploaded": [
+          {
+            "baseRevision": null,
+            "clientId": "<new:2>",
+            "clientSequence": "1",
+            "kind": "create",
+            "schemaVersion": 1,
+            "task": {
+              "backlogWeekStart": null,
+              "dueDate": null,
+              "dueTime": null,
+              "id": "<new:1>",
+              "notes": null,
+              "plannedDate": null,
+              "plannedMinutes": null,
+              "plannedStartMinutes": null,
+              "positionKey": "0000000000000000000000001024000000000000",
+              "priority": "none",
+              "title": "Call the printer",
+            },
+            "taskId": "<new:1>",
+          },
+          {
+            "baseRevision": "0",
+            "clientId": "<new:2>",
+            "clientSequence": "2",
+            "expectedListVersion": 3,
+            "kind": "assign-list",
+            "listId": "<list>",
+            "previousListId": null,
+            "schemaVersion": 1,
+            "taskId": "<new:1>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("refuses a List the device does not offer before writing anything", async () => {
+    await mount([fixtureSourceTask()]);
+
+    const outcome = await quickAdd(quickAddValue({ listId: fixtureIds.unknownList }));
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "error": "The selected List is no longer available.",
+        },
+        "queued": [],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("writes nothing and says so when the device cannot store the task", async () => {
+    await mount([fixtureSourceTask()]);
+    vi.spyOn(replica(), "write").mockRejectedValue(new Error("QuotaExceededError"));
+
+    const outcome = await quickAdd(quickAddValue({ labelIds: [fixtureIds.globalLabel] }));
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "error": "QuotaExceededError",
+        },
+        "queued": [],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+});

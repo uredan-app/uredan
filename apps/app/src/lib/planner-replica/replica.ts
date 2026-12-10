@@ -38,7 +38,7 @@ import {
   resetEntityHistory,
   stageEntitySnapshotPages
 } from "./entities";
-import { heldOutboxRecords, isEntityCreate } from "./entity-dependencies";
+import { gateHeldOutboxRecords, heldOutboxRecords, isEntityCreate } from "./entity-dependencies";
 import { PlannerQueueRecoveryError } from "../planner-queue-recovery-error";
 import {
   committedTaskRowsStep,
@@ -61,8 +61,13 @@ import {
   withTaskRowsStamp
 } from "./storage";
 import {
-  plannerIntervalSyncDue,
+  PlannerSyncCadence,
+  pullAppliedRemoteChange,
+  pulledTaskId,
+  remoteChangeCandidates,
+  type PlannerPulledTaskChange,
   startPlannerSyncSchedule,
+  uploadedRevisions,
   type PlannerSyncReason,
   type PlannerSyncScheduleEnvironment
 } from "./sync-cadence";
@@ -138,6 +143,8 @@ export type PlannerReplicaSyncOptions = PlannerReplicaOptions & {
    * a forced-offline shell never leads or forwards.
    */
   syncLeadership?: boolean;
+  /** Adaptive visible cadence (ADR 0057 A.3); defaults to `PLANNER_SYNC_ADAPTIVE_CADENCE`. */
+  adaptiveSyncCadence?: boolean;
   /**
    * Caps each sync run, for the Background Sync drain only (ADR 0057 B); page syncs never pass
    * one. Without it a run behaves exactly as before.
@@ -252,6 +259,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   private readonly leadership: PlannerReplicaSyncLeadership | null;
   /** Monotonic start of this tab's latest sync, for coalescing interval ticks. */
   private lastSyncStartedAt = Number.NEGATIVE_INFINITY;
+  /** The changes a closed gate held in this tab's last successful sync (ADR 0055, "Rollback"). */
+  private lastGateHeldMutationIds: ReadonlySet<string> = new Set();
   private remoteSyncing = false;
   private forwardedSyncs = 0;
   private scheduleUsers = 0;
@@ -267,10 +276,19 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   private lastSyncCounts: { label: string; value: number }[] = [];
   /** Whether this replica's latest sync run stopped at its `syncBudget`. */
   private budgetStopped = false;
+  /** The adaptive visible interval (ADR 0057 A.3), shared with this owner's other tabs. */
+  private readonly syncCadence: PlannerSyncCadence;
 
   constructor(options: PlannerReplicaSyncOptions) {
     super(options);
     this.syncOptions = options;
+    this.syncCadence = new PlannerSyncCadence({
+      now: () => this.monotonicNow(),
+      post: (message) => this.postCoordinationMessage(message),
+      adaptive: options.adaptiveSyncCadence,
+      // Queued changes keep the steady interval; an upload queue joins this check (ADR 0056).
+      pendingWork: () => this.snapshot.pendingCount > 0
+    });
     this.syncActivity = options.syncActivity;
     const locks = typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;
     const leads =
@@ -311,6 +329,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   }
 
   protected override handleCoordinationMessage(message: unknown): void {
+    if (this.syncCadence.receive(message)) return;
     this.leadership?.receive(message);
   }
 
@@ -375,7 +394,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     // A mock replica has no server, but its triggers still republish the offline phase.
     this.stopSchedule ??= startPlannerSyncSchedule(
       (reason) => this.requestSync(reason),
-      environment
+      environment,
+      this.syncCadence
     );
     let stopped = false;
     return () => {
@@ -678,7 +698,12 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             initialSnapshotTaskIds !== null && response.continuation === null && !response.hasMore;
           const changesToApply =
             response.continuation === null ? [...stagedChanges, ...responseTaskChanges] : [];
-          const resultById = new Map(response.results.map((result) => [result.mutationId, result]));
+          // A `deferred` result is not a settlement: a closed gate holds the change (ADR 0055).
+          const resultById = new Map(
+            response.results.flatMap((result) =>
+              result.status === "deferred" ? [] : [[result.mutationId, result] as const]
+            )
+          );
           const outbox = (await tables.outbox.where("ownerId").equals(ownerId).toArray()).sort(
             (left, right) => left.sequenceKey.localeCompare(right.sequenceKey)
           );
@@ -1019,7 +1044,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     if (options.explicit) this.backoffUntil = Number.NEGATIVE_INFINITY;
     if (
       options.reason === "interval" &&
-      !plannerIntervalSyncDue(this.lastSyncStartedAt, this.monotonicNow())
+      !this.syncCadence.intervalSyncDue(this.lastSyncStartedAt)
     ) {
       return { status: "synced", snapshot: await this.refresh() };
     }
@@ -1037,12 +1062,21 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     return { status: "synced", snapshot: await this.coordinatedSync() };
   }
 
-  /** Queued records this sync may upload: every record except those held for an entity create. */
-  private async uploadableOutboxCount(): Promise<number> {
+  /**
+   * Queued records a sync may upload: every record except those held for an entity create, and
+   * those a closed gate holds (ADR 0055, "Rollback"). Without `gateHeld`, the records the last
+   * sync found held count as held, so they never start another sync on their own; the next
+   * sync still offers them first, and applies them once the gate reopens.
+   */
+  private async uploadableOutboxCount(
+    gateHeld: ReadonlySet<string> = this.lastGateHeldMutationIds
+  ): Promise<number> {
     const queued = await this.db.outbox.where("ownerId").equals(this.options.ownerId).toArray();
     if (queued.length === 0) return 0;
     const held = heldOutboxRecords(queued, await this.storedConflicts());
-    return queued.length - held.size;
+    const uploadable = queued.filter(({ mutationId }) => !held.has(mutationId));
+    const gated = gateHeldOutboxRecords(uploadable, gateHeld);
+    return uploadable.length - gated.size;
   }
 
   private storedConflicts(): Promise<PlannerReplicaConflict[]> {
@@ -1087,6 +1121,19 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     return attempt;
   }
 
+  /** The stored server version of each task a pulled change is about (ADR 0057 A.3). */
+  private async storedServerVersions(
+    changes: readonly PlannerPulledTaskChange[]
+  ): Promise<Map<string, number | null>> {
+    const ids = [...new Set(changes.map(pulledTaskId))];
+    const rows = await this.db.tasks.bulkGet(ids.map((id) => taskKey(this.options.ownerId, id)));
+    const versions = new Map<string, number | null>();
+    rows.forEach((row, index) => {
+      if (row) versions.set(ids[index]!, row.serverTask?.version ?? null);
+    });
+    return versions;
+  }
+
   private async performSync(): Promise<PlannerReplicaSnapshot> {
     this.lastSyncStartedAt = this.monotonicNow();
     this.lastSyncCounts = [];
@@ -1103,6 +1150,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     let batchLimit = PLANNER_SYNC_BATCH_LIMIT;
     let cursorResets = 0;
     const unsettledUploads = new Map<string, number>();
+    /** Revisions this sync's uploads were applied at, so their echoes are not remote edits. */
+    const ownRevisions = new Set<string>();
+    // Changes the server answered with `deferred` in this sync: a closed gate holds them.
+    const gateDeferred = new Set<string>();
     const budget = this.syncOptions.syncBudget;
     const startedAt = this.lastSyncStartedAt;
     let requests = 0;
@@ -1141,8 +1192,12 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
               (left, right) => left.sequenceKey.localeCompare(right.sequenceKey)
             );
         const held = heldOutboxRecords(queued, await this.storedConflicts());
-        const candidates = queued
-          .filter(({ mutationId }) => !held.has(mutationId))
+        const unheld = queued.filter(({ mutationId }) => !held.has(mutationId));
+        // Records a closed gate holds are skipped for the rest of this sync, so the records
+        // behind them upload instead of the same held batch.
+        const gateHeld = gateHeldOutboxRecords(unheld, gateDeferred);
+        const candidates = unheld
+          .filter(({ mutationId }) => !gateHeld.has(mutationId))
           .slice(0, batchLimit);
         const pending: ReplicaOutboxRecord[] = [];
         for (const candidate of candidates) {
@@ -1197,6 +1252,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
         // A server older than this client leaves a mutation it cannot validate
         // unsettled, with no receipt. It stays queued; if the next page leaves it
         // unsettled too, this sync ends and backoff schedules a later attempt.
+        // A `deferred` result is not a failure: no error state, no backoff, no message.
+        for (const result of response.results) {
+          if (result.status === "deferred") gateDeferred.add(result.mutationId);
+        }
         const settled = new Set(response.results.map(({ mutationId }) => mutationId));
         const deferred = pending.filter(({ mutationId }) => {
           if (settled.has(mutationId)) return false;
@@ -1204,7 +1263,18 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           unsettledUploads.set(mutationId, attempts);
           return attempts > 1;
         });
+        for (const revision of uploadedRevisions(response.results)) ownRevisions.add(revision);
+        // Read before the rebase replaces them: the server rows these changes would update.
+        const elsewhere = remoteChangeCandidates(
+          requestBase.cursor,
+          response.changes,
+          ownRevisions
+        );
+        const remoteChange =
+          elsewhere.length > 0 &&
+          pullAppliedRemoteChange(elsewhere, await this.storedServerVersions(elsewhere));
         await this.rebase(response, exchange.cursorAnchor, exchange.features);
+        if (remoteChange) this.syncCadence.noteRemoteChange();
         acknowledged += response.results.filter(
           (result) => result.status === "applied" || result.status === "duplicate"
         ).length;
@@ -1221,8 +1291,9 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             mutationId: deferred[0]!.mutationId
           });
         }
-        const pullAgain = response.hasMore || (await this.uploadableOutboxCount()) > 0;
+        const pullAgain = response.hasMore || (await this.uploadableOutboxCount(gateDeferred)) > 0;
         if (!pullAgain) {
+          this.lastGateHeldMutationIds = gateDeferred;
           this.recordSyncSuccess();
           const snapshot = await this.refresh();
           succeeded = true;

@@ -9,6 +9,10 @@ import {
   SESSION_ACTIVATION_META_KEY,
   activeReplicaMeta,
   broadcastActiveReplicaSession,
+  entityStoreOwners,
+  ownerEntityStoreRows,
+  REPLICA_ENTITY_STORES,
+  replicaEntityStoreTables,
   replicaChannelName,
   sessionActivationMeta,
   sessionEndingMeta,
@@ -29,14 +33,7 @@ import {
 
 /** The entity stores (ADR 0055) that sign-out and session fences clear with tasks. */
 function entityStoreTables(database: ReplicaDatabase) {
-  return [
-    database.lists,
-    database.labels,
-    database.savedViews,
-    database.plannerPreferences,
-    database.trashedTasks,
-    database.entityStages
-  ];
+  return [...replicaEntityStoreTables(database), database.entityStages];
 }
 
 /**
@@ -51,16 +48,10 @@ async function sweepOrphanedEntityRows(tables: ReplicaTransactionTables): Promis
       .map((meta) => meta.ownerId)
   );
   const owners = new Set<string>();
-  for (const table of [
-    tables.lists,
-    tables.labels,
-    tables.savedViews,
-    tables.trashedTasks,
-    tables.entityStages
-  ]) {
-    for (const owner of await table.orderBy("ownerId").uniqueKeys()) owners.add(String(owner));
+  for (const store of REPLICA_ENTITY_STORES) {
+    for (const owner of await entityStoreOwners(tables, store)) owners.add(owner);
   }
-  for (const owner of await tables.plannerPreferences.toCollection().primaryKeys()) {
+  for (const owner of await tables.entityStages.orderBy("ownerId").uniqueKeys()) {
     owners.add(String(owner));
   }
   for (const owner of owners) {
@@ -68,16 +59,24 @@ async function sweepOrphanedEntityRows(tables: ReplicaTransactionTables): Promis
   }
 }
 
+/** An owner's rows across the registered entity stores and staged entity pages. */
+async function countOwnerEntityRows(
+  tables: ReplicaTransactionTables,
+  ownerId: string
+): Promise<number> {
+  const counts = await Promise.all([
+    ...REPLICA_ENTITY_STORES.map((store) => ownerEntityStoreRows(tables, store, ownerId).count()),
+    tables.entityStages.where("ownerId").equals(ownerId).count()
+  ]);
+  return counts.reduce((total, count) => total + count, 0);
+}
+
 async function deleteOwnerEntityRows(
   tables: ReplicaTransactionTables,
   ownerId: string
 ): Promise<void> {
   await Promise.all([
-    tables.lists.where("ownerId").equals(ownerId).delete(),
-    tables.labels.where("ownerId").equals(ownerId).delete(),
-    tables.savedViews.where("ownerId").equals(ownerId).delete(),
-    tables.plannerPreferences.where("ownerId").equals(ownerId).delete(),
-    tables.trashedTasks.where("ownerId").equals(ownerId).delete(),
+    ...REPLICA_ENTITY_STORES.map((store) => ownerEntityStoreRows(tables, store, ownerId).delete()),
     tables.entityStages.where("ownerId").equals(ownerId).delete()
   ]);
 }
@@ -147,7 +146,8 @@ export async function clearReplicaForSessionEnd(
         pendingCount,
         conflictCount,
         calendarRangeCount,
-        attachmentThumbnailCount
+        attachmentThumbnailCount,
+        entityRowCount
       ] = await Promise.all([
         tables.meta.get(ownerId),
         tables.meta.get(ACTIVE_REPLICA_META_KEY),
@@ -155,7 +155,8 @@ export async function clearReplicaForSessionEnd(
         tables.outbox.where("ownerId").equals(ownerId).count(),
         tables.conflicts.where("ownerId").equals(ownerId).count(),
         tables.calendarEventRanges.where("ownerId").equals(ownerId).count(),
-        tables.attachmentThumbnails.where("ownerId").equals(ownerId).count()
+        tables.attachmentThumbnails.where("ownerId").equals(ownerId).count(),
+        countOwnerEntityRows(tables, ownerId)
       ]);
       if (!discardPending && (pendingCount > 0 || conflictCount > 0)) {
         return { status: "blocked", pendingCount, conflictCount };
@@ -187,7 +188,9 @@ export async function clearReplicaForSessionEnd(
           pendingCount > 0 ||
           conflictCount > 0 ||
           calendarRangeCount > 0 ||
-          attachmentThumbnailCount > 0,
+          attachmentThumbnailCount > 0 ||
+          // An owner whose only rows left are entity rows still had a replica to purge.
+          entityRowCount > 0,
         fenced: fenceBinding !== undefined
       };
     }
