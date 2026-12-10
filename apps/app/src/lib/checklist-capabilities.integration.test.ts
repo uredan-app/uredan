@@ -881,4 +881,77 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
       expect(childOrder(required(await pullAll(), parentTaskId))).toEqual([first, second]);
     });
   });
+
+  /**
+   * A retry with the same idempotency key and payload (#799 review): the receipt replays the
+   * result from current state, which must pass each tool's strict output schema.
+   */
+  describe("MCP same-key retries", () => {
+    async function retried(name: string, args: Record<string, unknown>) {
+      const first = await callTool(name, args);
+      const second = await callTool(name, args);
+      expect(first.isError).not.toBe(true);
+      expect(second.isError).not.toBe(true);
+      return { first: first.structuredContent, second: second.structuredContent };
+    }
+
+    it("replays tasks_checklist_tasks_apply_v3 add and remove", async () => {
+      const parentId = await createTask("Parent");
+      const item = { itemId: randomUUID(), taskId: randomUUID(), title: "Child" };
+      const add = await retried("tasks_checklist_tasks_apply_v3", {
+        idempotencyKey: randomUUID(),
+        taskId: parentId,
+        command: { kind: "add", items: [item], afterItemId: null, beforeItemId: null }
+      });
+      expect(add.second).toEqual(add.first);
+      expect(childOrder(required(await pullAll(), parentId))).toEqual([item.taskId]);
+
+      const remove = await retried("tasks_checklist_tasks_apply_v3", {
+        idempotencyKey: randomUUID(),
+        taskId: parentId,
+        command: { kind: "remove", childTaskId: item.taskId }
+      });
+      // The replay returns the checklist as it is now; like v2, it carries no Undo token.
+      expect(remove.first).toMatchObject({ items: [], undo: { childTaskId: item.taskId } });
+      expect(remove.second).toEqual({ ...remove.first, undo: null });
+    });
+
+    it("replays tasks_split_duration_v2", async () => {
+      const sourceId = await createTask("Source", { plannedMinutes: 60 });
+      const source = required(await pullAll(), sourceId);
+      const createdTaskId = randomUUID();
+      const split = await retried("tasks_split_duration_v2", {
+        idempotencyKey: randomUUID(),
+        sourceTaskId: sourceId,
+        createdTaskId,
+        expectedVersion: source.version,
+        originalPlannedMinutes: 30,
+        createdPlannedMinutes: 30,
+        expected: { plannedMinutes: 60 }
+      });
+      expect(split.second).toEqual(split.first);
+      const tasks = await pullAll();
+      expect([...tasks.values()].filter(({ title }) => title === "Source")).toHaveLength(2);
+      expect(required(tasks, createdTaskId).plannedMinutes).toBe(30);
+    });
+
+    it("replays tasks_group_as_checklist_v4", async () => {
+      const first = await createTask("First");
+      const second = await createTask("Second");
+      const before = await pullAll();
+      const parentTaskId = randomUUID();
+      const group = await retried("tasks_group_as_checklist_v4", {
+        idempotencyKey: randomUUID(),
+        parentTaskId,
+        title: "Grouped",
+        sourceTaskIds: [first, second],
+        expectedVersions: {
+          [first]: required(before, first).version,
+          [second]: required(before, second).version
+        }
+      });
+      expect(group.second).toEqual(group.first);
+      expect(childOrder(required(await pullAll(), parentTaskId))).toEqual([first, second]);
+    });
+  });
 });

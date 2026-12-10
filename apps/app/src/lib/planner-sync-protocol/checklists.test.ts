@@ -232,6 +232,11 @@ describe("checklist sync mutation schemas", () => {
     expect(checklistRecordKeys(split)).toEqual([`task:${id(40)}`]);
     expect(checklistRecordKeys(group)).toEqual([`task:${id(50)}`, `task:${id(51)}`]);
     expect(checklistRecordKeys(reorder)).toEqual([]);
+    // A removal trashes the child and a restore takes it out of Trash.
+    expect(checklistRecordKeys(remove)).toEqual([`task:${id(30)}`, `trashed-task:${id(30)}`]);
+    expect(checklistRecordKeys(restore)).toEqual([`task:${id(30)}`, `trashed-task:${id(30)}`]);
+    expect(checklistRecordKeys({ kind: "checklist-remove", childTaskId: 7 })).toEqual([]);
+    expect(checklistRecordKeys({ kind: "checklist-add", childTaskId: id(30) })).toEqual([]);
     // Malformed input names no further records and never throws.
     expect(checklistRecordKeys({})).toEqual([]);
     expect(checklistRecordKeys({ affectedTaskIds: "not a list" })).toEqual([]);

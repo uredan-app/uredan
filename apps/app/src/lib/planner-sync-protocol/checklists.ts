@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { taskRecordKey } from "./gates";
+import { entityRecordKey, taskRecordKey } from "./gates";
 import { mutationBase } from "./mutation-base";
 import {
   backlogWeekStartSchema,
@@ -295,15 +295,24 @@ export const CHECKLIST_MUTATION_KINDS = [
 export type ChecklistSyncMutation = z.infer<(typeof checklistMutationSchemas)[number]>;
 
 /**
- * The other tasks a checklist mutation writes, as record keys, for its gate's `recordKeys`: new
+ * The other records a checklist mutation writes, as record keys, for its gate's `recordKeys`: new
  * checklist children, the child a removal or restore changes, the split copy, or the grouped
- * sources. The gate reads raw input before parsing, so this never throws and keeps only string
- * IDs; the address (`taskId`) is added by `syncMutationRecordKeys`.
+ * sources; and for a removal or restore, the child's Trash entry (`trashed-task`), which the
+ * removal creates and the restore deletes. The gate reads raw input before parsing, so this never
+ * throws and keeps only string IDs; the address (`taskId`) is added by `syncMutationRecordKeys`.
  */
 export function checklistRecordKeys(rawMutation: Readonly<Record<string, unknown>>): string[] {
   const ids = rawMutation.affectedTaskIds;
-  if (!Array.isArray(ids)) return [];
-  return ids
-    .filter((id): id is string => typeof id === "string" && id.length > 0)
-    .map(taskRecordKey);
+  const keys = Array.isArray(ids)
+    ? ids.filter((id): id is string => typeof id === "string" && id.length > 0).map(taskRecordKey)
+    : [];
+  const { kind, childTaskId } = rawMutation;
+  if (
+    (kind === "checklist-remove" || kind === "checklist-restore") &&
+    typeof childTaskId === "string" &&
+    childTaskId.length > 0
+  ) {
+    keys.push(entityRecordKey("trashed-task", childTaskId));
+  }
+  return keys;
 }

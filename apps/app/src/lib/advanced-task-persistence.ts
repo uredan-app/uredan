@@ -4384,7 +4384,10 @@ export async function replayAdvancedTaskMutation(input: {
         undo: null
       };
     }
-    case "checklists.apply_v2": {
+    case "checklists.apply_v2":
+    // A replayed v3 command returns the checklist as it is now. Like v2, it carries no Undo
+    // token: the removed item's former neighbours cannot be read back after the removal.
+    case "checklists.apply_v3": {
       return {
         ...(await input.port.getChecklistTasks(input.ownerId, String(payload.taskId))),
         undo: null
@@ -4415,7 +4418,8 @@ export async function replayAdvancedTaskMutation(input: {
       };
     }
     case "tasks.group_as_checklist_v2":
-    case "tasks.group_as_checklist_v3": {
+    case "tasks.group_as_checklist_v3":
+    case "tasks.group_as_checklist_v4": {
       const parentTaskId = String(payload.parentTaskId);
       const sourceTaskIds = Array.isArray(payload.sourceTaskIds)
         ? payload.sourceTaskIds.map(String)
@@ -4438,7 +4442,8 @@ export async function replayAdvancedTaskMutation(input: {
         sourceTaskVersions: Object.fromEntries(sourceTasks.map((task) => [task!.id, task!.version]))
       };
     }
-    case "tasks.split_duration": {
+    case "tasks.split_duration":
+    case "tasks.split_duration_v2": {
       const sourceTaskId = String(payload.sourceTaskId);
       const createdTaskId = String(payload.createdTaskId);
       const [source, created] = await Promise.all([
