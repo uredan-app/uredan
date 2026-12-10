@@ -664,6 +664,7 @@ export {
   type TaskApplication,
   type TaskApplicationPorts,
   type TaskAttachmentPort,
+  type TaskAttachmentVersionObserver,
   type TaskEntitlementPort,
   type TaskIdempotencyPort,
   type TaskListRepositoryPort,

@@ -1,8 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  addTaskAttachmentOutputSchema,
+  addTaskAttachmentV2OutputSchema,
   ApplicationError,
   AUTOMATIC_DURATION_FALLBACK_MINUTES,
+  removeTaskAttachmentOutputSchema,
+  removeTaskAttachmentV2OutputSchema,
   TASK_TITLE_MAX_LENGTH,
   createBrowserPrincipal,
   createMcpPrincipal,
@@ -247,6 +251,108 @@ describe("task application service", () => {
       )
     ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
   });
+  it("reports the task version an attachment write leaves through the v2 capabilities", async () => {
+    const reportingPorts = createPorts();
+    const attachments = reportingPorts.attachments!;
+    const added = await attachments.add(ownerId, {
+      attachmentId,
+      taskId,
+      source: { kind: "image_url", url: "https://images.example.test/garden.jpg" }
+    });
+    // A retried transaction reports again; its later report wins.
+    vi.mocked(attachments.add).mockImplementation(async (_owner, _input, observer) => {
+      observer?.onTaskVersion(3);
+      observer?.onTaskVersion(4);
+      return added;
+    });
+    vi.mocked(attachments.remove).mockImplementation(async (_owner, _input, observer) => {
+      observer?.onTaskVersion(5);
+      return true;
+    });
+    const application = createTaskApplication(reportingPorts);
+    const principal = createMcpPrincipal(ownerId, ["tasks:write", "tasks:delete"], "test-client");
+    const addInput = {
+      attachmentId,
+      taskId,
+      source: { kind: "image_url", url: "https://images.example.test/garden.jpg" }
+    };
+
+    await expect(application.addAttachmentV2(principal, addInput)).resolves.toEqual({
+      attachment: expect.objectContaining({ id: attachmentId, taskId }),
+      taskVersion: 4
+    });
+    await expect(application.removeAttachmentV2(principal, { attachmentId })).resolves.toEqual({
+      attachmentId,
+      removed: true,
+      taskVersion: 5
+    });
+    expect(attachments.add).toHaveBeenLastCalledWith(
+      ownerId,
+      expect.objectContaining({ attachmentId, taskId }),
+      { onTaskVersion: expect.any(Function) }
+    );
+    expect(attachments.remove).toHaveBeenLastCalledWith(
+      ownerId,
+      { attachmentId },
+      { onTaskVersion: expect.any(Function) }
+    );
+
+    // The originals pass no observer and keep their results.
+    await expect(application.addAttachment(principal, addInput)).resolves.toEqual({
+      attachment: expect.objectContaining({ id: attachmentId })
+    });
+    expect(attachments.add).toHaveBeenLastCalledWith(
+      ownerId,
+      expect.objectContaining({ attachmentId })
+    );
+    await expect(application.removeAttachment(principal, { attachmentId })).resolves.toEqual({
+      attachmentId,
+      removed: true
+    });
+    expect(attachments.remove).toHaveBeenLastCalledWith(ownerId, { attachmentId });
+
+    vi.mocked(attachments.remove).mockResolvedValue(false);
+    await expect(application.removeAttachmentV2(principal, { attachmentId })).rejects.toMatchObject(
+      { code: "NOT_FOUND" }
+    );
+    await expect(
+      application.removeAttachmentV2(createMcpPrincipal(ownerId, ["tasks:write"], "write-only"), {
+        attachmentId
+      })
+    ).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
+  });
+
+  it("keeps the original attachment results strict and puts the version only in v2", () => {
+    const attachment = {
+      id: attachmentId,
+      taskId,
+      taskTitle: "Garden",
+      taskCompleted: false,
+      taskTrashed: false,
+      filename: "garden.jpg",
+      contentType: "image/jpeg",
+      sizeBytes: 1024,
+      createdAt: "2026-07-29T08:00:00.000Z"
+    };
+    const removed = { attachmentId, removed: true };
+
+    // An MCP client validating against a cached tool list keeps receiving what it expects.
+    expect(addTaskAttachmentOutputSchema.safeParse({ attachment, taskVersion: 2 }).success).toBe(
+      false
+    );
+    expect(removeTaskAttachmentOutputSchema.safeParse({ ...removed, taskVersion: 2 }).success).toBe(
+      false
+    );
+    expect(addTaskAttachmentV2OutputSchema.safeParse({ attachment, taskVersion: 2 }).success).toBe(
+      true
+    );
+    expect(
+      removeTaskAttachmentV2OutputSchema.safeParse({ ...removed, taskVersion: 2 }).success
+    ).toBe(true);
+    expect(addTaskAttachmentV2OutputSchema.safeParse({ attachment }).success).toBe(false);
+    expect(removeTaskAttachmentV2OutputSchema.safeParse(removed).success).toBe(false);
+  });
+
   it("keeps timeline placement and planning preferences behind their canonical scopes", async () => {
     const ports = createPorts({
       profiles: {

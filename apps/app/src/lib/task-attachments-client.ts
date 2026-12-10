@@ -26,7 +26,31 @@ export type ClientTaskAttachmentItem = ClientTaskAttachment & {
 export type TaskAttachmentBatchResult = {
   attachments: ClientTaskAttachment[];
   failures: Array<{ draft: TaskAttachmentDraft; error: Error }>;
+  /**
+   * The version the task was left at by the batch's last successful add, or null when none
+   * succeeded or the server reported none. An image that becomes the task's preview bumps it.
+   */
+  taskVersion: number | null;
 };
+
+/** The attachment a task card shows: its oldest image, as the server chooses it. */
+export function taskAttachmentPreview(
+  attachments: readonly ClientTaskAttachmentItem[]
+): ClientTaskAttachmentItem | null {
+  let preview: ClientTaskAttachmentItem | null = null;
+  for (const attachment of attachments) {
+    if (attachment.state !== "saved" || !/^image\//i.test(attachment.contentType)) continue;
+    // Oldest first, then the lower ID, as `listPreviewsForTasks` orders them.
+    const order = preview ? Date.parse(attachment.createdAt) - Date.parse(preview.createdAt) : -1;
+    if (order < 0 || (order === 0 && attachment.id < preview!.id)) preview = attachment;
+  }
+  return preview;
+}
+
+function reportedTaskVersion(payload: { taskVersion?: unknown } | null): number | null {
+  const version = payload?.taskVersion;
+  return typeof version === "number" && Number.isInteger(version) && version >= 0 ? version : null;
+}
 
 function sanitizeFilename(value: string): string {
   const withoutControls = Array.from(value.normalize("NFKC"), (character) => {
@@ -97,22 +121,43 @@ export function restoreTaskAttachment(
   return next;
 }
 
-async function readAttachmentResponse(response: Response): Promise<ClientTaskAttachment> {
+type SavedTaskAttachment = { attachment: ClientTaskAttachment; taskVersion: number | null };
+
+async function readAttachmentResponse(response: Response): Promise<SavedTaskAttachment> {
   const payload = (await response.json().catch(() => null)) as {
     attachment?: ClientTaskAttachment;
+    taskVersion?: unknown;
     error?: string;
   } | null;
   if (!response.ok || !payload?.attachment) {
     throw new Error(payload?.error ?? "The attachment could not be saved.");
   }
-  return payload.attachment;
+  return { attachment: payload.attachment, taskVersion: reportedTaskVersion(payload) };
+}
+
+/**
+ * Removes one saved attachment; resolves with the version the task was left at, or null when
+ * the server reported none. Removing the task's preview image bumps it.
+ */
+export async function removeTaskAttachment(attachmentId: string): Promise<number | null> {
+  const response = await fetch(`/api/task-attachments/${encodeURIComponent(attachmentId)}`, {
+    method: "DELETE"
+  });
+  const payload = (await response.json().catch(() => null)) as {
+    taskVersion?: unknown;
+    error?: string;
+  } | null;
+  if (!response.ok) {
+    throw new Error(payload?.error ?? "The attachment could not be removed.");
+  }
+  return reportedTaskVersion(payload);
 }
 
 async function attachDraft(
   ownerId: string,
   taskId: string,
   draft: TaskAttachmentDraft
-): Promise<ClientTaskAttachment> {
+): Promise<SavedTaskAttachment> {
   if (draft.kind === "image_url") {
     return readAttachmentResponse(
       await fetch("/api/task-attachments", {
@@ -172,9 +217,13 @@ export async function attachDraftsToTask(
 ): Promise<TaskAttachmentBatchResult> {
   const attachments: ClientTaskAttachment[] = [];
   const failures: TaskAttachmentBatchResult["failures"] = [];
+  let taskVersion: number | null = null;
   for (const draft of drafts) {
     try {
-      attachments.push(await attachDraft(ownerId, taskId, draft));
+      const saved = await attachDraft(ownerId, taskId, draft);
+      attachments.push(saved.attachment);
+      // The adds run one after another, so the last report is the newest.
+      if (saved.taskVersion !== null) taskVersion = saved.taskVersion;
     } catch (error) {
       failures.push({
         draft,
@@ -182,5 +231,5 @@ export async function attachDraftsToTask(
       });
     }
   }
-  return { attachments, failures };
+  return { attachments, failures, taskVersion };
 }

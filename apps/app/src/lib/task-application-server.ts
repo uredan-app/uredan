@@ -794,7 +794,7 @@ export function createBrowserTaskApplication(
           total: page.total
         };
       },
-      async add(ownerId, input) {
+      async add(ownerId, input, observer) {
         assertOwner(ownerId);
         const task = await activeRepositories.taskRepository.getById(ownerId, input.taskId);
         if (!task) throw new TaskNotFoundError(input.taskId);
@@ -814,11 +814,11 @@ export function createBrowserTaskApplication(
                   attachmentId: input.attachmentId,
                   ...input.source
                 });
-          const created = await activeRepositories.taskAttachmentRepository.create(ownerId, {
-            id: input.attachmentId,
-            taskId: input.taskId,
-            ...stored
-          });
+          const created = await activeRepositories.taskAttachmentRepository.create(
+            ownerId,
+            { id: input.attachmentId, taskId: input.taskId, ...stored },
+            observer ?? {}
+          );
           attachmentPreviews.set(task.id, {
             id: created.id,
             filename: created.filename,
@@ -835,11 +835,12 @@ export function createBrowserTaskApplication(
           throw error;
         }
       },
-      async remove(ownerId, input) {
+      async remove(ownerId, input, observer) {
         assertOwner(ownerId);
         const removed = await activeRepositories.taskAttachmentRepository.remove(
           ownerId,
-          input.attachmentId
+          input.attachmentId,
+          observer ?? {}
         );
         if (!removed) return false;
         const cleanup = createTaskAttachmentCleanupRepository();

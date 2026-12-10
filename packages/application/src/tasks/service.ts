@@ -16,6 +16,7 @@ import {
   archiveTaskListV4OutputSchema,
   addTaskAttachmentInputSchema,
   addTaskAttachmentOutputSchema,
+  addTaskAttachmentV2OutputSchema,
   assignTaskOrganizationInputSchema,
   assignTaskOrganizationOutputSchema,
   clearTaskDueInputSchema,
@@ -67,6 +68,7 @@ import {
   removeTaskListOutputSchema,
   removeTaskAttachmentInputSchema,
   removeTaskAttachmentOutputSchema,
+  removeTaskAttachmentV2OutputSchema,
   reorderTaskInputSchema,
   reorderTaskListsInputSchema,
   reorderTaskListsOutputSchema,
@@ -363,10 +365,26 @@ export type TaskSuggestionPort = {
   generate(ownerId: string, context: TaskSuggestionContext): Promise<TaskSuggestionDraft>;
 };
 
+/**
+ * Observes the version an attachment write leaves its task at, committed with the write. Only
+ * the `_v2` capabilities pass one, so the originals make the calls they always made.
+ */
+export type TaskAttachmentVersionObserver = {
+  onTaskVersion(version: number): void;
+};
+
 export type TaskAttachmentPort = {
   list(ownerId: string, input: ListTaskAttachmentsInput): Promise<ListTaskAttachmentsOutput>;
-  add(ownerId: string, input: AddTaskAttachmentInput): Promise<TaskAttachment>;
-  remove(ownerId: string, input: RemoveTaskAttachmentInput): Promise<boolean>;
+  add(
+    ownerId: string,
+    input: AddTaskAttachmentInput,
+    observer?: TaskAttachmentVersionObserver
+  ): Promise<TaskAttachment>;
+  remove(
+    ownerId: string,
+    input: RemoveTaskAttachmentInput,
+    observer?: TaskAttachmentVersionObserver
+  ): Promise<boolean>;
 };
 
 export type TaskApplicationPorts = {
@@ -663,6 +681,43 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
       return parseOutput(removeTaskAttachmentOutputSchema, {
         attachmentId: parsedInput.attachmentId,
         removed: true
+      });
+    },
+
+    /** `attachments.add`, also reporting the version the task is left at. */
+    async addAttachmentV2(principal: ApplicationPrincipal, input: unknown) {
+      const parsedInput = parseInput(addTaskAttachmentInputSchema, input);
+      await prepare(principal, "tasks:write");
+      if (!ports.attachments) {
+        throw new ApplicationError("UNAVAILABLE", "Task attachments are temporarily unavailable.");
+      }
+      let taskVersion: number | undefined;
+      const attachment = await ports.attachments.add(principal.ownerId, parsedInput, {
+        onTaskVersion: (version) => {
+          taskVersion = version;
+        }
+      });
+      return parseOutput(addTaskAttachmentV2OutputSchema, { attachment, taskVersion });
+    },
+
+    /** `attachments.remove`, also reporting the version the task is left at. */
+    async removeAttachmentV2(principal: ApplicationPrincipal, input: unknown) {
+      const parsedInput = parseInput(removeTaskAttachmentInputSchema, input);
+      await prepare(principal, "tasks:delete");
+      if (!ports.attachments) {
+        throw new ApplicationError("UNAVAILABLE", "Task attachments are temporarily unavailable.");
+      }
+      let taskVersion: number | undefined;
+      const removed = await ports.attachments.remove(principal.ownerId, parsedInput, {
+        onTaskVersion: (version) => {
+          taskVersion = version;
+        }
+      });
+      if (!removed) throw notFoundError();
+      return parseOutput(removeTaskAttachmentV2OutputSchema, {
+        attachmentId: parsedInput.attachmentId,
+        removed: true,
+        taskVersion
       });
     },
 

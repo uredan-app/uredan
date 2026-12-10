@@ -6,8 +6,10 @@ import {
   attachDraftsToTask,
   pendingTaskAttachmentItem,
   reconcilePendingTaskAttachments,
+  removeTaskAttachment,
   restoreTaskAttachment,
-  savedTaskAttachmentItem
+  savedTaskAttachmentItem,
+  taskAttachmentPreview
 } from "./task-attachments-client";
 
 const ownerId = "99999999-9999-4999-8999-999999999999";
@@ -35,7 +37,8 @@ describe("task attachment client batches", () => {
               sizeBytes: 3,
               createdAt: "2026-08-08T12:00:00.000Z",
               contentUrl: `/api/task-attachments/${firstId}/content`
-            }
+            },
+            taskVersion: 4
           },
           { status: 201 }
         )
@@ -56,9 +59,83 @@ describe("task attachment client batches", () => {
     const result = await attachDraftsToTask(ownerId, taskId, [first, second]);
 
     expect(result.attachments).toEqual([expect.objectContaining({ id: firstId })]);
+    expect(result.taskVersion).toBe(4);
     expect(result.failures).toHaveLength(1);
     expect(result.failures[0]).toMatchObject({ draft: second, error: expect.any(Error) });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports the task version a removal leaves, or none when the server sends none", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ attachmentId: firstId, removed: true, taskVersion: 7 })
+      )
+      .mockResolvedValueOnce(Response.json({ attachmentId: secondId, removed: true }))
+      .mockResolvedValueOnce(
+        Response.json({ error: "The attachment was not found." }, { status: 404 })
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(removeTaskAttachment(firstId)).resolves.toBe(7);
+    expect(fetchMock).toHaveBeenLastCalledWith(`/api/task-attachments/${firstId}`, {
+      method: "DELETE"
+    });
+    await expect(removeTaskAttachment(secondId)).resolves.toBeNull();
+    await expect(removeTaskAttachment(secondId)).rejects.toThrow("The attachment was not found.");
+  });
+
+  it("chooses the oldest saved image as the preview, as the server does", () => {
+    const item = (
+      id: string,
+      contentType: string,
+      createdAt: string,
+      state = "saved" as const
+    ) => ({
+      ...savedTaskAttachmentItem({
+        id,
+        taskId,
+        taskTitle: "Review garden",
+        taskCompleted: false,
+        taskTrashed: false,
+        filename: id,
+        contentType,
+        sizeBytes: 3,
+        createdAt,
+        contentUrl: ""
+      }),
+      state
+    });
+    const document = item(
+      "aaaaaaaa-0000-4000-8000-000000000001",
+      "application/pdf",
+      "2026-08-08T08:00:00.000Z"
+    );
+    const newest = item(
+      "aaaaaaaa-0000-4000-8000-000000000002",
+      "image/png",
+      "2026-08-08T10:00:00.000Z"
+    );
+    const tiedHigher = item(
+      "aaaaaaaa-0000-4000-8000-000000000004",
+      "IMAGE/JPEG",
+      "2026-08-08T09:00:00.000Z"
+    );
+    const tiedLower = item(
+      "aaaaaaaa-0000-4000-8000-000000000003",
+      "image/jpeg",
+      "2026-08-08T09:00:00.000Z"
+    );
+    const uploading = {
+      ...item("aaaaaaaa-0000-4000-8000-000000000005", "image/png", "2026-08-08T07:00:00.000Z"),
+      state: "uploading" as const
+    };
+
+    expect(taskAttachmentPreview([newest, tiedHigher, tiedLower, document, uploading])).toBe(
+      tiedLower
+    );
+    expect(taskAttachmentPreview([newest, tiedHigher])).toBe(tiedHigher);
+    expect(taskAttachmentPreview([document, uploading])).toBeNull();
   });
 
   it("projects uploads immediately and replaces only successful pending items", () => {

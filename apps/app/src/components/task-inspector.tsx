@@ -15,8 +15,10 @@ import {
   attachDraftsToTask,
   pendingTaskAttachmentItem,
   reconcilePendingTaskAttachments,
+  removeTaskAttachment,
   restoreTaskAttachment,
   savedTaskAttachmentItem,
+  taskAttachmentPreview,
   type ClientTaskAttachment,
   type ClientTaskAttachmentItem
 } from "@/lib/task-attachments-client";
@@ -368,12 +370,16 @@ function TaskInspector({
     completionButtonRef.current?.focus();
   }, [task.origin]);
 
+  /**
+   * Shows the task's preview as the server chooses it. With the version an attachment write
+   * reports, the preview is also stored as the task's server state, so the task's version
+   * stays current for commands that pin it, such as an issue review or a draft.
+   */
   const updateAttachmentPreview = useCallback(
-    (next: readonly ClientTaskAttachmentItem[]) => {
-      const preview = next.find(
-        ({ contentType, state }) => state === "saved" && contentType.startsWith("image/")
-      );
+    (next: readonly ClientTaskAttachmentItem[], taskVersion: number | null = null) => {
+      const preview = taskAttachmentPreview(next);
       advancedMetadataChangeRef.current(task.id, {
+        ...(taskVersion === null ? {} : { version: taskVersion }),
         attachmentPreview: preview
           ? { id: preview.id, filename: preview.filename, contentType: preview.contentType }
           : null
@@ -423,12 +429,13 @@ function TaskInspector({
   }, [mode, online, task.id, updateAttachmentPreview]);
 
   function updateAttachments(
-    updater: (current: readonly ClientTaskAttachmentItem[]) => ClientTaskAttachmentItem[]
+    updater: (current: readonly ClientTaskAttachmentItem[]) => ClientTaskAttachmentItem[],
+    taskVersion: number | null = null
   ) {
     const next = updater(attachmentsRef.current);
     attachmentsRef.current = next;
     setAttachments(next);
-    updateAttachmentPreview(next);
+    updateAttachmentPreview(next, taskVersion);
   }
 
   async function addAttachments(drafts: TaskAttachmentDraft[]) {
@@ -459,8 +466,9 @@ function TaskInspector({
     setAttachmentError(null);
     try {
       const result = await attachDraftsToTask(ownerId, task.id, drafts);
-      updateAttachments((current) =>
-        reconcilePendingTaskAttachments(current, draftIds, result.attachments)
+      updateAttachments(
+        (current) => reconcilePendingTaskAttachments(current, draftIds, result.attachments),
+        result.taskVersion
       );
       if (result.attachments.length > 0) setHasSaved(true);
       if (result.failures.length > 0) {
@@ -541,13 +549,9 @@ function TaskInspector({
     updateAttachments((current) => current.filter(({ id }) => id !== attachment.id));
     setAttachmentError(null);
     try {
-      const response = await fetch(`/api/task-attachments/${encodeURIComponent(attachment.id)}`, {
-        method: "DELETE"
-      });
-      if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(payload?.error ?? "The attachment could not be removed.");
-      }
+      const taskVersion = await removeTaskAttachment(attachment.id);
+      // The removal already showed the next preview; store it with the version it left.
+      if (taskVersion !== null) updateAttachmentPreview(attachmentsRef.current, taskVersion);
       removeCachedThumbnail(attachment.id);
       setHasSaved(true);
     } catch (error) {

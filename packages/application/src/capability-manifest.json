@@ -162,6 +162,46 @@
       "exemption": null
     },
     {
+      "id": "attachments.add_v2",
+      "description": "Attach a verified private upload or HTTPS image URL to an active owned task and report the task's committed version.",
+      "application": "attachments.add_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "attachments.add_v2.input.v1",
+      "outputSchema": "attachments.add_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-attachments/route.ts",
+        "operation": "POST"
+      },
+      "mcp": {
+        "tool": "task_attachment_add_v2",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "attachments.remove_v2",
+      "description": "Remove one owned task attachment, enqueue its private blob for deletion, and report the task's committed version.",
+      "application": "attachments.remove_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "delete",
+      "inputSchema": "attachments.remove_v2.input.v1",
+      "outputSchema": "attachments.remove_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/task-attachments/[attachmentId]/route.ts",
+        "operation": "DELETE"
+      },
+      "mcp": {
+        "tool": "task_attachment_remove_v2",
+        "scope": "tasks:delete"
+      },
+      "exemption": null
+    },
+    {
       "id": "tasks.update_v2",
       "description": "Update task content, estimate, or priority without changing organization or placement.",
       "application": "tasks.update_v2",
