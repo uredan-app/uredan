@@ -20,6 +20,7 @@ import {
   mergePlannerReplicaSnapshotTask,
   plannerGroupsFromReplica,
   mergePlannerTaskMetadata,
+  mergeReportedTaskValues,
   plannerListKey,
   plannerOrganizationKey,
   plannerTaskKey,
@@ -624,6 +625,32 @@ describe("planner optimistic mutation ledger", () => {
       labels: ["Deep work"],
       recurrenceStatus: "paused"
     });
+  });
+
+  it("never moves a task's version back when a slow response reports an older one", () => {
+    // A pull already brought version 5; the attachment response that left version 4 arrives
+    // late. Its preview still applies, but the version stays at 5.
+    let state = createPlannerMutationState([{ ...task("one", dates[0]!), version: 5 }], dates);
+    const preview = { id: "photo", filename: "photo.png", contentType: "image/png" };
+    state = mergePlannerTaskMetadata(state, "one", { version: 4, attachmentPreview: preview });
+    expect(materializePlannerMutations(state)[dates[0]!]?.[0]).toMatchObject({
+      version: 5,
+      attachmentPreview: preview
+    });
+    state = mergePlannerTaskMetadata(state, "one", { version: 6, labels: ["Deep work"] });
+    expect(materializePlannerMutations(state)[dates[0]!]?.[0]).toMatchObject({
+      version: 6,
+      labels: ["Deep work"]
+    });
+
+    // The Tasks view and task details merge the same way.
+    const held = { ...task("two", dates[0]!), version: 5 };
+    expect(mergeReportedTaskValues(held, { version: 3, labels: ["Errand"] })).toMatchObject({
+      version: 5,
+      labels: ["Errand"]
+    });
+    expect(mergeReportedTaskValues(held, { version: 7 })).toMatchObject({ version: 7 });
+    expect(mergeReportedTaskValues(held, { labels: [] })).toMatchObject({ version: 5 });
   });
 
   it("keeps the checklist duration a mutation response did not report", () => {

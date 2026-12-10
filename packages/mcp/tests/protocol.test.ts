@@ -28,6 +28,8 @@ const applicationMethodByCapability = {
   "attachments.list": "listAttachments",
   "attachments.add": "addAttachment",
   "attachments.remove": "removeAttachment",
+  "attachments.add_v2": "addAttachmentV2",
+  "attachments.remove_v2": "removeAttachmentV2",
   "tasks.list_v2": "list",
   "tasks.query": "query",
   "tasks.get_v2": "get",
