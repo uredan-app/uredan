@@ -4,4 +4,9 @@ export {
   type TaskCommandContext,
   type TaskCommandReplica
 } from "./context";
-export { taskCommandRoute, type TaskCommandRoute } from "./routing";
+export {
+  syncQueuedRecordKeys,
+  taskCommandRoute,
+  type TaskCommandRoute,
+  type TaskCommandRouteState
+} from "./routing";
