@@ -92,7 +92,7 @@ import { azureDevOpsAvailableWorkPanelProps } from "@/lib/azure-devops-available
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { useTaskCreationDrafts } from "@/hooks/use-task-creation-drafts";
-import { assignQuickAddLabels, assignQuickAddListLabels } from "@/lib/quick-add-labels";
+import { assignQuickAddLabels } from "@/lib/quick-add-labels";
 import {
   resolveBackgroundRefreshFocusTarget,
   type BackgroundRefreshFocusSnapshot
@@ -321,12 +321,17 @@ import {
   isOfflineCatalogFailure
 } from "./task-client/task-client-catalog";
 import {
-  createTaskWithLocalDetails,
+  assignCaptureListLabels,
+  captureTask,
   duplicateCanonicalTask,
   duplicateFailureDescription,
   duplicateOfflineDescription,
   duplicateTask as duplicateTaskCommand,
   localTaskDetailFailureMessage,
+  partitionCaptureLabels,
+  partitionDuplicateLabels,
+  retryCaptureDetails,
+  uploadCaptureAttachments,
   type DuplicateTaskResult,
   type LocalTaskDetailFailure,
   type LocalTaskDetailsResult
@@ -2987,24 +2992,22 @@ export function PlannerClient({
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
         if (usesReplica) {
-          const listId = options.projection?.listId ?? null;
-          // An unavailable List fails before anything is written, so nothing is half-created.
-          if (listId && !quickAddLists.some(({ id }) => id === listId)) {
-            throw new Error("The selected List is no longer available.");
-          }
-          const replica = currentReplica();
-          // The task, its List, and its global labels commit as one replica write; only a List
-          // whose version is unknown is left out and reported with a retry for the same task.
-          const details = await createTaskWithLocalDetails(
-            replica,
-            { ...input, id: optimisticTask.id },
+          // The task, its List, and its global labels commit as one replica write; an unavailable
+          // List fails first, and a List whose version is unknown is left out and reported with a
+          // retry for the same task.
+          const details = await captureTask(
+            { replica: currentReplica() },
             {
-              listId,
-              listVersion: () => quickAddLists.find(({ id }) => id === listId)?.version ?? null,
-              globalLabels: (options.projection?.labelIds ?? []).flatMap((labelId) => {
-                const label = quickAddLabelsById.get(labelId);
-                return label ? [{ id: label.id, name: label.name }] : [];
-              })
+              ...input,
+              id: optimisticTask.id,
+              listId: options.projection?.listId ?? null,
+              labelIds: options.projection?.labelIds ?? []
+            },
+            {
+              labelsById: quickAddLabelsById,
+              listAvailable: (listId) => quickAddLists.some(({ id }) => id === listId),
+              listVersion: (listId) =>
+                quickAddLists.find(({ id }) => id === listId)?.version ?? null
             }
           );
           createdInReplica = true;
@@ -3034,8 +3037,12 @@ export function PlannerClient({
           const attachmentDrafts = [...options.attachments];
           const attachmentOwnerId = user.id;
           const attachmentTaskId = saved.id;
-          void waitForPlannerReplicaCreateAcknowledgement(currentReplica(), attachmentTaskId)
-            .then(() => attachDraftsToTask(attachmentOwnerId, attachmentTaskId, attachmentDrafts))
+          void uploadCaptureAttachments(
+            currentReplica(),
+            attachmentOwnerId,
+            attachmentTaskId,
+            attachmentDrafts
+          )
             .then((result) => {
               const preview = result.attachments.find(({ contentType }) =>
                 contentType.startsWith("image/")
@@ -3232,15 +3239,12 @@ export function PlannerClient({
     }
     if (usesReplica) {
       const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
-      const selectedLabels = value.labelIds.flatMap((labelId) => {
-        const label = allTaskLabelsById.get(labelId);
-        return label ? [label] : [];
-      });
       const selectedListId = value.listId;
-      const globalLabels = selectedLabels.filter((label) => !label.listId);
-      const listLabels = selectedListId
-        ? selectedLabels.filter((label) => label.listId === selectedListId)
-        : [];
+      const { globalLabels, listLabels } = partitionCaptureLabels(
+        value.labelIds,
+        selectedListId,
+        allTaskLabelsById
+      );
       let detailsFollowUp: QuickAddFollowUp | null = null;
       const createdTask = await createTask(
         {
@@ -3262,16 +3266,12 @@ export function PlannerClient({
           },
           // The task exists; retrying finishes its List or labels instead of creating another.
           onDetailsIncomplete: (failures, retry) => {
-            let pendingRetry = retry;
+            const retryDetails = retryCaptureDetails(value.title, retry);
             detailsFollowUp = {
               id: `quick-add-details:${value.title}:${Date.now()}`,
               message: localTaskDetailFailureMessage(value.title, failures),
               retry: async () => {
-                const result = await pendingRetry();
-                if (result.retry) {
-                  pendingRetry = result.retry;
-                  throw new Error(localTaskDetailFailureMessage(value.title, result.failures));
-                }
+                await retryDetails();
                 void syncReplica();
               }
             };
@@ -3282,23 +3282,13 @@ export function PlannerClient({
       const incompleteFollowUp = detailsFollowUp as QuickAddFollowUp | null;
       if (incompleteFollowUp) return { followUp: incompleteFollowUp };
       if (createdTask && selectedListId && listLabels.length > 0) {
-        const applyListLabels = async () => {
-          const replica = currentReplica();
-          const snapshot = await waitForPlannerReplicaCreateAcknowledgement(
-            replica,
-            createdTask.id
-          );
-          const syncedTask = snapshot.tasks.find(({ id }) => id === createdTask.id);
-          if (!syncedTask) throw new Error("The created task could not be refreshed.");
-          await assignQuickAddListLabels({
+        const applyListLabels = () =>
+          assignCaptureListLabels(currentReplica(), {
             taskId: createdTask.id,
-            expectedTaskVersion: syncedTask.version ?? 0,
             listId: selectedListId,
             labelIds: listLabels.map(({ id }) => id),
             idempotencyKey: operationKeys.labelAssignmentIdempotencyKey
           });
-          await replica.sync();
-        };
         try {
           await applyListLabels();
         } catch {
@@ -3558,7 +3548,12 @@ export function PlannerClient({
    * Duplicate as one local command (ADR 0025, LF-38): the shared capture command commits the copy,
    * its List, and its global labels to the replica first. The checklist and List-scoped labels,
    * which the replica cannot express yet, follow online once the copy's create is acknowledged and
-   * never block it (LF-10). A List this device does not know is reported, not retried.
+   * never block it (LF-10).
+   *
+   * Planner-specific: the copy shows at once at the top of its group, as a Planner create does,
+   * and its replica write queues behind earlier mutations of that group, so copies save in the
+   * order they are shown. Planner also reports a List this device does not know instead of
+   * offering the command's `retryList`, which Tasks offers.
    */
   async function duplicateTaskLocally(source: PlannerTask, placement: string): Promise<void> {
     const showDuplicateWarning = (description: string) =>
@@ -3569,22 +3564,67 @@ export function PlannerClient({
         });
       });
     const copyId = createTaskId();
+    const { globalLabels } = partitionDuplicateLabels(
+      source,
+      replicaRef.current?.getSnapshot().tasks.find(({ id }) => id === source.id) ?? null,
+      allTaskLabelsById
+    );
+    const firstInGroup = (groupsRef.current[placement] ?? [])[0];
+    const optimisticCopy: PlannerTask = {
+      id: copyId,
+      title: source.title,
+      notes: source.notes,
+      plannedMinutes: source.plannedMinutes,
+      plannedStartMinutes: null,
+      priority: source.priority,
+      plannedDate: source.plannedDate,
+      backlogWeekStart: source.backlogWeekStart,
+      dueDate: source.dueDate ?? null,
+      dueTime: source.dueDate ? (source.dueTime ?? null) : null,
+      completed: false,
+      rolloverCount: 0,
+      createdAt: new Date().toISOString(),
+      sortKey: firstInGroup ? firstInGroup.sortKey - 1024 : 1024,
+      organizationSortKey:
+        placement === BRAINDUMP_GROUP
+          ? firstInGroup?.organizationSortKey != null
+            ? firstInGroup.organizationSortKey - 1024
+            : 1024
+          : undefined,
+      listId:
+        source.listId && quickAddLists.some(({ id }) => id === source.listId)
+          ? source.listId
+          : null,
+      labelIds: globalLabels.map(({ id }) => id),
+      labels: globalLabels.map(({ name }) => name)
+    };
+    const keys = [
+      taskQueueKey(copyId),
+      plannerListKey(source.plannedDate, source.backlogWeekStart)
+    ];
+    const mutationId = beginMutation({ kind: "create", task: optimisticCopy }, keys);
     const automaticDurationExpected =
       automaticDurationPendingEnabled && source.plannedMinutes == null;
     if (automaticDurationExpected) automaticDurationProgress.begin(copyId);
     let duplicate: DuplicateTaskResult;
     try {
-      duplicate = await duplicateTaskCommand(
-        { replica: currentReplica() },
-        {
-          source,
-          id: copyId,
-          labelsById: allTaskLabelsById,
-          listVersion: (listId) => quickAddLists.find(({ id }) => id === listId)?.version ?? null
-        }
+      duplicate = await enqueueMutationRef.current(keys, () =>
+        duplicateTaskCommand(
+          { replica: currentReplica() },
+          {
+            source,
+            id: copyId,
+            labelsById: allTaskLabelsById,
+            listVersion: (listId) => quickAddLists.find(({ id }) => id === listId)?.version ?? null
+          }
+        )
       );
     } catch {
+      failMutation(mutationId);
       automaticDurationProgress.cancel(copyId);
+      if (inspectedTaskRef.current?.id === copyId) {
+        focusTaskComposer(placement === BRAINDUMP_GROUP ? null : placement);
+      }
       showPlannerNotification(() => {
         notifications.error("Task wasn’t duplicated", {
           id: "planner-task-duplicate",
@@ -3593,6 +3633,7 @@ export function PlannerClient({
       });
       return;
     }
+    confirmMutation(mutationId, [duplicate.task]);
     void syncReplica();
     setActionAnnouncement(`Duplicated ${source.title} in ${taskGroupLabel(placement)}.`);
     // The local preview replica has no server-only details to copy.
