@@ -295,7 +295,11 @@ import { PlannerQuickLinksSidebar } from "./planner/planner-quick-links-sidebar"
 import type { CreateTaskInput, PlannerClientProps, UpdateTaskInput } from "./planner-types";
 import { PlannerSignOutDialog } from "./planner-sign-out-dialog";
 import { PlannerQueueRecoveryError } from "@/lib/planner-queue-recovery-error";
-import { PlannerSyncConflictDialog } from "./planner-sync-conflict-dialog";
+import {
+  conflictReferenceCatalog,
+  PlannerSyncConflictDialog,
+  type ConflictReferenceCatalog
+} from "./planner-sync-conflict-dialog";
 import { PlannerSyncNotice } from "./planner-sync-notice";
 import { PlannerLoadingSkeleton } from "./planner-loading-skeleton";
 import { TaskInspector } from "./task-inspector";
@@ -786,6 +790,23 @@ export function PlannerClient({
     syncActivity
   });
   const [syncReviewOpen, setSyncReviewOpen] = useState(false);
+  const [syncReviewCatalog, setSyncReviewCatalog] = useState<ConflictReferenceCatalog | null>(null);
+  const syncConflictKey =
+    replicaSnapshot?.conflicts.map(({ mutationId }) => mutationId).join(" ") ?? "";
+  // The Lists and labels this device last read, so the review can tell a List or label archived
+  // on another device apart from a stale one (ADR 0055). Reread whenever a conflict arrives.
+  useEffect(() => {
+    if (!syncReviewOpen || syncConflictKey === "") return;
+    let cancelled = false;
+    void (replicaRef.current?.loadTaskMetadataCatalog() ?? Promise.resolve(null))
+      .catch(() => null)
+      .then((catalog) => {
+        if (!cancelled) setSyncReviewCatalog(conflictReferenceCatalog(catalog));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [replicaRef, syncConflictKey, syncReviewOpen]);
   const [signOutRecoveryOpen, setSignOutRecoveryOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
@@ -7985,6 +8006,7 @@ export function PlannerClient({
           open={syncReviewOpen}
           conflicts={replicaSnapshot?.conflicts ?? []}
           canRetryReadOnly={!readOnly}
+          referenceCatalog={syncReviewCatalog}
           onOpenChange={updateSyncReviewOpen}
           onDiscard={discardSyncConflict}
           onRetry={retrySyncConflict}

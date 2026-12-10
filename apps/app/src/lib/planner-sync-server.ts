@@ -62,7 +62,8 @@ import {
   type SyncEntitySnapshotRequest,
   type SyncDeferredMutationResult,
   type SyncMutation,
-  type SyncMutationResult
+  type SyncMutationResult,
+  type SyncTask
 } from "./planner-sync-protocol";
 import {
   readEntitySnapshotPages,
@@ -81,11 +82,7 @@ import {
   requireTaskRevision,
   type PersistedMutationResult
 } from "./planner-sync-server/results";
-import {
-  serializeSyncTask,
-  serializeSyncTasksWithMetadata,
-  type SyncEntitlementView
-} from "./planner-server";
+import { serializeSyncTasksWithMetadata, type SyncEntitlementView } from "./planner-server";
 import { createTaskReminderRepository } from "./reminder-wakeup";
 
 /**
@@ -393,10 +390,15 @@ function receiptValues(
   };
 }
 
+/**
+ * The outcome a receipt recorded, replayed for a retry. A conflict carries the task as it is now,
+ * metadata-complete as `currentSyncTaskOf` reads it, so a retry whose first response was lost
+ * rolls the client back to the same task, with its List, labels, due date, and the rest.
+ */
 function resultFromReceipt(
   receipt: StoredReceipt,
   mutationId: string,
-  serverTask: Task | null
+  serverTask: SyncTask | null
 ): SyncMutationResult {
   if (receipt.status === "applied") {
     return syncMutationResultSchema.parse({
@@ -412,7 +414,7 @@ function resultFromReceipt(
       status: "conflict",
       reason: receipt.reason,
       fields: receipt.conflictFields,
-      serverTask: serverTask ? serializeSyncTask(serverTask) : null
+      serverTask
     });
   }
 
@@ -499,6 +501,31 @@ async function forgetUnreceivedSequence(
     );
 }
 
+/**
+ * A task outside Trash as a pull serializes it, with its List, labels, due date, checklist,
+ * reminders, recurrence, attachments, status, and work sessions, or null. Conflict results carry
+ * it as `serverTask`, which the client stores as its server copy.
+ */
+async function currentSyncTaskOf(
+  transaction: TaskRepositoryDatabase,
+  ownerId: string,
+  taskId: string
+): Promise<SyncTask | null> {
+  const task = await createTaskRepository(transaction).getById(ownerId, taskId);
+  if (!task) return null;
+  return (
+    await serializeSyncTasksWithMetadata(ownerId, [task], {
+      checklist: createTaskChecklistRepository(transaction),
+      labels: createTaskLabelRepository(transaction),
+      recurrence: createTaskRecurrenceRepository(transaction),
+      reminders: createTaskReminderRepository(transaction),
+      attachments: createTaskAttachmentRepository(transaction),
+      statuses: createTaskStatusRepository(transaction),
+      workSessions: createTaskWorkSessionRepository(transaction)
+    })
+  )[0]!;
+}
+
 /** Serializes tasks for a pull or snapshot page inside its transaction. */
 function pullTaskSerializer(
   transaction: TaskRepositoryDatabase,
@@ -562,6 +589,8 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
 
         const loadTask = async (lock = false): Promise<Task | null> =>
           loadActiveTask(transaction, ownerId, mutation.taskId, lock);
+        // The metadata-complete task, for conflict results and their replay.
+        const currentSyncTask = () => currentSyncTaskOf(transaction, ownerId, mutation.taskId);
 
         const latestTaskChange = async (): Promise<StoredTaskChange | null> => {
           const [change] = await transaction
@@ -588,7 +617,11 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           if (!receiptMatchesRequest(receipt, hashes)) {
             return rejectedResult(mutation.mutationId, "invalid");
           }
-          return resultFromReceipt(receipt, mutation.mutationId, await loadTask());
+          return resultFromReceipt(
+            receipt,
+            mutation.mutationId,
+            receipt.status === "conflict" ? await currentSyncTask() : null
+          );
         }
 
         // Receipts expire. A mutation at or below this client's pruned
@@ -638,21 +671,6 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           includeTrash
             ? canonicalTaskRepository.getByIdIncludingTrash(ownerId, mutation.taskId)
             : canonicalTaskRepository.getById(ownerId, mutation.taskId);
-        const currentSyncTask = async () => {
-          const task = await currentTaskView();
-          if (!task) return null;
-          return (
-            await serializeSyncTasksWithMetadata(ownerId, [task], {
-              checklist: createTaskChecklistRepository(transaction),
-              labels: createTaskLabelRepository(transaction),
-              recurrence: createTaskRecurrenceRepository(transaction),
-              reminders: createTaskReminderRepository(transaction),
-              attachments: createTaskAttachmentRepository(transaction),
-              statuses: createTaskStatusRepository(transaction),
-              workSessions: createTaskWorkSessionRepository(transaction)
-            })
-          )[0]!;
-        };
         const canonicalConflict = async (
           error: unknown,
           fields: string[],
@@ -776,8 +794,8 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
             receipt,
             mutationId,
             // An entity receipt (ADR 0055) addresses no task.
-            receipt.entityKind === null
-              ? await loadActiveTask(transaction, ownerId, receipt.taskId)
+            receipt.status === "conflict" && receipt.entityKind === null
+              ? await currentSyncTaskOf(transaction, ownerId, receipt.taskId)
               : null
           );
         }

@@ -89,6 +89,12 @@ DATABASE_URL=postgresql://postgres:postgres@localhost:5432/uredan_test \
 pnpm --filter @uredan/app test:db
 ```
 
+`test:db` selects every `apps/app/src` file whose name contains
+`.integration.test.`, so a new PostgreSQL suite needs only that suffix and the
+`UREDAN_RUN_DB_INTEGRATION` guard; there is no file list to update. An opt-in
+suite that needs more than the database, such as the sync cost benchmark, skips
+itself unless its own variable is set.
+
 The target must already have the complete checked-in migration chain. The
 harness refuses to start unless:
 
