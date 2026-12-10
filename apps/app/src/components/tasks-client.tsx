@@ -80,7 +80,8 @@ import {
 } from "@/lib/planner-replica";
 import {
   createPlannerMutationQueue,
-  mergePlannerReplicaSnapshotTask
+  mergePlannerReplicaSnapshotTask,
+  mergeReportedTaskValues
 } from "@/lib/planner-mutations";
 import {
   taskLibraryPageCount,
@@ -1648,23 +1649,20 @@ export function TasksClient({
         >
       >
     ) => {
+      // A task's version never moves back: a slow response must not undo a later pull.
+      const merge = <Task extends PlannerTask>(task: Task): Task =>
+        task.id === taskId ? mergeReportedTaskValues(task, values as Partial<Task>) : task;
       if (mode === "mock") {
-        mockTasksRef.current = mockTasksRef.current.map((task) =>
-          task.id === taskId ? { ...task, ...values } : task
-        );
+        mockTasksRef.current = mockTasksRef.current.map(merge);
       }
       setTasks((current) => {
-        const next = current.map((task) => (task.id === taskId ? { ...task, ...values } : task));
+        const next = current.map(merge);
         tasksRef.current = next;
         return next;
       });
-      setInspectedTask((current) => (current?.id === taskId ? { ...current, ...values } : current));
-      setBraindumpTasks((current) =>
-        current.map((task) => (task.id === taskId ? { ...task, ...values } : task))
-      );
-      setCompletedBraindumpTasks((current) =>
-        current.map((task) => (task.id === taskId ? { ...task, ...values } : task))
-      );
+      setInspectedTask((current) => (current ? merge(current) : current));
+      setBraindumpTasks((current) => current.map(merge));
+      setCompletedBraindumpTasks((current) => current.map(merge));
     },
     [mode, setInspectedTask]
   );

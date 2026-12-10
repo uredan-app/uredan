@@ -1,5 +1,12 @@
 import { ApplicationError } from "@uredan/application";
-import { positionKeyFromLegacySortKey, TaskConflictError, type Task } from "@uredan/db";
+import {
+  positionKeyFromLegacySortKey,
+  TaskConflictError,
+  TaskLabelReferenceArchivedError,
+  TaskLabelReferenceNotFoundError,
+  TaskListNotFoundError,
+  type Task
+} from "@uredan/db";
 import { describe, expect, it, vi } from "vitest";
 
 import { syncMutationSchema, type SyncMutation } from "../planner-sync-protocol";
@@ -295,4 +302,43 @@ describe("create error mapping", () => {
     await expect(apply(failing.context, create)).rejects.toBe(unavailable);
     expect(failing.storeResult).not.toHaveBeenCalled();
   });
+});
+
+describe("references to a List or label that changed elsewhere (ADR 0055)", () => {
+  const assignment = mutation("assign-list", {
+    listId,
+    previousListId: null,
+    expectedListVersion: 2
+  });
+  const labelling = mutation("set-labels", {
+    labels: [{ id: labelId, name: "Calls" }],
+    previousLabelIds: []
+  });
+
+  it.each([
+    ["a removed List", assignment, new TaskListNotFoundError(listId), "deleted", ["listId"]],
+    ["a removed label", labelling, new TaskLabelReferenceNotFoundError(), "deleted", ["labels"]],
+    [
+      "an archived label",
+      labelling,
+      new TaskLabelReferenceArchivedError(),
+      "changed-field",
+      ["labels"]
+    ]
+  ] as const)(
+    "settles %s as a conflict that keeps the task",
+    async (_, value, error, reason, fields) => {
+      const { context, canonicalConflict, storeResult } = contextFor(error);
+      await apply(context, value);
+      expect(canonicalConflict).not.toHaveBeenCalled();
+      expect(storeResult).toHaveBeenCalledTimes(1);
+      expect(storeResult.mock.calls[0]![0]).toMatchObject({
+        mutationId: value.mutationId,
+        status: "conflict",
+        reason,
+        fields,
+        serverTask: { listId: null, labels: [] }
+      });
+    }
+  );
 });

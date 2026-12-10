@@ -23,10 +23,67 @@ export type ClientTaskAttachmentItem = ClientTaskAttachment & {
   previewUrl: string | null;
 };
 
+/**
+ * The task's version before an attachment write and the version the write left it at. They
+ * differ only when the write changed the task's preview image.
+ */
+export type TaskAttachmentVersionReport = {
+  previousTaskVersion: number;
+  taskVersion: number;
+};
+
 export type TaskAttachmentBatchResult = {
   attachments: ClientTaskAttachment[];
   failures: Array<{ draft: TaskAttachmentDraft; error: Error }>;
+  /** The successful adds' version reports, in the order they ran. */
+  taskVersions: TaskAttachmentVersionReport[];
 };
+
+/**
+ * The version a client adopts from attachment writes it made, or null to keep its own. It
+ * follows the reports only while each one starts from the version the client holds. A report
+ * that starts elsewhere means another edit came between, which the client has not seen: it
+ * keeps the version it can account for and lets the next pull bring the rest, so a command
+ * that pins the version, such as an issue review, still refuses to act on stale content.
+ */
+export function adoptedTaskVersion(
+  heldVersion: number | null | undefined,
+  reports: readonly TaskAttachmentVersionReport[]
+): number | null {
+  if (heldVersion === null || heldVersion === undefined) return null;
+  let version = heldVersion;
+  for (const report of reports) {
+    if (report.previousTaskVersion !== version) break;
+    version = report.taskVersion;
+  }
+  return version === heldVersion ? null : version;
+}
+
+/** The attachment a task card shows: its oldest image, as the server chooses it. */
+export function taskAttachmentPreview(
+  attachments: readonly ClientTaskAttachmentItem[]
+): ClientTaskAttachmentItem | null {
+  let preview: ClientTaskAttachmentItem | null = null;
+  for (const attachment of attachments) {
+    if (attachment.state !== "saved" || !/^image\//i.test(attachment.contentType)) continue;
+    // Oldest first, then the lower ID, as `listPreviewsForTasks` orders them.
+    const order = preview ? Date.parse(attachment.createdAt) - Date.parse(preview.createdAt) : -1;
+    if (order < 0 || (order === 0 && attachment.id < preview!.id)) preview = attachment;
+  }
+  return preview;
+}
+
+function reportedTaskVersions(
+  payload: { previousTaskVersion?: unknown; taskVersion?: unknown } | null
+): TaskAttachmentVersionReport | null {
+  const isVersion = (value: unknown): value is number =>
+    typeof value === "number" && Number.isInteger(value) && value >= 0;
+  const previousTaskVersion = payload?.previousTaskVersion;
+  const taskVersion = payload?.taskVersion;
+  return isVersion(previousTaskVersion) && isVersion(taskVersion)
+    ? { previousTaskVersion, taskVersion }
+    : null;
+}
 
 function sanitizeFilename(value: string): string {
   const withoutControls = Array.from(value.normalize("NFKC"), (character) => {
@@ -97,22 +154,50 @@ export function restoreTaskAttachment(
   return next;
 }
 
-async function readAttachmentResponse(response: Response): Promise<ClientTaskAttachment> {
+type SavedTaskAttachment = {
+  attachment: ClientTaskAttachment;
+  versions: TaskAttachmentVersionReport | null;
+};
+
+async function readAttachmentResponse(response: Response): Promise<SavedTaskAttachment> {
   const payload = (await response.json().catch(() => null)) as {
     attachment?: ClientTaskAttachment;
+    previousTaskVersion?: unknown;
+    taskVersion?: unknown;
     error?: string;
   } | null;
   if (!response.ok || !payload?.attachment) {
     throw new Error(payload?.error ?? "The attachment could not be saved.");
   }
-  return payload.attachment;
+  return { attachment: payload.attachment, versions: reportedTaskVersions(payload) };
+}
+
+/**
+ * Removes one saved attachment; resolves with the task's versions before and after, or null
+ * when the server reported none. Removing the task's preview image bumps it.
+ */
+export async function removeTaskAttachment(
+  attachmentId: string
+): Promise<TaskAttachmentVersionReport | null> {
+  const response = await fetch(`/api/task-attachments/${encodeURIComponent(attachmentId)}`, {
+    method: "DELETE"
+  });
+  const payload = (await response.json().catch(() => null)) as {
+    previousTaskVersion?: unknown;
+    taskVersion?: unknown;
+    error?: string;
+  } | null;
+  if (!response.ok) {
+    throw new Error(payload?.error ?? "The attachment could not be removed.");
+  }
+  return reportedTaskVersions(payload);
 }
 
 async function attachDraft(
   ownerId: string,
   taskId: string,
   draft: TaskAttachmentDraft
-): Promise<ClientTaskAttachment> {
+): Promise<SavedTaskAttachment> {
   if (draft.kind === "image_url") {
     return readAttachmentResponse(
       await fetch("/api/task-attachments", {
@@ -172,9 +257,12 @@ export async function attachDraftsToTask(
 ): Promise<TaskAttachmentBatchResult> {
   const attachments: ClientTaskAttachment[] = [];
   const failures: TaskAttachmentBatchResult["failures"] = [];
+  const taskVersions: TaskAttachmentVersionReport[] = [];
   for (const draft of drafts) {
     try {
-      attachments.push(await attachDraft(ownerId, taskId, draft));
+      const saved = await attachDraft(ownerId, taskId, draft);
+      attachments.push(saved.attachment);
+      if (saved.versions) taskVersions.push(saved.versions);
     } catch (error) {
       failures.push({
         draft,
@@ -182,5 +270,5 @@ export async function attachDraftsToTask(
       });
     }
   }
-  return { attachments, failures };
+  return { attachments, failures, taskVersions };
 }

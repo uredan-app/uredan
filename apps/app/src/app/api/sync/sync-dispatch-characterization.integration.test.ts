@@ -26,6 +26,10 @@ import { POST } from "./route";
  * ADR 0055 Release B re-recorded it once, deliberately: the Lists and label
  * each history creates first now take owner revisions, so every later
  * revision moved by that count (3 and 1) and nothing else changed.
+ *
+ * Track B (review of #796) re-recorded it once more: a replayed conflict receipt now carries the
+ * metadata-complete server task, as the first response did, so the replayed stale rename shows
+ * the task's List and List order instead of none.
  */
 const integrationEnabled = process.env.UREDAN_RUN_DB_INTEGRATION === "1";
 const describePostgres = integrationEnabled ? describe.sequential : describe.skip;
@@ -468,11 +472,10 @@ describePostgres("sync mutation dispatch characterization", () => {
       })
     ]);
 
-    // A reference to a List or label that does not exist: the repository's
-    // TaskListNotFoundError or AdvancedEntityNotFoundError is not an
-    // ApplicationError, so the handler rethrows it and the whole request fails
-    // with no receipt. ADR 0055 asks for a `deleted` conflict instead; that is
-    // a behavior change for a later step. Each runs as its own request.
+    // A reference to a List or label that does not exist. Until Track B this
+    // failed the whole request with a 500 and no receipt; ADR 0055 ("Delete
+    // wins") settles it as a receipted `deleted` conflict on `listId` or
+    // `labels` that keeps the active task. Each runs as its own request.
     const isolated = async (single: unknown) => {
       const response = await POST(
         new Request(`${applicationOrigin}/api/sync`, {

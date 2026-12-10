@@ -16,6 +16,7 @@ import {
   runTaskTransaction,
   TaskConflictError,
   TaskNotFoundError,
+  taskVersion,
   type TaskRepositoryDatabase
 } from "./task-helpers";
 
@@ -79,6 +80,43 @@ async function taskPreviewAttachmentId<TQueryResult extends PgQueryResultHKT>(
     .orderBy(asc(taskAttachments.createdAt), asc(taskAttachments.id))
     .limit(1);
   return preview?.id ?? null;
+}
+
+/**
+ * The task's version before an attachment write, read under the owner lock, and the version
+ * the write leaves it at. They differ only when the write changed the task's preview. A client
+ * adopts `taskVersion` only when `previousTaskVersion` is the version it holds: otherwise
+ * another edit came between, and the client has not seen it.
+ */
+export type TaskAttachmentTaskVersions = {
+  previousTaskVersion: number;
+  taskVersion: number;
+};
+
+/**
+ * Observes the task versions of an attachment write, committed with it. A retried transaction
+ * reports again, and its later report wins.
+ */
+export type TaskAttachmentWriteObserver = {
+  onTaskVersion?: (versions: TaskAttachmentTaskVersions) => void;
+};
+
+/**
+ * The task's version, read inside the attachment write's transaction. Behind the owner lock no
+ * other task write commits until this transaction ends, so it holds until then.
+ */
+async function ownedTaskVersion<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  taskId: string
+): Promise<number> {
+  const [task] = await database
+    .select({ version: tasks.version })
+    .from(tasks)
+    .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, taskId)))
+    .limit(1);
+  if (!task) throw new TaskNotFoundError(taskId);
+  return taskVersion(task);
 }
 
 export async function enqueueTaskAttachmentCleanup<TQueryResult extends PgQueryResultHKT>(
@@ -225,7 +263,8 @@ export function createTaskAttachmentRepository<
         contentType: string;
         sizeBytes: number;
         pathname: string;
-      }
+      },
+      observer: TaskAttachmentWriteObserver = {}
     ): Promise<TaskAttachment> {
       // Each attachment is a replicated entity (ADR 0056), so the write records
       // its change at a new owner revision behind the owner lock. It runs at READ
@@ -234,6 +273,9 @@ export function createTaskAttachmentRepository<
       return runTaskTransaction(database, async (transaction) => {
         await lockTaskSyncOwner(transaction, ownerId);
         await requireActiveOwnedTask(transaction, ownerId, input.taskId);
+        const previousTaskVersion = observer.onTaskVersion
+          ? await ownedTaskVersion(transaction, ownerId, input.taskId)
+          : null;
         const previewBefore = await taskPreviewAttachmentId(transaction, ownerId, input.taskId);
         const [{ value: attachmentCount }] = await transaction
           .select({ value: sql<number>`count(*)::int` })
@@ -253,12 +295,20 @@ export function createTaskAttachmentRepository<
           const revision = await recordOwnerEntityWrite(transaction, ownerId, [
             { entityKind: "attachment", entityId: created.id, changeKind: "upsert" }
           ]);
-          // A task's first image becomes its preview: other devices need the task too.
-          if (
+          // A task's first image becomes its preview: other devices need the task too. This
+          // bumps only an active task, which `requireActiveOwnedTask` already ensures; once a
+          // task in Trash can take attachments (ADR 0056, "Trash"), pass `activeOnly: false`
+          // as `remove` does, or this throws for it.
+          const bumpedVersion =
             (await taskPreviewAttachmentId(transaction, ownerId, input.taskId)) !== previewBefore
-          ) {
-            await bumpOwnedTaskVersion(transaction, ownerId, input.taskId, undefined, {
-              revision: revision!
+              ? await bumpOwnedTaskVersion(transaction, ownerId, input.taskId, undefined, {
+                  revision: revision!
+                })
+              : null;
+          if (previousTaskVersion !== null) {
+            observer.onTaskVersion?.({
+              previousTaskVersion,
+              taskVersion: bumpedVersion ?? previousTaskVersion
             });
           }
           return created;
@@ -277,6 +327,10 @@ export function createTaskAttachmentRepository<
           existing.sizeBytes === input.sizeBytes &&
           existing.pathname === input.pathname
         ) {
+          // A replay changes nothing: both versions are the task's current one.
+          if (previousTaskVersion !== null) {
+            observer.onTaskVersion?.({ previousTaskVersion, taskVersion: previousTaskVersion });
+          }
           return existing;
         }
         throw new TaskConflictError("The attachment ID was already used.");
@@ -287,7 +341,11 @@ export function createTaskAttachmentRepository<
      * Removes one attachment and queues its file for cleanup. Like `create`, it runs at READ
      * COMMITTED and throws `OwnerRevisionIsolationError` inside a stricter outer transaction.
      */
-    async remove(ownerId: string, attachmentId: string): Promise<TaskAttachment | null> {
+    async remove(
+      ownerId: string,
+      attachmentId: string,
+      observer: TaskAttachmentWriteObserver = {}
+    ): Promise<TaskAttachment | null> {
       return runTaskTransaction(database, async (transaction) => {
         await lockTaskSyncOwner(transaction, ownerId);
         const [attachment] = await transaction
@@ -296,6 +354,9 @@ export function createTaskAttachmentRepository<
           .where(and(eq(taskAttachments.ownerId, ownerId), eq(taskAttachments.id, attachmentId)))
           .limit(1);
         if (!attachment) return null;
+        const previousTaskVersion = observer.onTaskVersion
+          ? await ownedTaskVersion(transaction, ownerId, attachment.taskId)
+          : null;
         const previewBefore = await taskPreviewAttachmentId(
           transaction,
           ownerId,
@@ -310,12 +371,17 @@ export function createTaskAttachmentRepository<
         ]);
         // Removing the preview shows the next image, or none: other devices must not keep
         // showing a preview whose content is gone. A task in Trash is bumped there.
-        if (
+        const bumpedVersion =
           (await taskPreviewAttachmentId(transaction, ownerId, attachment.taskId)) !== previewBefore
-        ) {
-          await bumpOwnedTaskVersion(transaction, ownerId, attachment.taskId, undefined, {
-            activeOnly: false,
-            revision: revision!
+            ? await bumpOwnedTaskVersion(transaction, ownerId, attachment.taskId, undefined, {
+                activeOnly: false,
+                revision: revision!
+              })
+            : null;
+        if (previousTaskVersion !== null) {
+          observer.onTaskVersion?.({
+            previousTaskVersion,
+            taskVersion: bumpedVersion ?? previousTaskVersion
           });
         }
         return attachment;
