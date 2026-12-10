@@ -6,6 +6,7 @@
 // The output is a classic script (an IIFE): browsers that run Uredan without module service
 // workers keep their worker, and `/sw.js?build=<id>` versions it with the app as before.
 import { build, context as esbuildContext } from "esbuild";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const serviceWorkerEntry = fileURLToPath(
@@ -41,6 +42,28 @@ export async function backgroundSyncEnabled() {
   return config.PLANNER_BACKGROUND_SYNC_ENABLED;
 }
 
+/**
+ * zod re-exports every locale as `z.locales` (`export * as locales`), which a bundle cannot
+ * tree-shake: with the drain in, that alone was most of `sw.js`. The worker shows no validation
+ * messages and zod configures English by default, so its zod gets a locales index with English
+ * alone. Nothing else is replaced.
+ */
+export const englishZodLocalesOnly = {
+  name: "uredan-english-zod-locales",
+  setup(build) {
+    build.onResolve({ filter: /^\.\.\/locales\/index\.js$/ }, (args) =>
+      /[\\/]zod[\\/]v4[\\/](?:classic|core)[\\/]/.test(args.importer)
+        ? { path: join(dirname(args.importer), "../locales/index.js"), namespace: "zod-locales" }
+        : undefined
+    );
+    build.onLoad({ filter: /.*/, namespace: "zod-locales" }, (args) => ({
+      contents: 'export { default as en } from "./en.js";',
+      resolveDir: dirname(args.path),
+      loader: "js"
+    }));
+  }
+};
+
 export async function serviceWorkerBuildOptions(overrides = {}) {
   const { define = {}, ...rest } = overrides;
   return {
@@ -60,6 +83,7 @@ export async function serviceWorkerBuildOptions(overrides = {}) {
       ),
       ...define
     },
+    plugins: [englishZodLocalesOnly],
     logLevel: "warning",
     ...rest
   };

@@ -2,8 +2,8 @@
 
 import type { SyncActivityTracker } from "@/lib/sync-activity";
 
+import { usePlannerBackgroundSync } from "@/hooks/use-planner-background-sync";
 import { usePlannerTabReplica } from "@/hooks/use-planner-tab-replica";
-import { plannerBackgroundSyncWanted, requestPlannerBackgroundSync } from "@/lib/background-sync";
 import { readAndMigrateStorageValue } from "@/lib/browser-storage-migration";
 import {
   BRAINDUMP_GROUP,
@@ -290,14 +290,9 @@ export function usePlannerSession({
     void syncReplica();
   }, [offlineRestore, replicaStartupReady, syncReplica, usesReplica]);
 
-  // Changes stuck offline or after a failed sync: ask the browser to upload them once it is
-  // online, even after every tab has closed (ADR 0057 B; off until its rollout switch flips).
-  const backgroundSyncWanted = replicaSnapshot
-    ? plannerBackgroundSyncWanted(replicaSnapshot)
-    : false;
-  useEffect(() => {
-    if (backgroundSyncWanted) void requestPlannerBackgroundSync();
-  }, [backgroundSyncWanted]);
+  // Queued changes: ask the browser to upload them once it is online, even after every tab has
+  // closed (ADR 0057 B; off until its rollout switch flips).
+  usePlannerBackgroundSync(replicaSnapshot);
 
   useEffect(() => {
     if (!offlineRestore) return;

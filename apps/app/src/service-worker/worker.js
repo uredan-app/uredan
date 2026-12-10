@@ -503,10 +503,11 @@ self.addEventListener("notificationclick", (event) => {
 
 // Background Sync for queued Planner changes (ADR 0057 B). The build inlines the rollout switch,
 // `PLANNER_BACKGROUND_SYNC_ENABLED`, so while it is off none of this is in the script. The drain
-// loads only when the tag fires, uploads through the replica's own sync engine, and never shows a
-// notification. A drain that has to stop for good resolves; only a transient failure or a spent
-// budget rejects, which asks the browser to fire the tag again later. Without the define the
-// property is undefined, so a worker built any other way stays off.
+// runs only when the tag fires (the bundled `import()` evaluates it then), uploads through the
+// replica's own sync engine, and never shows a notification. A drain that has to stop for good
+// resolves. A transient failure, a spent budget, or a tab that leads rejects, which asks the
+// browser to fire the tag again later: a tab still open when the tag fires must not use it up.
+// Without the define the property is undefined, so a worker built any other way stays off.
 if (globalThis.__UREDAN_BACKGROUND_SYNC_ENABLED__ === true) {
   self.addEventListener("sync", (event) => {
     if (event.tag !== PLANNER_BACKGROUND_SYNC_TAG) return;
@@ -519,7 +520,9 @@ if (globalThis.__UREDAN_BACKGROUND_SYNC_ENABLED__ === true) {
           })
         )
         .then((outcome) => {
-          if (outcome === "retry") throw new Error("Queued Planner changes will sync later.");
+          if (outcome === "retry" || outcome === "busy") {
+            throw new Error("Queued Planner changes will sync later.");
+          }
         })
     );
   });

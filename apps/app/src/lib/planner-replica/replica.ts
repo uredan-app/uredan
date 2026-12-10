@@ -153,19 +153,44 @@ export type PlannerReplicaSyncOptions = PlannerReplicaOptions & {
    * one. Without it a run behaves exactly as before.
    */
   syncBudget?: PlannerReplicaSyncBudget;
+  /**
+   * The caller holds this owner's sync lock for the replica's whole life (the Background Sync
+   * drain, ADR 0057 B), so syncs run without requesting it again. Page replicas never set it.
+   */
+  syncLockHeld?: boolean;
 };
 
 /**
  * A cap on one sync run. A run stops only between pages, after the previous page committed, so
  * the cursor, entity floors, and staged changes stay where that page left them, queued changes
- * stay queued, and no error or conflict is recorded. A run always sends its first request.
+ * stay queued, and no error or conflict is recorded. A run always sends its first request, unless
+ * `uploadsOnly` finds nothing to upload.
  */
 export type PlannerReplicaSyncBudget = {
   /** Sync requests one run may send. */
   maxRequests: number;
   /** Monotonic milliseconds after the run starts; no request starts after it. */
   deadlineMs: number;
+  /**
+   * Every request aborts at the deadline, or this long after it starts if that is later, so a
+   * hung request cannot hold the sync lock. Defaults to 10 seconds.
+   */
+  minRequestMs?: number;
+  /**
+   * Asked before each request. `true` stops the run there, like the budget, for example once a
+   * tab leads and should sync instead.
+   */
+  shouldYield?: () => boolean | Promise<boolean>;
+  /**
+   * Sends a request only while a queued change is uploadable, so the run never pulls for its
+   * own sake (the drain, ADR 0057 B). It still pulls the rest of an interrupted initial snapshot
+   * that a queued change waits behind.
+   */
+  uploadsOnly?: boolean;
 };
+
+/** The default for `PlannerReplicaSyncBudget.minRequestMs`. */
+const BUDGETED_REQUEST_MIN_MS = 10_000;
 
 /**
  * How long one attachment transfer may hold the sync lock. The engine then aborts the run and
@@ -293,7 +318,7 @@ export type PlannerReplicaSyncAttempt =
 /** What a budgeted sync did: stopping at its budget is distinct from finishing (ADR 0057 B). */
 export type PlannerReplicaBudgetedSyncAttempt =
   | PlannerReplicaSyncAttempt
-  | { status: "incomplete"; reason: "budget"; snapshot: PlannerReplicaSnapshot };
+  | { status: "incomplete"; reason: "budget" | "yielded"; snapshot: PlannerReplicaSnapshot };
 
 function defaultScheduleWakeUp(callback: () => void, delayMs: number): () => void {
   const handle = setTimeout(callback, delayMs);
@@ -361,8 +386,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   } | null = null;
   /** Aggregate counts of this tab's latest sync, reported to follower tabs. */
   private lastSyncCounts: { label: string; value: number }[] = [];
-  /** Whether this replica's latest sync run stopped at its `syncBudget`. */
-  private budgetStopped = false;
+  /** Why this replica's latest sync run stopped early under its `syncBudget`, if it did. */
+  private budgetStop: "budget" | "yielded" | null = null;
   private attachmentTransfer: PlannerReplicaAttachmentTransfer | null = null;
   /** The latest transfer run until it settles, even after the engine stopped waiting for it. */
   private transferRun: { controller: AbortController; settled: Promise<void> } | null = null;
@@ -1191,7 +1216,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;
     const synchronize = () => this.performSync();
     const run = async (): Promise<PlannerReplicaSnapshot> => {
-      if (!lockManager) return synchronize();
+      if (!lockManager || this.syncOptions.syncLockHeld) return synchronize();
       return await lockManager.request(
         syncLockName(this.coordinationKey),
         async () => await synchronize()
@@ -1212,10 +1237,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
    * A run that stopped at its budget answers `incomplete`, so the caller can ask to run again.
    */
   async attemptBudgetedSync(): Promise<PlannerReplicaBudgetedSyncAttempt> {
-    this.budgetStopped = false;
+    this.budgetStop = null;
     const attempt = await this.attemptSync();
-    if (attempt.status === "synced" && this.budgetStopped) {
-      return { status: "incomplete", reason: "budget", snapshot: attempt.snapshot };
+    if (attempt.status === "synced" && this.budgetStop) {
+      return { status: "incomplete", reason: this.budgetStop, snapshot: attempt.snapshot };
     }
     return attempt;
   }
@@ -1366,19 +1391,32 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     const budget = this.syncOptions.syncBudget;
     const startedAt = this.lastSyncStartedAt;
     let requests = 0;
-    this.budgetStopped = false;
+    this.budgetStop = null;
     this.syncing = true;
     try {
       await this.refresh();
       for (let page = 0; page < 1_000; page += 1) {
         // A budgeted run stops only here, after the previous page committed (ADR 0057 B).
-        if (
-          budget &&
-          requests > 0 &&
-          (requests >= budget.maxRequests || this.monotonicNow() - startedAt >= budget.deadlineMs)
-        ) {
-          this.budgetStopped = true;
-          return await this.refresh();
+        if (budget) {
+          if (
+            requests > 0 &&
+            (requests >= budget.maxRequests || this.monotonicNow() - startedAt >= budget.deadlineMs)
+          ) {
+            this.budgetStop = "budget";
+            return await this.refresh();
+          }
+          // Nothing left to upload: an upload-only run is done, whatever the server still has.
+          if (budget.uploadsOnly && (await this.uploadableOutboxCount(gateDeferred)) === 0) {
+            this.lastGateHeldMutationIds = gateDeferred;
+            this.recordSyncSuccess();
+            const snapshot = await this.refresh();
+            succeeded = true;
+            return snapshot;
+          }
+          if (await budget.shouldYield?.()) {
+            this.budgetStop = "yielded";
+            return await this.refresh();
+          }
         }
         const meta = await this.meta();
         const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
@@ -1438,7 +1476,13 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
               mutations: pending.map(({ mutation }) => uploadedMutation(mutation))
             },
             this.cursorAnchorFor(meta),
-            entitySnapshotHeader(meta)
+            entitySnapshotHeader(meta),
+            budget
+              ? Math.max(
+                  startedAt + budget.deadlineMs,
+                  this.monotonicNow() + (budget.minRequestMs ?? BUDGETED_REQUEST_MIN_MS)
+                )
+              : null
           );
         } catch (error) {
           if (error instanceof PlannerSyncCursorResetError && cursorResets === 0) {
@@ -1542,10 +1586,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       this.syncing = false;
       // A budget stop is not a failure: nothing was lost and the rest syncs on the next run.
       this.leadership?.reportSyncing(false, {
-        succeeded: succeeded || this.budgetStopped,
+        succeeded: succeeded || this.budgetStop !== null,
         counts: this.lastSyncCounts
       });
-      activity?.finish(succeeded ? "succeeded" : this.budgetStopped ? "cancelled" : "failed");
+      activity?.finish(succeeded ? "succeeded" : this.budgetStop ? "cancelled" : "failed");
       await this.refresh();
     }
   }
@@ -1689,11 +1733,37 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     return new PlannerSyncRejectedError(response.status);
   }
 
+  /**
+   * Sends one sync request. With `abortAt` (monotonic milliseconds, budgeted runs only), the
+   * request and its retries abort then, and the call fails as a transient timeout.
+   */
   private async post(
     body: PlannerSyncRequest,
     cursorAnchor: string | null = null,
-    entitySnapshot: string | null = null
+    entitySnapshot: string | null = null,
+    abortAt: number | null = null
   ): Promise<PlannerSyncExchange> {
+    if (abortAt === null) return await this.postUntil(body, cursorAnchor, entitySnapshot, null);
+    const controller = new AbortController();
+    const timeout = setTimeout(
+      () => controller.abort(),
+      Math.max(0, abortAt - this.monotonicNow())
+    );
+    try {
+      return await this.postUntil(body, cursorAnchor, entitySnapshot, controller.signal);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  private async postUntil(
+    body: PlannerSyncRequest,
+    cursorAnchor: string | null,
+    entitySnapshot: string | null,
+    signal: AbortSignal | null
+  ): Promise<PlannerSyncExchange> {
+    const timedOut = (cause?: unknown) =>
+      new PlannerSyncTransientError({ message: "Planner sync timed out.", cause });
     const fetcher = this.options.fetch ?? globalThis.fetch;
     if (!fetcher) throw new Error("Fetch is unavailable.");
     const attempts = this.options.retryDelaysMs?.length ?? DEFAULT_REQUEST_ATTEMPTS;
@@ -1701,7 +1771,9 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     for (let attempt = 0; attempt < attempts; attempt += 1) {
       const delay = this.requestRetryDelay(attempt, lastError);
       if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+      if (signal?.aborted) throw timedOut();
       await this.recordUploadAttempt(body.mutations);
+      if (signal?.aborted) throw timedOut();
       let response: Response;
       try {
         response = await fetcher("/api/sync", {
@@ -1714,9 +1786,11 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             ...(entitySnapshot ? { [PLANNER_SYNC_ENTITY_SNAPSHOT_HEADER]: entitySnapshot } : {}),
             ...(cursorAnchor ? { [PLANNER_SYNC_CURSOR_ANCHOR_HEADER]: cursorAnchor } : {})
           },
-          body: JSON.stringify(body)
+          body: JSON.stringify(body),
+          ...(signal ? { signal } : {})
         });
       } catch (cause) {
+        if (signal?.aborted) throw timedOut(cause);
         lastError = new PlannerSyncTransientError({
           message: "Planner sync could not reach the server.",
           cause
@@ -1734,6 +1808,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             features: parseSyncFeaturesHeader(response.headers.get(PLANNER_SYNC_FEATURES_HEADER))
           };
         } catch (error) {
+          if (signal?.aborted) throw timedOut(error);
           if (!(error instanceof PlannerSyncTransientError)) throw error;
           lastError = error;
           continue;
