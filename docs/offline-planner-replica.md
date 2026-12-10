@@ -830,6 +830,9 @@ worker side.
   `attemptBudgetedSync()` then answers
   `{ status: "incomplete", reason: "budget" }`, distinct from `synced`; the
   next run resumes from the committed cursor with no gap and no page twice.
+  A budgeted run never starts an attachment transfer (ADR 0056), even in the
+  sync leader. The transfer keeps its own deadline and abort, which the budget
+  does not bound, so it runs only in a tab's sync.
 - **Drain.** `planner-replica/background-drain.ts` reads the active-owner,
   session-activation, and owner records in one read-only transaction and stops
   unless a live session is active, its record matches, no activation is in

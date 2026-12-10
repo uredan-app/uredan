@@ -1277,6 +1277,9 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   ): Promise<boolean> {
     const transfer = this.attachmentTransfer;
     if (!transfer || this.leadership?.isLeader !== true) return false;
+    // A budgeted run (the Background Sync drain, ADR 0057 B) uploads queued task changes only.
+    // A transfer has its own deadline and abort, which the drain's budget does not bound.
+    if (this.syncOptions.syncBudget) return false;
     // A run the engine stopped waiting for may still be settling; never start one beside it.
     if (this.transferRun) return false;
     const controller = new AbortController();

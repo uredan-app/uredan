@@ -17,7 +17,10 @@ import {
 } from "./planner-replica-test-support";
 import { installTabCoordination, resetTabCoordination } from "./planner-replica-tab-test-support";
 import { PLANNER_SYNC_SCHEMA_VERSION } from "./planner-sync-protocol";
-import type { PlannerReplicaSyncBudget } from "./planner-replica/replica";
+import type {
+  PlannerReplicaAttachmentTransfer,
+  PlannerReplicaSyncBudget
+} from "./planner-replica/replica";
 import { ReplicaDatabase, syncLockName } from "./planner-replica/storage";
 
 /**
@@ -339,6 +342,41 @@ describe("budgeted sync runs (ADR 0057 B)", () => {
     expect(await storage.entityStages.count()).toBe(0);
     page.close();
     storage.close();
+  });
+});
+
+describe("budgeted sync runs and attachment transfers (ADR 0056, ADR 0057 B)", () => {
+  /** A sync leader, so only the budget can keep it from running a registered transfer. */
+  async function leader(syncBudget?: PlannerReplicaSyncBudget) {
+    const { databaseName, storage } = database();
+    const server = scripted(() => ({ body: body({ cursor: "11" }) }));
+    const replica = createPlannerReplica({
+      ...options(databaseName, { fetch: server.fetch, cursor: "10", initialTasks: [] }),
+      syncLeadership: true,
+      syncBudget
+    });
+    await replica.initialize();
+    await (replica as unknown as { leadership: { start(): Promise<void> } }).leadership.start();
+    await vi.waitFor(() => expect(replica.isSyncLeader).toBe(true));
+    const transfer = vi.fn<PlannerReplicaAttachmentTransfer>(async () => undefined);
+    replica.setAttachmentTransfer(transfer);
+    return { replica, storage, server, transfer };
+  }
+
+  it("never starts an attachment transfer, even in the sync leader", async () => {
+    const budgeted = await leader(drainBudget);
+    expect(await budgeted.replica.attemptBudgetedSync()).toMatchObject({ status: "synced" });
+    expect(budgeted.server.requests).toHaveLength(1);
+    expect(budgeted.transfer).not.toHaveBeenCalled();
+    budgeted.replica.close();
+    budgeted.storage.close();
+
+    // The same leader without a budget runs it, so the budget is what kept it out.
+    const unbudgeted = await leader();
+    await unbudgeted.replica.sync();
+    expect(unbudgeted.transfer).toHaveBeenCalledTimes(1);
+    unbudgeted.replica.close();
+    unbudgeted.storage.close();
   });
 });
 
