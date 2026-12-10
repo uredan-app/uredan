@@ -44,7 +44,9 @@ describe("sync mutation handler registry", () => {
       place: "place",
       "assign-list": "patch",
       "set-labels": "patch",
-      delete: "delete"
+      delete: "delete",
+      "set-status": "patch",
+      "set-list-labels": "patch"
     });
   });
 });
@@ -71,7 +73,9 @@ describe("sync mutation dispatch targets", () => {
       place: "active-task",
       "assign-list": "active-task",
       "set-labels": "active-task",
-      delete: "active-task, settles a missing task"
+      delete: "active-task, settles a missing task",
+      "set-status": "active-task",
+      "set-list-labels": "active-task"
     });
   });
 });

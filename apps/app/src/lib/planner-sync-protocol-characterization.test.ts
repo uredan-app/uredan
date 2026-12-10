@@ -273,6 +273,77 @@ const mutationCorpus: Record<string, unknown> = {
     labels: [],
     previousLabelIds: [ids.label, ids.label]
   },
+  "set-status: valid": {
+    ...base,
+    kind: "set-status",
+    catalogId: ids.other,
+    statusId: ids.label,
+    previousStatusId: null,
+    expectedCategory: "in_progress",
+    status: {
+      id: ids.label,
+      name: "Doing",
+      colorToken: "amber",
+      category: "in_progress",
+      isDefault: false,
+      position: 2
+    }
+  },
+  "set-status: definition is not the chosen status": {
+    ...base,
+    kind: "set-status",
+    catalogId: ids.other,
+    statusId: ids.label,
+    previousStatusId: ids.list,
+    expectedCategory: "complete",
+    status: {
+      id: ids.label,
+      name: "Doing",
+      colorToken: "amber",
+      category: "in_progress",
+      isDefault: false,
+      position: 2
+    }
+  },
+  "set-status: without the definition": {
+    ...base,
+    kind: "set-status",
+    catalogId: ids.other,
+    statusId: ids.label,
+    previousStatusId: null,
+    expectedCategory: "in_progress"
+  },
+  "set-list-labels: valid": {
+    ...base,
+    kind: "set-list-labels",
+    listId: ids.list,
+    labels: [{ id: ids.label, name: "Design" }],
+    previousLabelIds: []
+  },
+  "set-list-labels: duplicate label": {
+    ...base,
+    kind: "set-list-labels",
+    listId: ids.list,
+    labels: [
+      { id: ids.label, name: "Design" },
+      { id: ids.label, name: "Design" }
+    ],
+    previousLabelIds: []
+  },
+  "set-list-labels: duplicate previous label": {
+    ...base,
+    kind: "set-list-labels",
+    listId: ids.list,
+    labels: [],
+    previousLabelIds: [ids.label, ids.label]
+  },
+  "set-list-labels: without a List": {
+    ...base,
+    kind: "set-list-labels",
+    listId: null,
+    labels: [],
+    previousLabelIds: []
+  },
   "delete: valid": { ...base, kind: "delete" },
   "delete: extra key": { ...base, kind: "delete", reason: "done" },
   "unknown kind": { ...base, kind: "restore-from-trash" },
@@ -344,7 +415,9 @@ describe("planner sync protocol characterization", () => {
       "place",
       "assign-list",
       "set-labels",
-      "delete"
+      "delete",
+      "set-status",
+      "set-list-labels"
     ]);
   });
 

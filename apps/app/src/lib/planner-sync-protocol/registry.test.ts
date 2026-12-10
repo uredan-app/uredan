@@ -24,7 +24,9 @@ describe("sync mutation schema registry", () => {
       ["place", "placement"],
       ["assign-list", "organization"],
       ["set-labels", "labels"],
-      ["delete", "trash"]
+      ["delete", "trash"],
+      ["set-status", "status"],
+      ["set-list-labels", "listLabels"]
     ]);
   });
 });

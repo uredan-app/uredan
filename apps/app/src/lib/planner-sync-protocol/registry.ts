@@ -2,10 +2,16 @@ import { z } from "zod";
 
 import { captureMutationSchemas } from "./capture";
 import { fieldMutationSchemas, normalizeLegacyTimelinePatch } from "./fields";
-import { BASELINE_SYNC_MUTATION_GATE, type SyncMutationGate } from "./gates";
+import {
+  BASELINE_SYNC_MUTATION_GATE,
+  SWITCHED_SYNC_MUTATION_GATE,
+  type SyncMutationGate
+} from "./gates";
 import { labelMutationSchemas } from "./labels";
+import { listLabelMutationSchemas } from "./list-labels";
 import { organizationMutationSchemas } from "./organization";
 import { placementMutationSchemas } from "./placement";
+import { statusMutationSchemas } from "./status";
 import { trashMutationSchemas } from "./trash";
 
 /**
@@ -19,7 +25,9 @@ export const SYNC_MUTATION_SCHEMA_FAMILIES = {
   placement: placementMutationSchemas,
   organization: organizationMutationSchemas,
   labels: labelMutationSchemas,
-  trash: trashMutationSchemas
+  trash: trashMutationSchemas,
+  status: statusMutationSchemas,
+  listLabels: listLabelMutationSchemas
 } as const;
 
 export const strictSyncMutationSchema = z.discriminatedUnion("kind", [
@@ -28,7 +36,9 @@ export const strictSyncMutationSchema = z.discriminatedUnion("kind", [
   ...placementMutationSchemas,
   ...organizationMutationSchemas,
   ...labelMutationSchemas,
-  ...trashMutationSchemas
+  ...trashMutationSchemas,
+  ...statusMutationSchemas,
+  ...listLabelMutationSchemas
 ]);
 
 export const syncMutationSchema = z.preprocess(
@@ -45,7 +55,9 @@ export const SYNC_MUTATION_KINDS = [
   "place",
   "assign-list",
   "set-labels",
-  "delete"
+  "delete",
+  "set-status",
+  "set-list-labels"
 ] as const satisfies readonly z.infer<typeof strictSyncMutationSchema>["kind"][];
 
 /**
@@ -77,5 +89,8 @@ export const SYNC_MUTATION_GATES = Object.freeze({
   place: BASELINE_SYNC_MUTATION_GATE,
   "assign-list": BASELINE_SYNC_MUTATION_GATE,
   "set-labels": BASELINE_SYNC_MUTATION_GATE,
-  delete: BASELINE_SYNC_MUTATION_GATE
+  delete: BASELINE_SYNC_MUTATION_GATE,
+  // Track C (ADRs 0032 and 0026, 2026-11-08 amendments).
+  "set-status": SWITCHED_SYNC_MUTATION_GATE,
+  "set-list-labels": SWITCHED_SYNC_MUTATION_GATE
 } satisfies Record<(typeof SYNC_MUTATION_KINDS)[number], SyncMutationGate>);
