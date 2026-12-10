@@ -1,17 +1,22 @@
 /**
  * The pure checklist, split, and grouping rules of ADR 0034's 2026-11-08 amendment.
  *
- * One implementation serves both sides. The versioned server capabilities the amendment adds
- * (`checklists.apply_v3`, `tasks.split_duration_v2`, and `tasks.group_as_checklist_v4`) call
- * these functions inside their owner-locked transaction, and the offline replica applies the
- * same functions to its projection rows. A command that succeeds locally therefore succeeds on
- * the server unless its inputs changed meanwhile, and the server result stays authoritative. This
- * module is client-safe: it imports nothing from the server, the database, or the browser.
+ * One implementation is meant to serve both sides. The versioned server capabilities the
+ * amendment adds (`checklists.apply_v3`, `tasks.split_duration_v2`, and
+ * `tasks.group_as_checklist_v4`, in #799) call these functions inside their owner-locked
+ * transaction, and the offline replica will apply the same functions to its projection rows. A
+ * command that succeeds locally then succeeds on the server unless its inputs changed meanwhile,
+ * and the server result stays authoritative. This module is client-safe: it imports nothing from
+ * the server, the database, or the browser.
  *
- * The earlier versions (`checklists.apply_v2`, `tasks.split_duration`, and
- * `tasks.group_as_checklist_v3`) keep their own code and behavior.
- * `checklist-rules.characterization.integration.test.ts` pins every rule here that equals them,
- * with edge cases, and each intended difference:
+ * **Until those v3 capabilities ship, nothing calls this module, and no replica path may use it.**
+ * It intentionally differs from the live server versions (`checklists.apply_v2`,
+ * `tasks.split_duration` v1, and `tasks.group_as_checklist_v3`), which keep their own code and
+ * behavior. A replica that applied these rules against them would predict results the live server
+ * does not produce: for example, it would refuse a recurring parent (`recurring-parent`) that v2
+ * accepts, and place a split copy (`splitCreatedPosition`) where v1 does not.
+ * `checklist-rules.characterization.integration.test.ts` pins every rule here that equals the
+ * live versions, with edge cases, and each intended difference:
  *
  * - add refuses a recurring parent (`recurring-parent`), as the amendment specifies; v2 accepts
  *   one;
@@ -142,6 +147,7 @@ export function checklistPosition(task: SyncTask): ChecklistPosition {
  * different child.
  */
 export type ChecklistRuleViolation =
+  | "empty-title"
   | "nested-parent"
   | "recurring-parent"
   | "item-id-in-use"
@@ -157,6 +163,7 @@ export type ChecklistRuleViolation =
   | "split-checklist-task";
 
 export const CHECKLIST_RULE_MESSAGES: Readonly<Record<ChecklistRuleViolation, string>> = {
+  "empty-title": "Enter a task title.",
   "nested-parent": "A checklist task cannot contain another checklist.",
   "recurring-parent": "A recurring task cannot contain checklist tasks.",
   "item-id-in-use": "A checklist item ID already exists.",
@@ -211,7 +218,10 @@ export function checklistItemTitle(title: string): string {
   return title.trim();
 }
 
-/** A parent may own children unless it is itself a child or recurs. */
+/**
+ * A parent may own children unless it is itself a child or recurs. `recurring-parent` is a v3 rule
+ * from the amendment: the live `checklists.apply_v2` accepts a recurring parent.
+ */
 export function checklistParentViolation(
   parent: Pick<ChecklistRuleTask, "parentTaskId" | "recurring">
 ): ChecklistRuleViolation | null {
@@ -236,15 +246,18 @@ export function newChecklistAdditions(
 }
 
 /**
- * Adding `additions` to `items` under `parent`. An addition `items` already holds is a replay
- * and costs nothing; an item ID or child already linked otherwise is `item-id-in-use`. The
- * limit counts only the additions still to make.
+ * Adding `additions` to `items` under `parent`. A title that is empty after trimming is
+ * `empty-title`, checked first because the server's input schema refuses it before reading any
+ * state, replays included. An addition `items` already holds is a replay and costs nothing; an
+ * item ID or child already linked otherwise is `item-id-in-use`. The limit counts only the
+ * additions still to make.
  */
 export function checklistAddViolation(
   parent: Pick<ChecklistRuleTask, "parentTaskId" | "recurring">,
   items: readonly ChecklistRuleItem[],
   additions: readonly ChecklistAddition[]
 ): ChecklistRuleViolation | null {
+  if (additions.some(({ title }) => checklistItemTitle(title) === "")) return "empty-title";
   const parentViolation = checklistParentViolation(parent);
   if (parentViolation) return parentViolation;
   const pending = newChecklistAdditions(items, additions);
@@ -615,6 +628,9 @@ export function splitCreatedStartMinutes(
  * Planner order among the tasks of the source's placement and in List order among the tasks of
  * its List (ADR 0036, "one active adjacent task"). Without a gap between the two, the copy
  * shares the source's key and follows it as the newer task.
+ *
+ * This is `tasks.split_duration_v2`'s position. The live v1 adds 0.5 to the source's sort keys
+ * instead, so its copy lands elsewhere, notably after an earlier copy of the same source.
  *
  * @param placementOrder the tasks of the source's placement, in Planner order, source included
  * @param listOrder the tasks of the source's List, in List order, source included
