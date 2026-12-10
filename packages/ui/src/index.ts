@@ -47,7 +47,14 @@ export * from "./components/sync-status";
 export * from "./components/side-panel";
 export * from "./components/task-card";
 export * from "./components/task-work-sessions";
-export { draftsFromDataTransfer } from "./components/task-attachment-drafts";
+export {
+  draftsFromDataTransfer,
+  isTaskAttachmentDraftError,
+  TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE,
+  TASK_ATTACHMENT_SAVED_ON_DEVICE_MESSAGE,
+  TaskAttachmentDraftError
+} from "./components/task-attachment-drafts";
+export * from "./components/task-attachment-state";
 export * from "./components/task-completion-celebration";
 export * from "./components/task-context-menu-actions";
 export {

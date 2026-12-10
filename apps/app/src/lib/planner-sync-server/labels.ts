@@ -1,3 +1,5 @@
+import { TaskLabelReferenceArchivedError, TaskLabelReferenceNotFoundError } from "@uredan/db";
+
 import type { SyncMutationHandlers } from "./context";
 import {
   appliedResult,
@@ -35,6 +37,18 @@ export const labelMutationHandlers: SyncMutationHandlers<"set-labels"> = {
           labelIds: mutation.labels.map(({ id }) => id)
         });
       } catch (error) {
+        // ADR 0055: a label removed elsewhere is a `deleted` conflict on `labels`, and one
+        // archived elsewhere is a `changed-field` conflict; the task itself is still active.
+        if (error instanceof TaskLabelReferenceNotFoundError) {
+          return storeResult(
+            metadataConflictResult(mutation.mutationId, "deleted", ["labels"], currentView)
+          );
+        }
+        if (error instanceof TaskLabelReferenceArchivedError) {
+          return storeResult(
+            metadataConflictResult(mutation.mutationId, "changed-field", ["labels"], currentView)
+          );
+        }
         const result = await canonicalConflict(error, ["labels"], true);
         if (result) return result;
         throw error;

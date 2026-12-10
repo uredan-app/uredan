@@ -681,6 +681,7 @@ export {
   type AdvancedTaskApplication,
   type AdvancedTaskApplicationDependencies,
   type AdvancedTaskApplicationPort,
+  type AdvancedTaskVersionObserver,
   type TaskWorkSessionActor
 } from "./tasks/advanced/application";
 export * from "./tasks/advanced/capability-schemas";

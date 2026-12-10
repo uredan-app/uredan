@@ -33,7 +33,7 @@ export async function GET(request: Request, routeContext: RouteContext): Promise
 export async function PUT(request: Request, routeContext: RouteContext): Promise<Response> {
   try {
     const browser = await prepareAdvancedBrowserTaskApplicationMutation(request);
-    const result = await browser.application.assignListLabels(browser.principal, {
+    const result = await browser.application.assignListLabelsV2(browser.principal, {
       ...(await readAdvancedTaskJsonObject(request)),
       taskId: await taskIdFrom(routeContext)
     });
