@@ -163,7 +163,7 @@
     },
     {
       "id": "attachments.add_v2",
-      "description": "Attach a verified private upload or HTTPS image URL to an active owned task and report the task's committed version.",
+      "description": "Attach a verified private upload or HTTPS image URL to an active owned task and report the task's version before and after the write.",
       "application": "attachments.add_v2",
       "authentication": "required",
       "data": "user",
@@ -183,7 +183,7 @@
     },
     {
       "id": "attachments.remove_v2",
-      "description": "Remove one owned task attachment, enqueue its private blob for deletion, and report the task's committed version.",
+      "description": "Remove one owned task attachment, enqueue its private blob for deletion, and report the task's version before and after the write.",
       "application": "attachments.remove_v2",
       "authentication": "required",
       "data": "user",

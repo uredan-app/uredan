@@ -965,22 +965,29 @@ export const removeTaskAttachmentOutputSchema = z
   .object({ attachmentId: z.uuid(), removed: z.literal(true) })
   .strict();
 
-/**
- * The version the task is left at, committed with the attachment write. An attachment that
- * changes the task's preview image bumps it; any other leaves it as it was. A caller that pins
- * the task's version, such as `tasks.update` or an issue review, uses it without a re-read.
- */
 const attachmentTaskVersionSchema = z.number().int().nonnegative();
 
+/**
+ * The task's version before the attachment write and the version the write left it at,
+ * committed with it. An attachment that changes the task's preview image bumps it; any other
+ * leaves it as it was. A caller that pins the task's version, such as `tasks.update` or an
+ * issue review, adopts `taskVersion` only when `previousTaskVersion` is the version it holds;
+ * otherwise another edit came between, and it reads the task again.
+ */
+const attachmentTaskVersionsShape = {
+  previousTaskVersion: attachmentTaskVersionSchema,
+  taskVersion: attachmentTaskVersionSchema
+};
+
 export const addTaskAttachmentV2OutputSchema = z
-  .object({ attachment: taskAttachmentSchema, taskVersion: attachmentTaskVersionSchema })
+  .object({ attachment: taskAttachmentSchema, ...attachmentTaskVersionsShape })
   .strict();
 
 export const removeTaskAttachmentV2OutputSchema = z
   .object({
     attachmentId: z.uuid(),
     removed: z.literal(true),
-    taskVersion: attachmentTaskVersionSchema
+    ...attachmentTaskVersionsShape
   })
   .strict();
 

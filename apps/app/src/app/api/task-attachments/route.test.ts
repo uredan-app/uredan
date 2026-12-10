@@ -45,10 +45,15 @@ describe("task attachment browser routes", () => {
       nextCursor: null,
       total: 1
     });
-    routeMocks.application.addAttachmentV2.mockResolvedValue({ attachment, taskVersion: 4 });
+    routeMocks.application.addAttachmentV2.mockResolvedValue({
+      attachment,
+      previousTaskVersion: 3,
+      taskVersion: 4
+    });
     routeMocks.application.removeAttachmentV2.mockResolvedValue({
       attachmentId,
       removed: true,
+      previousTaskVersion: 4,
       taskVersion: 5
     });
   });
@@ -97,6 +102,7 @@ describe("task attachment browser routes", () => {
     expect(routeMocks.application.addAttachmentV2).toHaveBeenCalledWith(principal, addInput);
     await expect(addResponse.json()).resolves.toEqual({
       attachment: { ...attachment, contentUrl: `/api/task-attachments/${attachmentId}/content` },
+      previousTaskVersion: 3,
       taskVersion: 4
     });
 
@@ -113,6 +119,7 @@ describe("task attachment browser routes", () => {
     await expect(removeResponse.json()).resolves.toEqual({
       attachmentId,
       removed: true,
+      previousTaskVersion: 4,
       taskVersion: 5
     });
   });

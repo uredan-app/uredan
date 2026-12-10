@@ -462,6 +462,28 @@ export function mergePlannerDestinationRange(
   };
 }
 
+/**
+ * Values a command reported for a task, without a version older than the one held. A lower
+ * version comes from a response that arrived after a later pull or command, and a task's
+ * version never moves back: commands that pin it would then act on stale content.
+ */
+function withoutOlderVersion<Values extends { version?: number | undefined }>(
+  heldVersion: number | undefined,
+  values: Values
+): Values {
+  return heldVersion !== undefined && values.version !== undefined && heldVersion > values.version
+    ? { ...values, version: heldVersion }
+    : values;
+}
+
+/** A task with metadata a command reported merged in; its version never moves back. */
+export function mergeReportedTaskValues<Task extends { version?: number | undefined }>(
+  task: Task,
+  values: Partial<Task>
+): Task {
+  return { ...task, ...withoutOlderVersion(task.version, values) };
+}
+
 export function mergePlannerTaskMetadata(
   state: PlannerMutationState,
   taskId: string,
@@ -483,9 +505,16 @@ export function mergePlannerTaskMetadata(
     >
   >
 ): PlannerMutationState {
+  const held = Object.values(state.authoritative)
+    .flat()
+    .find((task) => task.id === taskId);
   return {
     ...state,
-    authoritative: updateTask(state.authoritative, taskId, values)
+    authoritative: updateTask(
+      state.authoritative,
+      taskId,
+      withoutOlderVersion(held?.version, values)
+    )
   };
 }
 

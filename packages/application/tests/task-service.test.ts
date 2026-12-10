@@ -261,12 +261,12 @@ describe("task application service", () => {
     });
     // A retried transaction reports again; its later report wins.
     vi.mocked(attachments.add).mockImplementation(async (_owner, _input, observer) => {
-      observer?.onTaskVersion(3);
-      observer?.onTaskVersion(4);
+      observer?.onTaskVersion({ previousTaskVersion: 2, taskVersion: 3 });
+      observer?.onTaskVersion({ previousTaskVersion: 3, taskVersion: 4 });
       return added;
     });
     vi.mocked(attachments.remove).mockImplementation(async (_owner, _input, observer) => {
-      observer?.onTaskVersion(5);
+      observer?.onTaskVersion({ previousTaskVersion: 5, taskVersion: 5 });
       return true;
     });
     const application = createTaskApplication(reportingPorts);
@@ -279,11 +279,13 @@ describe("task application service", () => {
 
     await expect(application.addAttachmentV2(principal, addInput)).resolves.toEqual({
       attachment: expect.objectContaining({ id: attachmentId, taskId }),
+      previousTaskVersion: 3,
       taskVersion: 4
     });
     await expect(application.removeAttachmentV2(principal, { attachmentId })).resolves.toEqual({
       attachmentId,
       removed: true,
+      previousTaskVersion: 5,
       taskVersion: 5
     });
     expect(attachments.add).toHaveBeenLastCalledWith(
@@ -335,20 +337,28 @@ describe("task application service", () => {
       createdAt: "2026-07-29T08:00:00.000Z"
     };
     const removed = { attachmentId, removed: true };
+    const versions = { previousTaskVersion: 1, taskVersion: 2 };
 
     // An MCP client validating against a cached tool list keeps receiving what it expects.
-    expect(addTaskAttachmentOutputSchema.safeParse({ attachment, taskVersion: 2 }).success).toBe(
+    expect(addTaskAttachmentOutputSchema.safeParse({ attachment, ...versions }).success).toBe(
       false
     );
-    expect(removeTaskAttachmentOutputSchema.safeParse({ ...removed, taskVersion: 2 }).success).toBe(
+    expect(removeTaskAttachmentOutputSchema.safeParse({ ...removed, ...versions }).success).toBe(
       false
     );
-    expect(addTaskAttachmentV2OutputSchema.safeParse({ attachment, taskVersion: 2 }).success).toBe(
+    expect(addTaskAttachmentV2OutputSchema.safeParse({ attachment, ...versions }).success).toBe(
       true
+    );
+    expect(removeTaskAttachmentV2OutputSchema.safeParse({ ...removed, ...versions }).success).toBe(
+      true
+    );
+    // Both versions are required: a client cannot tell whether to adopt a version alone.
+    expect(addTaskAttachmentV2OutputSchema.safeParse({ attachment, taskVersion: 2 }).success).toBe(
+      false
     );
     expect(
       removeTaskAttachmentV2OutputSchema.safeParse({ ...removed, taskVersion: 2 }).success
-    ).toBe(true);
+    ).toBe(false);
     expect(addTaskAttachmentV2OutputSchema.safeParse({ attachment }).success).toBe(false);
     expect(removeTaskAttachmentV2OutputSchema.safeParse(removed).success).toBe(false);
   });

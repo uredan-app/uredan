@@ -83,14 +83,28 @@ async function taskPreviewAttachmentId<TQueryResult extends PgQueryResultHKT>(
 }
 
 /**
- * Observes the version an attachment write leaves its task at, as committed with the write. A
- * retried transaction reports again, and its later report wins.
+ * The task's version before an attachment write, read under the owner lock, and the version
+ * the write leaves it at. They differ only when the write changed the task's preview. A client
+ * adopts `taskVersion` only when `previousTaskVersion` is the version it holds: otherwise
+ * another edit came between, and the client has not seen it.
  */
-export type TaskAttachmentWriteObserver = {
-  onTaskVersion?: (version: number) => void;
+export type TaskAttachmentTaskVersions = {
+  previousTaskVersion: number;
+  taskVersion: number;
 };
 
-/** The task's current version, read inside the attachment write's transaction. */
+/**
+ * Observes the task versions of an attachment write, committed with it. A retried transaction
+ * reports again, and its later report wins.
+ */
+export type TaskAttachmentWriteObserver = {
+  onTaskVersion?: (versions: TaskAttachmentTaskVersions) => void;
+};
+
+/**
+ * The task's version, read inside the attachment write's transaction. Behind the owner lock no
+ * other task write commits until this transaction ends, so it holds until then.
+ */
 async function ownedTaskVersion<TQueryResult extends PgQueryResultHKT>(
   database: TaskRepositoryDatabase<TQueryResult>,
   ownerId: string,
@@ -259,6 +273,9 @@ export function createTaskAttachmentRepository<
       return runTaskTransaction(database, async (transaction) => {
         await lockTaskSyncOwner(transaction, ownerId);
         await requireActiveOwnedTask(transaction, ownerId, input.taskId);
+        const previousTaskVersion = observer.onTaskVersion
+          ? await ownedTaskVersion(transaction, ownerId, input.taskId)
+          : null;
         const previewBefore = await taskPreviewAttachmentId(transaction, ownerId, input.taskId);
         const [{ value: attachmentCount }] = await transaction
           .select({ value: sql<number>`count(*)::int` })
@@ -288,10 +305,11 @@ export function createTaskAttachmentRepository<
                   revision: revision!
                 })
               : null;
-          if (observer.onTaskVersion) {
-            observer.onTaskVersion(
-              bumpedVersion ?? (await ownedTaskVersion(transaction, ownerId, input.taskId))
-            );
+          if (previousTaskVersion !== null) {
+            observer.onTaskVersion?.({
+              previousTaskVersion,
+              taskVersion: bumpedVersion ?? previousTaskVersion
+            });
           }
           return created;
         }
@@ -309,8 +327,9 @@ export function createTaskAttachmentRepository<
           existing.sizeBytes === input.sizeBytes &&
           existing.pathname === input.pathname
         ) {
-          if (observer.onTaskVersion) {
-            observer.onTaskVersion(await ownedTaskVersion(transaction, ownerId, input.taskId));
+          // A replay changes nothing: both versions are the task's current one.
+          if (previousTaskVersion !== null) {
+            observer.onTaskVersion?.({ previousTaskVersion, taskVersion: previousTaskVersion });
           }
           return existing;
         }
@@ -335,6 +354,9 @@ export function createTaskAttachmentRepository<
           .where(and(eq(taskAttachments.ownerId, ownerId), eq(taskAttachments.id, attachmentId)))
           .limit(1);
         if (!attachment) return null;
+        const previousTaskVersion = observer.onTaskVersion
+          ? await ownedTaskVersion(transaction, ownerId, attachment.taskId)
+          : null;
         const previewBefore = await taskPreviewAttachmentId(
           transaction,
           ownerId,
@@ -356,10 +378,11 @@ export function createTaskAttachmentRepository<
                 revision: revision!
               })
             : null;
-        if (observer.onTaskVersion) {
-          observer.onTaskVersion(
-            bumpedVersion ?? (await ownedTaskVersion(transaction, ownerId, attachment.taskId))
-          );
+        if (previousTaskVersion !== null) {
+          observer.onTaskVersion?.({
+            previousTaskVersion,
+            taskVersion: bumpedVersion ?? previousTaskVersion
+          });
         }
         return attachment;
       });

@@ -39,7 +39,7 @@ export async function POST(request: Request): Promise<Response> {
       await request.json()
     );
     return Response.json(
-      { attachment: withContentUrl(result.attachment), taskVersion: result.taskVersion },
+      { ...result, attachment: withContentUrl(result.attachment) },
       { status: 201 }
     );
   } catch (error) {

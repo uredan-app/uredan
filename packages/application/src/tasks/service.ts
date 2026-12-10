@@ -370,7 +370,7 @@ export type TaskSuggestionPort = {
  * the `_v2` capabilities pass one, so the originals make the calls they always made.
  */
 export type TaskAttachmentVersionObserver = {
-  onTaskVersion(version: number): void;
+  onTaskVersion(versions: { previousTaskVersion: number; taskVersion: number }): void;
 };
 
 export type TaskAttachmentPort = {
@@ -684,40 +684,40 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
       });
     },
 
-    /** `attachments.add`, also reporting the version the task is left at. */
+    /** `attachments.add`, also reporting the task's version before and after the write. */
     async addAttachmentV2(principal: ApplicationPrincipal, input: unknown) {
       const parsedInput = parseInput(addTaskAttachmentInputSchema, input);
       await prepare(principal, "tasks:write");
       if (!ports.attachments) {
         throw new ApplicationError("UNAVAILABLE", "Task attachments are temporarily unavailable.");
       }
-      let taskVersion: number | undefined;
+      let versions: { previousTaskVersion: number; taskVersion: number } | undefined;
       const attachment = await ports.attachments.add(principal.ownerId, parsedInput, {
-        onTaskVersion: (version) => {
-          taskVersion = version;
+        onTaskVersion: (reported) => {
+          versions = reported;
         }
       });
-      return parseOutput(addTaskAttachmentV2OutputSchema, { attachment, taskVersion });
+      return parseOutput(addTaskAttachmentV2OutputSchema, { attachment, ...versions });
     },
 
-    /** `attachments.remove`, also reporting the version the task is left at. */
+    /** `attachments.remove`, also reporting the task's version before and after the write. */
     async removeAttachmentV2(principal: ApplicationPrincipal, input: unknown) {
       const parsedInput = parseInput(removeTaskAttachmentInputSchema, input);
       await prepare(principal, "tasks:delete");
       if (!ports.attachments) {
         throw new ApplicationError("UNAVAILABLE", "Task attachments are temporarily unavailable.");
       }
-      let taskVersion: number | undefined;
+      let versions: { previousTaskVersion: number; taskVersion: number } | undefined;
       const removed = await ports.attachments.remove(principal.ownerId, parsedInput, {
-        onTaskVersion: (version) => {
-          taskVersion = version;
+        onTaskVersion: (reported) => {
+          versions = reported;
         }
       });
       if (!removed) throw notFoundError();
       return parseOutput(removeTaskAttachmentV2OutputSchema, {
         attachmentId: parsedInput.attachmentId,
         removed: true,
-        taskVersion
+        ...versions
       });
     },
 
