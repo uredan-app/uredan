@@ -856,7 +856,11 @@ lists them. Each turns on in its own change.
   - a different catalog, a disabled scope, a removed definition, a changed category, or a
     different current status settles as a conflict that carries the server task;
   - choosing the status the owner already chose, while the task shows it, writes nothing. A
-    status the task shows only as a default is stored, as in v3.
+    status the task shows only as a default is stored, as in v3;
+  - a non-complete status on a completed recurring occurrence is refused as `changed-field` on
+    `completedAt`, before the capability runs. Reopening would trash the generated next
+    occurrence and rewrite the series, records the mutation cannot name, so a closed gate could
+    not hold their later changes. Reopen goes through `set-completion`, which owns recurrence.
 - **`set-list-labels`** (`planner-sync-protocol/list-labels.ts`) replaces only the labels from
   the task's current List, given `listId`, the chosen `labels`, and `previousLabelIds`. The server
   calls `list_labels.assign_v2` (ADR 0026, 2026-11-08 amendment):

@@ -10,6 +10,7 @@ import {
 import { createPostgresTestHarness, type PostgresTestHarness } from "@uredan/db/testing";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { createAdvancedBrowserTaskApplication } from "@/lib/advanced-task-system-server";
 import { TEST_NOW_HEADER } from "@/lib/clock";
 import { PLANNER_SYNC_ENTITY_CLIENT_REVISION } from "@/lib/planner-sync-protocol";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
@@ -361,6 +362,68 @@ describePostgres("set-status and set-list-labels through /api/sync", () => {
     const reopened = await pulledTask(task.id);
     expect(reopened.completedAt).toBeNull();
     expect(reopened.status).toMatchObject({ id: status("Doing").id, category: "in_progress" });
+  });
+
+  it("refuses a status that would reopen a completed recurring occurrence", async () => {
+    vi.stubEnv("UREDAN_SYNC_MUTATION_KINDS", "set-status");
+    const { list, task, catalog, status } = await seed();
+    const { application, principal } = createAdvancedBrowserTaskApplication({
+      ownerId,
+      today: "2026-12-08",
+      timezone: "UTC",
+      now: now.toISOString()
+    });
+    const seriesId = randomUUID();
+    const created = await application.createRecurrence(principal, {
+      idempotencyKey: randomUUID(),
+      seriesId,
+      taskId: task.id,
+      anchorKind: "planned_date",
+      anchorDate: "2026-12-08",
+      rule: { kind: "daily", interval: 1, endsOn: null, occurrenceCount: null },
+      template: {
+        title: "Draft the announcement",
+        notes: null,
+        plannedMinutes: null,
+        plannedStartMinutes: null,
+        priority: "none",
+        organization: { kind: "list", listId: list.id },
+        labelIds: [],
+        checklistTitles: [],
+        reminder: null
+      }
+    });
+    // Completing the occurrence generates the next one, T2.
+    const nextOccurrenceId = randomUUID();
+    const completed = await application.applyRecurrence(principal, {
+      seriesId,
+      command: {
+        kind: "complete",
+        expectedVersion: created.series.version,
+        idempotencyKey: randomUUID(),
+        occurrenceId: task.id,
+        nextOccurrenceId
+      }
+    });
+    const before = await pulledTask(task.id);
+    expect(before.completedAt).toEqual(expect.any(String));
+    const nextBefore = await pulledTask(nextOccurrenceId);
+
+    // Reopening would trash T2 and rewrite the series, which the mutation cannot name.
+    const doing = setStatus(task.id, before.revision, catalog.id, status("Doing"), null);
+    expect((await sync(null, [doing])).body.results).toEqual([
+      {
+        mutationId: doing.mutationId,
+        status: "conflict",
+        reason: "changed-field",
+        fields: ["completedAt"],
+        serverTask: expect.objectContaining({ id: task.id, completedAt: before.completedAt })
+      }
+    ]);
+    expect(await pulledTask(task.id)).toEqual(before);
+    expect(await pulledTask(nextOccurrenceId)).toEqual(nextBefore);
+    const series = await application.getRecurrence(principal, { seriesId });
+    expect(series).toMatchObject({ series: { version: completed.series.version } });
   });
 
   it("applies set-list-labels to the List partition and conflicts once the task leaves the List", async () => {
