@@ -268,6 +268,48 @@ describe("task-system client mapping", () => {
     }
   );
 
+  it.each([
+    ["the version the server committed", { [task.id]: 7 }, 7],
+    ["an estimate when a replayed result carries no versions", undefined, 2]
+  ] as const)("gives the closed occurrence %s", async (_case, taskVersions, expected) => {
+    const seriesId = "44444444-4444-4444-8444-444444444444";
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({
+          series: {
+            id: seriesId,
+            version: 1,
+            status: "active",
+            currentOccurrence: { id: task.id, sequence: 1, anchorDate: "2026-07-29" }
+          }
+        })
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          series: { id: seriesId, version: 2, status: "stopped", currentOccurrence: null },
+          futureDates: [],
+          ...(taskVersions ? { taskVersions } : {})
+        })
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const result = await transitionRecurringTask(
+        taskSystemTaskToPlannerTask({ ...task, version: 1, recurrenceStatus: "active" }),
+        "complete"
+      );
+
+      expect(result).toMatchObject({
+        handled: true,
+        closedTask: { id: task.id, completed: true, version: expected },
+        nextTask: null
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("explains paused Trash recovery using authoritative series state without a mutation", async () => {
     const fetchMock = vi.fn<typeof fetch>(async () =>
       Response.json({
