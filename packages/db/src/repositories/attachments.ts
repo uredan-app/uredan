@@ -10,7 +10,14 @@ import {
   tasks,
   type TaskAttachment
 } from "../schema";
-import { TaskConflictError, TaskNotFoundError, type TaskRepositoryDatabase } from "./task-helpers";
+import { lockTaskSyncOwner, recordOwnerEntityWrite } from "../task-sync";
+import { bumpOwnedTaskVersion } from "./advanced-task-helpers";
+import {
+  runTaskTransaction,
+  TaskConflictError,
+  TaskNotFoundError,
+  type TaskRepositoryDatabase
+} from "./task-helpers";
 
 export const MAX_TASK_ATTACHMENTS = 20;
 
@@ -48,6 +55,30 @@ async function requireActiveOwnedTask<TQueryResult extends PgQueryResultHKT>(
     .limit(1)
     .for("update", { of: tasks });
   if (!task) throw new TaskNotFoundError(taskId);
+}
+
+/**
+ * The task's preview attachment, its oldest image, chosen as `listPreviewsForTasks` chooses it.
+ * The task's sync payload carries that preview, so a write that changes it is a task change.
+ */
+async function taskPreviewAttachmentId<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  taskId: string
+): Promise<string | null> {
+  const [preview] = await database
+    .select({ id: taskAttachments.id })
+    .from(taskAttachments)
+    .where(
+      and(
+        eq(taskAttachments.ownerId, ownerId),
+        eq(taskAttachments.taskId, taskId),
+        ilike(taskAttachments.contentType, "image/%")
+      )
+    )
+    .orderBy(asc(taskAttachments.createdAt), asc(taskAttachments.id))
+    .limit(1);
+  return preview?.id ?? null;
 }
 
 export async function enqueueTaskAttachmentCleanup<TQueryResult extends PgQueryResultHKT>(
@@ -196,8 +227,14 @@ export function createTaskAttachmentRepository<
         pathname: string;
       }
     ): Promise<TaskAttachment> {
-      return database.transaction(async (transaction) => {
+      // Each attachment is a replicated entity (ADR 0056), so the write records
+      // its change at a new owner revision behind the owner lock. It runs at READ
+      // COMMITTED: inside an outer transaction at a stricter isolation level, the
+      // revision allocator throws `OwnerRevisionIsolationError`.
+      return runTaskTransaction(database, async (transaction) => {
+        await lockTaskSyncOwner(transaction, ownerId);
         await requireActiveOwnedTask(transaction, ownerId, input.taskId);
+        const previewBefore = await taskPreviewAttachmentId(transaction, ownerId, input.taskId);
         const [{ value: attachmentCount }] = await transaction
           .select({ value: sql<number>`count(*)::int` })
           .from(taskAttachments)
@@ -212,7 +249,21 @@ export function createTaskAttachmentRepository<
           .values({ ownerId, ...input })
           .onConflictDoNothing()
           .returning();
-        if (created) return created;
+        if (created) {
+          const revision = await recordOwnerEntityWrite(transaction, ownerId, [
+            { entityKind: "attachment", entityId: created.id, changeKind: "upsert" }
+          ]);
+          // A task's first image becomes its preview: other devices need the task too.
+          if (
+            (await taskPreviewAttachmentId(transaction, ownerId, input.taskId)) !== previewBefore
+          ) {
+            await bumpOwnedTaskVersion(transaction, ownerId, input.taskId, undefined, {
+              revision: revision!
+            });
+          }
+          return created;
+        }
+        // A replay of the same attachment wrote nothing, so it records nothing.
         const [existing] = await transaction
           .select()
           .from(taskAttachments)
@@ -232,18 +283,41 @@ export function createTaskAttachmentRepository<
       });
     },
 
+    /**
+     * Removes one attachment and queues its file for cleanup. Like `create`, it runs at READ
+     * COMMITTED and throws `OwnerRevisionIsolationError` inside a stricter outer transaction.
+     */
     async remove(ownerId: string, attachmentId: string): Promise<TaskAttachment | null> {
-      return database.transaction(async (transaction) => {
+      return runTaskTransaction(database, async (transaction) => {
+        await lockTaskSyncOwner(transaction, ownerId);
         const [attachment] = await transaction
           .select()
           .from(taskAttachments)
           .where(and(eq(taskAttachments.ownerId, ownerId), eq(taskAttachments.id, attachmentId)))
           .limit(1);
         if (!attachment) return null;
+        const previewBefore = await taskPreviewAttachmentId(
+          transaction,
+          ownerId,
+          attachment.taskId
+        );
         await enqueueTaskAttachmentCleanup(transaction, [attachment.pathname]);
         await transaction
           .delete(taskAttachments)
           .where(and(eq(taskAttachments.ownerId, ownerId), eq(taskAttachments.id, attachmentId)));
+        const revision = await recordOwnerEntityWrite(transaction, ownerId, [
+          { entityKind: "attachment", entityId: attachment.id, changeKind: "delete" }
+        ]);
+        // Removing the preview shows the next image, or none: other devices must not keep
+        // showing a preview whose content is gone. A task in Trash is bumped there.
+        if (
+          (await taskPreviewAttachmentId(transaction, ownerId, attachment.taskId)) !== previewBefore
+        ) {
+          await bumpOwnedTaskVersion(transaction, ownerId, attachment.taskId, undefined, {
+            activeOnly: false,
+            revision: revision!
+          });
+        }
         return attachment;
       });
     }

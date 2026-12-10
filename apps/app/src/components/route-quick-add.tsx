@@ -6,7 +6,6 @@ import { usePlannerTabReplica } from "@/hooks/use-planner-tab-replica";
 import { useTaskCreationDrafts } from "@/hooks/use-task-creation-drafts";
 import type { OfflineCaptureSignOutState } from "@/lib/offline-sign-out";
 import { BRAINDUMP_GROUP, placementForGroup, type PlannerTask } from "@/lib/planner";
-import { waitForPlannerReplicaCreateAcknowledgement } from "@/lib/planner-mutations";
 import { assignQuickAddLabels } from "@/lib/quick-add-labels";
 import { createDueDateOptions } from "@/lib/task-date-options";
 import { attachDraftsToTask } from "@/lib/task-attachments-client";
@@ -36,11 +35,17 @@ import {
   isOfflineCatalogFailure
 } from "./task-client/task-client-catalog";
 import {
-  createTaskWithLocalDetails,
+  assertCaptureListAvailable,
+  captureTask,
+  CaptureListUnavailableError,
   createLocallyOrOnServer,
   LocalTaskCreateUnavailableError,
-  localTaskDetailFailureMessage
-} from "./task-client/task-client-local-details";
+  localTaskDetailFailureMessage,
+  retryCaptureDetails,
+  uploadCaptureAttachments,
+  type CaptureTaskCatalog,
+  type CaptureTaskResult
+} from "@/lib/task-commands/capture";
 
 export type RouteQuickAddProps = {
   offlineReplicaOwnerId: string | null;
@@ -310,23 +315,29 @@ export function RouteQuickAdd({
     attachments: TaskAttachmentDraft[]
   ): Promise<QuickAddSubmitResult> {
     const listVersion = value.listId ? listVersionsRef.current.get(value.listId) : undefined;
-    if (value.listId && listVersion === undefined) {
-      const listError = new Error("The selected List is no longer available.");
-      setError(listError.message);
+    // Only global labels are offered here; List labels are left out.
+    const catalog: CaptureTaskCatalog = {
+      labelsById: new Map(
+        labels.flatMap((label) => (label.listId ? [] : [[label.id, label] as const]))
+      ),
+      listAvailable: () => listVersion !== undefined,
+      listVersion: (listId) => listVersionsRef.current.get(listId) ?? listVersion ?? null
+    };
+    // An unavailable List is refused before the replica is opened.
+    try {
+      assertCaptureListAvailable(value.listId, catalog);
+    } catch (listError) {
+      if (listError instanceof CaptureListUnavailableError) setError(listError.message);
       throw listError;
     }
-    const selectedLabels = value.labelIds.flatMap((labelId) => {
-      const label = labels.find((candidate) => candidate.id === labelId);
-      return label && !label.listId ? [{ id: label.id, name: label.name }] : [];
-    });
     const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
     let created: PlannerTask;
-    let details: Awaited<ReturnType<typeof createTaskWithLocalDetails>>;
+    let details: CaptureTaskResult;
     try {
       await offlineReplica.initialize();
       // The task, its List, and its global labels commit as one replica write.
-      details = await createTaskWithLocalDetails(
-        offlineReplica,
+      details = await captureTask(
+        { replica: offlineReplica },
         {
           title: value.title,
           plannedMinutes: value.plannedMinutes,
@@ -334,16 +345,11 @@ export function RouteQuickAdd({
           plannedDate: placement.plannedDate,
           backlogWeekStart: placement.backlogWeekStart,
           dueDate: value.dueDate,
-          dueTime: value.dueDate ? value.dueTime : null
-        },
-        {
+          dueTime: value.dueDate ? value.dueTime : null,
           listId: value.listId,
-          listVersion: () =>
-            value.listId
-              ? (listVersionsRef.current.get(value.listId) ?? listVersion ?? null)
-              : null,
-          globalLabels: selectedLabels
-        }
+          labelIds: value.labelIds
+        },
+        catalog
       );
     } catch (error) {
       // Nothing was written locally; the caller may still create the task on the server.
@@ -366,17 +372,12 @@ export function RouteQuickAdd({
     );
     let detailsFollowUp: QuickAddFollowUp | null = null;
     if (details.retry) {
-      let pendingRetry = details.retry;
-      const title = created.title;
+      const retryDetails = retryCaptureDetails(created.title, details.retry);
       detailsFollowUp = {
         id: `quick-add-details:${created.id}`,
-        message: localTaskDetailFailureMessage(title, details.failures),
+        message: localTaskDetailFailureMessage(created.title, details.failures),
         retry: async () => {
-          const result = await pendingRetry();
-          if (result.retry) {
-            pendingRetry = result.retry;
-            throw new Error(localTaskDetailFailureMessage(title, result.failures));
-          }
+          await retryDetails();
           void offlineQuickAdd.drain();
         }
       };
@@ -388,8 +389,12 @@ export function RouteQuickAdd({
     let pendingAttachments = [...attachments];
     const attachFiles = async () => {
       if (!offlineReplicaOwnerId) throw new Error("Attachment ownership is unavailable.");
-      await waitForPlannerReplicaCreateAcknowledgement(offlineReplica, taskId);
-      const result = await attachDraftsToTask(offlineReplicaOwnerId, taskId, pendingAttachments);
+      const result = await uploadCaptureAttachments(
+        offlineReplica,
+        offlineReplicaOwnerId,
+        taskId,
+        pendingAttachments
+      );
       pendingAttachments = result.failures.map(({ draft }) => draft);
       window.dispatchEvent(
         new CustomEvent("uredan:task-system-changed", {

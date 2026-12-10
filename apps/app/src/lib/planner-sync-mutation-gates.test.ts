@@ -6,13 +6,17 @@ import {
   entitySyncMutationGate,
   openSyncMutationKinds,
   SWITCHED_SYNC_MUTATION_GATE,
+  switchedSyncMutationGate,
   switchedSyncMutationKinds,
   SYNC_ENTITY_KINDS,
   SYNC_MUTATION_GATES,
   SYNC_MUTATION_KINDS,
   syncMutationKindAlwaysOpen,
+  syncMutationAddressKey,
   syncMutationKindOpen,
+  syncMutationKindQueueable,
   syncMutationKindSwitchedOff,
+  syncMutationRecordKeys,
   type SyncMutationGates
 } from "./planner-sync-protocol";
 import {
@@ -41,7 +45,10 @@ const MAIN_ADVERTISED_KINDS = [
 const testGates: SyncMutationGates = {
   patch: BASELINE_SYNC_MUTATION_GATE,
   "set-status": SWITCHED_SYNC_MUTATION_GATE,
-  "list-create": entitySyncMutationGate("list")
+  "list-create": entitySyncMutationGate("list"),
+  "split-duration": switchedSyncMutationGate({
+    recordKeys: (raw) => [typeof raw.newTaskId === "string" ? `task:${raw.newTaskId}` : null]
+  })
 };
 const off = { mutationKinds: [], entityKinds: [] };
 
@@ -55,19 +62,36 @@ describe("the revision-2 baseline", () => {
     ).toEqual([...BASELINE_SYNC_MUTATION_KINDS]);
   });
 
-  it("advertises exactly main's kinds whatever is switched on", () => {
+  it("advertises the baseline with nothing on, and each later kind only under its own gate", () => {
+    const switchable = switchedSyncMutationKinds(SYNC_MUTATION_GATES);
+    const allEntities = [...SYNC_ENTITY_KINDS];
     expect(
-      advertisedSyncMutationKinds({
-        mutationKinds: enabledSyncMutationKinds({}),
-        entityKinds: []
-      })
+      advertisedSyncMutationKinds({ mutationKinds: enabledSyncMutationKinds({}), entityKinds: [] })
     ).toEqual(MAIN_ADVERTISED_KINDS);
+    // Reads alone never turn on a write kind.
     expect(
       advertisedSyncMutationKinds({
         mutationKinds: enabledSyncMutationKinds({ [SYNC_MUTATION_KINDS_VARIABLE]: "" }),
-        entityKinds: [...SYNC_ENTITY_KINDS]
+        entityKinds: allEntities
       })
     ).toEqual(MAIN_ADVERTISED_KINDS);
+    // Everything listed: every registered kind, in registry order.
+    expect(
+      advertisedSyncMutationKinds({
+        mutationKinds: enabledSyncMutationKinds({
+          [SYNC_MUTATION_KINDS_VARIABLE]: switchable.join(",")
+        }),
+        entityKinds: allEntities
+      })
+    ).toEqual([...SYNC_MUTATION_KINDS]);
+    // Each later kind alone, with its entity kind on when its gate names one.
+    for (const kind of switchable) {
+      const gate = (SYNC_MUTATION_GATES as SyncMutationGates)[kind]!;
+      const entityKinds = gate.type === "entity" ? [gate.entityKind] : [];
+      expect(advertisedSyncMutationKinds({ mutationKinds: [kind], entityKinds })).toEqual(
+        SYNC_MUTATION_KINDS.filter((item) => item === kind || MAIN_ADVERTISED_KINDS.includes(item))
+      );
+    }
     for (const kind of BASELINE_SYNC_MUTATION_KINDS) {
       expect(syncMutationKindSwitchedOff(kind, off, SYNC_MUTATION_GATES)).toBe(false);
     }
@@ -107,7 +131,7 @@ describe("the gate decision", () => {
     ).toBe(false);
   });
 
-  it("opens an entity-gated kind only while its entity kind is switched on", () => {
+  it("opens an entity-gated kind only while its entity kind and the kind itself are on", () => {
     expect(syncMutationKindOpen("list-create", off, testGates)).toBe(false);
     expect(
       syncMutationKindOpen(
@@ -116,10 +140,47 @@ describe("the gate decision", () => {
         testGates
       )
     ).toBe(false);
-    const on = { mutationKinds: [], entityKinds: ["list"] };
-    expect(syncMutationKindOpen("list-create", on, testGates)).toBe(true);
+    // Turning `list` reads on does not turn its writes on.
+    const readsOnly = { mutationKinds: [], entityKinds: ["list"] };
+    expect(syncMutationKindOpen("list-create", readsOnly, testGates)).toBe(false);
+    expect(syncMutationKindSwitchedOff("list-create", readsOnly, testGates)).toBe(true);
+    const both = { mutationKinds: ["list-create"], entityKinds: ["list"] };
+    expect(syncMutationKindOpen("list-create", both, testGates)).toBe(true);
     expect(syncMutationKindSwitchedOff("list-create", off, testGates)).toBe(true);
-    expect(syncMutationKindSwitchedOff("list-create", on, testGates)).toBe(false);
+    expect(syncMutationKindSwitchedOff("list-create", both, testGates)).toBe(false);
+  });
+
+  it("lets a client queue a later kind only under an advertisement that opens it", () => {
+    expect(syncMutationKindQueueable("patch", null, testGates)).toBe(true);
+    expect(syncMutationKindQueueable("set-status", null, testGates)).toBe(false);
+    expect(
+      syncMutationKindQueueable(
+        "set-status",
+        { mutationKinds: ["set-status"], entityKinds: [] },
+        testGates
+      )
+    ).toBe(true);
+    expect(
+      syncMutationKindQueueable(
+        "list-create",
+        { mutationKinds: ["list-create"], entityKinds: [] },
+        testGates
+      )
+    ).toBe(false);
+    expect(
+      syncMutationKindQueueable(
+        "list-create",
+        { mutationKinds: ["list-create"], entityKinds: ["list"] },
+        testGates
+      )
+    ).toBe(true);
+    expect(
+      syncMutationKindQueueable(
+        "restore",
+        { mutationKinds: ["restore"], entityKinds: [] },
+        testGates
+      )
+    ).toBe(false);
   });
 
   it("never opens a kind this build has not registered, and leaves it to the parser", () => {
@@ -133,21 +194,26 @@ describe("the gate decision", () => {
 });
 
 describe("advertisement and the environment switch", () => {
-  it("reads only listed mutation-switch kinds from the environment", () => {
+  it("reads only listed later kinds from the environment", () => {
     expect(enabledSyncMutationKinds({}, testGates)).toEqual([]);
+    expect(switchedSyncMutationKinds(testGates)).toEqual([
+      "set-status",
+      "list-create",
+      "split-duration"
+    ]);
     expect(
       enabledSyncMutationKinds(
         { [SYNC_MUTATION_KINDS_VARIABLE]: " set-status,patch,list-create,unknown,set-status " },
         testGates
       )
-    ).toEqual(["set-status"]);
+    ).toEqual(["set-status", "list-create"]);
   });
 
   it("advertises a later kind when it is turned on and drops it when it is turned off", () => {
     expect(openSyncMutationKinds(off, testGates)).toEqual(["patch"]);
     const switchedOn = {
       mutationKinds: enabledSyncMutationKinds(
-        { [SYNC_MUTATION_KINDS_VARIABLE]: "set-status" },
+        { [SYNC_MUTATION_KINDS_VARIABLE]: "set-status,list-create" },
         testGates
       ),
       entityKinds: ["list" as const]
@@ -157,11 +223,57 @@ describe("advertisement and the environment switch", () => {
       "set-status",
       "list-create"
     ]);
+    // `list` reads on, `list-create` not listed: reads turn on before writes.
     expect(
       advertisedSyncMutationKinds({ mutationKinds: [], entityKinds: ["list"] }, testGates)
-    ).toEqual(["patch", "list-create"]);
+    ).toEqual(["patch"]);
     expect(
       advertisedSyncMutationKinds({ mutationKinds: ["set-status"], entityKinds: [] }, testGates)
     ).toEqual(["patch", "set-status"]);
+  });
+});
+
+describe("the records a mutation writes", () => {
+  const taskA = "00000000-0000-4000-8000-00000000000a";
+  const taskB = "00000000-0000-4000-8000-00000000000b";
+
+  it("is the addressed record, plus the records its kind's gate declares", () => {
+    expect(syncMutationAddressKey({ kind: "patch", taskId: taskA })).toBe(`task:${taskA}`);
+    expect(
+      syncMutationAddressKey({
+        kind: "list-create",
+        entityKind: "list",
+        entityId: "l1",
+        taskId: taskA
+      })
+    ).toBe("list:l1");
+    expect(syncMutationAddressKey({ kind: "patch" })).toBeNull();
+    expect(syncMutationRecordKeys({ kind: "patch", taskId: taskA }, testGates)).toEqual([
+      `task:${taskA}`
+    ]);
+    expect(
+      syncMutationRecordKeys({ kind: "split-duration", taskId: taskA, newTaskId: taskB }, testGates)
+    ).toEqual([`task:${taskA}`, `task:${taskB}`]);
+  });
+
+  it("reads untrusted input without throwing or inventing keys", () => {
+    // A malformed split names no second record; a non-string key is dropped.
+    expect(syncMutationRecordKeys({ kind: "split-duration", taskId: taskA }, testGates)).toEqual([
+      `task:${taskA}`
+    ]);
+    const throwing: SyncMutationGates = {
+      boom: switchedSyncMutationGate({
+        recordKeys: () => {
+          throw new Error("malformed");
+        }
+      })
+    };
+    expect(syncMutationRecordKeys({ kind: "boom", taskId: taskA }, throwing)).toEqual([
+      `task:${taskA}`
+    ]);
+    // Only a registered kind's gate is consulted.
+    expect(
+      syncMutationRecordKeys({ kind: "toString", taskId: taskA, newTaskId: taskB }, testGates)
+    ).toEqual([`task:${taskA}`]);
   });
 });
