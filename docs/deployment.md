@@ -232,13 +232,33 @@ Use a separately provisioned database and Auth project with synthetic data if
 local live-integration testing requires them.
 
 The managed Production connection supplies `DATABASE_URL`,
-`DATABASE_URL_UNPOOLED`, and `NEON_AUTH_BASE_URL`. After a Marketplace
-resync or credential rotation, check the project environment inventory for
-provider-generated aliases outside the environment contract. Remove unused
-project bindings individually after confirming their source and checking
-consumers. Keep the three required bindings on the connected resource.
-Stage a fresh Git build after changing the bindings so the release verifies
-an artifact built with the current environment.
+`DATABASE_URL_UNPOOLED`, and `NEON_AUTH_BASE_URL`. Uredan reads only those
+three. The same store also writes aliases that the owner accepted on
+2026-12-08 when the store was reconnected, so the environment contract declares
+them as optional, Production-scoped integration records:
+
+- Postgres aliases: `POSTGRES_URL`, `POSTGRES_URL_NON_POOLING`,
+  `POSTGRES_URL_NO_SSL`, `POSTGRES_PRISMA_URL`, `POSTGRES_HOST`,
+  `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DATABASE`, `PGHOST`,
+  `PGHOST_UNPOOLED`, `PGUSER`, `PGPASSWORD`, and `PGDATABASE`;
+- Neon platform values: `NEON_PROJECT_ID`, `NEON_DATA_API_URL`,
+  `NEON_AI_GATEWAY_BASE_URL`, `NEON_AI_GATEWAY_TOKEN`, and
+  `VITE_NEON_AUTH_URL`;
+- S3-compatible storage values: `AWS_ENDPOINT_URL_S3`, `AWS_REGION`,
+  `AWS_ACCESS_KEY_ID`, and `AWS_SECRET_ACCESS_KEY`.
+
+They are environment-specific, and the credential-bearing ones are secret, so
+the hosted audit still rejects a Production alias shared with a nonproduction
+target. None is a Neon management credential: ADR 0054's deletion key remains
+the only one. Application code must keep using the three canonical bindings
+rather than an alias. After a Marketplace resync or credential rotation, check
+the project environment inventory for provider-generated aliases outside the
+environment contract. Either remove such a binding individually after
+confirming its source and checking consumers, or declare it in the contract,
+`.env.example`, and this section in one reviewed change. Keep the three required
+bindings on the connected resource. Stage a fresh Git build after changing the
+bindings so the release verifies an artifact built with the current
+environment.
 
 ### Account deletion management access
 
@@ -317,6 +337,7 @@ optional isolated development configuration.
 | Variable                                     | Production                      | Development                           |
 | -------------------------------------------- | ------------------------------- | ------------------------------------- |
 | Neon connection variables                    | production resource             | isolated synthetic resource if needed |
+| Neon store aliases (see Neon isolation)      | integration-managed, unread     | omit                                  |
 | `UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID`    | pinned production project       | isolated synthetic project            |
 | `UREDAN_ACCOUNT_DELETION_NEON_API_KEY`       | dedicated production scoped key | distinct nonproduction scoped key     |
 | `NEON_AUTH_BASE_URL`                         | production Auth                 | isolated synthetic Auth if needed     |
