@@ -62,7 +62,6 @@ import {
   type PlannerTaskGroups
 } from "@/lib/planner-mutations";
 import { completedTaskIds, restackCompletedPlanTiming } from "@/lib/completed-plan-order";
-import { tomorrowTaskInsertionIndex } from "@/lib/tomorrow-task-order";
 import { instantForLocalDateMinutes } from "@/lib/zoned-date";
 import { selectRolloverCoachingTask, useRolloverCoaching } from "@/lib/rollover-coaching";
 import {
@@ -336,6 +335,7 @@ import {
   type LocalTaskDetailFailure,
   type LocalTaskDetailsResult
 } from "@/lib/task-commands/capture";
+import { placeTask, placeTasks, placementInsertionIndex } from "@/lib/task-commands/placement";
 import { taskClientConflict } from "./task-client/task-client-conflict";
 import { useTaskClientNotifications } from "./task-client/use-task-client-notifications";
 import {
@@ -2563,14 +2563,13 @@ export function PlannerClient({
       const destinationTasks = (previous[destinationGroup] ?? []).filter(
         (task) => !taskIds.includes(task.id)
       );
-      const tomorrow = format(addDays(parseISO(today), 1), "yyyy-MM-dd");
-      const destinationIndex =
-        destinationGroup === tomorrow
-          ? tomorrowTaskInsertionIndex(destinationTasks, selectedTasks, {
-              workdayStartMinutes: workingHours.startMinutes,
-              planningIncrementMinutes
-            })
-          : destinationTasks.length;
+      const destinationIndex = placementInsertionIndex({
+        destinationGroup,
+        today,
+        destinationTasks,
+        movingTasks: selectedTasks,
+        tomorrowOrder: { workdayStartMinutes: workingHours.startMinutes, planningIncrementMinutes }
+      });
       const finalGroups = normalizeMovedGroups(
         placeTaskBlockInGroup(previous, taskIds, destinationGroup, destinationIndex)
       );
@@ -4838,31 +4837,15 @@ export function PlannerClient({
             taskIds: list.taskIds.map(resolveTaskId)
           }));
           if (usesReplica) {
-            const movedTaskIds = (options.taskIds ?? (options.taskId ? [options.taskId] : [])).map(
-              resolveTaskId
-            );
-            const destination = movedTaskIds.length
-              ? resolvedLists.find((list) => movedTaskIds.every((id) => list.taskIds.includes(id)))
-              : undefined;
-            if (movedTaskIds.length === 0 || !destination) {
-              throw new Error("The moved tasks could not be placed.");
-            }
-            const destinationPlacement = placementForGroup(
-              destination.plannedDate ??
-                (destination.backlogWeekStart
-                  ? weeklyBacklogGroup(destination.backlogWeekStart)
-                  : BRAINDUMP_GROUP)
-            );
-            // Every moved task commits in one replica write: one transaction, one snapshot,
-            // and one sync request, however many tasks moved.
-            await currentReplica().write(async (write) => {
-              for (const movedTaskId of movedTaskIds) {
-                await write.place(movedTaskId, {
-                  ...destinationPlacement,
-                  index: destination.taskIds.indexOf(movedTaskId)
-                });
+            await placeTasks(
+              { replica: currentReplica() },
+              {
+                lists: resolvedLists,
+                taskIds: (options.taskIds ?? (options.taskId ? [options.taskId] : [])).map(
+                  resolveTaskId
+                )
               }
-            });
+            );
             return undefined;
           }
           const taskById = new Map(
@@ -5277,22 +5260,21 @@ export function PlannerClient({
       const destinationTasks = (previous[destinationGroup] ?? []).filter(
         (candidate) => candidate.id !== selectedTask.id
       );
-      const tomorrow = format(addDays(parseISO(today), 1), "yyyy-MM-dd");
-      const destinationIndex =
-        destinationGroup === tomorrow
-          ? tomorrowTaskInsertionIndex(destinationTasks, [selectedTask], {
-              workdayStartMinutes: workingHours.startMinutes,
-              planningIncrementMinutes
-            })
-          : destinationTasks.length;
+      const destinationIndex = placementInsertionIndex({
+        destinationGroup,
+        today,
+        destinationTasks,
+        movingTasks: [selectedTask],
+        tomorrowOrder: { workdayStartMinutes: workingHours.startMinutes, planningIncrementMinutes }
+      });
       if (selectedTask.parentTaskId && !taskIsLoaded) {
         const placement = placementForGroup(destinationGroup);
         const placesInReplica = usesReplica && replicaHasTask(selectedTask.id);
         const saved = placesInReplica
-          ? await currentReplica().place(selectedTask.id, {
-              ...placement,
-              index: destinationIndex
-            })
+          ? await placeTask(
+              { replica: currentReplica() },
+              { taskId: selectedTask.id, group: destinationGroup, index: destinationIndex }
+            )
           : mode === "live"
             ? await patchTask(selectedTask, { action: "move", values: placement })
             : {
