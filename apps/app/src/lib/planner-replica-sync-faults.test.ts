@@ -364,7 +364,7 @@ describe("planner sync fault injection", () => {
     {
       label: "an unknown result status",
       body: response({ cursor: "9" }),
-      resultStatus: "deferred"
+      resultStatus: "postponed"
     },
     {
       label: "a newer schema version",

@@ -38,7 +38,7 @@ import {
   resetEntityHistory,
   stageEntitySnapshotPages
 } from "./entities";
-import { heldOutboxRecords, isEntityCreate } from "./entity-dependencies";
+import { gateHeldOutboxRecords, heldOutboxRecords, isEntityCreate } from "./entity-dependencies";
 import { PlannerQueueRecoveryError } from "../planner-queue-recovery-error";
 import {
   committedTaskRowsStep,
@@ -317,6 +317,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   private readonly leadership: PlannerReplicaSyncLeadership | null;
   /** Monotonic start of this tab's latest sync, for coalescing interval ticks. */
   private lastSyncStartedAt = Number.NEGATIVE_INFINITY;
+  /** The changes a closed gate held in this tab's last successful sync (ADR 0055, "Rollback"). */
+  private lastGateHeldMutationIds: ReadonlySet<string> = new Set();
   private remoteSyncing = false;
   private forwardedSyncs = 0;
   private scheduleUsers = 0;
@@ -753,7 +755,12 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             initialSnapshotTaskIds !== null && response.continuation === null && !response.hasMore;
           const changesToApply =
             response.continuation === null ? [...stagedChanges, ...responseTaskChanges] : [];
-          const resultById = new Map(response.results.map((result) => [result.mutationId, result]));
+          // A `deferred` result is not a settlement: a closed gate holds the change (ADR 0055).
+          const resultById = new Map(
+            response.results.flatMap((result) =>
+              result.status === "deferred" ? [] : [[result.mutationId, result] as const]
+            )
+          );
           const outbox = (await tables.outbox.where("ownerId").equals(ownerId).toArray()).sort(
             (left, right) => left.sequenceKey.localeCompare(right.sequenceKey)
           );
@@ -1112,12 +1119,21 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     return { status: "synced", snapshot: await this.coordinatedSync() };
   }
 
-  /** Queued records this sync may upload: every record except those held for an entity create. */
-  private async uploadableOutboxCount(): Promise<number> {
+  /**
+   * Queued records a sync may upload: every record except those held for an entity create, and
+   * those a closed gate holds (ADR 0055, "Rollback"). Without `gateHeld`, the records the last
+   * sync found held count as held, so they never start another sync on their own; the next
+   * sync still offers them first, and applies them once the gate reopens.
+   */
+  private async uploadableOutboxCount(
+    gateHeld: ReadonlySet<string> = this.lastGateHeldMutationIds
+  ): Promise<number> {
     const queued = await this.db.outbox.where("ownerId").equals(this.options.ownerId).toArray();
     if (queued.length === 0) return 0;
     const held = heldOutboxRecords(queued, await this.storedConflicts());
-    return queued.length - held.size;
+    const uploadable = queued.filter(({ mutationId }) => !held.has(mutationId));
+    const gated = gateHeldOutboxRecords(uploadable, gateHeld);
+    return uploadable.length - gated.size;
   }
 
   private storedConflicts(): Promise<PlannerReplicaConflict[]> {
@@ -1200,7 +1216,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
    * upload. A close or purge during the run ends the sync; any other failure or cancellation is
    * attachment state, so the task sync that already reached the head still succeeds.
    */
-  private async transferAttachments(activity: SyncActivityTracker | undefined): Promise<boolean> {
+  private async transferAttachments(
+    activity: SyncActivityTracker | undefined,
+    gateHeld: ReadonlySet<string>
+  ): Promise<boolean> {
     const transfer = this.attachmentTransfer;
     if (!transfer || this.leadership?.isLeader !== true) return false;
     // A run the engine stopped waiting for may still be settling; never start one beside it.
@@ -1244,7 +1263,9 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     }
     transferActivity?.finish("succeeded");
     this.transferError = null;
-    return (await this.uploadableOutboxCount()) > 0;
+    // A released record a closed gate holds in this sync is not uploadable: it must not start
+    // another exchange (ADR 0055, "Rollback").
+    return (await this.uploadableOutboxCount(gateHeld)) > 0;
   }
 
   private async performSync(): Promise<PlannerReplicaSnapshot> {
@@ -1267,6 +1288,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     let batchLimit = PLANNER_SYNC_BATCH_LIMIT;
     let cursorResets = 0;
     const unsettledUploads = new Map<string, number>();
+    // Changes the server answered with `deferred` in this sync: a closed gate holds them.
+    const gateDeferred = new Set<string>();
     this.syncing = true;
     try {
       await this.refresh();
@@ -1292,8 +1315,12 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
               (left, right) => left.sequenceKey.localeCompare(right.sequenceKey)
             );
         const held = heldOutboxRecords(queued, await this.storedConflicts());
-        const candidates = queued
-          .filter(({ mutationId }) => !held.has(mutationId))
+        const unheld = queued.filter(({ mutationId }) => !held.has(mutationId));
+        // Records a closed gate holds are skipped for the rest of this sync, so the records
+        // behind them upload instead of the same held batch.
+        const gateHeld = gateHeldOutboxRecords(unheld, gateDeferred);
+        const candidates = unheld
+          .filter(({ mutationId }) => !gateHeld.has(mutationId))
           .slice(0, batchLimit);
         const pending: ReplicaOutboxRecord[] = [];
         for (const candidate of candidates) {
@@ -1347,6 +1374,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
         // A server older than this client leaves a mutation it cannot validate
         // unsettled, with no receipt. It stays queued; if the next page leaves it
         // unsettled too, this sync ends and backoff schedules a later attempt.
+        // A `deferred` result is not a failure: no error state, no backoff, no message.
+        for (const result of response.results) {
+          if (result.status === "deferred") gateDeferred.add(result.mutationId);
+        }
         const settled = new Set(response.results.map(({ mutationId }) => mutationId));
         const deferred = pending.filter(({ mutationId }) => {
           if (settled.has(mutationId)) return false;
@@ -1377,12 +1408,13 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             mutationId: deferred[0]!.mutationId
           });
         }
-        const pullAgain = response.hasMore || (await this.uploadableOutboxCount()) > 0;
+        const pullAgain = response.hasMore || (await this.uploadableOutboxCount(gateDeferred)) > 0;
         if (!pullAgain) {
-          if (await this.transferAttachments(this.syncActivity)) {
+          if (await this.transferAttachments(this.syncActivity, gateDeferred)) {
             afterTransfer = true;
             continue;
           }
+          this.lastGateHeldMutationIds = gateDeferred;
           this.recordSyncSuccess();
           const snapshot = await this.refresh();
           succeeded = true;

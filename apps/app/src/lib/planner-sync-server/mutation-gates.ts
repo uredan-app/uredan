@@ -8,11 +8,12 @@ import {
 import { enabledSyncEntityKinds } from "./entity-reads";
 
 /**
- * The deployment switch for mutation kinds added after revision 2 (ADR 0055, "Rollout"):
- * the `mutation-switch` kinds this server applies and advertises. Each is off until listed. The
- * revision-2 kinds are always on, so leaving this unset changes nothing. Unknown tokens and
- * kinds gated otherwise are ignored here; the environment contract rejects unknown tokens
- * before a deployment.
+ * The deployment switch for mutation kinds added after revision 2 (ADR 0055, "Rollout"). Each
+ * is off until listed. A `mutation-switch` kind is on while listed; an `entity` kind also needs
+ * its entity kind in `UREDAN_SYNC_ENTITY_KINDS`, so reads turn on before writes and each write
+ * kind's turn-on is its own change. The revision-2 kinds are always on, so leaving this unset
+ * changes nothing. Unknown tokens and revision-2 kinds are ignored here; the environment
+ * contract rejects them before a deployment.
  */
 export const SYNC_MUTATION_KINDS_VARIABLE = "UREDAN_SYNC_MUTATION_KINDS";
 

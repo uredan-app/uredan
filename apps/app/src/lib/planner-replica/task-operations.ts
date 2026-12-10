@@ -2,6 +2,8 @@ import type { PlannerTask } from "../planner";
 import { positionKeyBetween, positionKeyFromLegacySortKey } from "../planner-position";
 import {
   PLANNER_SYNC_SCHEMA_VERSION,
+  SYNC_MUTATION_GATES,
+  syncMutationKindQueueable,
   type SyncMutation,
   type SyncTask
 } from "../planner-sync-protocol";
@@ -15,6 +17,7 @@ import {
   taskEntityKey,
   ACTIVE_REPLICA_META_KEY,
   COMPACTION_SORT_KEY_STEP,
+  PlannerReplicaClosedKindError,
   PositionCompactionRequiredError,
   syncLockName,
   type PlannerReplicaCompletedTimelineCorrection,
@@ -172,6 +175,14 @@ class ReplicaWriteTransaction implements PlannerReplicaWrite {
   }
 
   async append(partial: PlannerReplicaMutationInput): Promise<SyncMutation> {
+    // The outbox never takes a kind the server's advertisement, as this transaction reads it,
+    // leaves closed, whatever path the command took (ADR 0055, "Feature advertisement").
+    if (
+      !this.operations.writesServerState &&
+      !syncMutationKindQueueable(partial.kind, this.meta.syncFeatures, SYNC_MUTATION_GATES)
+    ) {
+      throw new PlannerReplicaClosedKindError(partial.kind);
+    }
     this.sequence = nextSequence(this.sequence);
     const mutation = {
       ...partial,

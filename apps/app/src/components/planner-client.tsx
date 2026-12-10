@@ -69,7 +69,6 @@ import {
   recoverPlannerReplicaSession,
   type PlannerReplica,
   type PlannerReplicaConflict,
-  type PlannerReplicaLabel,
   type PlannerReplicaPatch,
   type PlannerReplicaTaskMetadataCatalog
 } from "@/lib/planner-replica";
@@ -319,20 +318,15 @@ import {
 } from "./task-client/task-client-catalog";
 import {
   createTaskWithLocalDetails,
+  duplicateCanonicalTask,
+  duplicateFailureDescription,
+  duplicateOfflineDescription,
+  duplicateTask as duplicateTaskCommand,
   localTaskDetailFailureMessage,
+  type DuplicateTaskResult,
   type LocalTaskDetailFailure,
   type LocalTaskDetailsResult
-} from "./task-client/task-client-local-details";
-import {
-  copyDuplicateServerDetails,
-  duplicateCanonicalTask,
-  duplicateDetailFailures,
-  duplicateFailureDescription,
-  duplicateNeedsServerDetails,
-  duplicateOfflineDescription,
-  partitionDuplicateLabels,
-  type DuplicateMetadataFailure
-} from "./task-client/task-client-duplication";
+} from "@/lib/task-commands/capture";
 import { taskClientConflict } from "./task-client/task-client-conflict";
 import { useTaskClientNotifications } from "./task-client/use-task-client-notifications";
 import {
@@ -2917,8 +2911,6 @@ export function PlannerClient({
       projection?: Partial<
         Pick<PlannerTask, "listId" | "organizationSortKey" | "labels" | "labelIds">
       >;
-      /** Global labels to write to the replica as given, instead of resolving `labelIds`. */
-      replicaLabels?: readonly PlannerReplicaLabel[];
       /**
        * Called when the task was created locally but its List or labels did not commit. The retry
        * re-applies only those steps to the same task. Without it, a notice explains what is
@@ -2988,12 +2980,10 @@ export function PlannerClient({
             {
               listId,
               listVersion: () => quickAddLists.find(({ id }) => id === listId)?.version ?? null,
-              globalLabels:
-                options.replicaLabels ??
-                (options.projection?.labelIds ?? []).flatMap((labelId) => {
-                  const label = quickAddLabelsById.get(labelId);
-                  return label ? [{ id: label.id, name: label.name }] : [];
-                })
+              globalLabels: (options.projection?.labelIds ?? []).flatMap((labelId) => {
+                const label = quickAddLabelsById.get(labelId);
+                return label ? [{ id: label.id, name: label.name }] : [];
+              })
             }
           );
           createdInReplica = true;
@@ -3544,43 +3534,12 @@ export function PlannerClient({
   }
 
   /**
-   * Duplicate as one local command (ADR 0025): the copy, its List, and its global labels commit
-   * to the replica first. The checklist and List-scoped labels, which the replica cannot express
-   * yet, follow online once the copy's create is acknowledged and never block it (LF-10).
+   * Duplicate as one local command (ADR 0025, LF-38): the shared capture command commits the copy,
+   * its List, and its global labels to the replica first. The checklist and List-scoped labels,
+   * which the replica cannot express yet, follow online once the copy's create is acknowledged and
+   * never block it (LF-10). A List this device does not know is reported, not retried.
    */
-  function offerDuplicateDetailRetry(
-    title: string,
-    failures: readonly DuplicateMetadataFailure[],
-    retry: () => Promise<LocalTaskDetailsResult>
-  ) {
-    showPlannerNotification(() => {
-      notifications.action("Task duplicated with fewer details", {
-        id: "planner-task-duplicate",
-        description: duplicateFailureDescription(failures),
-        action: {
-          label: "Retry",
-          onClick: () => {
-            notifications.dismiss("planner-task-duplicate");
-            void retry().then((result) => {
-              if (result.retry) {
-                offerDuplicateDetailRetry(
-                  title,
-                  duplicateDetailFailures(result.failures),
-                  result.retry
-                );
-                return;
-              }
-              setActionAnnouncement(`Applied the remaining details to ${title}.`);
-              void syncReplica();
-            });
-          }
-        }
-      });
-    });
-  }
-
   async function duplicateTaskLocally(source: PlannerTask, placement: string): Promise<void> {
-    // A separate id keeps these from replacing the Retry offered for local details.
     const showDuplicateWarning = (description: string) =>
       showPlannerNotification(() => {
         notifications.warning("Task duplicated with fewer details", {
@@ -3588,52 +3547,23 @@ export function PlannerClient({
           description
         });
       });
-    let created: PlannerTask | undefined;
-    let localFailures: DuplicateMetadataFailure[] = [];
-    let listLabelIds: string[] = [];
+    const copyId = createTaskId();
+    const automaticDurationExpected =
+      automaticDurationPendingEnabled && source.plannedMinutes == null;
+    if (automaticDurationExpected) automaticDurationProgress.begin(copyId);
+    let duplicate: DuplicateTaskResult;
     try {
-      const {
-        globalLabels,
-        listLabelIds: scopedLabelIds,
-        unknownLabelIds
-      } = partitionDuplicateLabels(
-        source,
-        currentReplica()
-          .getSnapshot()
-          .tasks.find(({ id }) => id === source.id) ?? null,
-        allTaskLabelsById
-      );
-      listLabelIds = scopedLabelIds;
-      const listAvailable = !source.listId || quickAddLists.some(({ id }) => id === source.listId);
-      localFailures = [
-        ...(listAvailable ? [] : (["List"] as const)),
-        ...(unknownLabelIds.length > 0 ? (["labels"] as const) : [])
-      ];
-      created = await createTask(
+      duplicate = await duplicateTaskCommand(
+        { replica: currentReplica() },
         {
-          title: source.title,
-          notes: source.notes,
-          plannedMinutes: source.plannedMinutes,
-          plannedStartMinutes: null,
-          priority: source.priority,
-          plannedDate: source.plannedDate,
-          backlogWeekStart: source.backlogWeekStart,
-          dueDate: source.dueDate,
-          dueTime: source.dueDate ? source.dueTime : null
-        },
-        {
-          projection: {
-            listId: listAvailable ? (source.listId ?? null) : null,
-            labelIds: globalLabels.map(({ id }) => id),
-            labels: globalLabels.map(({ name }) => name)
-          },
-          replicaLabels: globalLabels,
-          // The copy exists; retrying finishes its List or labels instead of duplicating again.
-          onDetailsIncomplete: (failures, retry) =>
-            offerDuplicateDetailRetry(source.title, duplicateDetailFailures(failures), retry)
+          source,
+          id: copyId,
+          labelsById: allTaskLabelsById,
+          listVersion: (listId) => quickAddLists.find(({ id }) => id === listId)?.version ?? null
         }
       );
     } catch {
+      automaticDurationProgress.cancel(copyId);
       showPlannerNotification(() => {
         notifications.error("Task wasn’t duplicated", {
           id: "planner-task-duplicate",
@@ -3642,30 +3572,27 @@ export function PlannerClient({
       });
       return;
     }
-    if (!created) return;
+    void syncReplica();
     setActionAnnouncement(`Duplicated ${source.title} in ${taskGroupLabel(placement)}.`);
     // The local preview replica has no server-only details to copy.
     if (mode !== "live") return;
+    const { failures, needsServerDetails } = duplicate;
     if (!offlineQuickAdd.online) {
-      if (localFailures.length > 0)
-        showDuplicateWarning(duplicateFailureDescription(localFailures));
-      else if (duplicateNeedsServerDetails(source, listLabelIds)) {
-        showDuplicateWarning(duplicateOfflineDescription());
-      }
+      if (failures.length > 0) showDuplicateWarning(duplicateFailureDescription(failures));
+      else if (needsServerDetails) showDuplicateWarning(duplicateOfflineDescription());
       return;
     }
-    const duplicate = created;
-    void copyDuplicateServerDetails({
-      source,
-      listId: localFailures.includes("List") ? null : (source.listId ?? null),
-      listLabelIds,
-      prepareDuplicate: () => synchronizeCanonicalTask(duplicate),
-      createId: createTaskId
-    }).then((failures) => {
-      if (duplicateNeedsServerDetails(source, listLabelIds)) void syncReplica();
-      const allFailures = [...localFailures, ...failures];
-      if (allFailures.length > 0) showDuplicateWarning(duplicateFailureDescription(allFailures));
-    });
+    const copy = duplicate.task;
+    void duplicate
+      .copyServerDetails({
+        prepareDuplicate: () => synchronizeCanonicalTask(copy),
+        createId: createTaskId
+      })
+      .then((serverFailures) => {
+        if (needsServerDetails) void syncReplica();
+        const allFailures = [...failures, ...serverFailures];
+        if (allFailures.length > 0) showDuplicateWarning(duplicateFailureDescription(allFailures));
+      });
   }
 
   async function duplicateTask(task: PlannerTask): Promise<void> {

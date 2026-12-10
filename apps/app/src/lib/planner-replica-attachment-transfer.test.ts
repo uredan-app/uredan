@@ -43,20 +43,28 @@ afterEach(() => {
   resetTabCoordination();
 });
 
-/** A server that applies every uploaded mutation; `uploads` lists each request's mutation IDs. */
+/**
+ * A server that applies every uploaded mutation, except those in `deferred`, which a closed gate
+ * holds (ADR 0055, "Rollback"); `uploads` lists each request's mutation IDs.
+ */
 function acknowledgingServer() {
   const uploads: string[][] = [];
+  const deferred = new Set<string>();
   let revision = 1;
   const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
     const request = JSON.parse(String(init?.body)) as PlannerSyncRequest;
     uploads.push(request.mutations.map(({ mutationId }) => mutationId));
     const results = request.mutations.map(({ mutationId }) => {
+      if (deferred.has(mutationId)) {
+        return { mutationId, status: "deferred" as const, reason: "gate-closed" as const };
+      }
       revision += 1;
       return { mutationId, status: "applied" as const, revision: String(revision) };
     });
-    return jsonResponse(response({ results, cursor: String(revision) }));
+    // A `deferred` result is part of the revision-3 response only.
+    return jsonResponse({ ...response({ cursor: String(revision) }), results });
   });
-  return { fetcher, uploads };
+  return { fetcher, uploads, deferred };
 }
 
 type LiveReplicaOptions = {
@@ -216,6 +224,30 @@ describe("planner replica attachment transfer", () => {
     await replica.sync();
     expect(uploads).toEqual([[], []]);
     expect(transfer).toHaveBeenCalledTimes(1);
+    replica.close();
+  });
+
+  it("ends the sync when a closed gate holds a record the transfer released", async () => {
+    const { fetcher, uploads, deferred } = acknowledgingServer();
+    const { replica, storage, held } = await leaderWithHeldRecord(fetcher as typeof fetch, [
+      "Held for a file"
+    ]);
+    deferred.add(held.mutationId);
+    const transfer = vi.fn<PlannerReplicaAttachmentTransfer>(async (context) => {
+      if (transfer.mock.calls.length > 1) return;
+      await context.write(["outbox"], async (tables) => {
+        await tables.outbox.put(held);
+      });
+    });
+    replica.setAttachmentTransfer(transfer);
+
+    // The held record is offered once, then waits for the gate without another exchange.
+    await expect(replica.sync()).resolves.toMatchObject({ syncError: null });
+    expect(uploads).toEqual([[], [held.mutationId]]);
+    expect(transfer).toHaveBeenCalledTimes(2);
+    await expect(queued(storage)).resolves.toEqual([
+      expect.objectContaining({ mutationId: held.mutationId })
+    ]);
     replica.close();
   });
 

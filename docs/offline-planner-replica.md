@@ -759,28 +759,85 @@ kinds.
 
 Added on 2026-12-08 for the [offline coverage plan](./local-first-offline-coverage-plan.md)'s
 Tracks B to E. ADR 0055 ships every new kind behind a default-off switch, and ADRs 0026 and 0032
-require that turning a kind off leaves queued changes unsettled until it returns.
+require that turning a kind off leaves queued changes unsettled until it returns. Turning a kind
+off is the rollback lever, so a closed gate must never wedge the queue or reorder a record's
+changes.
 
 - **Each registered kind declares its gate** in `SYNC_MUTATION_GATES`
   (`planner-sync-protocol/registry.ts`):
   - `baseline`: the eight revision-2 kinds in `BASELINE_SYNC_MUTATION_KINDS`, which is frozen.
     They are always advertised, applied, and queued, as before.
   - `mutation-switch`: open while `UREDAN_SYNC_MUTATION_KINDS` lists the kind.
-  - `entity`: open while `UREDAN_SYNC_ENTITY_KINDS` lists its entity kind, for example Track B's
-    `list-create` with `list`.
+  - `entity`: open while `UREDAN_SYNC_ENTITY_KINDS` lists its entity kind **and**
+    `UREDAN_SYNC_MUTATION_KINDS` lists the kind, for example Track B's `list-create` with `list`.
+    Reads turn on first, and each write kind's turn-on is its own change.
+- **Records a kind writes.** A kind that writes more than the record it addresses declares a
+  `recordKeys` hook with its gate (`switchedSyncMutationGate({ recordKeys })` or
+  `entitySyncMutationGate(kind, { recordKeys })`). An example is a split that also creates a
+  task. The hook reads the raw mutation, because the gate decides before parsing.
+  `syncMutationRecordKeys` returns the addressed record plus the declared ones, and the server
+  and the client both use it.
 - **One decision, three uses.** `syncMutationKindOpen` (`planner-sync-protocol/gates.ts`)
   decides:
   - the `mutation:<kind>` items the server advertises, from its environment;
-  - which mutations `syncPlanner` leaves unsettled;
-  - where a client command runs (`task-commands/routing.ts`), from the advertisement.
-- **Closed gate on the server.** A mutation of a registered kind whose gate is closed stays
-  unsettled, parsed or not, with no receipt and no conflict. So do the later mutations of the
-  same record. Opening the gate again applies them in order.
-- **Closed gate on the client.** A command of a later kind joins the outbox only while the server
-  advertises the kind and the advertisement opens its gate. Otherwise it takes the online path,
-  or shows the "needs a connection" state offline. A change queued while the gate was open stays
-  in the outbox. Each sync leaves it unsettled, which ends that sync with the existing transient
-  "still saved on this device" state until the gate opens again.
+  - which mutations `syncPlanner` holds;
+  - whether a client may queue a command (`syncMutationKindQueueable`), from the advertisement.
+- **Closed gate on the server.** A mutation of a registered kind whose gate is closed is held,
+  parsed or not, with no receipt and no conflict. So is every later mutation that writes or
+  references a record a held mutation writes. Opening the gate again applies them in order.
+  - A revision-3 client receives a `deferred` result (`reason: "gate-closed"`) for each held
+    mutation whose ID it can read. An earlier client sees the mutation unsettled, as before.
+  - The route logs held mutations as `gateHeldMutationCount` on `planner_sync_completed`, never
+    as `planner_sync_mutation_invalid`, even when they are malformed.
+- **Closed gate on the client.** A `deferred` result is not a failure. It causes no error state,
+  no backoff, and no message.
+  - For the rest of that sync, the replica skips the deferred changes and every later change that
+    writes or references their records (`gateHeldOutboxRecords`). It uploads the changes behind
+    them, so 25 or more held changes at the head of the queue never block an unrelated edit.
+  - Held changes stay queued. They do not start another sync on their own; the next sync offers
+    them first, and they apply once the gate reopens.
+- **Command routing** (`task-commands/routing.ts`). `commandRoute(context, kind, records)` takes
+  every record the command writes or references. A later kind joins the outbox only while the
+  advertisement opens its gate. Otherwise the command takes the online path, or shows the "needs
+  a connection" state offline.
+  - While queued changes of any of those records wait, a closed kind also shows "needs a
+    connection" online, instead of overtaking them.
+- **Outbox guard.** `ReplicaWriteTransaction.append` refuses a closed kind with
+  `PlannerReplicaClosedKindError`. It reads the advertisement inside the write transaction, so a
+  command that skips `commandRoute`, or races a new advertisement, cannot queue it.
 - **Default.** With both variables empty, the advertisement, the applied kinds, and the queued
   kinds are exactly those of revision 2. Turning a kind on is its own change: add the kind to its
   switch after that kind's verification passes.
+- **Limit.** A gate closed for more than 90 days can lose a held change to sync history retention,
+  which is then rejected as invalid when the gate reopens. See the turn-off runbook in
+  [deployment](./deployment.md#offline-sync-kind-switches).
+
+## Entity-store registry and schema 6
+
+Added on 2026-12-08 for Track C of the
+[offline coverage plan](./local-first-offline-coverage-plan.md) (ADR 0032, 2026-11-08
+amendment). Track E's attachment store takes schema 7 the same way.
+
+- **Registry.** `REPLICA_ENTITY_STORES` (`planner-replica/storage.ts`) lists every entity store.
+  Owner discovery reads each store's `ownerId` key path: an index, or the primary key for
+  `plannerPreferences`. These paths iterate it, and name no store:
+  - sign-out and the session fence;
+  - the orphan sweep at session activation;
+  - history resets, which mark rows provisional after a cursor reset or a projection-version
+    change;
+  - the transactions that apply, reset, or read entity state.
+- **Adding a store.**
+  1. Declare a new Dexie version with the full schema.
+  2. Register the store.
+  3. Add its `ReplicaTransactionTables` entry.
+
+  `planner-replica-entity-store-registry.test.ts` fails if a declared entity store is not
+  registered, or is neither keyed nor indexed by `ownerId`.
+
+- **Schema 6** adds `statusCatalogs` (`[ownerId+id], ownerId, [ownerId+listId]`). The global
+  catalog's `listId` is an empty string.
+  - The store starts empty, with no upgrade step. Nothing from another store or owner is copied
+    into it.
+  - Only snapshots and changes of the advertised `status-catalog` kind will fill it, once
+    Track C registers that kind.
+  - An older tab closes on `versionchange`, as for schema 5.
