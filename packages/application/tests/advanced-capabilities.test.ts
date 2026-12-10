@@ -103,14 +103,20 @@ describe("advanced capability contracts", () => {
     expect(Object.keys(advancedCapabilitySchemasById)).toEqual([
       "recurrence.get",
       "recurrence.create",
+      "recurrence.create_v2",
       "recurrence.apply",
+      "recurrence.apply_v2",
       "recurrence.set_preview_visibility",
       "reminders.get",
       "reminders.set",
       "reminders.set_v2",
+      "reminders.set_v3",
       "reminders.cancel",
+      "reminders.cancel_v2",
       "reminders.snooze",
+      "reminders.snooze_v2",
       "reminders.dismiss",
+      "reminders.dismiss_v2",
       "checklists.get",
       "checklists.get_v2",
       "checklists.apply",
@@ -121,6 +127,9 @@ describe("advanced capability contracts", () => {
       "tasks.group_as_checklist_v2",
       "tasks.group_as_checklist_v3",
       "tasks.split_duration",
+      "checklists.apply_v3",
+      "tasks.split_duration_v2",
+      "tasks.group_as_checklist_v4",
       "tasks.reorder_in_list",
       "lists.get_custom_icon",
       "lists.set_custom_icon",
@@ -136,6 +145,7 @@ describe("advanced capability contracts", () => {
       "list_labels.get_for_task",
       "list_labels.apply",
       "list_labels.assign",
+      "list_labels.assign_v2",
       "list_labels.remove",
       "statuses.list",
       "statuses.update",
@@ -149,6 +159,7 @@ describe("advanced capability contracts", () => {
       "statuses.update_v3",
       "statuses.get_for_tasks_v3",
       "statuses.assign_v3",
+      "statuses.assign_v4",
       "work_sessions.list",
       "work_sessions.start",
       "work_sessions.update",
@@ -169,6 +180,22 @@ describe("advanced capability contracts", () => {
       expect(getCapability(id).exemption).toBeNull();
     }
 
+    // ADR 0034, 2026-11-08 amendment: the browser reaches these through semantic sync kinds.
+    for (const [id, operation, tool] of [
+      [
+        "checklists.apply_v3",
+        "POST checklist-add|checklist-reorder|checklist-remove|checklist-restore",
+        "tasks_checklist_tasks_apply_v3"
+      ],
+      ["tasks.split_duration_v2", "POST split-duration", "tasks_split_duration_v2"],
+      ["tasks.group_as_checklist_v4", "POST group-as-checklist", "tasks_group_as_checklist_v4"]
+    ] as const) {
+      expect(getCapability(id)).toMatchObject({
+        mode: "write",
+        browser: { entrypoint: "apps/app/src/app/api/sync/route.ts", operation },
+        mcp: { tool, scope: "tasks:write" }
+      });
+    }
     expect(getCapability("labels.get_for_task").browser).toMatchObject({
       entrypoint: "apps/app/src/app/api/task-system/tasks/[taskId]/labels/route.ts",
       operation: "GET"
@@ -231,6 +258,66 @@ describe("advanced capability contracts", () => {
       },
       mcp: { tool: "statuses_assign", scope: "tasks:write" }
     });
+    expect(getCapability("statuses.assign_v4")).toMatchObject({
+      mode: "write",
+      inputSchema: "statuses.assign_v4.input.v4",
+      outputSchema: "statuses.assign_v4.output.v3",
+      browser: {
+        entrypoint: "apps/app/src/app/api/task-system/tasks/[taskId]/status/route.ts",
+        operation: "PUT"
+      },
+      mcp: { tool: "statuses_assign_v4", scope: "tasks:write" }
+    });
+    expect(getCapability("list_labels.assign_v2")).toMatchObject({
+      mode: "write",
+      inputSchema: "list_labels.assign_v2.input.v2",
+      outputSchema: "list_labels.assign_v2.output.v3",
+      browser: {
+        entrypoint: "apps/app/src/app/api/task-system/tasks/[taskId]/list-labels/route.ts",
+        operation: "PUT"
+      },
+      mcp: { tool: "list_labels_assign_v2", scope: "tasks:write" }
+    });
+  });
+
+  it("keeps the v4 status and v2 List-label expectations optional and strict", () => {
+    const taskId = "11111111-1111-4111-8111-111111111111";
+    const catalogId = "22222222-2222-4222-8222-222222222222";
+    const statusId = "33333333-3333-4333-8333-333333333333";
+    const listId = "44444444-4444-4444-8444-444444444444";
+    const status = advancedCapabilitySchemasById["statuses.assign_v4"].input;
+    const v3 = { idempotencyKey, taskId, statusId, expectedTaskVersion: 2 };
+    expect(status.parse(v3)).toEqual(v3);
+    expect(
+      status.parse({
+        ...v3,
+        expectedCatalogId: catalogId,
+        previousStatusId: null,
+        expectedCategory: "in_progress"
+      })
+    ).toMatchObject({ previousStatusId: null, expectedCategory: "in_progress" });
+    expect(status.safeParse({ ...v3, expectedCategory: "done" }).success).toBe(false);
+    expect(status.safeParse({ ...v3, expectedVersion: 2 }).success).toBe(false);
+    // v3 keeps its exact contract.
+    expect(
+      advancedCapabilitySchemasById["statuses.assign_v3"].input.safeParse({
+        ...v3,
+        expectedCatalogId: catalogId
+      }).success
+    ).toBe(false);
+
+    const labels = advancedCapabilitySchemasById["list_labels.assign_v2"].input;
+    const v1 = { idempotencyKey, taskId, listId, expectedTaskVersion: 2, labelIds: [statusId] };
+    expect(labels.parse(v1)).toEqual(v1);
+    expect(labels.parse({ ...v1, previousLabelIds: [] })).toMatchObject({ previousLabelIds: [] });
+    expect(labels.safeParse({ ...v1, previousLabelIds: [statusId, statusId] }).success).toBe(false);
+    expect(labels.safeParse({ ...v1, listId: undefined }).success).toBe(false);
+    expect(
+      advancedCapabilitySchemasById["list_labels.assign"].input.safeParse({
+        ...v1,
+        previousLabelIds: []
+      }).success
+    ).toBe(false);
   });
 
   it("validates and dispatches atomic task-to-checklist grouping", async () => {
@@ -748,6 +835,124 @@ describe("advanced capability contracts", () => {
         actionLocalDate: "2026-07-30"
       }
     });
+  });
+
+  it("returns the task versions a recurrence transition committed, from v2 only (ADR 0057 A.3)", async () => {
+    const applyRecurrence = vi.fn(
+      async (
+        _ownerId: string,
+        _input: unknown,
+        observe?: (taskVersions: Readonly<Record<string, number>>) => void
+      ) => {
+        observe?.({ [taskId]: 4 });
+        // A retried transaction reports again; its later values win.
+        observe?.({ [taskId]: 5, [nextTaskId]: 1 });
+        return recurrenceSeries;
+      }
+    );
+    const { application } = createHarness({
+      applyRecurrence,
+      listRecurrenceExceptionDates: vi.fn().mockResolvedValue([])
+    });
+    const input = {
+      seriesId: entityId,
+      command: {
+        kind: "complete",
+        expectedVersion: 1,
+        idempotencyKey,
+        occurrenceId: taskId,
+        nextOccurrenceId: nextTaskId
+      }
+    };
+
+    await expect(application.applyRecurrenceV2(principal, input)).resolves.toMatchObject({
+      taskVersions: { [taskId]: 5, [nextTaskId]: 1 }
+    });
+    expect(applyRecurrence).toHaveBeenLastCalledWith(
+      ownerId,
+      expect.objectContaining({ seriesId: entityId }),
+      expect.any(Function)
+    );
+
+    // The original capability keeps its strict result: no versions, and no observer.
+    const original = await application.applyRecurrence(principal, input);
+    expect(original).not.toHaveProperty("taskVersions");
+    expect(applyRecurrence.mock.lastCall).toHaveLength(2);
+  });
+
+  it("returns the reminder task's committed version from v3 only (ADR 0057 A.3)", async () => {
+    const setReminder = vi.fn(
+      async (
+        _ownerId: string,
+        _input: unknown,
+        observe?: (taskVersions: Readonly<Record<string, number>>) => void
+      ) => {
+        // Only the reminder's own task becomes `taskVersion`.
+        observe?.({ [taskId]: 7, [nextTaskId]: 3 });
+        return reminder;
+      }
+    );
+    const input = {
+      idempotencyKey,
+      reminderId: entityId,
+      taskId,
+      expectedVersion: null,
+      schedule: { kind: "exact" as const, localDate: "2026-07-31", localTime: "09:30" }
+    };
+    const { application } = createHarness({ setReminder });
+
+    await expect(application.setReminderV3(principal, input)).resolves.toEqual({
+      reminder,
+      taskVersion: 7
+    });
+    await expect(application.setReminderV2(principal, input)).resolves.toEqual({ reminder });
+    expect(setReminder.mock.lastCall).toHaveLength(2);
+
+    // A command that changed no task reports no version, and the result omits it.
+    await expect(
+      createHarness({ setReminder: vi.fn().mockResolvedValue(reminder) }).application.setReminderV3(
+        principal,
+        input
+      )
+    ).resolves.toEqual({ reminder });
+  });
+
+  it("keeps every original reminder and recurrence result strict, so existing clients never see the versions", () => {
+    const series = { series: recurrenceSeries, futureDates: [] };
+    for (const id of ["recurrence.create", "recurrence.apply"] as const) {
+      expect(
+        advancedCapabilitySchemasById[id].output.safeParse({ ...series, taskVersions: {} }).success
+      ).toBe(false);
+    }
+    for (const id of ["recurrence.create_v2", "recurrence.apply_v2"] as const) {
+      expect(
+        advancedCapabilitySchemasById[id].output.safeParse({
+          ...series,
+          taskVersions: { [taskId]: 2 }
+        }).success
+      ).toBe(true);
+    }
+    for (const id of [
+      "reminders.set",
+      "reminders.set_v2",
+      "reminders.cancel",
+      "reminders.snooze",
+      "reminders.dismiss"
+    ] as const) {
+      expect(
+        advancedCapabilitySchemasById[id].output.safeParse({ reminder, taskVersion: 2 }).success
+      ).toBe(false);
+    }
+    for (const id of [
+      "reminders.set_v3",
+      "reminders.cancel_v2",
+      "reminders.snooze_v2",
+      "reminders.dismiss_v2"
+    ] as const) {
+      expect(
+        advancedCapabilitySchemasById[id].output.safeParse({ reminder, taskVersion: 2 }).success
+      ).toBe(true);
+    }
   });
 
   it("keeps safe recurrence Undo under tasks:write and preserves structured conflicts", async () => {

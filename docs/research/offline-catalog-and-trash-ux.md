@@ -151,6 +151,35 @@ that a reorder inside a List no longer locks the card while it saves.
   A queued change that depends on a create needing attention is listed under
   it, and **Remove from queue** removes both.
 
+  Refined on 2026-12-08 with the entity-mutation plumbing (B0). No kind is
+  turned on yet, so nothing below is reachable until the first one is:
+
+  - A held change appears under its create, in **Waiting for this · N**, with
+    its task's title and attempted change. It is not repeated in its task's
+    queue group. When that task also has changes that are not held, the group
+    says how many more wait under the create, and its **Remove from queue**
+    still removes every queued change of the task, so the reviewed set matches
+    the stored queue.
+  - **Discard local change** on a create that needs attention sets its
+    dependents aside, where **Restore to queue** brings each task's changes
+    back.
+  - **Remove from queue** on a create that is still queued sets the create
+    aside. Its dependents are then held and listed under it in **Set aside**.
+    That section adds one button, **Discard saved attempt**, for a set-aside
+    create only. It discards the create together with the rest of that
+    entity's set-aside changes, which cannot apply without it, and sets the
+    dependents aside. **Restore to queue** returns the create, and the
+    dependents upload after it.
+  - A queued or conflicted entity change is titled by the name it sets, then
+    the stored name, then its kind ("List"). Until a kind adds its own
+    wording, the change reads "Create List “Errands”", "Archive label",
+    "Move List", or "Change saved view". Entity changes offer no **Try my
+    change again** yet; each kind adds its own retry.
+  - The new button and list follow the dialog's existing keyboard order,
+    focus, and disabled-while-working behavior. The result message takes
+    focus like other queue decisions. At 375 px the held list wraps like a
+    task group.
+
 - **Error.** A storage write failure rolls back only that command and uses the
   existing unsafe-storage notice. A permanent server rejection keeps the
   attempted value in Review.
@@ -200,3 +229,135 @@ that a reorder inside a List no longer locks the card while it saves.
 - **Regression:** re-run the Planner and Tasks drag-and-drop, keyboard move,
   List hierarchy, saved-view, Trash, conflict Review, sign-out, and read-only
   suites. Confirm unchanged step counts online at desktop and 375 px.
+
+## Amendment 2026-12-08: a queued change to a removed List or label
+
+This is a narrow extension of the conflict state above, made before Track B's
+catalog kinds turn on. It applies to the two existing task commands that
+reference catalog entities: `assign-list` and `set-labels`.
+
+### Existing journey and regression surface
+
+Traced in code and in the PostgreSQL dispatch characterization on
+2026-12-08 at `2b30c09f`:
+
+- A task is assigned to a List, or given a label, on this device.
+- The List or label is removed on another device before this device syncs.
+- The upload fails with HTTP 500 and stores no receipt, so the change can never
+  settle. Every later queued change stays behind it, and the sync notice keeps
+  reporting a failure the owner cannot act on.
+- An archived label in the same position also returned 500. An archived List
+  returned a `changed-field` conflict only when the List version had moved.
+
+The regression surface is the conflict Review dialog, **Discard local change**,
+and the other changes waiting in the same queue.
+
+### Decision
+
+ADR 0055 ("Delete wins", and "Archive and restore") already decides the outcome,
+so no new pattern evidence is needed:
+
+- A removed List or label settles as a receipted `deleted` conflict on `listId`
+  or `labels`. The task stays active, and the server's current task is returned
+  with it.
+- An archived List or label settles as a `changed-field` conflict on the same
+  field, whatever List version the device last read.
+
+The conflict appears in the existing Review dialog, with the existing layout,
+focus, and actions. Only its summary differs, because the task itself was not
+removed:
+
+- "This change used a List that was removed on another device. Your attempted
+  change is retained below."
+- "This change used a label that was removed on another device. Your attempted
+  change is retained below."
+
+**Discard local change** is the only action for a removed reference, because
+retrying would send the same reference again. Discarding keeps the server's
+List and labels for the task.
+
+An archived reference is named, and **Try my change again** is offered only
+once the List or label is restored, because until then a retry conflicts again
+(review of #796):
+
+- "This change used the List “Errands”, which was archived on another device.
+  Restore the List to try the change again."
+- "This change added the label “Waiting”, which was archived on another
+  device. Restore the label to try the change again."
+
+The dialog tells an archived reference from a stale one with the Lists and
+labels this device last read: a List marked archived there, or an added label
+missing from the active global labels when the server still holds the labels
+the change started from. It rereads them whenever a conflict arrives. Without
+that catalog, or with a List the device has not yet seen archived, it shows the
+generic changed-field summary and keeps the retry, as before.
+
+Step delta: the standard flow is unchanged. A change that previously blocked
+the queue now costs one Review decision.
+
+States:
+
+- **Older clients.** An older build shows its generic "This task was removed on
+  another device" summary for the same result. The copy is wrong, but the queue
+  drains and **Discard local change** behaves correctly, which is better than
+  a request that fails forever.
+- **Responsive, keyboard, touch, reduced motion.** No layout, control, or focus
+  change.
+- **Read-only.** Unchanged.
+
+### Verification
+
+- Unit: each sync handler settles a removed List, a removed label, and an
+  archived label as described, without calling the generic conflict mapping.
+- Component: the Review dialog shows the reference copy, keeps the task-removed
+  copy for a removed task, and offers no retry for either. It names an archived
+  List or label and offers a retry only once the catalog shows it restored.
+- PostgreSQL: the dispatch characterization records a 200 response with a
+  receipted `deleted` conflict for each reference.
+- PostgreSQL: a List or label removed after this device saw it settles as a
+  `deleted` conflict, and a resend of the same batch replays it with the same
+  complete server task (List, labels, and due date), so the rollback keeps them.
+- Unit: List assignment to an archived List is a `TaskListConflictError` (REST
+  409 `list_conflict`), not a missing List (404); the replica rollback of a
+  removed-reference conflict keeps the server's List and labels.
+
+## Amendment 2026-12-10: every conflict carries the complete server task
+
+### Existing journey and regression surface
+
+Traced in code and in PostgreSQL on 2026-12-10:
+
+- A change queued on this device conflicts with the server: a title or
+  Timeline edited elsewhere, a completion undone elsewhere, a placement,
+  completion, or move to Trash the canonical rules refuse, or a create whose
+  task already exists.
+- The first response built its `serverTask` from the `tasks` row alone, so it
+  had no List, labels, due date, checklist, or reminder. A replay of the same
+  receipt was already complete (review of #796).
+- The device stores `serverTask` as its server copy and rolls the task back to
+  it. The task moved to Braindump and lost its labels and due date, and nothing
+  repaired that, because a conflict does not advance the revision.
+
+The regression surface is the rollback and the Review dialog.
+
+### Decision
+
+Every conflict carries the task as a pull sends it. This restores the state
+the server already holds, so it needs no new pattern evidence. The Review
+dialog, its copy, its actions, and the standard flow are unchanged. Step delta:
+none.
+
+States: offline, read-only, keyboard, touch, narrow viewport, and reduced
+motion are unaffected, because nothing in the interface changes. An older
+client receives the same field names it already reads from pulls.
+
+### Verification
+
+- PostgreSQL: the first response to a conflict for `patch` (a stale title, and
+  a Timeline start the canonical rules refuse), `correct-completed-timeline`,
+  `place`, `set-completion`, `delete`, and `create` carries the task's List,
+  labels, and due date. Every case fails without the change.
+- PostgreSQL: the dispatch characterization is re-recorded. Only
+  `organizationSortKey` moves in its conflicts, from null to the task's order.
+- Unit: each handler passes only its error and fields to the canonical mapping,
+  which always returns the complete task.

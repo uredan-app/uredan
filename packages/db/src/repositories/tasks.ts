@@ -72,7 +72,12 @@ import {
   type TaskMutationOptions,
   type TaskVersionsOptions
 } from "../task-system-inputs";
-import { allocateOwnerTaskRevision, lockTaskSyncOwner, recordOwnerTaskChanges } from "../task-sync";
+import {
+  allocateOwnerTaskRevision,
+  lockTaskSyncOwner,
+  recordOwnerEntityWrite,
+  recordOwnerTaskChanges
+} from "../task-sync";
 import {
   createTaskInputSchema,
   moveTaskInputSchema,
@@ -613,6 +618,15 @@ function requireTask(task: Task | undefined, taskId: string): Task {
   }
 
   return task;
+}
+
+/** The `attachment` entity deletes for attachments removed with their task (ADR 0056). */
+function attachmentDeletes(attachments: ReadonlyArray<{ id: string }>) {
+  return attachments.map(({ id }) => ({
+    entityKind: "attachment" as const,
+    entityId: id,
+    changeKind: "delete" as const
+  }));
 }
 
 function errorCode(error: unknown): string | undefined {
@@ -1517,6 +1531,13 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
       await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
         { taskId, changeKind: "delete", changedAt: updated.updatedAt }
       ]);
+      // The task leaves the active replica and enters the Trash view in one revision.
+      await recordOwnerEntityWrite(
+        taskDatabase,
+        ownerId,
+        [{ entityKind: "trashed-task", entityId: taskId, changeKind: "upsert" }],
+        { revision, changedAt: updated.updatedAt }
+      );
       await bumpLinkedCalendarProjectionEpoch(taskDatabase, ownerId, current, now);
 
       const trashed = await getTrashedTaskView(taskDatabase, ownerId, taskId);
@@ -4283,6 +4304,12 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
         await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
           { taskId, changeKind: "upsert", changedAt: updated.updatedAt }
         ]);
+        await recordOwnerEntityWrite(
+          taskDatabase,
+          ownerId,
+          [{ entityKind: "trashed-task", entityId: taskId, changeKind: "delete" }],
+          { revision, changedAt: updated.updatedAt }
+        );
         await bumpLinkedCalendarProjectionEpoch(taskDatabase, ownerId, current, now);
         return getRequiredActiveView(taskDatabase, ownerId, taskId);
       });
@@ -4317,7 +4344,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
             )
           );
         const attachmentPathnames = await taskDatabase
-          .select({ pathname: taskAttachments.pathname })
+          .select({ id: taskAttachments.id, pathname: taskAttachments.pathname })
           .from(taskAttachments)
           .where(and(eq(taskAttachments.ownerId, ownerId), eq(taskAttachments.taskId, taskId)));
         await enqueueTaskAttachmentCleanup(
@@ -4380,6 +4407,17 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
         await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
           { taskId, changeKind: "delete" }
         ]);
+        // Deleting the task row also removed its Trash row, and its
+        // attachments went with it (ADR 0056).
+        await recordOwnerEntityWrite(
+          taskDatabase,
+          ownerId,
+          [
+            { entityKind: "trashed-task", entityId: taskId, changeKind: "delete" },
+            ...attachmentDeletes(attachmentPathnames)
+          ],
+          { revision }
+        );
         await bumpLinkedCalendarProjectionEpoch(taskDatabase, ownerId, current, new Date());
       });
     },
@@ -4405,7 +4443,7 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
         );
         const revision = await allocateOwnerTaskRevision(taskDatabase, ownerId);
         const attachmentPathnames = await taskDatabase
-          .select({ pathname: taskAttachments.pathname })
+          .select({ id: taskAttachments.id, pathname: taskAttachments.pathname })
           .from(taskAttachments)
           .where(and(eq(taskAttachments.ownerId, ownerId), eq(taskAttachments.taskId, taskId)));
         await enqueueTaskAttachmentCleanup(
@@ -4435,6 +4473,12 @@ export function createTaskRepository<TQueryResult extends PgQueryResultHKT = PgQ
         await recordOwnerTaskChanges(taskDatabase, ownerId, revision, [
           { taskId, changeKind: "delete" }
         ]);
+        await recordOwnerEntityWrite(
+          taskDatabase,
+          ownerId,
+          attachmentDeletes(attachmentPathnames),
+          { revision }
+        );
       });
     }
   };

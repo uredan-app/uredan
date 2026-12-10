@@ -221,6 +221,9 @@ Tests are split by the responsibility they protect and share deterministic fixtu
   calendar-range invalidation during the v3 upgrade.
 - `planner-replica-coordination.test.ts`: cross-tab change, purge, calendar-purge, active-session,
   and close behavior plus serialized sync, discard, and namespace migration Web Lock paths.
+- `planner-replica-session-purge.test.ts`: an `active-session` message purges a tab only when the
+  stored active marker no longer names its session, so a late quarantine message from its own or
+  a joined activation leaves it running, while sign-out, quarantine, and a session switch still purge.
 - `planner-replica-namespace.test.ts`: namespace quarantine, verified copy, retained source on
   unsafe destination, and deletion coordination.
 - `planner-replica-projection.test.ts`: projection materialization, checklist continuity,
@@ -348,6 +351,137 @@ change, and existing clients see no new response field or value.
 - **Retention.** The retention job prunes superseded entity rows below the same
   horizon as task rows and keeps each entity's latest change, tombstones
   included. The run summary reports `prunedEntityChanges`.
+
+## Sync protocol and server modules
+
+The mutation schemas and the server dispatch are split by family. Each family
+has one protocol module and one server module, and each side has a single
+registry. The public entrypoints `planner-sync-protocol.ts` and
+`planner-sync-server.ts` keep every name they exported before, so importers
+are unchanged, the replica included.
+
+| Family         | Kinds                                                   | Protocol module                         | Server module                         |
+| -------------- | ------------------------------------------------------- | --------------------------------------- | ------------------------------------- |
+| `capture`      | `create`                                                | `planner-sync-protocol/capture.ts`      | `planner-sync-server/capture.ts`      |
+| `fields`       | `patch`, `set-completion`, `correct-completed-timeline` | `planner-sync-protocol/fields.ts`       | `planner-sync-server/fields.ts`       |
+| `placement`    | `place`                                                 | `planner-sync-protocol/placement.ts`    | `planner-sync-server/placement.ts`    |
+| `organization` | `assign-list`                                           | `planner-sync-protocol/organization.ts` | `planner-sync-server/organization.ts` |
+| `labels`       | `set-labels`                                            | `planner-sync-protocol/labels.ts`       | `planner-sync-server/labels.ts`       |
+| `trash`        | `delete`                                                | `planner-sync-protocol/trash.ts`        | `planner-sync-server/trash.ts`        |
+
+- **Shared protocol pieces.** `primitives.ts` holds the shared field schemas,
+  strict or tolerant object construction, and degradable presentation values.
+  `task.ts` holds the synchronized task projection. `mutation-base.ts` holds
+  the task-addressed base fields.
+- **Shared server pieces.** `context.ts` defines what a handler receives. That
+  is the owner-locked transaction, which has already checked the receipt,
+  replay horizon, and entitlement, together with the canonical applications
+  and task lookups. `results.ts` builds outcomes, and `canonical.ts` binds the
+  `@uredan/application` capabilities to the transaction.
+- **Dispatch.** `registry.ts` maps each kind to its handler and receipt kind.
+  A `new-task` handler runs directly. An `active-task` handler runs after the
+  shared checks:
+  - a base revision is required;
+  - a task that is no longer active is `deleted` or `not-found`, unless the
+    handler's `whenMissing` settles it (Trash answers a repeated delete with
+    the earlier deletion);
+  - a base above the task's revision is `invalid`.
+- **Adding a family.**
+  1. Add its schemas to `planner-sync-protocol/registry.ts`.
+  2. Add its kinds to `SYNC_MUTATION_KINDS`.
+  3. Add its handlers to `planner-sync-server/registry.ts`, under the same
+     family name.
+
+  The registry tests fail if the two sides disagree, and a kind without a
+  handler does not compile. A later kind stores the receipt kind `patch`.
+
+- **Characterization.** These snapshots were recorded before the split and
+  must not be updated to absorb a behaviour change:
+  - `planner-sync-protocol-characterization.test.ts` pins schema structure and
+    a parse corpus;
+  - `sync-dispatch-characterization.integration.test.ts` drives every kind's
+    outcomes through PostgreSQL.
+
+## Entity changes, snapshots, and switches (ADR 0055 Release B)
+
+Release B is the server half of step A3 of the
+[offline coverage plan](./local-first-offline-coverage-plan.md). It must be
+deployed only after Release A (the union allocator, head, anchor, and pull)
+is in production. From this release on, catalog, preference, and Trash writers
+add rows to `owner_entity_changes`. A rollback to a build that predates
+Release A could then reuse a revision, so it is unsupported. A rollback to
+Release A stays safe.
+
+- **Entity kinds.** `list`, `label`, `saved-view`, `planner-preferences`
+  (one row per owner, entity ID the nil UUID), and `trashed-task`. Their wire
+  payloads live in `planner-sync-protocol/entity-sync.ts`, and the headers in
+  `planner-sync-protocol/entity-headers.ts`. Track B owns `entities.ts` on both
+  sides for the entity mutation kinds.
+- **Writers.** Every writer of `task_lists`, `task_labels`,
+  `task_saved_views`, the four planning-preference columns of `profiles`, or
+  `task_trash` calls `recordOwnerEntityWrite` in its READ COMMITTED,
+  owner-locked transaction.
+  - A write allocates one revision for all of its rows, in both logs
+    (decision D2). `bumpOwnedTaskVersion` accepts that revision, so a write
+    that also bumps tasks keeps them in the same group. Each task can be bumped
+    at most once per revision.
+  - Trash, restore, and permanent delete record their `trashed-task` change at
+    the revision of their task change.
+  - A metadata bump of a task in Trash also records a `trashed-task` upsert,
+    so the replicated Trash view sees the change.
+  - A List removal is one revision. It covers the List delete, its promoted
+    children, its deleted List labels, and every task it unassigns. A label
+    rename, recolour, icon change, or removal is likewise one revision with
+    the tasks that show the label.
+  - `task-change-log-contract.test.ts` enforces this for every workspace
+    source.
+- **Negotiation.**
+  - A revision-3 client lists the kinds it applies in
+    `x-uredan-sync-entities`, and the kinds it still needs to bootstrap in
+    `x-uredan-sync-entity-snapshot`.
+  - The server serves a kind only when the client lists it and the deployment
+    switches it on. `UREDAN_SYNC_ENTITY_KINDS` holds the switched-on kinds, and
+    is empty by default.
+  - Every response to a revision-3 client advertises the kinds in
+    `x-uredan-sync-features`: `v1`, then `entity:<kind>` and `mutation:<kind>`
+    items. This includes error responses.
+  - Revision-1 and revision-2 requests receive neither entity data nor the
+    advertisement, and their pulls run unchanged.
+  - The server accepts revision 3 through `PLANNER_SYNC_SERVER_ACCEPTED_REVISION`
+    and announces `PLANNER_SYNC_CLIENT_REVISION`, the revision its own browser sends,
+    in `x-uredan-sync-server`. With Release C (below) both are 3.
+- **Entity changes.** `entity-upsert` carries the entity's current payload,
+  and `entity-delete` carries its kind and ID. Within a revision group they
+  follow the task changes, ordered by kind in byte order and then by ID, and
+  the `afterEntity` continuation pages them.
+- **Snapshots.** `entitySnapshots` pages hold at most the change limit of
+  entities per response, in request order. A kind's first page takes the
+  current head as its `revision`, which becomes the kind's floor once every
+  page is applied.
+  - `next` is the item to send back. Its form is `kind@revision:afterEntityId`.
+  - A position above the head restarts the kind at the head. The client
+    discards what it staged when a page's revision changes.
+  - Each entity carries its latest recorded change revision, or `0` if it
+    predates the entity log. Applying a staged entity therefore never replaces
+    a newer row that a pull delivered in the meantime.
+  - A row missing from a completed snapshot is removed only when its stored
+    revision is at or below the floor.
+  - While pages remain, `hasMore` stays true.
+- **Unsettled kinds.**
+  - These stay unsettled, with no receipt, and so do the later mutations of
+    the same record:
+    - an entity-addressed mutation whose entity kind is switched off;
+    - from a client at revision 3 or later, any well-formed kind token
+      (`^[a-z][a-z0-9-]{0,39}$`) this build does not know. A rollback from a
+      build that added the kind therefore keeps the user's queued intent.
+  - A kind that is not such a token can never be registered, so it is settled
+    `rejected/invalid`. Otherwise it would hold back the record's later
+    mutations forever.
+  - A known kind that fails validation is settled `rejected/invalid`. An
+    entity-addressed one stores its receipt under its entity ID, with
+    `entity_kind` set.
+  - Earlier clients only send kinds this build knows, so for them an unknown
+    kind is still `rejected/invalid`.
 
 ## Incremental projection, one replica per tab, and the sync leader
 
@@ -534,3 +668,387 @@ every `create` read every row.
 In Chromium, `sync-leader-tabs.spec.ts` observes one `/api/sync` request for a capture with three
 Planner tabs open. A `create` or `place` replaces the tasks whose position in their group shifted,
 because `sortKey` is their index; the 31 above are the rest of that day.
+
+## Entity stores in the replica (ADR 0055 Release C)
+
+The client half of step A3. Browsers send protocol revision 3 and keep
+Lists, labels, saved views, planner preferences, and Trash in their own
+stores. While the server advertises no kind, which is the default, nothing
+fills those stores and every surface keeps its current reads and online
+paths. Track B moves surfaces to the stores and adds the entity mutation
+kinds.
+
+- **Storage.** Dexie schema 5 adds the following stores, each row holding its
+  payload and the revision of the last change applied:
+  - `lists`, `savedViews`, and `trashedTasks`, keyed `[ownerId+id]`;
+  - `labels`, also indexed `[ownerId+listId]`, with an empty string for a
+    global label;
+  - `plannerPreferences`, one row per owner.
+
+  `entityStages` holds snapshot pages until each kind is complete. The outbox
+  and conflict stores gain an `[ownerId+entityKey]` index (`task:<id>` for task
+  mutations). The upgrade backfills existing records. The entity stores start
+  empty and fill only from snapshots of kinds the server advertises; the
+  `taskMetadataCatalog` blob stays and is still written. Opening the replica
+  backfills the key again, for records an older build queued after the
+  upgrade.
+
+- **Owner sweep.** Session activation deletes the entity rows and staged pages
+  of every owner with no metadata or with a session-ending one. A build that
+  predates these stores clears only its own stores at sign-out, so this removes
+  what it left behind.
+
+- **Projection version 4.** An older tab is refused writes as superseded while
+  a version-4 tab is open, so it cannot advance the shared cursor without asking
+  for entity changes. The first version-4 tab re-pulls its tasks once. Any
+  change of the stored projection version also resets entity history, as a
+  cursor reset does (below), because the task re-pull skips the entity changes
+  in between.
+- **Requests.**
+  - Every request names all five kinds in `x-uredan-sync-entities`.
+  - It names in `x-uredan-sync-entity-snapshot` each advertised kind that has
+    no floor yet. A kind being staged is sent as its last page's `next`.
+- **Responses.** The rebase applies the following in its one transaction, in
+  the projection queue, on bound tables:
+  1. **The advertisement.** It is stored in metadata (`syncFeatures`) and
+     exposed on the snapshot.
+  2. **Snapshot pages.** They are staged; a kind's last page applies them all
+     and sets its floor.
+  3. **Entity changes.** These are the changes of completed revision groups;
+     a group's entity changes are staged like its task changes until its final
+     page.
+
+  A write that changes entity rows also replaces `taskRowsStamp`.
+
+- **Ordering rules.**
+  - A change at or below its kind's floor is ignored, and a row with a newer
+    revision is never replaced.
+  - A delete that arrives while a snapshot of its kind is staging is staged
+    too, so completing the snapshot cannot bring the entity back.
+  - A page whose revision differs from the staged one restarted the snapshot,
+    and earlier staged rows are dropped.
+  - A completed snapshot removes the stored rows it does not contain, unless a
+    change newer than the snapshot wrote them. Provisional rows always yield.
+- **Rollback and switches.**
+  - A revision-3 response without `x-uredan-sync-features`, after one that
+    had it, means the server rolled back. The stores are kept, but the snapshot
+    reports `entityStoresStale` and every floor is dropped, so snapshots are
+    requested when the header returns.
+  - A kind the server stops advertising loses its floor too.
+  - A cursor reset drops every floor, snapshot position, staged page, and
+    staged entity change, and marks every stored entity row provisional. The
+    server may have been restored to an earlier point, so a row's revision
+    proves nothing about the new history; the next complete snapshot replaces
+    or removes each row.
+- **Dependencies in queue review.**
+  - These queued records are held, which means they are not uploaded and do
+    not keep the sync looping:
+    - a record that references an entity whose create needs attention (a
+      conflict, a rejection, or a set-aside create);
+    - every later record of a held record's own entity.
+  - `queuedChanges[].heldBy` names the create, and queue review says the
+    change waits for a List or label.
+  - Discarding the create sets its dependents aside, where **Restore to
+    queue** brings them back.
+  - Until Track B registers entity creates, nothing can be held.
+- **Reads and commands.**
+  - `replica.readEntities(kind)` reads one kind's rows.
+  - `lib/task-commands/` holds the shared command context and
+    `taskCommandRoute`. A newer kind uses the outbox only while advertised.
+    Otherwise it takes the online path, or shows "needs a connection" offline.
+    Each track adds its own command modules there.
+
+## Adaptive sync cadence (ADR 0057 A.3)
+
+Added on 2026-12-07 (Track F). It supersedes the fixed 30-second interval described under
+"Cadence" above and in the module list; storage, protocol, and leader messages are otherwise
+unchanged. The UX contract is the
+[sync freshness brief](./research/sync-freshness-and-background-drain-ux.md#amendment-adaptive-cadence-ships-2026-12-07).
+
+- **Intervals.** `plannerSyncIntervalMs` chooses 15 seconds for two minutes after a pull applied
+  a change this device did not make, 60 seconds after ten minutes without input in any tab, and
+  30 seconds otherwise. A recent remote change wins over idleness, and queued work never idles:
+  while the outbox holds a change (and, once ADR 0056 lands, an attachment upload) the leader
+  keeps 30 seconds. Nothing polls while every tab
+  is hidden, and focus, visibility, `online`, `offline`, and local commands still sync at once.
+  Backoff and `Retry-After` override every interval.
+- **State.** Each replica owns one `PlannerSyncCadence` with two monotonic timestamps: the last
+  remote change and the last input. A tab's schedule records its input (passive, capture-phase
+  pointer, key, wheel, touch, focus, and visibility listeners); the leader records a remote
+  change after `rebase()` commits a page. Opening a tab counts as input.
+- **Sharing.** Tabs post `{ kind: "sync-cadence", requestSync: false, event }` on the replica's
+  coordination channel, with `event` `"input"` (at most every 30 seconds per tab) or
+  `"remote-change"`. The message carries no time, task, owner, or session data; a receiver stamps
+  it with its own clock, so tabs never compare clocks. `replica.ts` routes it to the cadence
+  before the leader protocol sees it.
+- **Ticks.** Every visible tab arms one timeout for its current interval after its last tick. A
+  shorter interval (a remote change, or input after an idle stretch) re-arms it, never earlier
+  than the last tick. The leader drops a tick within 80 percent of its current interval after
+  its last sync start (`PlannerSyncCadence.intervalSyncDue`), so several visible windows still
+  cost one poll per interval.
+- **Remote changes.** `remoteChangeCandidates` keeps each pulled task change at a revision none of
+  this sync's uploads was applied at (`uploadedRevisions`, from `applied` and `duplicate` results,
+  across every page of the sync). `pullAppliedRemoteChange` then counts a candidate only when it
+  is newer than the server row the replica held before `rebase()` (read by
+  `storedServerVersions`): an upsert whose version exceeds the stored `serverTask.version`, or for
+  a task the replica had no confirmed row for; a delete of a task the server had confirmed here.
+  An online command whose result carries the task's new version writes it first (a full task with
+  `applyCanonicalTasks`; checklist edits, label assignment, reminders, and recurrence with
+  `applyCanonicalTaskValues`), so its echo is not remote. The browser calls versioned
+  capabilities for this: `reminders.set_v3`, `cancel_v2`, `snooze_v2`, and `dismiss_v2` return
+  `taskVersion`, and `recurrence.create_v2` and `apply_v2` return `taskVersions` for every task
+  the change involved, read at the end of its transaction. A retry that replays an idempotency
+  receipt returns the stored reminder or series without versions: the task may have changed
+  since, and a newer version would hide that change. The client then records nothing, or
+  estimates the closed occurrence's version. The original capabilities and their MCP tools keep
+  their strict results unchanged. Planner completion and Trash of a recurring task use
+  the same `taskVersions` for the closed occurrence. Entity changes never count, because online
+  entity commands leave no canonical record to compare with. A page requested from cursor null or
+  "0" is a snapshot and never counts.
+- **Rollback.** `PLANNER_SYNC_ADAPTIVE_CADENCE = false` restores the fixed 30 seconds. The replica
+  takes it as the `adaptiveSyncCadence` option (defaulting to the constant).
+- **Accepted gaps.** A label rename, recolour, or delete bumps every task carrying the label in
+  one revision group, and the label result does not list them, so their echo counts as remote:
+  up to two minutes of 15-second polling, never a missed change. Listing every carrying task's
+  version would make the label result unbounded, for an edit made in Settings. The occurrence a
+  skip from task details creates is new to the replica when it is echoed, and a planned-repeat
+  preview toggle returns no task version; both cost the same.
+- **Follow-up.** A tab opened during a burst starts at 30 seconds until the next remote change;
+  cadence state is not replayed to a joining tab.
+
+## Background Sync drain and the sync budget (ADR 0057 B)
+
+Added on 2026-12-08 (Track F) and hardened on 2026-12-10 after the #804
+review. The drain ships behind `PLANNER_BACKGROUND_SYNC_ENABLED`, which is off;
+`docs/pwa.md` describes the worker side.
+
+- **Sync budget.** `PlannerReplicaSyncOptions.syncBudget`
+  (`{ maxRequests, deadlineMs }`) caps each sync run. Only the Background Sync
+  drain passes one; page syncs never do, and without it a run sends the same
+  requests and stores the same result as before. A budgeted run always sends
+  its first request. It checks the budget only at the top of the page loop,
+  after the previous page committed, so the cursor, entity floors, and staged
+  entity snapshots stay where that page left them. Queued changes stay queued,
+  the sync lock is released, and no `lastError` or conflict is written.
+  `attemptBudgetedSync()` then answers
+  `{ status: "incomplete", reason: "budget" }`, distinct from `synced`; the
+  next run resumes from the committed cursor with no gap and no page twice.
+  A budgeted run never starts an attachment transfer (ADR 0056), even in the
+  sync leader. The transfer keeps its own deadline and abort, which the budget
+  does not bound, so it runs only in a tab's sync.
+- **Budget options for the drain.** At the same point, `uploadsOnly` ends the
+  run as `synced` once no queued change is uploadable, so it never pulls for
+  its own sake, though it still pulls the rest of an interrupted initial
+  snapshot that a change waits behind. `shouldYield()` is asked before each
+  request; `true` stops the run as `{ status: "incomplete", reason: "yielded" }`.
+  Every budgeted request aborts at the later of the deadline and
+  `minRequestMs` (10 seconds by default) after it starts, and fails as a
+  transient `Planner sync timed out.`.
+- **Replica options for the drain.** `syncLockHeld` runs syncs without
+  requesting the sync lock, because the caller holds it for the replica's whole
+  life. `backgroundDrain` makes `initialize()` skip session activation and the
+  newer-tab projection probe. Inside its write transaction it throws, instead of
+  resetting the projection or creating the owner record, when the stored
+  `taskProjectionVersion` differs from this build's or the owner record is
+  missing. Page replicas set neither, and behave as before.
+- **Drain.** `planner-replica/background-drain.ts` reads the active-owner,
+  session-activation, and owner records in one read-only transaction and stops
+  unless a live session is active, its record matches, no activation is in
+  progress or failed, no session-ending fence is set, the stored
+  `taskProjectionVersion` equals this build's, and the outbox holds a change
+  that is not waiting on a conflict (`heldOutboxRecords`). It stops when a tab
+  holds or requests the sync leader lock (`locks.query()`, or an `ifAvailable`
+  probe without it). Otherwise it takes the sync lock with `ifAvailable`, or
+  stops as `busy`, and holds it for the rest of the run. It verifies the stored
+  binding with `/api/sync/session` (aborted after 10 seconds) before opening a
+  replica, so a rejection records no failed activation. Then it opens a
+  non-leading replica with `backgroundDrain`, `syncLockHeld`, the stored
+  binding, one attempt per request, and a budget of five requests within what
+  is left of 30 seconds, `uploadsOnly`, and a `shouldYield` that is `true` once
+  a tab leads.
+- **Outcomes.** `drained`, `idle`, `busy` (a tab leads or syncs, also when it
+  started during the run), `needs-owner` (a conflict or a change waiting on
+  one), `stopped`, and `retry` (a transient failure, a timed-out request, or a
+  spent budget). `retry` and `busy` reject the Background Sync event, so the
+  browser fires it again; the page also registers the tag again on each stuck
+  phase and when it is hidden or unloaded with changes queued.
+- **Coordination.** A worker has no `window`, so the replica opens no
+  coordination channel there. After a run that may have written, the drain
+  posts `{ kind: "changed", requestSync: false }` on the replica channel, and
+  open tabs reread every row.
+- **Attachments.** ADR 0056 uploads stay with the tab leader. While its upload
+  queue is not part of the replica's pending count, a drain that empties the
+  outbox reports `drained` even if attachment uploads still wait for a tab.
+
+## Mutation-kind gates
+
+Added on 2026-12-08 for the [offline coverage plan](./local-first-offline-coverage-plan.md)'s
+Tracks B to E. ADR 0055 ships every new kind behind a default-off switch, and ADRs 0026 and 0032
+require that turning a kind off leaves queued changes unsettled until it returns. Turning a kind
+off is the rollback lever, so a closed gate must never wedge the queue or reorder a record's
+changes.
+
+- **Each registered kind declares its gate** in `SYNC_MUTATION_GATES`
+  (`planner-sync-protocol/registry.ts`):
+  - `baseline`: the eight revision-2 kinds in `BASELINE_SYNC_MUTATION_KINDS`, which is frozen.
+    They are always advertised, applied, and queued, as before.
+  - `mutation-switch`: open while `UREDAN_SYNC_MUTATION_KINDS` lists the kind.
+  - `entity`: open while `UREDAN_SYNC_ENTITY_KINDS` lists its entity kind **and**
+    `UREDAN_SYNC_MUTATION_KINDS` lists the kind, for example Track B's `list-create` with `list`.
+    Reads turn on first, and each write kind's turn-on is its own change.
+- **Records a kind writes.** A kind that writes more than the record it addresses declares a
+  `recordKeys` hook with its gate (`switchedSyncMutationGate({ recordKeys })` or
+  `entitySyncMutationGate(kind, { recordKeys })`). An example is a split that also creates a
+  task. The hook reads the raw mutation, because the gate decides before parsing.
+  `syncMutationRecordKeys` returns the addressed record plus the declared ones, and the server
+  and the client both use it.
+- **One decision, three uses.** `syncMutationKindOpen` (`planner-sync-protocol/gates.ts`)
+  decides:
+  - the `mutation:<kind>` items the server advertises, from its environment;
+  - which mutations `syncPlanner` holds;
+  - whether a client may queue a command (`syncMutationKindQueueable`), from the advertisement.
+- **Closed gate on the server.** A mutation of a registered kind whose gate is closed is held,
+  parsed or not, with no receipt and no conflict. So is every later mutation that writes or
+  references a record a held mutation writes. Opening the gate again applies them in order.
+  - A revision-3 client receives a `deferred` result (`reason: "gate-closed"`) for each held
+    mutation whose ID it can read. An earlier client sees the mutation unsettled, as before.
+  - The route logs held mutations as `gateHeldMutationCount` on `planner_sync_completed`, never
+    as `planner_sync_mutation_invalid`, even when they are malformed.
+- **Closed gate on the client.** A `deferred` result is not a failure. It causes no error state,
+  no backoff, and no message.
+  - For the rest of that sync, the replica skips the deferred changes and every later change that
+    writes or references their records (`gateHeldOutboxRecords`). It uploads the changes behind
+    them, so 25 or more held changes at the head of the queue never block an unrelated edit.
+  - Held changes stay queued. They do not start another sync on their own; the next sync offers
+    them first, and they apply once the gate reopens.
+- **Command routing** (`task-commands/routing.ts`). `commandRoute(context, kind, records)` takes
+  every record the command writes or references. A later kind joins the outbox only while the
+  advertisement opens its gate. Otherwise the command takes the online path, or shows the "needs
+  a connection" state offline.
+  - While queued changes of any of those records wait, a closed kind also shows "needs a
+    connection" online, instead of overtaking them.
+- **Outbox guard.** `ReplicaWriteTransaction.append` refuses a closed kind with
+  `PlannerReplicaClosedKindError`. It reads the advertisement inside the write transaction, so a
+  command that skips `commandRoute`, or races a new advertisement, cannot queue it.
+- **Default.** With both variables empty, the advertisement, the applied kinds, and the queued
+  kinds are exactly those of revision 2. Turning a kind on is its own change: add the kind to its
+  switch after that kind's verification passes.
+- **Limit.** A gate closed for more than 90 days can lose a held change to sync history retention,
+  which is then rejected as invalid when the gate reopens. See the turn-off runbook in
+  [deployment](./deployment.md#offline-sync-kind-switches).
+- **Registered switch kinds.** Track D's six kinds, `checklist-add`, `checklist-reorder`,
+  `checklist-remove`, `checklist-restore`, `split-duration`, and `group-as-checklist` (ADR 0034,
+  2026-11-08 amendment), are each listed on their own.
+  - Their gates declare `recordKeys`: the task the mutation addresses plus every task in its
+    `affectedTaskIds` (new checklist children, the split copy, the grouped sources). The server
+    and the replica therefore hold every task such a change writes, not only the one it names.
+  - None is turned on before the client projects it through `MULTI_ROW_MUTATION_EFFECTS`. Until
+    then no client queues them. The Review dialog and the replica's single-row projection
+    already name them, so a later turn-on changes no copy.
+
+## Entity-store registry and schema 6
+
+Added on 2026-12-08 for Track C of the
+[offline coverage plan](./local-first-offline-coverage-plan.md) (ADR 0032, 2026-11-08
+amendment). Track E's attachment store takes schema 7 the same way.
+
+- **Registry.** `REPLICA_ENTITY_STORES` (`planner-replica/storage.ts`) lists every entity store.
+  Owner discovery reads each store's `ownerId` key path: an index, or the primary key for
+  `plannerPreferences`. These paths iterate it, and name no store:
+  - sign-out and the session fence;
+  - the orphan sweep at session activation;
+  - history resets, which mark rows provisional after a cursor reset or a projection-version
+    change;
+  - the transactions that apply, reset, or read entity state.
+- **Adding a store.**
+  1. Declare a new Dexie version with the full schema.
+  2. Register the store.
+  3. Add its `ReplicaTransactionTables` entry.
+
+  `planner-replica-entity-store-registry.test.ts` fails if a declared entity store is not
+  registered, or is neither keyed nor indexed by `ownerId`.
+
+- **Schema 6** adds `statusCatalogs` (`[ownerId+id], ownerId, [ownerId+listId]`). The global
+  catalog's `listId` is an empty string.
+  - The store starts empty, with no upgrade step. Nothing from another store or owner is copied
+    into it.
+  - Only snapshots and changes of the advertised `status-catalog` kind will fill it, once
+    Track C registers that kind.
+  - An older tab closes on `versionchange`, as for schema 5.
+
+## Status and List-label mutation kinds
+
+Added on 2026-12-08 for Track C of the [offline coverage plan](./local-first-offline-coverage-plan.md).
+Both kinds declare the `mutation-switch` gate, so they stay off until `UREDAN_SYNC_MUTATION_KINDS`
+lists them. Each turns on in its own change.
+
+- **`set-status`** (`planner-sync-protocol/status.ts`) carries the effective `catalogId`, the
+  chosen `statusId` with its `expectedCategory`, the `previousStatusId` the owner saw (or null),
+  and the chosen definition as a `status` snapshot. The server calls `statuses.assign_v4`
+  (ADR 0032, 2026-11-08 amendment):
+  - a rename or colour change since the client read the catalog still applies;
+  - a different catalog, a disabled scope, a removed definition, a changed category, or a
+    different current status settles as a conflict that carries the server task;
+  - choosing the status the owner already chose, while the task shows it, writes nothing. A
+    status the task shows only as a default is stored, as in v3;
+  - a non-complete status on a completed recurring occurrence is refused as `changed-field` on
+    `completedAt`, before the capability runs. Reopening would trash the generated next
+    occurrence and rewrite the series, records the mutation cannot name, so a closed gate could
+    not hold their later changes. Reopen goes through `set-completion`, which owns recurrence.
+- **`set-list-labels`** (`planner-sync-protocol/list-labels.ts`) replaces only the labels from
+  the task's current List, given `listId`, the chosen `labels`, and `previousLabelIds`. The server
+  calls `list_labels.assign_v2` (ADR 0026, 2026-11-08 amendment):
+  - a task that left the List conflicts on `listId`, and an archived List on `listLabels`;
+  - a removed label settles as `deleted` on `listLabels`, and a newly added archived label
+    conflicts on `listLabels`; an archived label the task already has may stay (ADR 0026 step 2,
+    owner decision of 2026-12-10);
+  - a target equal to the current set then writes nothing;
+  - assignments that changed since the client read them conflict on `listLabels`;
+  - assignments from an earlier List stay with the task, dormant.
+- **Ordering.** `set-list-labels` references `list:<listId>` and each `label:<id>`, so it waits
+  behind a deferred change to that List or label in the same batch.
+- **Replica.** `applyStatusAssignment` shows the chosen definition. A complete category keeps or
+  sets `completedAt`, and any other category clears it. `applyListLabelAssignment` replaces the
+  previous List partition and leaves global labels alone. It changes nothing when the task is no
+  longer in the named List.
+- **Evidence.** `sync-status-list-labels.integration.test.ts` runs both kinds through
+  `/api/sync` against PostgreSQL. It covers the switch off (unsettled, no receipt), the switch
+  on (applied, then `duplicate` on resend), the conflicts above, and completion: a Complete
+  status completes the task and a later non-complete status reopens it.
+
+## Entity-addressed mutations in the outbox (Track B, B0)
+
+Added on 2026-12-08 for Track B of the
+[offline coverage plan](./local-first-offline-coverage-plan.md) (ADR 0055). It refines the queue
+review and read rules of the entity-store section above.
+
+- **Registration.** A track registers each entity mutation kind once, in
+  `SYNC_ENTITY_MUTATION_FAMILIES` (`planner-sync-protocol/registry.ts`), with its entity kind,
+  its schema, and, for a kind that writes more than the entity it addresses, its `recordKeys`.
+  The parse schema, `SYNC_ENTITY_MUTATION_KINDS`, and an `entity` gate per kind in
+  `SYNC_MUTATION_GATES` are derived from that list, so a registered kind cannot skip the gate.
+  The gate is open only while the entity kind and the mutation kind are both switched on.
+  `recordKeys` is fixed once a kind is registered; a kind that needs other records is a new kind.
+- **Parsing.** The server, and the route's invalid-mutation diagnostics, validate an
+  entity-addressed mutation only against the registered entity kinds and any other mutation only
+  against the task kinds.
+- **Queueing.** `write.appendEntity` applies the same guard as `append`
+  (`syncMutationKindQueueable` under the stored advertisement, else
+  `PlannerReplicaClosedKindError`), then parses the mutation with the registered schema. It
+  stores the parsed form. A refused or invalid mutation queues nothing and spends no client
+  sequence.
+- **Upload.** An entity mutation is uploaded exactly as stored and never re-parsed, so a retry
+  sends the bytes its receipt was hashed from, whichever build sends it.
+- **Applied results.** The rebase that deletes an applied (or duplicate) entity mutation folds it
+  into its stored row as server state at the result's revision. The entity stays visible until
+  the server's change arrives, which replaces it. An older change, or a snapshot taken before the
+  mutation, cannot bring back the earlier state. A stored row already at that revision or newer
+  is left alone, and a result without a revision writes a provisional row.
+- **Held changes.** A held record waits for every create it references or writes, and for every
+  create that an earlier held record writing one of the same records waits for. `queuedChanges[].heldByAll` lists them all,
+  and `heldBy` is the first. Discarding any one of them sets the record aside, and queue review
+  lists the record under each of those creates.
+- **Reads.** Surfaces and task commands read the catalog through
+  `replica.readProjectedEntities(kind)` only: `TaskCommandReplica` exposes nothing else.
+  `replica.readEntities(kind)` returns the stored rows, ungated and without queued changes, for
+  tests and diagnostics.

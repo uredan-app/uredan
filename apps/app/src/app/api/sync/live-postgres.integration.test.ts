@@ -17,7 +17,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { TEST_NOW_HEADER } from "@/lib/clock";
 import { TEST_SESSION_HEADER, TEST_SESSION_SIGNATURE_HEADER } from "@/lib/runtime";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
-import { PLANNER_SYNC_CHANGE_LIMIT, plannerSyncResponseSchema } from "@/lib/planner-sync-protocol";
+import {
+  PLANNER_SYNC_CHANGE_LIMIT,
+  PLANNER_SYNC_SERVER_ACCEPTED_REVISION,
+  plannerSyncResponseSchema
+} from "@/lib/planner-sync-protocol";
 import { PLANNER_SYNC_SNAPSHOT_CONTINUATION_OFFSET } from "@/lib/planner-sync-server";
 
 import { POST } from "./route";
@@ -783,7 +787,11 @@ describePostgres("planner sync route with disposable PostgreSQL", () => {
       )[0]!.count;
 
     const fromNewerClient = request({ cursor: null, mutations: [newerKind] });
-    fromNewerClient.headers.set("x-uredan-sync-client", "3");
+    // Newer than every revision this server accepts (3 since ADR 0055 Release B).
+    fromNewerClient.headers.set(
+      "x-uredan-sync-client",
+      String(PLANNER_SYNC_SERVER_ACCEPTED_REVISION + 1)
+    );
     const deferred = await POST(fromNewerClient);
     expect(deferred.status).toBe(200);
     await expect(deferred.json()).resolves.toMatchObject({ results: [] });

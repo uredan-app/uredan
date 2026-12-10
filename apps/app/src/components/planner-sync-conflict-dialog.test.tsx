@@ -7,7 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlannerReplicaConflict } from "@/lib/planner-replica";
 import { task as syncTask } from "@/lib/planner-replica-test-support";
 
-import { PlannerSyncConflictDialog } from "./planner-sync-conflict-dialog";
+import {
+  conflictReferenceCatalog,
+  PlannerSyncConflictDialog,
+  type ConflictReferenceCatalog
+} from "./planner-sync-conflict-dialog";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -92,6 +96,50 @@ describe("PlannerSyncConflictDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it("names a checklist, split, or grouping change in the attempted change", async () => {
+    const at = (taskId: string, mutation: Record<string, unknown>): PlannerReplicaConflict => ({
+      ...conflict,
+      taskId,
+      mutationId: taskId,
+      mutation: { ...conflict.mutation, taskId, ...mutation } as PlannerReplicaConflict["mutation"],
+      fields: ["checklist"],
+      localTask: syncTask({ id: taskId, title: "Trip" }),
+      serverTask: syncTask({ id: taskId, title: "Trip", revision: "5" })
+    });
+
+    await act(async () => {
+      root.render(
+        <PlannerSyncConflictDialog
+          open
+          conflicts={[
+            at("55555555-5555-4555-8555-555555555555", {
+              kind: "checklist-add",
+              items: [{ itemId: "a", taskId: "b", title: "Passport" }]
+            }),
+            at("66666666-6666-4666-8666-666666666666", {
+              kind: "split-duration",
+              originalPlannedMinutes: 30,
+              createdPlannedMinutes: 15
+            }),
+            at("77777777-7777-4777-8777-777777777777", {
+              kind: "group-as-checklist",
+              title: "Errands",
+              sources: [{}, {}, {}]
+            })
+          ]}
+          canRetryReadOnly
+          onOpenChange={vi.fn()}
+          onDiscard={vi.fn(async () => undefined)}
+          onRetry={vi.fn(async () => undefined)}
+        />
+      );
+    });
+
+    expect(document.body.textContent).toContain("Add checklist item “Passport”");
+    expect(document.body.textContent).toContain("Split into 30 and 15 minutes");
+    expect(document.body.textContent).toContain("Group 3 tasks as “Errands”");
+  });
+
   it("highlights the exact failure, removes the reviewed task group, and focuses the result", async () => {
     const onSetAside = vi.fn(async () => undefined);
     const onOpenChange = vi.fn();
@@ -136,6 +184,222 @@ describe("PlannerSyncConflictDialog", () => {
     expect(document.activeElement?.textContent).toContain("Changes set aside");
   });
 
+  it("says when a queued change waits for a List or label create that needs attention", async () => {
+    await act(async () =>
+      root.render(
+        <PlannerSyncConflictDialog
+          open
+          conflicts={[]}
+          queuedChanges={[
+            {
+              mutationId: conflict.mutationId,
+              taskId: conflict.taskId,
+              taskTitle: conflict.taskTitle,
+              mutation: conflict.mutation,
+              failed: false,
+              heldBy: "55555555-5555-4555-8555-555555555555"
+            },
+            {
+              mutationId: "second",
+              taskId: conflict.taskId,
+              taskTitle: conflict.taskTitle,
+              mutation: conflict.mutation,
+              failed: false
+            }
+          ]}
+          onOpenChange={vi.fn()}
+          onSetAside={vi.fn()}
+          onDiscard={vi.fn()}
+          onRetry={vi.fn()}
+          canRetryReadOnly
+        />
+      )
+    );
+    const statuses = [...document.querySelectorAll("li > span")].map((item) => item.textContent);
+    expect(statuses).toEqual([
+      "Waiting for a List or label that needs attention",
+      "Waiting to sync"
+    ]);
+  });
+
+  it("names a removed List or label without saying the task was removed", async () => {
+    const assignment = {
+      ...conflict.mutation,
+      kind: "assign-list",
+      listId: "66666666-6666-4666-8666-666666666666",
+      previousListId: null,
+      expectedListVersion: 2
+    } as unknown as PlannerReplicaConflict["mutation"];
+    const removedList: PlannerReplicaConflict = {
+      ...conflict,
+      mutation: assignment,
+      reason: "deleted",
+      fields: ["listId"]
+    };
+    const removedLabel: PlannerReplicaConflict = {
+      ...conflict,
+      mutationId: "77777777-7777-4777-8777-777777777777",
+      taskId: "88888888-8888-4888-8888-888888888888",
+      reason: "deleted",
+      fields: ["labels"]
+    };
+    const removedTask: PlannerReplicaConflict = {
+      ...conflict,
+      mutationId: "99999999-9999-4999-8999-999999999999",
+      taskId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      reason: "deleted",
+      fields: [],
+      serverTask: null
+    };
+    await act(async () =>
+      root.render(
+        <PlannerSyncConflictDialog
+          open
+          conflicts={[removedList, removedLabel, removedTask]}
+          onOpenChange={vi.fn()}
+          onDiscard={vi.fn()}
+          onRetry={vi.fn()}
+          canRetryReadOnly
+        />
+      )
+    );
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("This change used a List that was removed on another device.");
+    expect(text).toContain("This change used a label that was removed on another device.");
+    expect(text.match(/This task was removed on another device\./g)).toHaveLength(1);
+    // Only Discard settles a removed reference; retrying would send the same reference again.
+    const buttons = [...document.querySelectorAll("button")].map(({ textContent }) => textContent);
+    expect(buttons.filter((label) => label === "Try my change again")).toHaveLength(0);
+    expect(buttons.filter((label) => label === "Discard local change")).toHaveLength(3);
+  });
+
+  it("names an archived List or label and offers a retry only once it is restored", async () => {
+    const [goneList, activeList, keptLabel, goneLabel] = [
+      "66666666-6666-4666-8666-666666666666",
+      "67666666-6666-4666-8666-666666666666",
+      "68666666-6666-4666-8666-666666666666",
+      "69666666-6666-4666-8666-666666666666"
+    ];
+    const assignTo = (listId: string) =>
+      ({
+        ...conflict.mutation,
+        kind: "assign-list",
+        listId,
+        previousListId: null,
+        expectedListVersion: 2
+      }) as unknown as PlannerReplicaConflict["mutation"];
+    const addGoneLabel = {
+      ...conflict.mutation,
+      kind: "set-labels",
+      labels: [
+        { id: keptLabel, name: "Kept" },
+        { id: goneLabel, name: "Gone label" }
+      ],
+      previousLabelIds: [keptLabel]
+    } as unknown as PlannerReplicaConflict["mutation"];
+    const withKeptLabel = syncTask({
+      id: conflict.taskId,
+      title: "Changed elsewhere",
+      labels: [{ id: keptLabel, name: "Kept" }]
+    });
+    const archivedList: PlannerReplicaConflict = {
+      ...conflict,
+      mutation: assignTo(goneList),
+      fields: ["listId"]
+    };
+    // The List version moved but the List is active: a retry with the new version can succeed.
+    const staleList: PlannerReplicaConflict = {
+      ...conflict,
+      mutationId: "77777777-7777-4777-8777-777777777777",
+      taskId: "88888888-8888-4888-8888-888888888888",
+      mutation: assignTo(activeList),
+      fields: ["listId"]
+    };
+    // The server still has the labels the change started from, so it refused the added label.
+    const archivedLabel: PlannerReplicaConflict = {
+      ...conflict,
+      mutationId: "99999999-9999-4999-8999-999999999999",
+      taskId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      mutation: addGoneLabel,
+      fields: ["labels"],
+      serverTask: withKeptLabel
+    };
+    // The labels changed elsewhere: an ordinary conflict, whatever the catalog says.
+    const changedLabels: PlannerReplicaConflict = {
+      ...archivedLabel,
+      mutationId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      taskId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      serverTask: { ...withKeptLabel, labels: [] }
+    };
+    const render = (referenceCatalog: ConflictReferenceCatalog | null) =>
+      act(async () =>
+        root.render(
+          <PlannerSyncConflictDialog
+            open
+            conflicts={[archivedList, staleList, archivedLabel, changedLabels]}
+            onOpenChange={vi.fn()}
+            onDiscard={vi.fn()}
+            onRetry={vi.fn()}
+            canRetryReadOnly
+            referenceCatalog={referenceCatalog}
+          />
+        )
+      );
+    const retries = () =>
+      [...document.querySelectorAll("button")].filter(
+        ({ textContent }) => textContent === "Try my change again"
+      ).length;
+
+    await render({
+      archivedLists: new Map([[goneList, "Gone List"]]),
+      activeLabelIds: new Set([keptLabel])
+    });
+    const text = document.body.textContent ?? "";
+    expect(text).toContain(
+      "This change used the List “Gone List”, which was archived on another device. Restore the List to try the change again."
+    );
+    expect(text).toContain(
+      "This change added the label “Gone label”, which was archived on another device. Restore the label to try the change again."
+    );
+    expect(text.match(/The same task field changed elsewhere/g)).toHaveLength(2);
+    expect(retries()).toBe(2);
+
+    // Restored elsewhere and reread: both are ordinary conflicts again, and each can be retried.
+    await render({ archivedLists: new Map(), activeLabelIds: new Set([keptLabel, goneLabel]) });
+    expect(document.body.textContent).not.toContain("archived on another device");
+    expect(retries()).toBe(4);
+
+    // Without a saved catalog the dialog cannot tell, and keeps every retry.
+    await render(null);
+    expect(retries()).toBe(4);
+  });
+
+  it("reads archived Lists and active global labels from the saved catalog", () => {
+    expect(conflictReferenceCatalog(null)).toBeNull();
+    const catalog = conflictReferenceCatalog({
+      schemaVersion: 1,
+      savedAt: "2026-12-10T10:00:00.000Z",
+      lists: [
+        { id: "list-active", name: "Active", icon: null, colorToken: null, version: 1 },
+        {
+          id: "list-archived",
+          name: "Archived",
+          icon: null,
+          colorToken: null,
+          version: 2,
+          archivedAt: "2026-12-09T10:00:00.000Z"
+        }
+      ],
+      globalLabels: [
+        { id: "label-active", name: "Active", colorToken: "stone" },
+        { id: "label-archived", name: "Archived", colorToken: "stone", archived: true }
+      ],
+      listLabels: []
+    } as unknown as Parameters<typeof conflictReferenceCatalog>[0]);
+    expect([...catalog!.archivedLists]).toEqual([["list-archived", "Archived"]]);
+    expect([...catalog!.activeLabelIds]).toEqual(["label-active"]);
+  });
+
   it("explains unknown failures and keeps offline and read-only decisions disabled", async () => {
     await act(async () =>
       root.render(
@@ -173,5 +437,197 @@ describe("PlannerSyncConflictDialog", () => {
       ).toBe(true);
     }
     expect(document.body.textContent).not.toContain("Discard local change");
+  });
+
+  describe("entity changes (ADR 0055)", () => {
+    const listId = "a0000000-0000-4000-8000-00000000000a";
+    const createId = "e0000000-0000-4000-8000-00000000000e";
+    const entityMutation = (kind: string, values: Record<string, unknown> = {}) =>
+      ({
+        schemaVersion: 1,
+        mutationId: createId,
+        clientId: "client",
+        clientSequence: "1",
+        entityKind: kind.split("-")[0] === "saved" ? "saved-view" : kind.split("-")[0],
+        entityId: listId,
+        baseRevision: null,
+        kind,
+        ...values
+      }) as unknown as PlannerReplicaConflict["mutation"];
+    const listCreate = (status: PlannerReplicaConflict["status"]): PlannerReplicaConflict => ({
+      ownerId: conflict.ownerId,
+      mutationId: createId,
+      taskId: listId,
+      entityKey: `list:${listId}`,
+      mutation: entityMutation("list-create", { name: "Errands" }),
+      status,
+      reason: status === "paused" ? "set-aside" : "already-exists",
+      fields: [],
+      taskTitle: "Errands",
+      localTask: null,
+      serverTask: null,
+      createdAt: conflict.createdAt
+    });
+    const assign = (mutationId: string, heldBy?: string) => ({
+      mutationId,
+      taskId: conflict.taskId,
+      taskTitle: "Buy milk",
+      mutation: { ...conflict.mutation, mutationId },
+      failed: false,
+      ...(heldBy ? { heldBy } : {})
+    });
+
+    it("describes entity changes without a kind-specific wording", async () => {
+      const changes = [
+        entityMutation("list-create", { name: "Errands" }),
+        entityMutation("label-set-archived", { archived: false }),
+        entityMutation("saved-view-update", { values: {} }),
+        entityMutation("list-move")
+      ].map((mutation, index) => ({
+        ...listCreate("conflict"),
+        mutationId: `${index}`,
+        taskId: `${index}`,
+        mutation
+      }));
+      await act(async () =>
+        root.render(
+          <PlannerSyncConflictDialog
+            open
+            conflicts={changes}
+            onOpenChange={vi.fn()}
+            onDiscard={vi.fn()}
+            onRetry={vi.fn()}
+            canRetryReadOnly
+          />
+        )
+      );
+      expect(document.body.textContent).toContain("Create List “Errands”");
+      expect(document.body.textContent).toContain("Restore label");
+      expect(document.body.textContent).toContain("Change saved view");
+      expect(document.body.textContent).toContain("Move List");
+      // An entity change is never retried from Review (Track B adds its own commands).
+      expect(document.body.textContent).not.toContain("Try my change again");
+    });
+
+    it("lists changes held behind a create under it and removes a task's whole queue", async () => {
+      const onSetAside = vi.fn(async () => undefined);
+      await act(async () =>
+        root.render(
+          <PlannerSyncConflictDialog
+            open
+            conflicts={[listCreate("rejected")]}
+            queuedChanges={[assign("first"), assign("second", createId)]}
+            onOpenChange={vi.fn()}
+            onSetAside={onSetAside}
+            onDiscard={vi.fn()}
+            onRetry={vi.fn()}
+            canRetryReadOnly
+          />
+        )
+      );
+      expect(document.body.textContent).toContain("Queued changes · 1");
+      const create = [...document.querySelectorAll("section")].find(
+        (section) => section.querySelector("h3")?.textContent === "Errands"
+      )!;
+      expect(create.textContent).toContain("Waiting for this · 1");
+      expect(create.textContent).toContain("Buy milk");
+      expect(create.textContent).toContain("Discarding it sets them aside");
+      expect(document.body.textContent).toContain(
+        "1 more change waits for a List or label that needs attention"
+      );
+      expect(document.body.textContent).toContain("Remove all 2 queued changes for this task");
+      const remove = [...document.querySelectorAll("button")].find(
+        (button) => button.textContent === "Remove from queue"
+      )!;
+      await act(async () => remove.click());
+      expect(onSetAside).toHaveBeenCalledWith(conflict.taskId, ["first", "second"]);
+    });
+
+    it("lists a change held behind two creates under each of them (review #806, 3)", async () => {
+      const labelCreateId = "66666666-6666-4666-8666-666666666666";
+      const labelCreate: PlannerReplicaConflict = {
+        ...listCreate("rejected"),
+        mutationId: labelCreateId,
+        taskId: "label-one",
+        entityKey: "label:label-one",
+        mutation: entityMutation("label-create", { name: "Urgent" }),
+        taskTitle: "Urgent"
+      };
+      await act(async () =>
+        root.render(
+          <PlannerSyncConflictDialog
+            open
+            conflicts={[listCreate("rejected"), labelCreate]}
+            queuedChanges={[
+              { ...assign("both", createId), heldByAll: [createId, labelCreateId] },
+              { ...assign("unlisted", createId), heldByAll: [createId, "not-listed"] }
+            ]}
+            onOpenChange={vi.fn()}
+            onSetAside={vi.fn()}
+            onDiscard={vi.fn()}
+            onRetry={vi.fn()}
+            canRetryReadOnly
+          />
+        )
+      );
+      const section = (title: string) =>
+        [...document.querySelectorAll("section")].find(
+          (item) => item.querySelector("h3")?.textContent === title
+        )!;
+      // Discarding either create sets the shared change aside, so each lists it.
+      expect(section("Errands").textContent).toContain("Waiting for this · 2");
+      expect(section("Urgent").textContent).toContain("Waiting for this · 1");
+      expect(section("Urgent").textContent).toContain("Buy milk");
+      expect(document.body.textContent).toContain("Queued changes · 0");
+    });
+
+    it("discards a set-aside create from Set aside with the changes waiting for it", async () => {
+      const paused = listCreate("paused");
+      const onDiscard = vi.fn(async () => undefined);
+      await act(async () =>
+        root.render(
+          <PlannerSyncConflictDialog
+            open
+            conflicts={[paused]}
+            queuedChanges={[assign("held", createId)]}
+            onOpenChange={vi.fn()}
+            onSetAside={vi.fn()}
+            onRestore={vi.fn()}
+            onDiscard={onDiscard}
+            onRetry={vi.fn()}
+            canRetryReadOnly
+          />
+        )
+      );
+      expect(document.body.textContent).toContain("No changes are waiting to sync.");
+      const setAside = document.querySelector('section[aria-label="Set aside"]')!;
+      expect(setAside.textContent).toContain("Waiting for this · 1");
+      expect(setAside.textContent).toContain("They sync after this is restored to the queue.");
+      const discard = [...setAside.querySelectorAll("button")].find(
+        (button) => button.textContent === "Discard saved attempt"
+      )!;
+      await act(async () => discard.click());
+      expect(onDiscard).toHaveBeenCalledWith(paused);
+      expect(document.activeElement?.textContent).toBe(
+        "Saved attempt discarded. Changes that waited for it are set aside."
+      );
+    });
+
+    it("offers no discard for a set-aside task change", async () => {
+      await act(async () =>
+        root.render(
+          <PlannerSyncConflictDialog
+            open
+            conflicts={[{ ...conflict, status: "paused", reason: "set-aside" }]}
+            onOpenChange={vi.fn()}
+            onRestore={vi.fn()}
+            onDiscard={vi.fn()}
+            onRetry={vi.fn()}
+            canRetryReadOnly
+          />
+        )
+      );
+      expect(document.body.textContent).not.toContain("Discard saved attempt");
+    });
   });
 });

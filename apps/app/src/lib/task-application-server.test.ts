@@ -1,5 +1,11 @@
 import { ApplicationError } from "@uredan/application";
-import type { TaskList, TaskRecurrenceSeriesView, TaskView } from "@uredan/db";
+import {
+  TaskListConflictError,
+  TaskListNotFoundError,
+  type TaskList,
+  type TaskRecurrenceSeriesView,
+  type TaskView
+} from "@uredan/db";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -545,6 +551,42 @@ describe("browser TaskApplication composition", () => {
       { taskIds: [taskId], listId: null },
       { expectedVersions: { [taskId]: 5 } }
     );
+  });
+
+  it("settles List assignment to an archived List as a conflict, and to a missing List as not found", async () => {
+    // ADR 0055: a List archived elsewhere is a conflict on `listId` whatever version the caller
+    // last read (409 in REST); only a List that no longer exists is missing (404).
+    const assignTasks = vi.fn();
+    const getById = vi
+      .fn()
+      .mockResolvedValueOnce(list({ archivedAt: new Date("2026-08-09T10:00:00.000Z") }))
+      .mockResolvedValueOnce(null);
+    const { context } = contextWith({
+      baseListRepository: { getById, assignTasks },
+      transactionListRepository: { getById, assignTasks },
+      transactionRecurrenceRepository: { getOccurrencesByTasks: vi.fn().mockResolvedValue([]) }
+    });
+    const browser = createBrowserTaskApplication(context);
+    const assign = () =>
+      browser.application.assignOrganization(browser.principal, {
+        mutationId,
+        taskIds: [taskId],
+        organization: { kind: "list", listId },
+        // The version the caller read is current: the archive alone makes it a conflict.
+        expectedListVersion: 3,
+        expectedVersions: { [taskId]: 2 }
+      });
+
+    const archived = await assign().catch((error: unknown) => error);
+    expect(archived).toBeInstanceOf(TaskListConflictError);
+    const archivedResponse = taskSystemRouteError(archived);
+    expect(archivedResponse.status).toBe(409);
+    await expect(archivedResponse.json()).resolves.toMatchObject({ code: "list_conflict" });
+
+    const missing = await assign().catch((error: unknown) => error);
+    expect(missing).toBeInstanceOf(TaskListNotFoundError);
+    expect(taskSystemRouteError(missing).status).toBe(404);
+    expect(assignTasks).not.toHaveBeenCalled();
   });
 
   it("serializes batched checklist and recurrence metadata for canonical task queries", async () => {

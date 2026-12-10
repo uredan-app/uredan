@@ -9,6 +9,10 @@ import {
   SESSION_ACTIVATION_META_KEY,
   activeReplicaMeta,
   broadcastActiveReplicaSession,
+  entityStoreOwners,
+  ownerEntityStoreRows,
+  REPLICA_ENTITY_STORES,
+  replicaEntityStoreTables,
   replicaChannelName,
   sessionActivationMeta,
   sessionEndingMeta,
@@ -23,8 +27,59 @@ import {
   type ReplicaBroadcastMessage,
   type ReplicaEntitlement,
   type ReplicaMetaRecord,
+  type ReplicaTransactionTables,
   transactionTables
 } from "./storage";
+
+/** The entity stores (ADR 0055) that sign-out and session fences clear with tasks. */
+function entityStoreTables(database: ReplicaDatabase) {
+  return [...replicaEntityStoreTables(database), database.entityStages];
+}
+
+/**
+ * Deletes entity rows (ADR 0055) whose owner has no replica metadata or is ending its session. A
+ * build that predates the entity stores clears only the stores it knows at sign-out or account
+ * switch, so their rows would otherwise outlive the session fence.
+ */
+async function sweepOrphanedEntityRows(tables: ReplicaTransactionTables): Promise<void> {
+  const live = new Set(
+    (await tables.meta.toArray())
+      .filter((meta) => meta.sessionEnding !== true)
+      .map((meta) => meta.ownerId)
+  );
+  const owners = new Set<string>();
+  for (const store of REPLICA_ENTITY_STORES) {
+    for (const owner of await entityStoreOwners(tables, store)) owners.add(owner);
+  }
+  for (const owner of await tables.entityStages.orderBy("ownerId").uniqueKeys()) {
+    owners.add(String(owner));
+  }
+  for (const owner of owners) {
+    if (!live.has(owner)) await deleteOwnerEntityRows(tables, owner);
+  }
+}
+
+/** An owner's rows across the registered entity stores and staged entity pages. */
+async function countOwnerEntityRows(
+  tables: ReplicaTransactionTables,
+  ownerId: string
+): Promise<number> {
+  const counts = await Promise.all([
+    ...REPLICA_ENTITY_STORES.map((store) => ownerEntityStoreRows(tables, store, ownerId).count()),
+    tables.entityStages.where("ownerId").equals(ownerId).count()
+  ]);
+  return counts.reduce((total, count) => total + count, 0);
+}
+
+async function deleteOwnerEntityRows(
+  tables: ReplicaTransactionTables,
+  ownerId: string
+): Promise<void> {
+  await Promise.all([
+    ...REPLICA_ENTITY_STORES.map((store) => ownerEntityStoreRows(tables, store, ownerId).delete()),
+    tables.entityStages.where("ownerId").equals(ownerId).delete()
+  ]);
+}
 
 export function hasValidBootstrap(
   meta: ReplicaMetaRecord
@@ -79,7 +134,8 @@ export async function clearReplicaForSessionEnd(
       database.meta,
       database.conflicts,
       database.calendarEventRanges,
-      database.attachmentThumbnails
+      database.attachmentThumbnails,
+      ...entityStoreTables(database)
     ],
     async (transaction) => {
       const tables = transactionTables(transaction);
@@ -90,7 +146,8 @@ export async function clearReplicaForSessionEnd(
         pendingCount,
         conflictCount,
         calendarRangeCount,
-        attachmentThumbnailCount
+        attachmentThumbnailCount,
+        entityRowCount
       ] = await Promise.all([
         tables.meta.get(ownerId),
         tables.meta.get(ACTIVE_REPLICA_META_KEY),
@@ -98,7 +155,8 @@ export async function clearReplicaForSessionEnd(
         tables.outbox.where("ownerId").equals(ownerId).count(),
         tables.conflicts.where("ownerId").equals(ownerId).count(),
         tables.calendarEventRanges.where("ownerId").equals(ownerId).count(),
-        tables.attachmentThumbnails.where("ownerId").equals(ownerId).count()
+        tables.attachmentThumbnails.where("ownerId").equals(ownerId).count(),
+        countOwnerEntityRows(tables, ownerId)
       ]);
       if (!discardPending && (pendingCount > 0 || conflictCount > 0)) {
         return { status: "blocked", pendingCount, conflictCount };
@@ -111,6 +169,7 @@ export async function clearReplicaForSessionEnd(
         tables.conflicts.where("ownerId").equals(ownerId).delete(),
         tables.calendarEventRanges.where("ownerId").equals(ownerId).delete(),
         tables.attachmentThumbnails.where("ownerId").equals(ownerId).delete(),
+        deleteOwnerEntityRows(tables, ownerId),
         fenceBinding
           ? tables.meta.put(sessionEndingMeta(ownerId, fenceBinding))
           : tables.meta.delete(ownerId),
@@ -129,7 +188,9 @@ export async function clearReplicaForSessionEnd(
           pendingCount > 0 ||
           conflictCount > 0 ||
           calendarRangeCount > 0 ||
-          attachmentThumbnailCount > 0,
+          attachmentThumbnailCount > 0 ||
+          // An owner whose only rows left are entity rows still had a replica to purge.
+          entityRowCount > 0,
         fenced: fenceBinding !== undefined
       };
     }
@@ -424,7 +485,8 @@ async function activateVerifiedPlannerReplicaSession(
         database.meta,
         database.conflicts,
         database.calendarEventRanges,
-        database.attachmentThumbnails
+        database.attachmentThumbnails,
+        ...entityStoreTables(database)
       ],
       async (transaction) => {
         const tables = transactionTables(transaction);
@@ -451,6 +513,7 @@ async function activateVerifiedPlannerReplicaSession(
             tables.conflicts.where("ownerId").equals(ownerId).delete(),
             tables.calendarEventRanges.where("ownerId").equals(ownerId).delete(),
             tables.attachmentThumbnails.where("ownerId").equals(ownerId).delete(),
+            deleteOwnerEntityRows(tables, ownerId),
             tables.meta.delete(ownerId)
           ]);
         }
@@ -458,6 +521,7 @@ async function activateVerifiedPlannerReplicaSession(
           tables.meta.put(activeReplicaMeta(ownerId, sessionBinding)),
           tables.meta.delete(SESSION_ACTIVATION_META_KEY)
         ]);
+        await sweepOrphanedEntityRows(tables);
         activated = true;
       }
     );

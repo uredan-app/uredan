@@ -10,19 +10,37 @@ import {
   syncPlanner
 } from "@/lib/planner-sync-server";
 import {
+  enabledSyncEntityKinds,
+  servedSyncEntityKinds
+} from "@/lib/planner-sync-server/entity-reads";
+import {
+  advertisedSyncMutationKinds,
+  enabledSyncMutationKinds
+} from "@/lib/planner-sync-server/mutation-gates";
+import {
+  formatSyncFeaturesHeader,
+  parseSyncEntityKindsHeader,
+  parseSyncEntitySnapshotHeader,
   PLANNER_SYNC_CLIENT_REVISION,
   PLANNER_SYNC_CLIENT_REVISION_HEADER,
   PLANNER_SYNC_CURSOR_ANCHOR_HEADER,
+  PLANNER_SYNC_ENTITIES_HEADER,
+  PLANNER_SYNC_ENTITY_CLIENT_REVISION,
+  PLANNER_SYNC_ENTITY_SNAPSHOT_HEADER,
   PLANNER_SYNC_ERROR_CODES,
+  PLANNER_SYNC_FEATURES_HEADER,
   PLANNER_SYNC_MAX_REQUEST_BYTES,
   PLANNER_SYNC_MINIMUM_CLIENT_REVISION,
   PLANNER_SYNC_SERVER_REVISION_HEADER,
   parsePlannerSyncCursorAnchor,
   parsePlannerSyncProtocolRevision,
   plannerSyncRequestEnvelopeSchema,
-  SYNC_MUTATION_KINDS,
+  isSyncEntityMutation,
+  SYNC_MUTATION_GATES,
+  syncEntityMutationSchema,
   syncMutationSchema,
   type PlannerSyncRequestEnvelope,
+  type PlannerSyncEntityResponse,
   type PlannerSyncResponse
 } from "@/lib/planner-sync-protocol";
 import { validPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
@@ -51,10 +69,9 @@ function requestId(request: Request): string | null {
   return value && /^[A-Za-z0-9_.:-]{1,128}$/.test(value) ? value : null;
 }
 
+/** A registered kind, task or entity (ADR 0055), as logged; anything else is "unknown". */
 function loggedMutationKind(kind: unknown): string {
-  return typeof kind === "string" && (SYNC_MUTATION_KINDS as readonly string[]).includes(kind)
-    ? kind
-    : "unknown";
+  return typeof kind === "string" && Object.hasOwn(SYNC_MUTATION_GATES, kind) ? kind : "unknown";
 }
 
 function requestMetadata(input: PlannerSyncRequestEnvelope | null, clientRevision: number) {
@@ -67,7 +84,10 @@ function requestMetadata(input: PlannerSyncRequestEnvelope | null, clientRevisio
     : { clientRevision, mutationCount: null, mutationKinds: {} };
 }
 
-function responseMetadata(response: PlannerSyncResponse, input: PlannerSyncRequestEnvelope) {
+function responseMetadata(
+  response: PlannerSyncResponse | PlannerSyncEntityResponse,
+  input: PlannerSyncRequestEnvelope
+) {
   return {
     // Mutations a newer client sent that this server left for a later server.
     deferredMutationCount: Math.max(0, input.mutations.length - response.results.length),
@@ -166,10 +186,21 @@ function validationIssueMetadata(issues: unknown[]) {
   };
 }
 
-/** Diagnostics for items settled as `rejected/invalid`; never their values. */
-function invalidMutationMetadata(input: PlannerSyncRequestEnvelope) {
+/**
+ * Diagnostics for items settled as `rejected/invalid`; never their values. An item a closed gate
+ * holds is not settled, malformed or not, so it is counted as held instead.
+ */
+function invalidMutationMetadata(
+  input: PlannerSyncRequestEnvelope,
+  gateHeldIndexes: ReadonlySet<number>
+) {
   const invalid = input.mutations.flatMap((item, index) => {
-    const parsed = syncMutationSchema.safeParse(item);
+    if (gateHeldIndexes.has(index)) return [];
+    // Validated as the server validates it: an entity-addressed mutation (ADR 0055) only
+    // against the registered entity kinds.
+    const parsed = isSyncEntityMutation(item)
+      ? syncEntityMutationSchema.safeParse(item)
+      : syncMutationSchema.safeParse(item);
     return parsed.success ? [] : [{ index, issues: parsed.error.issues }];
   });
   if (invalid.length === 0) return null;
@@ -199,7 +230,31 @@ function errorResponse(message: string, status: number, code?: string): Response
   );
 }
 
+/**
+ * Every response to a revision-3 client, errors included, advertises the
+ * kinds this server accepts now (ADR 0055, "Feature advertisement"). A
+ * revision-3 client reads a response without it as a rollback, so only a
+ * server that serves no entity kinds leaves it out. Earlier clients never
+ * receive it.
+ */
 export async function POST(request: Request): Promise<Response> {
+  const response = await handlePlannerSync(request);
+  const clientRevision = parsePlannerSyncProtocolRevision(
+    request.headers.get(PLANNER_SYNC_CLIENT_REVISION_HEADER)
+  );
+  if (clientRevision >= PLANNER_SYNC_ENTITY_CLIENT_REVISION) {
+    response.headers.set(
+      PLANNER_SYNC_FEATURES_HEADER,
+      formatSyncFeaturesHeader({
+        entityKinds: enabledSyncEntityKinds(),
+        mutationKinds: advertisedSyncMutationKinds()
+      })
+    );
+  }
+  return response;
+}
+
+async function handlePlannerSync(request: Request): Promise<Response> {
   const startedAt = Date.now();
   const correlationId = requestId(request);
   let phase: SyncRoutePhase = "origin";
@@ -259,8 +314,19 @@ export async function POST(request: Request): Promise<Response> {
 
     phase = "context";
     const context = await getReadablePlannerContextForSession(request.headers, session);
+    // Revision 3 negotiates entity kinds in headers (ADR 0055, Release B).
+    const enabledEntityKinds = enabledSyncEntityKinds();
+    const entityKinds = servedSyncEntityKinds(
+      clientRevision,
+      parseSyncEntityKindsHeader(request.headers.get(PLANNER_SYNC_ENTITIES_HEADER)),
+      enabledEntityKinds
+    );
     phase = "sync";
-    const { response, cursorAnchor } = await syncPlanner(
+    const {
+      response,
+      cursorAnchor,
+      gateHeldMutationIndexes = []
+    } = await syncPlanner(
       {
         ownerId,
         entitlement: serializeSyncEntitlement(context.entitlement),
@@ -270,13 +336,25 @@ export async function POST(request: Request): Promise<Response> {
           request.headers.get(PLANNER_SYNC_CURSOR_ANCHOR_HEADER)
         ),
         clientRevision,
-        admitCostlyPull
+        admitCostlyPull,
+        // Earlier clients get no entity context, so their sync is unchanged.
+        // They only send revision-2 kinds, which no switch can close.
+        ...(clientRevision >= PLANNER_SYNC_ENTITY_CLIENT_REVISION
+          ? {
+              enabledMutationKinds: enabledSyncMutationKinds(),
+              enabledEntityKinds,
+              entityKinds,
+              entitySnapshots: parseSyncEntitySnapshotHeader(
+                request.headers.get(PLANNER_SYNC_ENTITY_SNAPSHOT_HEADER)
+              ).filter(({ entityKind }) => entityKinds.includes(entityKind))
+            }
+          : {})
       },
       input
     );
 
     if (input.mutations.length > 0) {
-      const invalid = invalidMutationMetadata(input);
+      const invalid = invalidMutationMetadata(input, new Set(gateHeldMutationIndexes));
       if (invalid) {
         console.warn("planner_sync_mutation_invalid", {
           event: "planner_sync_mutation_invalid",
@@ -291,7 +369,9 @@ export async function POST(request: Request): Promise<Response> {
         requestId: correlationId,
         durationMs: Date.now() - startedAt,
         ...requestMetadata(input, clientRevision),
-        ...responseMetadata(response, input)
+        ...responseMetadata(response, input),
+        // Held by a closed gate (ADR 0055, "Rollback"): neither settled nor invalid.
+        gateHeldMutationCount: gateHeldMutationIndexes.length
       });
     }
 

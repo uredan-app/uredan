@@ -7,7 +7,9 @@ import {
   checklistCommandSchema,
   checklistSchema,
   checklistTasksSchema,
-  checklistUndoTokenSchema
+  checklistTaskCommandV3Schema,
+  checklistUndoTokenSchema,
+  checklistUndoTokenV3Schema
 } from "./checklists";
 import {
   importBatchStateSchema,
@@ -38,6 +40,7 @@ import {
 } from "./recurrence";
 import { reminderCancellationReasonSchema, reminderSchema } from "./reminders";
 import {
+  taskStatusCategorySchema,
   taskStatusCatalogCommandSchema,
   taskStatusCatalogCommandV2Schema,
   taskStatusCatalogCommandV3Schema,
@@ -89,6 +92,14 @@ const recurrenceMutationResultSchema = z
     series: recurrenceSeriesSchema,
     futureDates: recurrencePreviewDatesSchema
   })
+  .strict();
+/**
+ * The `_v2` create and transition result: also the committed version of each task the change
+ * involved, so a client can record its own change before a pull echoes it (ADR 0057 A.3). The
+ * original capabilities keep their strict result unchanged for existing clients.
+ */
+const recurrenceVersionedMutationResultSchema = recurrenceMutationResultSchema
+  .extend({ taskVersions: z.record(taskIdSchema, taskVersionSchema).optional() })
   .strict();
 
 const createRecurrenceInputSchema = z
@@ -185,6 +196,14 @@ const setRecurrencePreviewVisibilityInputSchema = z
 const getReminderInputSchema = z.object({ taskId: taskIdSchema }).strict();
 const reminderResultSchema = z.object({ reminder: reminderSchema.nullable() }).strict();
 const reminderMutationResultSchema = z.object({ reminder: reminderSchema }).strict();
+/**
+ * The versioned reminder result: also `taskVersion`, the version the reminder's task committed at
+ * (ADR 0057 A.3). It is absent only when the command changed no task. The original capabilities
+ * keep their strict result unchanged for existing clients.
+ */
+const reminderVersionedMutationResultSchema = reminderMutationResultSchema
+  .extend({ taskVersion: taskVersionSchema.optional() })
+  .strict();
 
 const setReminderInputSchema = z
   .object({
@@ -450,6 +469,127 @@ const splitTaskDurationOutputSchema = z
   })
   .strict();
 
+/**
+ * ADR 0034, 2026-11-08 amendment: semantic versions an offline client can queue. The sync
+ * adapter reads current versions under the owner lock and passes the fields the client saw as
+ * `expected`; MCP callers may pass `expected` for the same checks.
+ */
+const applyChecklistTasksV3InputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    taskId: taskIdSchema,
+    command: checklistTaskCommandV3Schema
+  })
+  .strict()
+  .superRefine(({ taskId, command }, context) => {
+    const ids =
+      command.kind === "add"
+        ? command.items.map(({ taskId: childTaskId }) => childTaskId)
+        : [command.childTaskId];
+    if (ids.includes(taskId)) {
+      context.addIssue({
+        code: "custom",
+        message: "A checklist task ID cannot match its parent task ID.",
+        path: ["command"]
+      });
+    }
+  });
+
+const checklistTasksV3ResultSchema = z
+  .object({
+    taskId: taskIdSchema,
+    taskVersion: taskVersionSchema,
+    items: checklistTasksSchema,
+    undo: checklistUndoTokenV3Schema.nullable()
+  })
+  .strict();
+
+const splitTaskDurationV2InputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    sourceTaskId: taskIdSchema,
+    createdTaskId: taskIdSchema,
+    expectedVersion: taskVersionSchema,
+    originalPlannedMinutes: z.number().int().min(1).max(1440),
+    createdPlannedMinutes: z.number().int().min(1).max(1440),
+    /** The source estimate the caller saw; a different current estimate is a conflict. */
+    expected: z
+      .object({ plannedMinutes: z.number().int().min(1).max(1440) })
+      .strict()
+      .optional()
+  })
+  .strict()
+  .refine(({ sourceTaskId, createdTaskId }) => sourceTaskId !== createdTaskId, {
+    message: "The split task must use a new task ID.",
+    path: ["createdTaskId"]
+  });
+
+const groupSourceExpectationSchema = z
+  .object({
+    listId: advancedEntityIdSchema.nullable(),
+    plannedDate: dateOnlySchema.nullable(),
+    backlogWeekStart: dateOnlySchema.nullable()
+  })
+  .strict();
+
+const groupTasksAsChecklistV4InputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    parentTaskId: taskIdSchema,
+    title: z.string().trim().min(1).max(TASK_TITLE_MAX_LENGTH),
+    sourceTaskIds: z
+      .array(taskIdSchema)
+      .min(2)
+      .max(100)
+      .refine((values) => new Set(values).size === values.length, {
+        message: "Source task IDs must be unique."
+      }),
+    expectedVersions: expectedTaskVersionsSchema,
+    /** Caller-generated checklist item IDs, one per source in the same order. */
+    itemIds: z.array(advancedEntityIdSchema).min(2).max(100).optional(),
+    /**
+     * The List and placement the caller saw for each source. Any difference, or a source that
+     * became a child, gained a checklist, or started recurring, is one conflict for the group.
+     */
+    expected: z.record(taskIdSchema, groupSourceExpectationSchema).optional()
+  })
+  .strict()
+  .superRefine(({ parentTaskId, sourceTaskIds, expectedVersions, itemIds, expected }, context) => {
+    if (sourceTaskIds.includes(parentTaskId)) {
+      context.addIssue({
+        code: "custom",
+        message: "The parent task ID cannot also be a source task ID.",
+        path: ["parentTaskId"]
+      });
+    }
+    const exactlySources = (ids: string[]) =>
+      ids.length === sourceTaskIds.length && ids.every((taskId) => sourceTaskIds.includes(taskId));
+    if (!exactlySources(Object.keys(expectedVersions))) {
+      context.addIssue({
+        code: "custom",
+        message: "Expected versions must exactly match the source task IDs.",
+        path: ["expectedVersions"]
+      });
+    }
+    if (expected !== undefined && !exactlySources(Object.keys(expected))) {
+      context.addIssue({
+        code: "custom",
+        message: "Expected source fields must exactly match the source task IDs.",
+        path: ["expected"]
+      });
+    }
+    if (
+      itemIds !== undefined &&
+      (itemIds.length !== sourceTaskIds.length || new Set(itemIds).size !== itemIds.length)
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Provide one unique checklist item ID for each source task.",
+        path: ["itemIds"]
+      });
+    }
+  });
+
 const REORDER_IN_LIST_MAX_TASKS = 10_000;
 
 const reorderListTasksInputSchema = z
@@ -625,6 +765,22 @@ const applyListLabelInputSchema = z
 const applyListLabelOutputSchema = z.object({ label: listLabelSchema }).strict();
 const assignListLabelsInputSchema = assignLabelsInputSchema.extend({ listId: z.uuid() }).strict();
 const assignListLabelsOutputSchema = getTaskListLabelsOutputSchema;
+/**
+ * v2 adds an optional compare-and-set base (ADR 0026, 2026-11-08 amendment):
+ * the task's List assignments as the caller last saw them. `listId` already
+ * names the List the caller believes the task belongs to.
+ */
+const assignListLabelsV2InputSchema = assignListLabelsInputSchema
+  .extend({
+    previousLabelIds: z
+      .array(advancedEntityIdSchema)
+      .max(100)
+      .refine((values) => new Set(values).size === values.length, {
+        message: "Previous label IDs must be unique."
+      })
+      .optional()
+  })
+  .strict();
 const removeListLabelInputSchema = removeLabelInputSchema.extend({ listId: z.uuid() }).strict();
 
 const listSavedViewsInputSchema = z
@@ -780,6 +936,18 @@ const getTaskStatusesV3OutputSchema = z
 const assignTaskStatusV3OutputSchema = z
   .object({ selection: taskStatusSelectionV3Schema })
   .strict();
+/**
+ * v4 adds optional expected values (ADR 0032, 2026-11-08 amendment): the
+ * catalog the caller resolved for the task, the status the task showed in it
+ * (null for none), and the chosen definition's progress category.
+ */
+const assignTaskStatusV4InputSchema = assignTaskStatusInputSchema
+  .extend({
+    expectedCatalogId: advancedEntityIdSchema.optional(),
+    previousStatusId: advancedEntityIdSchema.nullable().optional(),
+    expectedCategory: taskStatusCategorySchema.optional()
+  })
+  .strict();
 
 const listWorkSessionsInputSchema = z.object({ taskId: taskIdSchema }).strict();
 const listWorkSessionsOutputSchema = z
@@ -818,9 +986,17 @@ export const advancedCapabilitySchemasById = {
     input: createRecurrenceInputSchema,
     output: recurrenceMutationResultSchema
   },
+  "recurrence.create_v2": {
+    input: createRecurrenceInputSchema,
+    output: recurrenceVersionedMutationResultSchema
+  },
   "recurrence.apply": {
     input: applyRecurrenceInputSchema,
     output: recurrenceMutationResultSchema
+  },
+  "recurrence.apply_v2": {
+    input: applyRecurrenceInputSchema,
+    output: recurrenceVersionedMutationResultSchema
   },
   "recurrence.set_preview_visibility": {
     input: setRecurrencePreviewVisibilityInputSchema,
@@ -838,17 +1014,33 @@ export const advancedCapabilitySchemasById = {
     input: setReminderV2InputSchema,
     output: reminderMutationResultSchema
   },
+  "reminders.set_v3": {
+    input: setReminderV2InputSchema,
+    output: reminderVersionedMutationResultSchema
+  },
   "reminders.cancel": {
     input: cancelReminderInputSchema,
     output: reminderMutationResultSchema
+  },
+  "reminders.cancel_v2": {
+    input: cancelReminderInputSchema,
+    output: reminderVersionedMutationResultSchema
   },
   "reminders.snooze": {
     input: snoozeReminderInputSchema,
     output: reminderMutationResultSchema
   },
+  "reminders.snooze_v2": {
+    input: snoozeReminderInputSchema,
+    output: reminderVersionedMutationResultSchema
+  },
   "reminders.dismiss": {
     input: dismissReminderInputSchema,
     output: reminderMutationResultSchema
+  },
+  "reminders.dismiss_v2": {
+    input: dismissReminderInputSchema,
+    output: reminderVersionedMutationResultSchema
   },
   "checklists.get": {
     input: getChecklistInputSchema,
@@ -889,6 +1081,18 @@ export const advancedCapabilitySchemasById = {
   "tasks.split_duration": {
     input: splitTaskDurationInputSchema,
     output: splitTaskDurationOutputSchema
+  },
+  "checklists.apply_v3": {
+    input: applyChecklistTasksV3InputSchema,
+    output: checklistTasksV3ResultSchema
+  },
+  "tasks.split_duration_v2": {
+    input: splitTaskDurationV2InputSchema,
+    output: splitTaskDurationOutputSchema
+  },
+  "tasks.group_as_checklist_v4": {
+    input: groupTasksAsChecklistV4InputSchema,
+    output: groupTasksAsChecklistTasksOutputSchema
   },
   "tasks.reorder_in_list": {
     input: reorderListTasksInputSchema,
@@ -950,6 +1154,10 @@ export const advancedCapabilitySchemasById = {
     input: assignListLabelsInputSchema,
     output: assignListLabelsOutputSchema
   },
+  "list_labels.assign_v2": {
+    input: assignListLabelsV2InputSchema,
+    output: assignListLabelsOutputSchema
+  },
   "list_labels.remove": {
     input: removeListLabelInputSchema,
     output: removeLabelOutputSchema
@@ -1000,6 +1208,10 @@ export const advancedCapabilitySchemasById = {
   },
   "statuses.assign_v3": {
     input: assignTaskStatusInputSchema,
+    output: assignTaskStatusV3OutputSchema
+  },
+  "statuses.assign_v4": {
+    input: assignTaskStatusV4InputSchema,
     output: assignTaskStatusV3OutputSchema
   },
   "work_sessions.list": {
@@ -1078,8 +1290,10 @@ export {
   setRecurrencePreviewVisibilityInputSchema,
   applySavedViewInputSchema,
   assignTaskStatusInputSchema,
+  assignTaskStatusV4InputSchema,
   assignLabelsInputSchema,
   assignListLabelsInputSchema,
+  assignListLabelsV2InputSchema,
   cancelImportInputSchema,
   cancelReminderInputSchema,
   commitImportInputSchema,
@@ -1089,7 +1303,10 @@ export {
   getCustomLabelIconInputSchema,
   getCustomListIconInputSchema,
   groupTasksAsChecklistInputSchema,
+  groupTasksAsChecklistV4InputSchema,
   splitTaskDurationInputSchema,
+  splitTaskDurationV2InputSchema,
+  applyChecklistTasksV3InputSchema,
   reorderListTasksInputSchema,
   setCustomLabelIconInputSchema,
   setCustomListIconInputSchema,

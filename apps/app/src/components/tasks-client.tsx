@@ -18,7 +18,6 @@ import {
   type EntitlementView,
   type PlannerTask
 } from "@/lib/planner";
-import { tomorrowTaskInsertionIndex } from "@/lib/tomorrow-task-order";
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
 import { useAvailableWork, type AvailableWorkDestinationInput } from "@/hooks/use-available-work";
 import { useTaskSourceUnlinkRevalidation } from "@/hooks/use-task-source-unlink-revalidation";
@@ -69,7 +68,7 @@ import {
   taskInspectorUrlHasTask,
   taskInspectorUrlTaskId
 } from "@/lib/task-inspector-history";
-import { assignQuickAddLabels, assignQuickAddListLabels } from "@/lib/quick-add-labels";
+import { assignQuickAddLabels } from "@/lib/quick-add-labels";
 import {
   scheduleGithubExternalSourceUnlink,
   type ScheduledGithubExternalSourceUnlink
@@ -82,7 +81,7 @@ import {
 import {
   createPlannerMutationQueue,
   mergePlannerReplicaSnapshotTask,
-  waitForPlannerReplicaCreateAcknowledgement
+  mergeReportedTaskValues
 } from "@/lib/planner-mutations";
 import {
   taskLibraryPageCount,
@@ -215,13 +214,11 @@ import {
   EyeOffIcon,
   FolderInputIcon,
   FlagIcon,
-  FileTextIcon,
   IndentIncreaseIcon,
   OutdentIcon,
   PencilIcon,
   ListPlusIcon,
   ListChecksIcon,
-  ImagesIcon,
   PaperclipIcon,
   PlusIcon,
   TagIcon,
@@ -281,21 +278,26 @@ import {
   replaceTaskInspectorHistory
 } from "./task-client/task-client-inspector-history";
 import {
-  copyDuplicateServerDetails,
-  duplicateFailureDescription,
-  duplicateNeedsServerDetails,
-  duplicateOfflineDescription,
-  duplicateTaskLocally,
-  duplicateTaskProjection,
+  assignCaptureListLabels,
+  captureTask,
   duplicateDetailFailures,
-  partitionDuplicateLabels,
-  type DuplicateMetadataFailure
-} from "./task-client/task-client-duplication";
-import {
-  createTaskWithLocalDetails,
+  duplicateFailureDescription,
+  duplicateOfflineDescription,
+  duplicateTask as duplicateTaskCommand,
+  duplicateTaskProjection,
   localTaskDetailFailureMessage,
+  retryCaptureDetails,
+  uploadCaptureAttachments,
+  type DuplicateMetadataFailure,
   type LocalTaskDetailsResult
-} from "./task-client/task-client-local-details";
+} from "@/lib/task-commands/capture";
+import {
+  placeTask,
+  placementInsertionIndex,
+  reorderTaskWithinDay,
+  sameDayReorderPersists,
+  type PlannedDayOrder
+} from "@/lib/task-commands/placement";
 import { afterReplicaSync, partialBulkChangeMessage } from "./task-client/task-client-sync";
 import {
   catalogRefreshFailureNotice,
@@ -348,6 +350,7 @@ import {
   loadEveryTaskPage,
   loadTaskPageWindow,
   matchesView,
+  mergeSyncedTaskIntoPage,
   mergeTaskRecord,
   mergeTasksInStableOrder,
   mergeUniqueTasks,
@@ -359,6 +362,7 @@ import {
   resolveLoadedTaskPageCount,
   restoreTaskLibraryBackgroundFocus,
   restoreTaskLibraryCapturedFocus,
+  retainUnchangedLists,
   savedViewDefinition,
   serializeHiddenSmartViews,
   sortBraindumpProjection,
@@ -390,6 +394,7 @@ import {
   type TaskPagePayload,
   type TasksClientProps
 } from "./tasks/task-library-core";
+import { useTaskFilesView } from "./tasks/task-files-view";
 import { TaskViewSortableList } from "./tasks/task-view-sortable-list";
 
 export function listReorderTarget(
@@ -492,7 +497,7 @@ export function applyVisibleOrderToPlannerDays(
 export function plannerDayListsForVisibleOrder(
   canonical: readonly PlannerTask[],
   visibleOrdered: readonly PlannerTask[]
-): Array<{ plannedDate: string; backlogWeekStart: null; taskIds: string[] }> {
+): PlannedDayOrder[] {
   const mirrored = applyVisibleOrderToPlannerDays(canonical, visibleOrdered);
   const dates = [
     ...new Set(visibleOrdered.flatMap((task) => (task.plannedDate ? [task.plannedDate] : [])))
@@ -507,20 +512,6 @@ export function plannerDayListsForVisibleOrder(
   }));
 }
 
-/**
- * The replica placement for one task reordered within its planned day. The replica orders a day
- * by position keys, and `place` inserts at an index among the day's other replica rows. A day
- * list can also contain visible tasks the replica does not hold (checklist children), so the
- * index counts only replica rows before the moved task.
- */
-/** Whether a same-day reorder changes a persisted planned-day order. */
-export function sameDayReorderPersists(
-  dayLists: ReturnType<typeof plannerDayListsForVisibleOrder>,
-  taskId: string
-): boolean {
-  return dayLists.some((list) => list.taskIds.includes(taskId));
-}
-
 /** The newer of two task versions, so a view never takes an older replica version. */
 export function newerVersion(
   current: Pick<PlannerTask, "version">,
@@ -529,20 +520,6 @@ export function newerVersion(
   if (current.version === undefined) return next.version;
   if (next.version === undefined) return current.version;
   return Math.max(current.version, next.version);
-}
-
-export function sameDayReplicaPlacement(
-  dayLists: ReturnType<typeof plannerDayListsForVisibleOrder>,
-  taskId: string,
-  replicaTaskIds: ReadonlySet<string>
-): { plannedDate: string; backlogWeekStart: null; index: number } | null {
-  const dayList = dayLists.find((list) => list.taskIds.includes(taskId));
-  if (!dayList) return null;
-  return {
-    plannedDate: dayList.plannedDate,
-    backlogWeekStart: null,
-    index: dayList.taskIds.filter((id) => id === taskId || replicaTaskIds.has(id)).indexOf(taskId)
-  };
 }
 
 const OFFLINE_SHELL_SERVER_MESSAGE =
@@ -785,13 +762,6 @@ export function TasksClient({
   const [listLabels, setListLabels] = useState<TaskLibraryLabel[]>([]);
   const [savedViews, setSavedViews] = useState<TaskLibrarySavedView[]>([]);
   const [total, setTotal] = useState<number | undefined>(tasks.length);
-  const [fileCategory, setFileCategory] = useState<"photos" | "files">("photos");
-  const [fileItems, setFileItems] = useState<ClientTaskAttachment[]>([]);
-  const [fileCursor, setFileCursor] = useState<string | null>(null);
-  const [fileTotal, setFileTotal] = useState(0);
-  const [filesLoading, setFilesLoading] = useState(false);
-  const [filesLoadingMore, setFilesLoadingMore] = useState(false);
-  const [filesError, setFilesError] = useState<string | null>(null);
   const [listIconSaving, setListIconSaving] = useState(false);
   const [labelIconSaving, setLabelIconSaving] = useState(false);
   const [loading, setLoading] = useState(mode === "live");
@@ -1303,14 +1273,14 @@ export function TasksClient({
   );
   const mergeSyncedOfflineTask = useCallback(
     (task: PlannerTask) => {
-      setTasks((current) => {
-        const isVisible =
+      setTasks((current) =>
+        mergeSyncedTaskIntoPage(
+          current,
+          task,
           filterMockTasks([task], selectedView, query, today, filters, mockTrashIdsRef.current)
-            .length === 1;
-        return isVisible
-          ? mergeTasksInStableOrder(current, [task], "prepend")
-          : current.filter((candidate) => candidate.id !== task.id);
-      });
+            .length === 1
+        )
+      );
       setRefreshRevision((current) => current + 1);
     },
     [filters, query, selectedView, today]
@@ -1391,6 +1361,9 @@ export function TasksClient({
   const serverOnlyTaskChangesDisabled =
     destructiveChangesDisabled || (mode === "live" && !offlineQuickAdd.online);
 
+  // Re-project only when replica task data changes. The replica keeps `tasks` and
+  // `pendingTaskIds` identity across status-only publishes (phase, lastSyncedAt, diagnostics),
+  // and re-projecting then would put stale replica order and records over a newer server page.
   useEffect(() => {
     if (mode !== "live" || !localReplicaSnapshot.initialized) return;
     const localTasks = localReplicaSnapshot.tasks;
@@ -1414,7 +1387,17 @@ export function TasksClient({
     setTasks((current) => (sameQuery ? applyLocalTaskProjection(current, localView) : localView));
     setTotal(localView.length);
     setLoading(false);
-  }, [filters, localReplicaSnapshot, mode, query, selectedView, taskQueryIdentity, today]);
+  }, [
+    filters,
+    localReplicaSnapshot.initialized,
+    localReplicaSnapshot.pendingTaskIds,
+    localReplicaSnapshot.tasks,
+    mode,
+    query,
+    selectedView,
+    taskQueryIdentity,
+    today
+  ]);
 
   // The tab replica registry closes the shared replica once no surface of this tab uses it.
 
@@ -1666,23 +1649,20 @@ export function TasksClient({
         >
       >
     ) => {
+      // A task's version never moves back: a slow response must not undo a later pull.
+      const merge = <Task extends PlannerTask>(task: Task): Task =>
+        task.id === taskId ? mergeReportedTaskValues(task, values as Partial<Task>) : task;
       if (mode === "mock") {
-        mockTasksRef.current = mockTasksRef.current.map((task) =>
-          task.id === taskId ? { ...task, ...values } : task
-        );
+        mockTasksRef.current = mockTasksRef.current.map(merge);
       }
       setTasks((current) => {
-        const next = current.map((task) => (task.id === taskId ? { ...task, ...values } : task));
+        const next = current.map(merge);
         tasksRef.current = next;
         return next;
       });
-      setInspectedTask((current) => (current?.id === taskId ? { ...current, ...values } : current));
-      setBraindumpTasks((current) =>
-        current.map((task) => (task.id === taskId ? { ...task, ...values } : task))
-      );
-      setCompletedBraindumpTasks((current) =>
-        current.map((task) => (task.id === taskId ? { ...task, ...values } : task))
-      );
+      setInspectedTask((current) => (current ? merge(current) : current));
+      setBraindumpTasks((current) => current.map(merge));
+      setCompletedBraindumpTasks((current) => current.map(merge));
     },
     [mode, setInspectedTask]
   );
@@ -2029,61 +2009,15 @@ export function TasksClient({
     };
   }, [loadTasks, localReplicaSnapshot.initialized, mode, refreshRevision]);
 
-  const loadFiles = useCallback(
-    async (options: { append?: boolean; cursor?: string | null } = {}) => {
-      if (selectedView !== "files") return;
-      if (mode === "mock") {
-        setFileItems([]);
-        setFileCursor(null);
-        setFileTotal(0);
-        setFilesLoading(false);
-        setFilesLoadingMore(false);
-        setFilesError(null);
-        setTaskViewLoadResolved(true);
-        return;
-      }
-      if (options.append) setFilesLoadingMore(true);
-      else setFilesLoading(true);
-      setFilesError(null);
-      try {
-        const parameters = new URLSearchParams({ category: fileCategory, limit: "50" });
-        if (query) parameters.set("query", query);
-        if (options.cursor) parameters.set("cursor", options.cursor);
-        const payload = await readJson<{
-          attachments: ClientTaskAttachment[];
-          nextCursor: string | null;
-          total: number;
-        }>(await serverFetch(`/api/task-attachments?${parameters}`, { cache: "no-store" }));
-        setFileItems((current) =>
-          options.append
-            ? [
-                ...current,
-                ...payload.attachments.filter(
-                  ({ id }) => !current.some((attachment) => attachment.id === id)
-                )
-              ]
-            : payload.attachments
-        );
-        setFileCursor(payload.nextCursor);
-        setFileTotal(payload.total);
-      } catch (loadError) {
-        setFilesError(
-          loadError instanceof Error ? loadError.message : "Files could not be loaded."
-        );
-      } finally {
-        setFilesLoading(false);
-        setFilesLoadingMore(false);
-        setTaskViewLoadResolved(true);
-      }
-    },
-    [fileCategory, mode, query, selectedView, serverFetch]
-  );
-
-  useEffect(() => {
-    if (selectedView !== "files") return;
-    void refreshRevision;
-    void loadFiles();
-  }, [loadFiles, refreshRevision, selectedView]);
+  const markTaskViewLoadResolved = useCallback(() => setTaskViewLoadResolved(true), []);
+  const taskFiles = useTaskFilesView({
+    active: selectedView === "files",
+    mode,
+    query,
+    refreshRevision,
+    serverFetch,
+    onLoadSettled: markTaskViewLoadResolved
+  });
 
   useEffect(
     () => () => {
@@ -2226,7 +2160,7 @@ export function TasksClient({
           parentListId: list.parentListId ?? null,
           customIconUrl: resolveListCustomIconUrl(list) ?? null
         }));
-        setLists(loadedLists);
+        setLists((current) => retainUnchangedLists(current, loadedLists));
         void quickAddReplica
           .updateTaskMetadataCatalog({ lists: loadedLists })
           .catch(() => undefined);
@@ -4275,14 +4209,14 @@ export function TasksClient({
     destinationTasks: readonly PlannerTask[],
     movingTasks: readonly PlannerTask[]
   ): number {
-    const tomorrow = format(addDays(parseISO(today), 1), "yyyy-MM-dd");
-    if (destinationGroup !== tomorrow) return destinationTasks.length;
     // Saved preferences are refreshed in the background; a local move never waits for them.
-    return tomorrowTaskInsertionIndex(
+    return placementInsertionIndex({
+      destinationGroup,
+      today,
       destinationTasks,
       movingTasks,
-      tomorrowPreferencesRef.current
-    );
+      tomorrowOrder: tomorrowPreferencesRef.current
+    });
   }
 
   async function moveSelectedTasks(destination: string | null) {
@@ -5730,23 +5664,12 @@ export function TasksClient({
     }
     if (mode === "live" && offlineCaptureEnabled) {
       await quickAddReplica.initialize();
-      const selectedLabels = value.labelIds.flatMap((labelId) => {
-        const label = allLabelsById.get(labelId);
-        return label ? [label] : [];
-      });
       const selectedListId = value.listId;
-      const globalLabels = selectedLabels.filter((label) => !label.listId);
-      const listLabels = selectedListId
-        ? selectedLabels.filter((label) => label.listId === selectedListId)
-        : [];
-      // An unavailable List fails before anything is written, so nothing is half-created.
-      if (value.listId && !activeLists.some(({ id }) => id === value.listId)) {
-        throw new Error("The selected List is no longer available.");
-      }
-      // The task, its List, and its global labels commit as one replica write. Only a List
-      // whose version is unknown is left out; the follow-up's retry applies it to this task.
-      const details = await createTaskWithLocalDetails(
-        quickAddReplica,
+      // The task, its List, and its global labels commit as one replica write; an unavailable
+      // List fails before anything is written. Only a List whose version is unknown is left out;
+      // the follow-up's retry applies it to this task.
+      const details = await captureTask(
+        { replica: quickAddReplica },
         {
           title: value.title,
           plannedMinutes: value.plannedMinutes,
@@ -5754,32 +5677,31 @@ export function TasksClient({
           plannedDate: placement.plannedDate,
           backlogWeekStart: placement.backlogWeekStart,
           dueDate: value.dueDate,
-          dueTime: value.dueTime
+          dueTime: value.dueTime,
+          listId: selectedListId,
+          labelIds: value.labelIds
         },
         {
-          listId: value.listId,
-          listVersion: () => replicaListVersion(value.listId),
-          globalLabels: globalLabels.map(({ id, name }) => ({ id, name }))
+          labelsById: allLabelsById,
+          listAvailable: (listId) => activeLists.some(({ id }) => id === listId),
+          listVersion: (listId) => replicaListVersion(listId)
         }
       );
+      const { listLabels } = details;
       const created = details.task;
       let detailsFollowUp: QuickAddFollowUp | null = null;
       if (details.retry) {
-        let pendingRetry = details.retry;
-        const title = created.title;
+        const retryDetails = retryCaptureDetails(created.title, details.retry, (result) => {
+          if (result.task) {
+            mergeBraindumpTaskLocally(result.task);
+            mergeTaskLocally(result.task);
+          }
+        });
         detailsFollowUp = {
           id: `quick-add-details:${created.id}`,
-          message: localTaskDetailFailureMessage(title, details.failures),
+          message: localTaskDetailFailureMessage(created.title, details.failures),
           retry: async () => {
-            const result = await pendingRetry();
-            if (result.task) {
-              mergeBraindumpTaskLocally(result.task);
-              mergeTaskLocally(result.task);
-            }
-            if (result.retry) {
-              pendingRetry = result.retry;
-              throw new Error(localTaskDetailFailureMessage(title, result.failures));
-            }
+            await retryDetails();
             void offlineQuickAdd.drain();
           }
         };
@@ -5794,8 +5716,14 @@ export function TasksClient({
       if (attachments.length > 0 && offlineReplicaOwnerId) {
         const attachmentDrafts = [...attachments];
         void drain
-          .then(() => waitForPlannerReplicaCreateAcknowledgement(quickAddReplica, created.id))
-          .then(() => attachDraftsToTask(offlineReplicaOwnerId, created.id, attachmentDrafts))
+          .then(() =>
+            uploadCaptureAttachments(
+              quickAddReplica,
+              offlineReplicaOwnerId,
+              created.id,
+              attachmentDrafts
+            )
+          )
           .then((result) => {
             const preview = result.attachments.find(({ contentType }) =>
               contentType.startsWith("image/")
@@ -5827,20 +5755,12 @@ export function TasksClient({
       if (selectedListId && listLabels.length > 0 && !detailsFollowUp) {
         const applyListLabels = async (pendingDrain = offlineQuickAdd.drain()) => {
           await pendingDrain;
-          const snapshot = await waitForPlannerReplicaCreateAcknowledgement(
-            quickAddReplica,
-            created.id
-          );
-          const syncedTask = snapshot.tasks.find(({ id }) => id === created.id);
-          if (!syncedTask) throw new Error("The created task could not be refreshed.");
-          await assignQuickAddListLabels({
+          await assignCaptureListLabels(quickAddReplica, {
             taskId: created.id,
-            expectedTaskVersion: syncedTask.version ?? 0,
             listId: selectedListId,
             labelIds: listLabels.map(({ id }) => id),
             idempotencyKey: operationKeys.labelAssignmentIdempotencyKey
           });
-          await quickAddReplica.sync();
         };
         try {
           await applyListLabels(drain);
@@ -6389,7 +6309,10 @@ export function TasksClient({
               sortKey: (index + 1) * 1024,
               version: (task.version ?? 0) + 1
             }
-          : await quickAddReplica.place(task.id, { ...placement, index });
+          : await placeTask(
+              { replica: quickAddReplica },
+              { taskId: task.id, group: destinationGroup, index }
+            );
       mergeTaskLocally(updated);
       setError(null);
       if (mode === "live") void offlineQuickAdd.drain();
@@ -7036,24 +6959,19 @@ export function TasksClient({
       }
 
       await quickAddReplica.initialize();
-      const { globalLabels, listLabelIds, unknownLabelIds } = partitionDuplicateLabels(
-        task,
-        quickAddReplica.getSnapshot().tasks.find(({ id }) => id === task.id) ?? null,
-        allLabelsById
+      const duplicate = await duplicateTaskCommand(
+        { replica: quickAddReplica },
+        {
+          source: task,
+          id: createMutationId(),
+          labelsById: allLabelsById,
+          listVersion: (listId) => replicaListVersion(listId)
+        }
       );
-      const {
-        task: duplicated,
-        metadataFailures: localFailures,
-        retryDetails
-      } = await duplicateTaskLocally({
-        source: task,
-        replica: quickAddReplica,
-        id: createMutationId(),
-        globalLabels,
-        listVersion: () => replicaListVersion(task.listId ?? null)
-      });
-      const metadataFailures: DuplicateMetadataFailure[] =
-        unknownLabelIds.length > 0 ? [...localFailures, "labels"] : localFailures;
+      const { task: duplicated, failures: metadataFailures, needsServerDetails } = duplicate;
+      const retryDetails = duplicate.retryList;
+      // Only the List step can be retried on the copy; unknown labels are reported instead.
+      const localFailures: DuplicateMetadataFailure[] = retryDetails ? ["List"] : [];
       const visible = filterMockTasks([duplicated], selectedView, query, today, filters);
       if (visible.length > 0) {
         setTasks((current) => mergeTasksInStableOrder(current, visible, "prepend"));
@@ -7075,7 +6993,7 @@ export function TasksClient({
       if (!offlineQuickAdd.online) {
         if (retryDetails) return;
         if (metadataFailures.length > 0) warn(duplicateFailureDescription(metadataFailures));
-        else if (duplicateNeedsServerDetails(task, listLabelIds)) {
+        else if (needsServerDetails) {
           warn(duplicateOfflineDescription());
         }
         return;
@@ -7084,10 +7002,7 @@ export function TasksClient({
       // create is acknowledged, without blocking the command or the card.
       void drained
         .then(() =>
-          copyDuplicateServerDetails({
-            source: task,
-            listId: metadataFailures.includes("List") ? null : (task.listId ?? null),
-            listLabelIds,
+          duplicate.copyServerDetails({
             prepareDuplicate: () =>
               synchronizeTaskLibraryCanonicalTask(duplicated, quickAddReplica),
             createId: createMutationId
@@ -7095,7 +7010,7 @@ export function TasksClient({
         )
         .then((failures) => {
           const allFailures = [...(retryDetails ? [] : metadataFailures), ...failures];
-          if (duplicateNeedsServerDetails(task, listLabelIds)) {
+          if (needsServerDetails) {
             setRefreshRevision((current) => current + 1);
           }
           if (allFailures.length > 0) warn(duplicateFailureDescription(allFailures));
@@ -7370,23 +7285,19 @@ export function TasksClient({
       }
       const dayTaskIds = new Set(dayLists.flatMap((list) => list.taskIds));
       const affected = optimistic.filter((candidate) => dayTaskIds.has(candidate.id));
-      const replicaPlacement = placesInReplica
-        ? sameDayReplicaPlacement(
-            dayLists,
-            task.id,
-            new Set(quickAddReplica.getSnapshot().tasks.map(({ id }) => id))
-          )
-        : null;
       let authoritative: PlannerTask[];
       if (mode === "mock") {
         authoritative = optimistic.map((candidate) => ({
           ...candidate,
           version: (candidate.version ?? 0) + 1
         }));
-      } else if (replicaPlacement) {
+      } else if (placesInReplica) {
         // Only the moved task changed. A single-task replica projection carries no day-relative
         // sort key, so the view keeps its optimistic slot and takes only the new version.
-        const placed = await quickAddReplica.place(task.id, replicaPlacement);
+        const placed = await reorderTaskWithinDay(
+          { replica: quickAddReplica },
+          { dayLists, taskId: task.id }
+        );
         const moved = optimisticById.get(task.id) ?? task;
         authoritative = [{ ...moved, version: placed.version }];
       } else {
@@ -10179,201 +10090,61 @@ export function TasksClient({
               </>
             )
           }
-          actions={
-            selectedView === "files" ? (
-              <div
-                data-slot="file-category-tabs"
-                role="group"
-                aria-label="File category"
-                className="inline-flex h-11 overflow-hidden rounded-md bg-muted/50 ring-1 ring-inset ring-border sm:h-8"
-              >
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={fileCategory === "photos" ? "secondary" : "ghost"}
-                  className="h-full min-h-0 rounded-none"
-                  aria-pressed={fileCategory === "photos"}
-                  onClick={() => setFileCategory("photos")}
-                >
-                  <ImagesIcon aria-hidden="true" />
-                  Photos
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={fileCategory === "files" ? "secondary" : "ghost"}
-                  className="h-full min-h-0 rounded-none"
-                  aria-pressed={fileCategory === "files"}
-                  onClick={() => setFileCategory("files")}
-                >
-                  <FileTextIcon aria-hidden="true" />
-                  Files
-                </Button>
-              </div>
-            ) : (
-              taskLibraryActions
-            )
-          }
+          actions={taskLibraryActions}
           overflowAction={taskLibraryOverflowAction}
           resultCount={
-            selectedView === "files"
-              ? fileTotal
-              : selectedView === "archived"
-                ? visibleArchivedLists.length +
-                  visibleArchivedLabels.length +
-                  visibleArchivedSavedViews.length
-                : total
+            selectedView === "archived"
+              ? visibleArchivedLists.length +
+                visibleArchivedLabels.length +
+                visibleArchivedSavedViews.length
+              : total
           }
           resultUnit={
-            selectedView === "files"
-              ? { singular: "file", plural: "files" }
-              : selectedView === "archived"
-                ? { singular: "item", plural: "items" }
-                : { singular: "task", plural: "tasks" }
+            selectedView === "archived"
+              ? { singular: "item", plural: "items" }
+              : { singular: "task", plural: "tasks" }
           }
-          loading={
-            selectedView === "files"
-              ? filesLoading
-              : loading || (selectedView === "archived" && (listsLoading || metadataLoading))
-          }
-          loadingMore={selectedView === "files" ? filesLoadingMore : loadingMore}
-          error={selectedView === "files" ? filesError : error}
-          onRetry={() =>
-            selectedView === "files"
-              ? void loadFiles()
-              : setRefreshRevision((current) => current + 1)
-          }
+          loading={loading || (selectedView === "archived" && (listsLoading || metadataLoading))}
+          loadingMore={loadingMore}
+          error={error}
+          onRetry={() => setRefreshRevision((current) => current + 1)}
           hasResults={
-            selectedView === "files"
-              ? fileItems.length > 0
-              : selectedView === "archived"
-                ? visibleArchivedLists.length +
-                    visibleArchivedLabels.length +
-                    visibleArchivedSavedViews.length >
-                    0 || retainArchivedLabelsHeading
-                : tasks.length > 0 || archivedListView || Boolean(taskViewComposer)
+            selectedView === "archived"
+              ? visibleArchivedLists.length +
+                  visibleArchivedLabels.length +
+                  visibleArchivedSavedViews.length >
+                  0 || retainArchivedLabelsHeading
+              : tasks.length > 0 || archivedListView || Boolean(taskViewComposer)
           }
-          hasMore={selectedView === "files" ? Boolean(fileCursor) : Boolean(nextCursor)}
-          onLoadMore={() =>
-            selectedView === "files"
-              ? void loadFiles({ append: true, cursor: fileCursor })
-              : void loadTasks({ append: true, cursor: nextCursor })
-          }
+          hasMore={Boolean(nextCursor)}
+          onLoadMore={() => void loadTasks({ append: true, cursor: nextCursor })}
           readOnly={readOnly}
           empty={{
             title:
-              selectedView === "files"
+              selectedView === "archived"
                 ? query
-                  ? `No matching ${fileCategory}`
-                  : fileCategory === "photos"
-                    ? "No photos attached"
-                    : "No files attached"
-                : selectedView === "archived"
-                  ? query
-                    ? "No matching archived items"
-                    : "No archived items"
-                  : selectedView === "trash"
-                    ? "Trash is empty"
-                    : query
-                      ? "No matching tasks"
-                      : `No tasks in ${viewCopy?.title ?? "this view"}`,
+                  ? "No matching archived items"
+                  : "No archived items"
+                : selectedView === "trash"
+                  ? "Trash is empty"
+                  : query
+                    ? "No matching tasks"
+                    : `No tasks in ${viewCopy?.title ?? "this view"}`,
             description:
-              selectedView === "files"
+              selectedView === "archived"
                 ? query
                   ? "Try another search or clear the current query."
-                  : "Attachments from active, completed, and trashed tasks will appear here."
-                : selectedView === "archived"
-                  ? query
+                  : "Lists, labels, and saved views you archive will remain recoverable here."
+                : selectedView === "trash"
+                  ? "Tasks moved to Trash stay recoverable until you permanently delete them."
+                  : query
                     ? "Try another search or clear the current query."
-                    : "Lists, labels, and saved views you archive will remain recoverable here."
-                  : selectedView === "trash"
-                    ? "Tasks moved to Trash stay recoverable until you permanently delete them."
-                    : query
-                      ? "Try another search or clear the current query."
-                      : "Capture a task when something belongs here."
+                    : "Capture a task when something belongs here."
           }}
+          {...(selectedView === "files" ? taskFiles.libraryProps : null)}
         >
           {selectedView === "files" ? (
-            <div
-              className={cn(
-                fileCategory === "photos"
-                  ? "grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
-                  : "grid gap-2"
-              )}
-            >
-              {fileItems.map((attachment) => {
-                const taskView = attachment.taskTrashed
-                  ? "trash"
-                  : attachment.taskCompleted
-                    ? "completed"
-                    : "all";
-                const taskStatus = attachment.taskTrashed
-                  ? "Trash"
-                  : attachment.taskCompleted
-                    ? "Completed"
-                    : "Active";
-                return fileCategory === "photos" ? (
-                  <article
-                    key={attachment.id}
-                    className="min-w-0 overflow-hidden rounded-xl border border-border bg-background shadow-sm"
-                  >
-                    <a
-                      href={attachment.contentUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="block outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <img
-                        src={attachment.contentUrl}
-                        alt={attachment.filename}
-                        className="aspect-[4/3] w-full object-cover"
-                      />
-                    </a>
-                    <div className="grid gap-1 p-3">
-                      <span className="truncate text-sm font-medium" title={attachment.filename}>
-                        {attachment.filename}
-                      </span>
-                      <Link
-                        href={`/tasks/${taskView}?query=${encodeURIComponent(attachment.taskTitle)}`}
-                        className="truncate text-xs text-muted-foreground underline-offset-2 hover:underline"
-                      >
-                        {attachment.taskTitle} · {taskStatus}
-                      </Link>
-                    </div>
-                  </article>
-                ) : (
-                  <article
-                    key={attachment.id}
-                    className="flex min-w-0 items-center gap-3 rounded-lg border border-border bg-background p-3"
-                  >
-                    <span className="grid size-10 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
-                      <FileTextIcon aria-hidden="true" />
-                    </span>
-                    <span className="grid min-w-0 flex-1 gap-0.5">
-                      <a
-                        href={`${attachment.contentUrl}?download=1`}
-                        className="truncate text-sm font-medium underline-offset-2 hover:underline"
-                      >
-                        {attachment.filename}
-                      </a>
-                      <Link
-                        href={`/tasks/${taskView}?query=${encodeURIComponent(attachment.taskTitle)}`}
-                        className="truncate text-xs text-muted-foreground underline-offset-2 hover:underline"
-                      >
-                        {attachment.taskTitle} · {taskStatus}
-                      </Link>
-                    </span>
-                    <Button
-                      render={<a href={`${attachment.contentUrl}?download=1`} />}
-                      variant="ghost"
-                      size="sm"
-                    >
-                      Download
-                    </Button>
-                  </article>
-                );
-              })}
-            </div>
+            taskFiles.content
           ) : selectedView === "archived" ? (
             <div className="grid gap-6">
               {visibleArchivedLists.length > 0 ? (
@@ -11058,6 +10829,7 @@ export {
   filterMockTasks,
   loadEveryTaskPage,
   loadTaskPageWindow,
+  mergeSyncedTaskIntoPage,
   mergeTasksInStableOrder,
   mergeUniqueTasks,
   parseHiddenSmartViews,
@@ -11065,6 +10837,7 @@ export {
   removeLabelAssignmentFromTask,
   resolveListTaskScope,
   resolveLoadedTaskPageCount,
+  retainUnchangedLists,
   savedViewDefinition,
   serializeHiddenSmartViews,
   synchronizeTaskLibraryCanonicalTask,

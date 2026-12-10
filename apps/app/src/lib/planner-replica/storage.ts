@@ -6,9 +6,14 @@ import type { PersistentStorageResult, StorageDurabilityEnvironment } from "../s
 import type { CalendarEventProjection } from "../calendar-events-client";
 import type { EntitlementView, PlannerTask, TaskPriority } from "../planner";
 import type {
+  PlannerSyncMutation,
   PlannerSyncResponse,
   SyncChange,
   SyncContinuation,
+  SyncEntityChange,
+  SyncEntityKind,
+  SyncEntityPayloads,
+  SyncFeatures,
   SyncMutation,
   SyncMutationResult,
   SyncTask
@@ -52,7 +57,12 @@ export const COMPACTION_SORT_KEY_STEP = 1024;
 export const CALENDAR_EVENT_RETENTION_MILLISECONDS = 30 * 24 * 60 * 60_000;
 export const TASK_ATTACHMENT_THUMBNAIL_CACHE_LIMIT = 512;
 export const TASK_ATTACHMENT_THUMBNAIL_MAX_DATA_URL_LENGTH = 16_384;
-export const TASK_PROJECTION_VERSION = 3;
+/**
+ * Version 4 (ADR 0055, Release C) adds the entity stores. A tab of an earlier version must not
+ * advance the shared cursor without asking for entity changes, so it is refused writes as
+ * superseded while a version-4 tab is open, and the first version-4 tab re-pulls its tasks.
+ */
+export const TASK_PROJECTION_VERSION = 4;
 export const CALENDAR_PROJECTION_EPOCH_PATTERN =
   /^(0|[1-9][0-9]{0,18}):[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -60,6 +70,19 @@ export class PositionCompactionRequiredError extends Error {
   constructor() {
     super("The destination needs position compaction.");
     this.name = "PositionCompactionRequiredError";
+  }
+}
+
+/**
+ * A write tried to queue a mutation kind whose gate the server's last advertisement leaves
+ * closed (ADR 0055, "Feature advertisement"). The write rolls back; the command shows the
+ * "needs a connection" state instead. Command routing already refuses this, so it only follows a
+ * command that skipped `commandRoute` or raced a new advertisement.
+ */
+export class PlannerReplicaClosedKindError extends Error {
+  constructor(readonly kind: string) {
+    super("This change needs a connection.");
+    this.name = "PlannerReplicaClosedKindError";
   }
 }
 export type ReplicaEntitlement = PlannerSyncResponse["entitlement"];
@@ -122,8 +145,14 @@ export type ReplicaOutboxRecord = {
   ownerId: string;
   mutationId: string;
   taskId: string;
+  /**
+   * The record the mutation addresses (ADR 0055): `task:<id>` for a task mutation,
+   * `<entityKind>:<entityId>` for an entity mutation. Indexed from Dexie schema 5; records an
+   * older tab wrote are backfilled by the upgrade, and `outboxEntityKey` derives it when absent.
+   */
+  entityKey?: string;
   sequenceKey: string;
-  mutation: SyncMutation;
+  mutation: PlannerSyncMutation;
   createdAt: string;
   attempts: number;
 };
@@ -161,9 +190,108 @@ export type ReplicaMetaRecord = {
   /**
    * Replaced in every transaction that writes this owner's task rows, so a tab can tell whether
    * its in-memory projection still matches IndexedDB without rereading every row (LF-29).
+   * Transactions that write entity rows replace it too.
    */
   taskRowsStamp?: string;
+  /**
+   * The kinds the server last advertised in `x-uredan-sync-features` (ADR 0055). Absent until a
+   * revision-3 response arrives; a command routes through the outbox only for an advertised kind.
+   */
+  syncFeatures?: SyncFeatures | null;
+  /**
+   * The server stopped advertising after it had (a rollback): the entity stores are kept but are
+   * not authoritative, and surfaces use their online catalog fetches until snapshots replace them.
+   */
+  entityStoresStale?: boolean;
+  /**
+   * Per kind, the revision of the last completed snapshot. A later change at or below it is
+   * ignored. A kind without a floor still needs a snapshot.
+   */
+  entityFloors?: Partial<Record<SyncEntityKind, string>>;
+  /** Per kind, the snapshot being staged: its revision and the `next` item to send back. */
+  entitySnapshots?: Partial<Record<SyncEntityKind, { revision: string; next: string }>>;
+  /** Entity changes of a revision group still being paged, applied with its final page. */
+  stagedEntityChanges?: SyncEntityChange[];
 };
+
+/** A replicated entity row (ADR 0055): its payload and the revision of the last change applied. */
+export type ReplicaEntityRecord<Kind extends SyncEntityKind = SyncEntityKind> = {
+  ownerId: string;
+  id: string;
+  entity: SyncEntityPayloads[Kind];
+  /** "0" for a row whose entity predates the entity log. */
+  revision: string;
+  /**
+   * Kept from a replaced history (a cursor reset or a projection re-pull): the next snapshot of
+   * its kind replaces or removes it whatever its revision, and any change replaces it.
+   */
+  provisional?: true;
+};
+
+/** A label row also stores its List (an empty string for a global label) for the List index. */
+export type ReplicaLabelRecord = ReplicaEntityRecord<"label"> & { listId: string };
+
+/** A snapshot entity staged until every page of its kind arrived; `entity` null is a tombstone. */
+export type ReplicaEntityStageRecord = {
+  ownerId: string;
+  entityKind: SyncEntityKind;
+  id: string;
+  revision: string;
+  entity: SyncEntityPayloads[SyncEntityKind] | null;
+};
+
+/**
+ * A `status-catalog` row (ADR 0032, 2026-11-08 amendment): the global catalog or one List's,
+ * with its List (an empty string for the global catalog) for the List index. Schema 6 adds the
+ * store empty; Track C's `status-catalog` kind fills it from snapshots of an advertised kind and
+ * types `entity` with its payload.
+ */
+export type ReplicaStatusCatalogRecord = {
+  ownerId: string;
+  id: string;
+  listId: string;
+  entity: unknown;
+  revision: string;
+  provisional?: true;
+};
+
+/**
+ * Every entity store (ADR 0055). Each must key its rows' owner by `ownerId`, as an index or as
+ * the whole primary key of a store with one row per owner; `planner-replica-entity-store-registry`
+ * checks that against the declared schema. Sign-out, the session fence, the orphan sweep at
+ * session activation, history resets (provisional marking), and the transactions that apply or
+ * reset entity state all iterate this list. A new store is added by declaring it in a new Dexie
+ * version, registering it here, and adding its `ReplicaTransactionTables` entry; none of those
+ * paths changes.
+ */
+export const REPLICA_ENTITY_STORES = Object.freeze([
+  { table: "lists" },
+  { table: "labels" },
+  { table: "savedViews" },
+  { table: "plannerPreferences" },
+  { table: "trashedTasks" },
+  { table: "statusCatalogs" }
+] as const satisfies readonly { table: keyof ReplicaTransactionTables }[]);
+export type ReplicaEntityStoreName = (typeof REPLICA_ENTITY_STORES)[number]["table"];
+
+/** The store of each entity kind. */
+export const ENTITY_KIND_TABLES = {
+  list: "lists",
+  label: "labels",
+  "saved-view": "savedViews",
+  "planner-preferences": "plannerPreferences",
+  "trashed-task": "trashedTasks"
+} as const satisfies Record<SyncEntityKind, string>;
+export type ReplicaEntityTableName = (typeof ENTITY_KIND_TABLES)[SyncEntityKind];
+
+export function taskEntityKey(taskId: string): string {
+  return `task:${taskId}`;
+}
+
+/** The `entityKey` of a queued record, for records an older tab wrote without one. */
+export function outboxEntityKey(record: Pick<ReplicaOutboxRecord, "entityKey" | "taskId">): string {
+  return record.entityKey ?? taskEntityKey(record.taskId);
+}
 
 /** The metadata record to write in a transaction that also writes task rows. */
 export function withTaskRowsStamp<T extends ReplicaMetaRecord>(meta: T): T {
@@ -225,7 +353,9 @@ export type PlannerReplicaConflict = {
   ownerId: string;
   mutationId: string;
   taskId: string;
-  mutation: SyncMutation;
+  /** As on `ReplicaOutboxRecord`; indexed from Dexie schema 5. */
+  entityKey?: string;
+  mutation: PlannerSyncMutation;
   status: "conflict" | "rejected" | "paused";
   /** Original immutable intent, retained for reversible queue recovery. */
   queuedRecord?: ReplicaOutboxRecord;
@@ -244,6 +374,13 @@ export class ReplicaDatabase extends Dexie {
   conflicts!: Table<PlannerReplicaConflict, [string, string]>;
   calendarEventRanges!: Table<ReplicaCalendarEventRangeRecord, [string, string, string]>;
   attachmentThumbnails!: Table<ReplicaAttachmentThumbnailRecord, [string, string]>;
+  lists!: Table<ReplicaEntityRecord<"list">, [string, string]>;
+  labels!: Table<ReplicaLabelRecord, [string, string]>;
+  savedViews!: Table<ReplicaEntityRecord<"saved-view">, [string, string]>;
+  plannerPreferences!: Table<ReplicaEntityRecord<"planner-preferences">, string>;
+  trashedTasks!: Table<ReplicaEntityRecord<"trashed-task">, [string, string]>;
+  entityStages!: Table<ReplicaEntityStageRecord, [string, string, string]>;
+  statusCatalogs!: Table<ReplicaStatusCatalogRecord, [string, string]>;
 
   constructor(name: string, indexedDB?: IDBFactory, IDBKeyRangeImpl?: typeof IDBKeyRange) {
     super(
@@ -283,6 +420,60 @@ export class ReplicaDatabase extends Dexie {
       calendarEventRanges: "[ownerId+startDate+endDate], ownerId, [ownerId+startDate]",
       attachmentThumbnails: "[ownerId+attachmentId], ownerId, [ownerId+cachedAt]"
     });
+    // ADR 0055: entity stores, an entity key on queued records, and a staging store for
+    // snapshots. An older tab closes on `versionchange`.
+    this.version(5)
+      .stores({
+        tasks: "[ownerId+id], ownerId",
+        outbox:
+          "[ownerId+mutationId], ownerId, [ownerId+sequenceKey], [ownerId+taskId], [ownerId+entityKey]",
+        meta: "ownerId",
+        conflicts: "[ownerId+mutationId], ownerId, [ownerId+taskId], [ownerId+entityKey]",
+        calendarEventRanges: "[ownerId+startDate+endDate], ownerId, [ownerId+startDate]",
+        attachmentThumbnails: "[ownerId+attachmentId], ownerId, [ownerId+cachedAt]",
+        lists: "[ownerId+id], ownerId",
+        labels: "[ownerId+id], ownerId, [ownerId+listId]",
+        savedViews: "[ownerId+id], ownerId",
+        plannerPreferences: "ownerId",
+        trashedTasks: "[ownerId+id], ownerId",
+        entityStages: "[ownerId+entityKind+id], ownerId, [ownerId+entityKind]"
+      })
+      .upgrade(async (transaction) => {
+        await transaction
+          .table("outbox")
+          .toCollection()
+          .modify((record: ReplicaOutboxRecord) => {
+            record.entityKey ??= taskEntityKey(record.taskId);
+          });
+        await transaction
+          .table("conflicts")
+          .toCollection()
+          .modify((record: PlannerReplicaConflict) => {
+            record.entityKey ??= taskEntityKey(record.taskId);
+          });
+        // Entity stores start empty and fill only from snapshots of advertised kinds. Rows that a
+        // build predating them leaves behind at sign-out are swept on the next session activation.
+      });
+    // ADR 0032 (2026-11-08 amendment): the status catalogs a task's Status picker reads offline.
+    // The store starts empty, with no upgrade step: nothing from another store or owner is
+    // copied into it, and it fills only from snapshots of the advertised `status-catalog` kind.
+    // An older tab closes on `versionchange`.
+    this.version(6).stores({
+      tasks: "[ownerId+id], ownerId",
+      outbox:
+        "[ownerId+mutationId], ownerId, [ownerId+sequenceKey], [ownerId+taskId], [ownerId+entityKey]",
+      meta: "ownerId",
+      conflicts: "[ownerId+mutationId], ownerId, [ownerId+taskId], [ownerId+entityKey]",
+      calendarEventRanges: "[ownerId+startDate+endDate], ownerId, [ownerId+startDate]",
+      attachmentThumbnails: "[ownerId+attachmentId], ownerId, [ownerId+cachedAt]",
+      lists: "[ownerId+id], ownerId",
+      labels: "[ownerId+id], ownerId, [ownerId+listId]",
+      savedViews: "[ownerId+id], ownerId",
+      plannerPreferences: "ownerId",
+      trashedTasks: "[ownerId+id], ownerId",
+      entityStages: "[ownerId+entityKind+id], ownerId, [ownerId+entityKind]",
+      statusCatalogs: "[ownerId+id], ownerId, [ownerId+listId]"
+    });
   }
 }
 
@@ -298,6 +489,13 @@ export type ReplicaTransactionTables = {
   readonly conflicts: Table<PlannerReplicaConflict, [string, string]>;
   readonly calendarEventRanges: Table<ReplicaCalendarEventRangeRecord, [string, string, string]>;
   readonly attachmentThumbnails: Table<ReplicaAttachmentThumbnailRecord, [string, string]>;
+  readonly lists: Table<ReplicaEntityRecord<"list">, [string, string]>;
+  readonly labels: Table<ReplicaLabelRecord, [string, string]>;
+  readonly savedViews: Table<ReplicaEntityRecord<"saved-view">, [string, string]>;
+  readonly plannerPreferences: Table<ReplicaEntityRecord<"planner-preferences">, string>;
+  readonly trashedTasks: Table<ReplicaEntityRecord<"trashed-task">, [string, string]>;
+  readonly entityStages: Table<ReplicaEntityStageRecord, [string, string, string]>;
+  readonly statusCatalogs: Table<ReplicaStatusCatalogRecord, [string, string]>;
 };
 
 export function transactionTables(transaction: Transaction): ReplicaTransactionTables {
@@ -325,8 +523,75 @@ export function transactionTables(transaction: Transaction): ReplicaTransactionT
         ReplicaAttachmentThumbnailRecord,
         [string, string]
       >;
+    },
+    get lists() {
+      return transaction.table("lists") as Table<ReplicaEntityRecord<"list">, [string, string]>;
+    },
+    get labels() {
+      return transaction.table("labels") as Table<ReplicaLabelRecord, [string, string]>;
+    },
+    get savedViews() {
+      return transaction.table("savedViews") as Table<
+        ReplicaEntityRecord<"saved-view">,
+        [string, string]
+      >;
+    },
+    get plannerPreferences() {
+      return transaction.table("plannerPreferences") as Table<
+        ReplicaEntityRecord<"planner-preferences">,
+        string
+      >;
+    },
+    get trashedTasks() {
+      return transaction.table("trashedTasks") as Table<
+        ReplicaEntityRecord<"trashed-task">,
+        [string, string]
+      >;
+    },
+    get entityStages() {
+      return transaction.table("entityStages") as Table<
+        ReplicaEntityStageRecord,
+        [string, string, string]
+      >;
+    },
+    get statusCatalogs() {
+      return transaction.table("statusCatalogs") as Table<
+        ReplicaStatusCatalogRecord,
+        [string, string]
+      >;
     }
   };
+}
+
+/**
+ * One owner's rows in a registered entity store, through its `ownerId` index or primary key.
+ * Typed loosely on purpose: the callers clear, sweep, or mark rows, never read their payloads.
+ */
+export function ownerEntityStoreRows(
+  tables: ReplicaTransactionTables,
+  store: (typeof REPLICA_ENTITY_STORES)[number],
+  ownerId: string
+) {
+  return (tables[store.table] as Table<{ ownerId: string; provisional?: true }, unknown>)
+    .where("ownerId")
+    .equals(ownerId);
+}
+
+/** The owners that have rows in a registered entity store. */
+export async function entityStoreOwners(
+  tables: ReplicaTransactionTables,
+  store: (typeof REPLICA_ENTITY_STORES)[number]
+): Promise<string[]> {
+  // `ownerId` is an index or the whole primary key of every registered store, so its unique
+  // values are always owners, never a compound key.
+  const table = tables[store.table] as Table<{ ownerId: string }, unknown>;
+  const keys = await table.orderBy("ownerId").uniqueKeys();
+  return keys.map(String);
+}
+
+/** The registered entity stores of a database, for a transaction's table list. */
+export function replicaEntityStoreTables(database: ReplicaDatabase): Table[] {
+  return REPLICA_ENTITY_STORES.map(({ table }) => database[table] as Table);
 }
 
 export type PlannerReplicaSnapshot = {
@@ -360,6 +625,13 @@ export type PlannerReplicaSnapshot = {
   durabilityWarning?: string | null;
   /** Owner-session-local, in-memory storage diagnostics (ADR 0010). */
   storageDiagnostics?: PlannerReplicaStorageDiagnostics | null;
+  /**
+   * The kinds the server last advertised (ADR 0055), or null before a revision-3 response or
+   * after a rollback. A command uses the outbox only for an advertised kind.
+   */
+  syncFeatures?: SyncFeatures | null;
+  /** The server stopped advertising: entity stores are kept but not authoritative. */
+  entityStoresStale?: boolean;
 };
 
 export type PlannerReplicaStorageDiagnostics = {
@@ -377,8 +649,16 @@ export type PlannerReplicaQueuedChange = {
   mutationId: string;
   taskId: string;
   taskTitle: string;
-  mutation: SyncMutation;
+  mutation: PlannerSyncMutation;
   failed: boolean;
+  /**
+   * The first entity create this change waits for (ADR 0055): it references that entity, or an
+   * earlier change of its own record does, and the create needs attention. It is not uploaded
+   * meanwhile.
+   */
+  heldBy?: string;
+  /** Every entity create this change waits for, `heldBy` first; discarding any sets it aside. */
+  heldByAll?: readonly string[];
 };
 
 export type PlannerReplicaPendingCreate = {
@@ -447,6 +727,13 @@ export type PlannerReplicaOptions = {
   storageDurability?: StorageDurabilityEnvironment;
   /** How long to wait for a newer tab to answer the projection probe. */
   projectionProbeTimeoutMs?: number;
+  /**
+   * The Background Sync drain's replica (ADR 0057 B). The drain verified the session itself, so
+   * `initialize()` does not activate it again. It also never writes a projection or owner record a
+   * tab did not leave: another version's projection, or a missing record, ends `initialize()`
+   * with an error instead. Page replicas never set it.
+   */
+  backgroundDrain?: boolean;
 };
 
 export type PlannerReplicaBootstrapSnapshot = {

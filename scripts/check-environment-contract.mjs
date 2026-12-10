@@ -28,6 +28,33 @@ export class EnvironmentContractError extends Error {
   }
 }
 
+/** The offline planner entity kinds of ADR 0055; the app ignores any other token. */
+const SYNC_ENTITY_KINDS = Object.freeze([
+  "list",
+  "label",
+  "saved-view",
+  "planner-preferences",
+  "trashed-task"
+]);
+
+/**
+ * The offline planner mutation kinds that `UREDAN_SYNC_MUTATION_KINDS` may list: every kind added
+ * after revision 2, whether its gate is the mutation switch or an entity kind (ADR 0055). An
+ * entity-gated kind is on only while this lists it and `UREDAN_SYNC_ENTITY_KINDS` lists its
+ * entity kind. Revision-2 kinds are always on and never listed.
+ * `planner-sync-mutation-gates.test.ts` keeps this equal to the app's registry.
+ */
+export const SYNC_MUTATION_SWITCH_KINDS = Object.freeze([
+  "set-status",
+  "set-list-labels",
+  "checklist-add",
+  "checklist-reorder",
+  "checklist-remove",
+  "checklist-restore",
+  "split-duration",
+  "group-as-checklist"
+]);
+
 function variable(name, descriptor = {}) {
   return Object.freeze({
     name,
@@ -39,6 +66,43 @@ function variable(name, descriptor = {}) {
     ...descriptor
   });
 }
+
+/**
+ * Aliases the Neon Vercel Marketplace store writes beside `DATABASE_URL`, `DATABASE_URL_UNPOOLED`,
+ * and `NEON_AUTH_BASE_URL`. The owner accepted them on uredan-app when the store was reconnected
+ * on 2026-12-08. Uredan reads none of them, so none is required and none carries a format check:
+ * their shape is the integration's concern. They stay environment-specific so a Production
+ * credential never shares an entry with a nonproduction target, and credential-bearing aliases
+ * are secret so the audit withholds any message that would repeat their values.
+ */
+const NEON_INTEGRATION_ALIASES = Object.freeze(
+  [
+    ["POSTGRES_URL", true],
+    ["POSTGRES_URL_NON_POOLING", true],
+    ["POSTGRES_URL_NO_SSL", true],
+    ["POSTGRES_PRISMA_URL", true],
+    ["POSTGRES_HOST", false],
+    ["POSTGRES_USER", false],
+    ["POSTGRES_PASSWORD", true],
+    ["POSTGRES_DATABASE", false],
+    ["PGHOST", false],
+    ["PGHOST_UNPOOLED", false],
+    ["PGUSER", false],
+    ["PGPASSWORD", true],
+    ["PGDATABASE", false],
+    ["NEON_PROJECT_ID", false],
+    ["NEON_DATA_API_URL", false],
+    ["NEON_AI_GATEWAY_BASE_URL", false],
+    ["NEON_AI_GATEWAY_TOKEN", true],
+    ["VITE_NEON_AUTH_URL", false],
+    ["AWS_ENDPOINT_URL_S3", false],
+    ["AWS_REGION", false],
+    ["AWS_ACCESS_KEY_ID", true],
+    ["AWS_SECRET_ACCESS_KEY", true]
+  ].map(([name, secret]) =>
+    variable(name, { isolation: "environment-specific", provisioning: "integration", secret })
+  )
+);
 
 const APP_VARIABLES = Object.freeze([
   variable("NEXT_PUBLIC_APP_URL", {
@@ -71,6 +135,7 @@ const APP_VARIABLES = Object.freeze([
     requiredIn: ["production"],
     format: "https-url"
   }),
+  ...NEON_INTEGRATION_ALIASES,
   variable("UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID", {
     isolation: "environment-specific",
     requiredIn: DEPLOYED_TARGETS,
@@ -115,6 +180,8 @@ const APP_VARIABLES = Object.freeze([
     format: "enum",
     allowed: { production: ["live"], preview: ["live"], development: ["live", "mock"] }
   }),
+  variable("UREDAN_SYNC_ENTITY_KINDS", { format: "sync-entity-kinds" }),
+  variable("UREDAN_SYNC_MUTATION_KINDS", { format: "sync-mutation-kinds" }),
   variable("UREDAN_WEB_PUSH_ENABLED", { requiredIn: DEPLOYED_TARGETS, format: "flag" }),
   variable("UREDAN_DUE_WORK_WAKEUPS_DISABLED", { format: "flag" }),
   variable("UREDAN_REMINDER_DELIVERY_SCHEDULED", { format: "flag" }),
@@ -455,6 +522,30 @@ function decodedBase64Url(value, expectedBytes) {
 }
 
 const FORMATS = Object.freeze({
+  "sync-entity-kinds"(value, { name, target }) {
+    if (value === "") return null;
+    const kinds = value.split(",");
+    if (
+      kinds.some((kind) => !SYNC_ENTITY_KINDS.includes(kind)) ||
+      new Set(kinds).size !== kinds.length
+    ) {
+      return `${name} must be empty or a comma-separated list of distinct entity kinds (${SYNC_ENTITY_KINDS.join(", ")}) without spaces in ${target}.`;
+    }
+    return null;
+  },
+  "sync-mutation-kinds"(value, { name, target }) {
+    if (value === "") return null;
+    const kinds = value.split(",");
+    if (
+      kinds.some((kind) => !SYNC_MUTATION_SWITCH_KINDS.includes(kind)) ||
+      new Set(kinds).size !== kinds.length
+    ) {
+      const known =
+        SYNC_MUTATION_SWITCH_KINDS.length > 0 ? SYNC_MUTATION_SWITCH_KINDS.join(", ") : "none yet";
+      return `${name} must be empty or a comma-separated list of distinct switchable mutation kinds (${known}) without spaces in ${target}.`;
+    }
+    return null;
+  },
   flag(value, { name, target }) {
     if (value === "true" || value === "false") return null;
     return `${name} must be exactly "true" or "false" in ${target}.`;

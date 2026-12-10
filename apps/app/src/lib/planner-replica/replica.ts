@@ -8,20 +8,46 @@ import {
   PLANNER_SYNC_SCHEMA_VERSION,
   PLANNER_SYNC_SERVER_REVISION_HEADER,
   parsePlannerSyncCursorAnchor,
+  parsePlannerSyncEntityResponse,
   parsePlannerSyncProtocolRevision,
-  parsePlannerSyncResponse,
+  parseSyncFeaturesHeader,
+  PLANNER_SYNC_ENTITIES_HEADER,
+  PLANNER_SYNC_ENTITY_SNAPSHOT_HEADER,
+  PLANNER_SYNC_FEATURES_HEADER,
   plannerSyncErrorBodySchema,
   plannerSyncFailureSchema,
-  syncMutationSchema,
+  isSyncEntityMutation,
+  type PlannerSyncEntityResponse,
+  type PlannerSyncMutation,
   type PlannerSyncRequest,
-  type PlannerSyncResponse,
-  type SyncMutation,
+  type SyncChange,
+  type SyncEntityChange,
+  type SyncFeatures,
   type SyncTask
 } from "../planner-sync-protocol";
 import { reportPlannerSyncUpdate, settlePlannerSyncUpdateRequired } from "../planner-sync-update";
 
 import type { PlannerTask } from "../planner";
 import { PlannerReplicaTaskOperations } from "./task-operations";
+import {
+  applyEntityChanges,
+  clearEntityStages,
+  entityFeatureState,
+  entitySnapshotHeader,
+  REPLICA_ENTITY_KINDS,
+  resetEntityHistory,
+  stageEntitySnapshotPages
+} from "./entities";
+import { gateHeldOutboxRecords, heldOutboxRecords, isEntityCreate } from "./entity-dependencies";
+import { foldSettledEntityMutation } from "./entity-projection";
+import {
+  applyQueuedToRow,
+  parseQueuedMutation,
+  queuedFields,
+  queuedRowIds,
+  storedEntityMutationTitle,
+  uploadedMutation
+} from "./queued-mutations";
 import { PlannerQueueRecoveryError } from "../planner-queue-recovery-error";
 import {
   committedTaskRowsStep,
@@ -30,6 +56,7 @@ import {
 } from "./replica-base";
 import {
   ACTIVE_REPLICA_META_KEY,
+  outboxEntityKey,
   syncLockName,
   type FailedMutationResult,
   type PlannerReplicaBootstrap,
@@ -39,12 +66,18 @@ import {
   type ReplicaMetaRecord,
   type ReplicaOutboxRecord,
   type ReplicaTaskRecord,
+  type ReplicaTransactionTables,
   transactionTables,
   withTaskRowsStamp
 } from "./storage";
 import {
-  plannerIntervalSyncDue,
+  PlannerSyncCadence,
+  pullAppliedRemoteChange,
+  pulledTaskId,
+  remoteChangeCandidates,
+  type PlannerPulledTaskChange,
   startPlannerSyncSchedule,
+  uploadedRevisions,
   type PlannerSyncReason,
   type PlannerSyncScheduleEnvironment
 } from "./sync-cadence";
@@ -63,12 +96,9 @@ import {
   retryAfterMilliseconds
 } from "./sync-errors";
 import {
-  applyMutationToRow,
   canonicalSyncTask,
   hasPlacement,
   plannerTaskFromSyncTask,
-  mutationFields,
-  mutationRowIds,
   syncTasksEqual,
   taskKey
 } from "./task-materialization";
@@ -92,9 +122,15 @@ type StoredCursorAnchor = { cursor: string; anchor: string };
 type SyncMetaRecord = ReplicaMetaRecord & { cursorAnchor?: StoredCursorAnchor | null };
 
 type PlannerSyncExchange = {
-  response: PlannerSyncResponse;
+  response: PlannerSyncEntityResponse;
   cursorAnchor: string | null;
+  /** The `x-uredan-sync-features` advertisement; null when the response had none. */
+  features: SyncFeatures | null;
 };
+
+function isEntityChange(change: SyncChange | SyncEntityChange): change is SyncEntityChange {
+  return change.kind === "entity-upsert" || change.kind === "entity-delete";
+}
 
 export type PlannerReplicaSyncOptions = PlannerReplicaOptions & {
   /** Uniform random source in [0, 1) for retry jitter. */
@@ -114,7 +150,137 @@ export type PlannerReplicaSyncOptions = PlannerReplicaOptions & {
    * a forced-offline shell never leads or forwards.
    */
   syncLeadership?: boolean;
+  /** How long one attachment transfer may hold the sync lock; see the transfer deadline below. */
+  attachmentTransferDeadlineMs?: number;
+  /** Adaptive visible cadence (ADR 0057 A.3); defaults to `PLANNER_SYNC_ADAPTIVE_CADENCE`. */
+  adaptiveSyncCadence?: boolean;
+  /**
+   * Caps each sync run, for the Background Sync drain only (ADR 0057 B); page syncs never pass
+   * one. Without it a run behaves exactly as before.
+   */
+  syncBudget?: PlannerReplicaSyncBudget;
+  /**
+   * The caller holds this owner's sync lock for the replica's whole life (the Background Sync
+   * drain, ADR 0057 B), so syncs run without requesting it again. Page replicas never set it.
+   */
+  syncLockHeld?: boolean;
 };
+
+/**
+ * A cap on one sync run. A run stops only between pages, after the previous page committed, so
+ * the cursor, entity floors, and staged changes stay where that page left them, queued changes
+ * stay queued, and no error or conflict is recorded. A run always sends its first request, unless
+ * `uploadsOnly` finds nothing to upload.
+ */
+export type PlannerReplicaSyncBudget = {
+  /** Sync requests one run may send. */
+  maxRequests: number;
+  /** Monotonic milliseconds after the run starts; no request starts after it. */
+  deadlineMs: number;
+  /**
+   * Every request aborts at the deadline, or this long after it starts if that is later, so a
+   * hung request cannot hold the sync lock. Defaults to 10 seconds.
+   */
+  minRequestMs?: number;
+  /**
+   * Asked before each request. `true` stops the run there, like the budget, for example once a
+   * tab leads and should sync instead.
+   */
+  shouldYield?: () => boolean | Promise<boolean>;
+  /**
+   * Sends a request only while a queued change is uploadable, so the run never pulls for its
+   * own sake (the drain, ADR 0057 B). It still pulls the rest of an interrupted initial snapshot
+   * that a queued change waits behind.
+   */
+  uploadsOnly?: boolean;
+};
+
+/** The default for `PlannerReplicaSyncBudget.minRequestMs`. */
+const BUDGETED_REQUEST_MIN_MS = 10_000;
+
+/**
+ * How long one attachment transfer may hold the sync lock. The engine then aborts the run and
+ * ends the sync, so a stalled upload never blocks later syncs or another tab's leadership; the
+ * next sync starts a new run once this one settles.
+ */
+export const PLANNER_ATTACHMENT_TRANSFER_DEADLINE_MS = 120_000;
+
+/** A replica store a transfer may read or write; the owner's `meta` row is always included. */
+export type PlannerReplicaTransferStore = keyof ReplicaTransactionTables;
+
+/**
+ * One transfer run, bound to this replica's owner and session. There is no raw database: every
+ * read and write goes through a transaction that first checks the run and the session, so a run
+ * the engine has cancelled, or one that outlives a sign-out, purge, or account switch, cannot
+ * write.
+ */
+export type PlannerReplicaAttachmentTransferContext = {
+  readonly ownerId: string;
+  /**
+   * Aborted when the replica closes or is purged, when this tab loses sync leadership, and at the
+   * transfer deadline. Pass it to every upload request; once it aborts the engine has moved on.
+   */
+  readonly signal: AbortSignal;
+  /** Reads in one transaction over `stores`, for the active session only. */
+  read<T>(
+    stores: readonly PlannerReplicaTransferStore[],
+    scope: (tables: ReplicaTransactionTables) => Promise<T>
+  ): Promise<T>;
+  /**
+   * Writes in one read-write transaction over `stores`. It rejects without running `scope` once
+   * `signal` has aborted or the owner's session is no longer the active one.
+   */
+  write<T>(
+    stores: readonly PlannerReplicaTransferStore[],
+    scope: (tables: ReplicaTransactionTables) => Promise<T>
+  ): Promise<T>;
+};
+
+/**
+ * Moves files saved on this device to the server (ADR 0056, "Transfer").
+ *
+ * - **When.** The sync engine runs it only in the tab that holds sync leadership, under the sync
+ *   Web Lock, once a sync has uploaded every releasable outbox record and reached the server head,
+ *   so the tasks those files belong to are acknowledged. A follower tab, or a browser without Web
+ *   Locks, never runs it. A finished run releases held `attachment-add` records, and the engine
+ *   uploads them in one more exchange.
+ * - **Bounds.** The engine races the run against its `signal` (close, purge, leadership loss, and
+ *   the deadline) and never starts a second run while an abandoned one is still settling. The
+ *   transfer owns its upload concurrency: at most two uploads at once (ADR 0056).
+ * - **Failures.** A rejection or a deadline is reported as attachment state: the
+ *   `attachmentTransferError` property and an "Attachments" entry in sync details. It is not a
+ *   task-sync failure: it writes no `lastError` and starts no backoff. The transfer marks the files
+ *   it gives up on itself, so they can be reviewed.
+ * - **Pending work.** Every file waiting to upload keeps a queued `attachment-add` outbox record,
+ *   held until its upload finishes and released for the add to settle. The snapshot's
+ *   `pendingCount`, the sync cadence, and the service worker's background drain read the outbox,
+ *   so they see waiting files without calling the transfer.
+ */
+export type PlannerReplicaAttachmentTransfer = (
+  context: PlannerReplicaAttachmentTransferContext
+) => Promise<void>;
+
+/** Why the engine stopped waiting for a transfer run. */
+type AttachmentTransferStop = "closed" | "purged" | "leadership" | "deadline";
+
+class AttachmentTransferStopped extends Error {
+  constructor(readonly reason: AttachmentTransferStop) {
+    super(
+      reason === "deadline"
+        ? "Attachment uploads took too long; they continue at the next sync."
+        : "The attachment transfer was cancelled."
+    );
+    this.name = "AttachmentTransferStopped";
+  }
+}
+
+function stoppedBy(signal: AbortSignal): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
+  });
+}
 
 /** Options for one sync request. */
 export type PlannerReplicaSyncRequestOptions = {
@@ -155,6 +321,11 @@ export type PlannerReplicaSyncAttempt =
       snapshot: PlannerReplicaSnapshot;
     };
 
+/** What a budgeted sync did: stopping at its budget is distinct from finishing (ADR 0057 B). */
+export type PlannerReplicaBudgetedSyncAttempt =
+  | PlannerReplicaSyncAttempt
+  | { status: "incomplete"; reason: "budget" | "yielded"; snapshot: PlannerReplicaSnapshot };
+
 function defaultScheduleWakeUp(callback: () => void, delayMs: number): () => void {
   const handle = setTimeout(callback, delayMs);
   // A pending wake-up must not keep a non-browser process alive.
@@ -164,17 +335,6 @@ function defaultScheduleWakeUp(callback: () => void, delayMs: number): () => voi
 
 function defaultMonotonicNow(): number {
   return globalThis.performance?.now() ?? Date.now();
-}
-
-/**
- * Wire form of queued intent. A valid mutation is uploaded in its parsed v1
- * form, byte-for-byte what earlier builds sent, so its receipt hash matches
- * across client versions. One this build cannot parse goes up as stored for the
- * server to settle on its own instead of blocking the queue here.
- */
-function uploadedMutation(mutation: SyncMutation): SyncMutation {
-  const parsed = syncMutationSchema.safeParse(mutation);
-  return parsed.success ? parsed.data : mutation;
 }
 
 /**
@@ -206,6 +366,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   private readonly leadership: PlannerReplicaSyncLeadership | null;
   /** Monotonic start of this tab's latest sync, for coalescing interval ticks. */
   private lastSyncStartedAt = Number.NEGATIVE_INFINITY;
+  /** The changes a closed gate held in this tab's last successful sync (ADR 0055, "Rollback"). */
+  private lastGateHeldMutationIds: ReadonlySet<string> = new Set();
   private remoteSyncing = false;
   private forwardedSyncs = 0;
   private scheduleUsers = 0;
@@ -219,10 +381,25 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   } | null = null;
   /** Aggregate counts of this tab's latest sync, reported to follower tabs. */
   private lastSyncCounts: { label: string; value: number }[] = [];
+  /** Why this replica's latest sync run stopped early under its `syncBudget`, if it did. */
+  private budgetStop: "budget" | "yielded" | null = null;
+  private attachmentTransfer: PlannerReplicaAttachmentTransfer | null = null;
+  /** The latest transfer run until it settles, even after the engine stopped waiting for it. */
+  private transferRun: { controller: AbortController; settled: Promise<void> } | null = null;
+  private transferError: string | null = null;
+  /** The adaptive visible interval (ADR 0057 A.3), shared with this owner's other tabs. */
+  private readonly syncCadence: PlannerSyncCadence;
 
   constructor(options: PlannerReplicaSyncOptions) {
     super(options);
     this.syncOptions = options;
+    this.syncCadence = new PlannerSyncCadence({
+      now: () => this.monotonicNow(),
+      post: (message) => this.postCoordinationMessage(message),
+      adaptive: options.adaptiveSyncCadence,
+      // Queued changes keep the steady interval; an upload queue joins this check (ADR 0056).
+      pendingWork: () => this.snapshot.pendingCount > 0
+    });
     this.syncActivity = options.syncActivity;
     const locks = typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;
     const leads =
@@ -263,6 +440,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   }
 
   protected override handleCoordinationMessage(message: unknown): void {
+    if (this.syncCadence.receive(message)) return;
     this.leadership?.receive(message);
   }
 
@@ -272,6 +450,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   }
 
   protected override markPurged(): void {
+    this.stopAttachmentTransfer("purged");
+    this.attachmentTransfer = null;
     this.leadership?.stop();
     this.stopSchedule?.();
     this.stopSchedule = null;
@@ -285,7 +465,11 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   }
 
   private handleLeadershipChange(leader: boolean) {
-    if (!leader) return;
+    if (!leader) {
+      // Only the leader moves files; another tab takes over at its next sync.
+      this.stopAttachmentTransfer("leadership");
+      return;
+    }
     // A sync the previous leader was showing ended with it; this tab now reports its own.
     if (this.remoteSyncing) {
       this.remoteSyncing = false;
@@ -327,7 +511,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     // A mock replica has no server, but its triggers still republish the offline phase.
     this.stopSchedule ??= startPlannerSyncSchedule(
       (reason) => this.requestSync(reason),
-      environment
+      environment,
+      this.syncCadence
     );
     let stopped = false;
     return () => {
@@ -448,8 +633,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
               if (!serverTask) continue;
               let task: SyncTask | null = serverTask;
               for (const pending of outbox) {
-                if (mutationRowIds(pending.mutation).includes(id)) {
-                  task = applyMutationToRow(task, pending.mutation, pending.createdAt, id);
+                if (queuedRowIds(pending.mutation).includes(id)) {
+                  task = applyQueuedToRow(task, pending.mutation, pending.createdAt, id);
                 }
               }
               rows.set(id, { ...record, serverTask, task, seededFromInitial: false });
@@ -558,6 +743,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   }
 
   override close() {
+    this.stopAttachmentTransfer("closed");
+    this.attachmentTransfer = null;
     this.clearWakeUp();
     this.leadership?.stop();
     this.stopSchedule?.();
@@ -565,9 +752,13 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     super.close();
   }
 
-  private async rebase(response: PlannerSyncResponse, cursorAnchor: string | null = null) {
+  private async rebase(
+    response: PlannerSyncEntityResponse,
+    cursorAnchor: string | null = null,
+    features: SyncFeatures | null = null
+  ) {
     try {
-      await this.commitRebase(response, cursorAnchor);
+      await this.commitRebase(response, cursorAnchor, features);
     } catch (error) {
       // QuotaExceededError and other IndexedDB write failures commit nothing and
       // surface through the unsafe-storage state; other errors pass through.
@@ -581,16 +772,17 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
    * and writes only the records that changed (LF-29). Completing an initial snapshot still visits
    * every row once, to drop tasks the server no longer has.
    */
-  private async commitRebase(response: PlannerSyncResponse, cursorAnchor: string | null) {
+  private async commitRebase(
+    response: PlannerSyncEntityResponse,
+    cursorAnchor: string | null,
+    features: SyncFeatures | null
+  ) {
     let reloadEverything = false;
     const write = await this.enqueueProjection(async () => {
       let committed: ReplicaCommittedWrite | null = null;
       await this.db.transaction(
         "rw",
-        this.db.tasks,
-        this.db.outbox,
-        this.db.meta,
-        this.db.conflicts,
+        [this.db.tasks, this.db.outbox, this.db.meta, this.db.conflicts, ...this.entityTables()],
         async (transaction) => {
           const tables = transactionTables(transaction);
           const ownerId = this.options.ownerId;
@@ -599,6 +791,13 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
           this.assertActiveSession(meta, active);
           const stagedChanges = meta.stagedChanges ?? [];
+          const stagedEntityChanges = meta.stagedEntityChanges ?? [];
+          // Entity changes (ADR 0055) share the page with task changes; a revision group's
+          // entity rows follow its task rows, so both apply with the group's final page.
+          const responseTaskChanges = response.changes.filter(
+            (change): change is SyncChange => !isEntityChange(change)
+          );
+          const responseEntityChanges = response.changes.filter(isEntityChange);
           const startsInitialSnapshot =
             this.options.mode === "live" &&
             (!meta.fullySynced || meta.taskProjectionRefreshPending === true) &&
@@ -610,15 +809,20 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             ? new Set(meta.initialSnapshotTaskIds ?? [])
             : null;
           if (initialSnapshotTaskIds) {
-            for (const change of response.changes) {
+            for (const change of responseTaskChanges) {
               if (change.kind === "upsert") initialSnapshotTaskIds.add(change.task.id);
             }
           }
           const completesInitialSnapshot =
             initialSnapshotTaskIds !== null && response.continuation === null && !response.hasMore;
           const changesToApply =
-            response.continuation === null ? [...stagedChanges, ...response.changes] : [];
-          const resultById = new Map(response.results.map((result) => [result.mutationId, result]));
+            response.continuation === null ? [...stagedChanges, ...responseTaskChanges] : [];
+          // A `deferred` result is not a settlement: a closed gate holds the change (ADR 0055).
+          const resultById = new Map(
+            response.results.flatMap((result) =>
+              result.status === "deferred" ? [] : [[result.mutationId, result] as const]
+            )
+          );
           const outbox = (await tables.outbox.where("ownerId").equals(ownerId).toArray()).sort(
             (left, right) => left.sequenceKey.localeCompare(right.sequenceKey)
           );
@@ -627,7 +831,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
 
           const touched = new Set<string>();
           for (const pending of settled) {
-            for (const id of mutationRowIds(pending.mutation)) touched.add(id);
+            for (const id of queuedRowIds(pending.mutation)) touched.add(id);
           }
           for (const change of changesToApply) {
             touched.add(change.kind === "upsert" ? change.task.id : change.taskId);
@@ -661,11 +865,27 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           };
 
           const conflicts: PlannerReplicaConflict[] = [];
+          const foldedEntities = new Set<string>();
+          let settledEntityWrites = 0;
           for (const pending of settled) {
             const result = resultById.get(pending.mutationId)!;
-            const rowIds = mutationRowIds(pending.mutation);
+            const rowIds = queuedRowIds(pending.mutation);
             const record = recordById.get(pending.taskId);
             if (result.status === "applied" || result.status === "duplicate") {
+              if (
+                await foldSettledEntityMutation(
+                  tables,
+                  ownerId,
+                  pending,
+                  result.revision ?? null,
+                  // Every change through the request's cursor was applied before it was sent:
+                  // mutations upload only when no revision group is staged.
+                  meta.cursor,
+                  foldedEntities
+                )
+              ) {
+                settledEntityWrites += 1;
+              }
               for (const rowId of rowIds) {
                 const row = recordById.get(rowId);
                 // Recovery may already have pulled this receipt's canonical version.
@@ -675,7 +895,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
                   result.revision &&
                   BigInt(row.serverTask.revision) >= BigInt(result.revision);
                 if (!row || alreadyObserved) continue;
-                row.serverTask = applyMutationToRow(
+                row.serverTask = applyQueuedToRow(
                   row.serverTask,
                   pending.mutation,
                   pending.createdAt,
@@ -696,7 +916,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
                 pending,
                 result as FailedMutationResult,
                 record?.task ?? null,
-                serverTask
+                serverTask,
+                await this.entityTitle(tables, pending)
               );
               conflicts.push(conflict);
               await tables.conflicts.put(conflict);
@@ -739,7 +960,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
 
           const pendingByRow = new Map<string, ReplicaOutboxRecord[]>();
           for (const pending of remaining) {
-            for (const id of mutationRowIds(pending.mutation)) {
+            for (const id of queuedRowIds(pending.mutation)) {
               if (!touched.has(id)) continue;
               const list = pendingByRow.get(id) ?? [];
               list.push(pending);
@@ -752,20 +973,49 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             const record = recordFor(id);
             let task = record.serverTask;
             for (const pending of pendingByRow.get(id) ?? []) {
-              task = applyMutationToRow(task, pending.mutation, pending.createdAt, id);
+              task = applyQueuedToRow(task, pending.mutation, pending.createdAt, id);
             }
             record.task = task;
             written.push(record);
             rows.set(id, record);
           }
           if (written.length > 0) await tables.tasks.bulkPut(written);
+
+          // Entities (ADR 0055): the advertisement first, then snapshot pages, then the changes
+          // of completed revision groups, so a change newer than a completed snapshot applies.
+          const featureState = entityFeatureState(meta, features);
+          if (featureState.clearStages.length > 0) {
+            await clearEntityStages(tables, ownerId, featureState.clearStages);
+          }
+          const snapshotState = await stageEntitySnapshotPages(
+            tables,
+            ownerId,
+            featureState.fields,
+            response.entitySnapshots ?? []
+          );
+          const entityWrites =
+            settledEntityWrites +
+            snapshotState.written +
+            (response.continuation === null
+              ? await applyEntityChanges(tables, ownerId, snapshotState, [
+                  ...stagedEntityChanges,
+                  ...responseEntityChanges
+                ])
+              : 0);
           const nextMeta: SyncMetaRecord = {
-            ...(written.length > 0 ? withTaskRowsStamp(meta) : meta),
+            ...(written.length > 0 || entityWrites > 0 ? withTaskRowsStamp(meta) : meta),
+            ...featureState.fields,
+            entityFloors: snapshotState.entityFloors,
+            entitySnapshots: snapshotState.entitySnapshots,
+            stagedEntityChanges:
+              response.continuation === null
+                ? []
+                : [...stagedEntityChanges, ...responseEntityChanges],
             cursor: response.cursor,
             cursorAnchor: cursorAnchor ? { cursor: response.cursor, anchor: cursorAnchor } : null,
             continuation: response.continuation,
             stagedChanges:
-              response.continuation === null ? [] : [...stagedChanges, ...response.changes],
+              response.continuation === null ? [] : [...stagedChanges, ...responseTaskChanges],
             initialSnapshotTaskIds: completesInitialSnapshot
               ? undefined
               : initialSnapshotTaskIds
@@ -807,25 +1057,41 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     this.notifyChanged(write.rows.keys(), false, committedTaskRowsStep(write));
   }
 
+  /**
+   * The conflict record of a failed or set-aside mutation. An entity mutation (ADR 0055) is named
+   * by `entityTitle`, which the caller reads from the entity stores in its transaction.
+   */
   private toConflict(
     pending: ReplicaOutboxRecord,
     result: FailedMutationResult,
     localTask: SyncTask | null,
-    serverTask: SyncTask | null
+    serverTask: SyncTask | null,
+    entityTitle: string | null = null
   ): PlannerReplicaConflict {
     return {
       ownerId: pending.ownerId,
       mutationId: pending.mutationId,
       taskId: pending.taskId,
+      entityKey: outboxEntityKey(pending),
       mutation: pending.mutation,
       status: result.status,
       reason: result.reason,
-      fields: result.status === "conflict" ? result.fields : mutationFields(pending.mutation),
-      taskTitle: localTask?.title ?? serverTask?.title ?? "Task",
+      fields: result.status === "conflict" ? result.fields : queuedFields(pending.mutation),
+      taskTitle: entityTitle ?? localTask?.title ?? serverTask?.title ?? "Task",
       localTask,
       serverTask,
       createdAt: this.now()
     };
+  }
+
+  /** The queue-review title of an entity mutation, or null for a task mutation. */
+  private async entityTitle(
+    tables: ReplicaTransactionTables,
+    pending: ReplicaOutboxRecord
+  ): Promise<string | null> {
+    return isSyncEntityMutation(pending.mutation)
+      ? storedEntityMutationTitle(tables, this.options.ownerId, pending.mutation)
+      : null;
   }
 
   /** Resolves with the snapshot, including when the sync was deferred or offline. */
@@ -930,7 +1196,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     if (options.explicit) this.backoffUntil = Number.NEGATIVE_INFINITY;
     if (
       options.reason === "interval" &&
-      !plannerIntervalSyncDue(this.lastSyncStartedAt, this.monotonicNow())
+      !this.syncCadence.intervalSyncDue(this.lastSyncStartedAt)
     ) {
       return { status: "synced", snapshot: await this.refresh() };
     }
@@ -948,8 +1214,29 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     return { status: "synced", snapshot: await this.coordinatedSync() };
   }
 
+  /**
+   * Queued records a sync may upload: every record except those held for an entity create, and
+   * those a closed gate holds (ADR 0055, "Rollback"). Without `gateHeld`, the records the last
+   * sync found held count as held, so they never start another sync on their own; the next
+   * sync still offers them first, and applies them once the gate reopens.
+   */
+  private async uploadableOutboxCount(
+    gateHeld: ReadonlySet<string> = this.lastGateHeldMutationIds
+  ): Promise<number> {
+    const queued = await this.db.outbox.where("ownerId").equals(this.options.ownerId).toArray();
+    if (queued.length === 0) return 0;
+    const held = heldOutboxRecords(queued, await this.storedConflicts());
+    const uploadable = queued.filter(({ mutationId }) => !held.has(mutationId));
+    const gated = gateHeldOutboxRecords(uploadable, gateHeld);
+    return uploadable.length - gated.size;
+  }
+
+  private storedConflicts(): Promise<PlannerReplicaConflict[]> {
+    return this.db.conflicts.where("ownerId").equals(this.options.ownerId).toArray();
+  }
+
   private async outboxHasRecords(): Promise<boolean> {
-    return (await this.db.outbox.where("ownerId").equals(this.options.ownerId).count()) > 0;
+    return (await this.uploadableOutboxCount()) > 0;
   }
 
   private coordinatedSync(): Promise<PlannerReplicaSnapshot> {
@@ -957,7 +1244,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;
     const synchronize = () => this.performSync();
     const run = async (): Promise<PlannerReplicaSnapshot> => {
-      if (!lockManager) return synchronize();
+      if (!lockManager || this.syncOptions.syncLockHeld) return synchronize();
       return await lockManager.request(
         syncLockName(this.coordinationKey),
         async () => await synchronize()
@@ -973,6 +1260,138 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   /** An explicit retry skips the client backoff but still honours `Retry-After`. */
   retry = () => this.sync({ explicit: true });
 
+  /**
+   * One sync within this replica's `syncBudget`, for the Background Sync drain (ADR 0057 B).
+   * A run that stopped at its budget answers `incomplete`, so the caller can ask to run again.
+   */
+  async attemptBudgetedSync(): Promise<PlannerReplicaBudgetedSyncAttempt> {
+    this.budgetStop = null;
+    const attempt = await this.attemptSync();
+    if (attempt.status === "synced" && this.budgetStop) {
+      return { status: "incomplete", reason: this.budgetStop, snapshot: attempt.snapshot };
+    }
+    return attempt;
+  }
+
+  /**
+   * Registers the attachment transfer each sync runs (ADR 0056); null removes it. A closed or
+   * purged replica drops its transfer and ignores a new one.
+   */
+  setAttachmentTransfer(transfer: PlannerReplicaAttachmentTransfer | null): void {
+    this.attachmentTransfer = this.isClosed || this.purged ? null : transfer;
+  }
+
+  /** The latest transfer run's failure, until a later run finishes; never a task-sync error. */
+  get attachmentTransferError(): string | null {
+    return this.transferError;
+  }
+
+  private stopAttachmentTransfer(reason: AttachmentTransferStop) {
+    const controller = this.transferRun?.controller;
+    if (controller && !controller.signal.aborted) {
+      controller.abort(new AttachmentTransferStopped(reason));
+    }
+  }
+
+  private transferContext(signal: AbortSignal): PlannerReplicaAttachmentTransferContext {
+    const fenced = <T>(
+      mode: "r" | "rw",
+      stores: readonly PlannerReplicaTransferStore[],
+      scope: (tables: ReplicaTransactionTables) => Promise<T>
+    ): Promise<T> => {
+      if (signal.aborted) return Promise.reject(signal.reason);
+      const names = [...new Set<string>(["meta", ...stores])];
+      return this.db.transaction(mode, names, async (transaction) => {
+        const tables = transactionTables(transaction);
+        if (signal.aborted) throw signal.reason;
+        const meta = await this.boundMeta(tables);
+        const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
+        if (mode === "rw") this.assertActiveSession(meta, active);
+        else this.assertSessionFence(meta, active);
+        return scope(tables);
+      });
+    };
+    return {
+      ownerId: this.options.ownerId,
+      signal,
+      read: (stores, scope) => fenced("r", stores, scope),
+      write: (stores, scope) => fenced("rw", stores, scope)
+    };
+  }
+
+  /**
+   * Runs the registered transfer in the sync leader; true when it released outbox records to
+   * upload. A close or purge during the run ends the sync; any other failure or cancellation is
+   * attachment state, so the task sync that already reached the head still succeeds.
+   */
+  private async transferAttachments(
+    activity: SyncActivityTracker | undefined,
+    gateHeld: ReadonlySet<string>
+  ): Promise<boolean> {
+    const transfer = this.attachmentTransfer;
+    if (!transfer || this.leadership?.isLeader !== true) return false;
+    // A budgeted run (the Background Sync drain, ADR 0057 B) uploads queued task changes only.
+    // A transfer has its own deadline and abort, which the drain's budget does not bound.
+    if (this.syncOptions.syncBudget) return false;
+    // A run the engine stopped waiting for may still be settling; never start one beside it.
+    if (this.transferRun) return false;
+    const controller = new AbortController();
+    const deadline = setTimeout(
+      () => controller.abort(new AttachmentTransferStopped("deadline")),
+      this.syncOptions.attachmentTransferDeadlineMs ?? PLANNER_ATTACHMENT_TRANSFER_DEADLINE_MS
+    );
+    const running = Promise.resolve().then(() => transfer(this.transferContext(controller.signal)));
+    const run = {
+      controller,
+      settled: running.then(
+        () => undefined,
+        () => undefined
+      )
+    };
+    this.transferRun = run;
+    void run.settled.then(() => {
+      clearTimeout(deadline);
+      if (this.transferRun === run) this.transferRun = null;
+    });
+    const transferActivity = activity?.start("Attachments");
+    try {
+      await Promise.race([running, stoppedBy(controller.signal)]);
+    } catch (error) {
+      const stopped = error instanceof AttachmentTransferStopped ? error.reason : null;
+      if (stopped === "closed" || stopped === "purged" || this.isClosed || this.purged) {
+        transferActivity?.finish("cancelled");
+        throw error;
+      }
+      if (stopped === "leadership") {
+        transferActivity?.finish("cancelled");
+        return false;
+      }
+      this.transferError = error instanceof Error ? error.message : "Attachment transfer failed.";
+      transferActivity?.finish("failed");
+      return false;
+    } finally {
+      clearTimeout(deadline);
+    }
+    transferActivity?.finish("succeeded");
+    this.transferError = null;
+    // A released record a closed gate holds in this sync is not uploadable: it must not start
+    // another exchange (ADR 0055, "Rollback").
+    return (await this.uploadableOutboxCount(gateHeld)) > 0;
+  }
+
+  /** The stored server version of each task a pulled change is about (ADR 0057 A.3). */
+  private async storedServerVersions(
+    changes: readonly PlannerPulledTaskChange[]
+  ): Promise<Map<string, number | null>> {
+    const ids = [...new Set(changes.map(pulledTaskId))];
+    const rows = await this.db.tasks.bulkGet(ids.map((id) => taskKey(this.options.ownerId, id)));
+    const versions = new Map<string, number | null>();
+    rows.forEach((row, index) => {
+      if (row) versions.set(ids[index]!, row.serverTask?.version ?? null);
+    });
+    return versions;
+  }
+
   private async performSync(): Promise<PlannerReplicaSnapshot> {
     this.lastSyncStartedAt = this.monotonicNow();
     this.lastSyncCounts = [];
@@ -984,15 +1403,49 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     ]);
     let acknowledged = 0;
     let received = 0;
+    let pagesReceived = 0;
+    // Exchanges that only upload what a transfer released are counted apart from pages.
+    let transferExchanges = 0;
+    let afterTransfer = false;
     let succeeded = false;
     // An older server refuses a whole batch for one invalid item; isolate it.
     let batchLimit = PLANNER_SYNC_BATCH_LIMIT;
     let cursorResets = 0;
     const unsettledUploads = new Map<string, number>();
+    /** Revisions this sync's uploads were applied at, so their echoes are not remote edits. */
+    const ownRevisions = new Set<string>();
+    // Changes the server answered with `deferred` in this sync: a closed gate holds them.
+    const gateDeferred = new Set<string>();
+    const budget = this.syncOptions.syncBudget;
+    const startedAt = this.lastSyncStartedAt;
+    let requests = 0;
+    this.budgetStop = null;
     this.syncing = true;
     try {
       await this.refresh();
       for (let page = 0; page < 1_000; page += 1) {
+        // A budgeted run stops only here, after the previous page committed (ADR 0057 B).
+        if (budget) {
+          if (
+            requests > 0 &&
+            (requests >= budget.maxRequests || this.monotonicNow() - startedAt >= budget.deadlineMs)
+          ) {
+            this.budgetStop = "budget";
+            return await this.refresh();
+          }
+          // Nothing left to upload: an upload-only run is done, whatever the server still has.
+          if (budget.uploadsOnly && (await this.uploadableOutboxCount(gateDeferred)) === 0) {
+            this.lastGateHeldMutationIds = gateDeferred;
+            this.recordSyncSuccess();
+            const snapshot = await this.refresh();
+            succeeded = true;
+            return snapshot;
+          }
+          if (await budget.shouldYield?.()) {
+            this.budgetStop = "yielded";
+            return await this.refresh();
+          }
+        }
         const meta = await this.meta();
         const active = await this.db.meta.get(ACTIVE_REPLICA_META_KEY);
         this.assertActiveSession(meta, active);
@@ -1007,11 +1460,20 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           cursor: meta.cursor,
           continuation: meta.continuation ?? null
         } satisfies Omit<PlannerSyncRequest, "mutations">;
-        const candidates = meta.continuation
+        // A record that waits for an entity create needing attention is not uploaded (ADR 0055).
+        const queued = meta.continuation
           ? []
-          : (await this.db.outbox.where("ownerId").equals(this.options.ownerId).toArray())
-              .sort((left, right) => left.sequenceKey.localeCompare(right.sequenceKey))
-              .slice(0, batchLimit);
+          : (await this.db.outbox.where("ownerId").equals(this.options.ownerId).toArray()).sort(
+              (left, right) => left.sequenceKey.localeCompare(right.sequenceKey)
+            );
+        const held = heldOutboxRecords(queued, await this.storedConflicts());
+        const unheld = queued.filter(({ mutationId }) => !held.has(mutationId));
+        // Records a closed gate holds are skipped for the rest of this sync, so the records
+        // behind them upload instead of the same held batch.
+        const gateHeld = gateHeldOutboxRecords(unheld, gateDeferred);
+        const candidates = unheld
+          .filter(({ mutationId }) => !gateHeld.has(mutationId))
+          .slice(0, batchLimit);
         const pending: ReplicaOutboxRecord[] = [];
         for (const candidate of candidates) {
           // The server validates each item, so a mutation this build no longer
@@ -1034,13 +1496,21 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           pending.push(candidate);
         }
         let exchange: PlannerSyncExchange;
+        requests += 1;
         try {
           exchange = await this.post(
             {
               ...requestBase,
               mutations: pending.map(({ mutation }) => uploadedMutation(mutation))
             },
-            this.cursorAnchorFor(meta)
+            this.cursorAnchorFor(meta),
+            entitySnapshotHeader(meta),
+            budget
+              ? Math.max(
+                  startedAt + budget.deadlineMs,
+                  this.monotonicNow() + (budget.minRequestMs ?? BUDGETED_REQUEST_MIN_MS)
+                )
+              : null
           );
         } catch (error) {
           if (error instanceof PlannerSyncCursorResetError && cursorResets === 0) {
@@ -1063,6 +1533,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
         // A server older than this client leaves a mutation it cannot validate
         // unsettled, with no receipt. It stays queued; if the next page leaves it
         // unsettled too, this sync ends and backoff schedules a later attempt.
+        // A `deferred` result is not a failure: no error state, no backoff, no message.
+        for (const result of response.results) {
+          if (result.status === "deferred") gateDeferred.add(result.mutationId);
+        }
         const settled = new Set(response.results.map(({ mutationId }) => mutationId));
         const deferred = pending.filter(({ mutationId }) => {
           if (settled.has(mutationId)) return false;
@@ -1070,15 +1544,32 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           unsettledUploads.set(mutationId, attempts);
           return attempts > 1;
         });
-        await this.rebase(response, exchange.cursorAnchor);
+        for (const revision of uploadedRevisions(response.results)) ownRevisions.add(revision);
+        // Read before the rebase replaces them: the server rows these changes would update.
+        const elsewhere = remoteChangeCandidates(
+          requestBase.cursor,
+          response.changes,
+          ownRevisions
+        );
+        const remoteChange =
+          elsewhere.length > 0 &&
+          pullAppliedRemoteChange(elsewhere, await this.storedServerVersions(elsewhere));
+        await this.rebase(response, exchange.cursorAnchor, exchange.features);
+        if (remoteChange) this.syncCadence.noteRemoteChange();
         acknowledged += response.results.filter(
           (result) => result.status === "applied" || result.status === "duplicate"
         ).length;
         received += response.changes.length;
+        if (afterTransfer) transferExchanges += 1;
+        else pagesReceived += 1;
+        afterTransfer = false;
         this.lastSyncCounts = [
           { label: "Changes acknowledged", value: acknowledged },
           { label: "Task updates received", value: received },
-          { label: "Pages received", value: page + 1 }
+          { label: "Pages received", value: pagesReceived },
+          ...(transferExchanges > 0
+            ? [{ label: "Attachment exchanges", value: transferExchanges }]
+            : [])
         ];
         activity?.counts(this.lastSyncCounts);
         if (deferred.length > 0) {
@@ -1087,10 +1578,13 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             mutationId: deferred[0]!.mutationId
           });
         }
-        const pullAgain =
-          response.hasMore ||
-          (await this.db.outbox.where("ownerId").equals(this.options.ownerId).count()) > 0;
+        const pullAgain = response.hasMore || (await this.uploadableOutboxCount(gateDeferred)) > 0;
         if (!pullAgain) {
+          if (await this.transferAttachments(this.syncActivity, gateDeferred)) {
+            afterTransfer = true;
+            continue;
+          }
+          this.lastGateHeldMutationIds = gateDeferred;
           this.recordSyncSuccess();
           const snapshot = await this.refresh();
           succeeded = true;
@@ -1099,6 +1593,9 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       }
       throw new PlannerSyncRequestError("Planner sync exceeded its bounded page limit.");
     } catch (error) {
+      // A close or purge stopped the transfer: the replica is gone, so there is nothing to back
+      // off from or record.
+      if (error instanceof AttachmentTransferStopped) throw error;
       this.recordSyncFailure(error);
       const message = error instanceof Error ? error.message : "Planner sync failed.";
       await this.db.transaction("rw", this.db.meta, async (transaction) => {
@@ -1115,8 +1612,12 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       throw error;
     } finally {
       this.syncing = false;
-      this.leadership?.reportSyncing(false, { succeeded, counts: this.lastSyncCounts });
-      activity?.finish(succeeded ? "succeeded" : "failed");
+      // A budget stop is not a failure: nothing was lost and the rest syncs on the next run.
+      this.leadership?.reportSyncing(false, {
+        succeeded: succeeded || this.budgetStop !== null,
+        counts: this.lastSyncCounts
+      });
+      activity?.finish(succeeded ? "succeeded" : this.budgetStop ? "cancelled" : "failed");
       await this.refresh();
     }
   }
@@ -1127,30 +1628,38 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
    */
   private async resetCursor(): Promise<void> {
     await this.enqueueProjection(() =>
-      this.db.transaction("rw", this.db.tasks, this.db.meta, async (transaction) => {
-        const tables = transactionTables(transaction);
-        const ownerId = this.options.ownerId;
-        const meta = await this.boundMeta(tables);
-        this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
-        const records = await tables.tasks.where("ownerId").equals(ownerId).toArray();
-        // Tasks absent from the fresh snapshot leave the server-side view.
-        if (records.length > 0) {
-          await tables.tasks.bulkPut(
-            records.map((record) => ({ ...record, seededFromInitial: true }))
-          );
+      this.db.transaction(
+        "rw",
+        [this.db.tasks, this.db.meta, ...this.entityTables()],
+        async (transaction) => {
+          const tables = transactionTables(transaction);
+          const ownerId = this.options.ownerId;
+          const meta = await this.boundMeta(tables);
+          this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+          // Another history, for example after a point-in-time restore: every entity kind needs a
+          // fresh snapshot, which replaces every stored row whatever its revision (ADR 0055).
+          const entityReset = await resetEntityHistory(tables, ownerId);
+          const records = await tables.tasks.where("ownerId").equals(ownerId).toArray();
+          // Tasks absent from the fresh snapshot leave the server-side view.
+          if (records.length > 0) {
+            await tables.tasks.bulkPut(
+              records.map((record) => ({ ...record, seededFromInitial: true }))
+            );
+          }
+          const reset: SyncMetaRecord = {
+            ...meta,
+            cursor: null,
+            cursorAnchor: null,
+            continuation: null,
+            stagedChanges: [],
+            initialSnapshotTaskIds: [],
+            taskProjectionRefreshPending: true,
+            ...entityReset,
+            lastError: null
+          };
+          await tables.meta.put(reset);
         }
-        const reset: SyncMetaRecord = {
-          ...meta,
-          cursor: null,
-          cursorAnchor: null,
-          continuation: null,
-          stagedChanges: [],
-          initialSnapshotTaskIds: [],
-          taskProjectionRefreshPending: true,
-          lastError: null
-        };
-        await tables.meta.put(reset);
-      })
+      )
     );
   }
 
@@ -1162,7 +1671,9 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   }
 
   /** Counts each delivery attempt on the queued records it carries. */
-  private async recordUploadAttempt(mutations: readonly SyncMutation[]): Promise<void> {
+  private async recordUploadAttempt(
+    mutations: readonly Pick<PlannerSyncMutation, "mutationId">[]
+  ): Promise<void> {
     if (mutations.length === 0) return;
     const ownerId = this.options.ownerId;
     await this.db.transaction("rw", this.db.outbox, this.db.meta, async (transaction) => {
@@ -1199,7 +1710,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     }
   }
 
-  private async readResponse(response: Response): Promise<PlannerSyncResponse> {
+  private async readResponse(response: Response): Promise<PlannerSyncEntityResponse> {
     let body: unknown;
     try {
       body = await response.json();
@@ -1210,7 +1721,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
         status: response.status
       });
     }
-    const parsed = parsePlannerSyncResponse(body);
+    const parsed = parsePlannerSyncEntityResponse(body);
     if (parsed.status === "incompatible") {
       reportPlannerSyncUpdate("required");
       throw new PlannerSyncUpdateRequiredError();
@@ -1252,10 +1763,37 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     return new PlannerSyncRejectedError(response.status);
   }
 
+  /**
+   * Sends one sync request. With `abortAt` (monotonic milliseconds, budgeted runs only), the
+   * request and its retries abort then, and the call fails as a transient timeout.
+   */
   private async post(
     body: PlannerSyncRequest,
-    cursorAnchor: string | null = null
+    cursorAnchor: string | null = null,
+    entitySnapshot: string | null = null,
+    abortAt: number | null = null
   ): Promise<PlannerSyncExchange> {
+    if (abortAt === null) return await this.postUntil(body, cursorAnchor, entitySnapshot, null);
+    const controller = new AbortController();
+    const timeout = setTimeout(
+      () => controller.abort(),
+      Math.max(0, abortAt - this.monotonicNow())
+    );
+    try {
+      return await this.postUntil(body, cursorAnchor, entitySnapshot, controller.signal);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  private async postUntil(
+    body: PlannerSyncRequest,
+    cursorAnchor: string | null,
+    entitySnapshot: string | null,
+    signal: AbortSignal | null
+  ): Promise<PlannerSyncExchange> {
+    const timedOut = (cause?: unknown) =>
+      new PlannerSyncTransientError({ message: "Planner sync timed out.", cause });
     const fetcher = this.options.fetch ?? globalThis.fetch;
     if (!fetcher) throw new Error("Fetch is unavailable.");
     const attempts = this.options.retryDelaysMs?.length ?? DEFAULT_REQUEST_ATTEMPTS;
@@ -1263,7 +1801,9 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     for (let attempt = 0; attempt < attempts; attempt += 1) {
       const delay = this.requestRetryDelay(attempt, lastError);
       if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+      if (signal?.aborted) throw timedOut();
       await this.recordUploadAttempt(body.mutations);
+      if (signal?.aborted) throw timedOut();
       let response: Response;
       try {
         response = await fetcher("/api/sync", {
@@ -1272,11 +1812,15 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           headers: {
             "content-type": "application/json",
             [PLANNER_SYNC_CLIENT_REVISION_HEADER]: String(PLANNER_SYNC_CLIENT_REVISION),
+            [PLANNER_SYNC_ENTITIES_HEADER]: REPLICA_ENTITY_KINDS.join(", "),
+            ...(entitySnapshot ? { [PLANNER_SYNC_ENTITY_SNAPSHOT_HEADER]: entitySnapshot } : {}),
             ...(cursorAnchor ? { [PLANNER_SYNC_CURSOR_ANCHOR_HEADER]: cursorAnchor } : {})
           },
-          body: JSON.stringify(body)
+          body: JSON.stringify(body),
+          ...(signal ? { signal } : {})
         });
       } catch (cause) {
+        if (signal?.aborted) throw timedOut(cause);
         lastError = new PlannerSyncTransientError({
           message: "Planner sync could not reach the server.",
           cause
@@ -1290,9 +1834,11 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             response: await this.readResponse(response),
             cursorAnchor: parsePlannerSyncCursorAnchor(
               response.headers.get(PLANNER_SYNC_CURSOR_ANCHOR_HEADER)
-            )
+            ),
+            features: parseSyncFeaturesHeader(response.headers.get(PLANNER_SYNC_FEATURES_HEADER))
           };
         } catch (error) {
+          if (signal?.aborted) throw timedOut(error);
           if (!(error instanceof PlannerSyncTransientError)) throw error;
           lastError = error;
           continue;
@@ -1350,7 +1896,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             continuation: meta.continuation ?? null,
             mutations: []
           },
-          this.cursorAnchorFor(meta)
+          this.cursorAnchorFor(meta),
+          entitySnapshotHeader(meta)
         );
       } catch (error) {
         if (error instanceof PlannerSyncCursorResetError && cursorResets === 0) {
@@ -1364,7 +1911,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       // A read-only check must never acknowledge or remove queued intent.
       if (response.results.length > 0)
         throw new PlannerQueueRecoveryError("The synced version could not be checked.");
-      await this.rebase(response, exchange.cursorAnchor);
+      await this.rebase(response, exchange.cursorAnchor, exchange.features);
       if (!response.hasMore && response.continuation === null) return;
     }
     throw new PlannerQueueRecoveryError("The synced version could not be checked.");
@@ -1376,10 +1923,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       await this.enqueueProjection(() =>
         this.db.transaction(
           "rw",
-          this.db.tasks,
-          this.db.outbox,
-          this.db.conflicts,
-          this.db.meta,
+          [this.db.tasks, this.db.outbox, this.db.conflicts, this.db.meta, ...this.entityTables()],
           async (transaction) => {
             const tables = transactionTables(transaction);
             const ownerId = this.options.ownerId;
@@ -1424,7 +1968,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
                   pending,
                   { mutationId: pending.mutationId, status: "rejected", reason: "invalid" },
                   record?.task ?? null,
-                  record?.serverTask ?? null
+                  record?.serverTask ?? null,
+                  await this.entityTitle(tables, pending)
                 ),
                 status: "paused",
                 reason: "set-aside",
@@ -1492,6 +2037,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
               throw new PlannerQueueRecoveryError("The saved attempt could not be restored.");
             }
             const record = await tables.tasks.get(taskKey(ownerId, taskId));
+            // An entity's set-aside changes (ADR 0055) write no task row.
+            const entityGroup = retained.every(({ mutation }) => isSyncEntityMutation(mutation));
             const restored: ReplicaTaskRecord = record ?? {
               ownerId,
               id: taskId,
@@ -1501,9 +2048,9 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             restored.task = restored.serverTask;
             for (const item of retained) {
               const pending = item.queuedRecord!;
-              syncMutationSchema.parse(pending.mutation);
-              await tables.outbox.add(pending);
-              restored.task = applyMutationToRow(
+              parseQueuedMutation(pending.mutation);
+              await tables.outbox.add({ ...pending, entityKey: outboxEntityKey(pending) });
+              restored.task = applyQueuedToRow(
                 restored.task,
                 pending.mutation,
                 pending.createdAt,
@@ -1511,7 +2058,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
               );
               await tables.conflicts.delete(taskKey(ownerId, item.mutationId));
             }
-            await tables.tasks.put(restored);
+            if (!entityGroup || record) await tables.tasks.put(restored);
             await tables.meta.put(withTaskRowsStamp(meta));
           }
         )
@@ -1522,7 +2069,18 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   async resolveConflict(mutationId: string, action: "discard" | "retry"): Promise<boolean> {
     const conflict = await this.db.conflicts.get(taskKey(this.options.ownerId, mutationId));
     if (!conflict) return false;
-    if (conflict.status === "paused") return false;
+    const entityCreate = isEntityCreate(conflict.mutation as unknown as { kind: string });
+    // Set-aside changes return through Restore to queue. The one exception is discarding a
+    // set-aside entity create, which would otherwise hold its dependents forever (ADR 0055).
+    if (conflict.status === "paused" && !(entityCreate && action === "discard")) return false;
+    if (action === "discard" && entityCreate) {
+      // ADR 0055: removing an entity create from the queue sets its waiting dependents aside,
+      // where they stay restorable, before the create itself is discarded.
+      await this.setAsideEntityDependents(conflict);
+      return true;
+    }
+    // An entity create is retried by its own command (Track B), not from here.
+    if (entityCreate) return false;
     if (action === "discard") {
       await this.db.conflicts.delete(taskKey(this.options.ownerId, mutationId));
       await this.refresh();
@@ -1584,6 +2142,79 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     await this.refresh();
     this.announceLocalChange([conflict.taskId]);
     return true;
+  }
+
+  /**
+   * Discards an entity create that needs attention and moves every queued record waiting for it
+   * to Set aside, like Remove from queue. Each affected task row is rebuilt from its server row
+   * and its remaining queue. A set-aside create is discarded with the rest of its entity's
+   * set-aside changes, which cannot apply without it.
+   */
+  private async setAsideEntityDependents(conflict: PlannerReplicaConflict): Promise<void> {
+    await this.enqueueProjection(() =>
+      this.db.transaction(
+        "rw",
+        [this.db.tasks, this.db.outbox, this.db.conflicts, this.db.meta, ...this.entityTables()],
+        async (transaction) => {
+          const tables = transactionTables(transaction);
+          const ownerId = this.options.ownerId;
+          const meta = await this.boundMeta(tables);
+          this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+          const outbox = await tables.outbox.where("ownerId").equals(ownerId).toArray();
+          const conflicts = await tables.conflicts.where("ownerId").equals(ownerId).toArray();
+          const held = heldOutboxRecords(outbox, conflicts);
+          const dependents = outbox.filter(
+            ({ mutationId }) => held.get(mutationId)?.includes(conflict.mutationId) === true
+          );
+          const taskIds = new Set<string>();
+          for (const pending of dependents) {
+            const record = await tables.tasks.get(taskKey(ownerId, pending.taskId));
+            await tables.conflicts.put({
+              ...this.toConflict(
+                pending,
+                { mutationId: pending.mutationId, status: "rejected", reason: "invalid" },
+                record?.task ?? null,
+                record?.serverTask ?? null,
+                await this.entityTitle(tables, pending)
+              ),
+              status: "paused",
+              reason: "set-aside",
+              queuedRecord: pending
+            });
+            await tables.outbox.delete(taskKey(ownerId, pending.mutationId));
+            taskIds.add(pending.taskId);
+          }
+          const discarded =
+            conflict.status === "paused"
+              ? conflicts.filter(
+                  (item) => item.status === "paused" && item.taskId === conflict.taskId
+                )
+              : [conflict];
+          await tables.conflicts.bulkDelete(
+            discarded.map(({ mutationId }) => taskKey(ownerId, mutationId))
+          );
+          if (taskIds.size === 0) return;
+          const remaining = outbox
+            .filter(({ mutationId }) => !dependents.some((item) => item.mutationId === mutationId))
+            .sort((left, right) => left.sequenceKey.localeCompare(right.sequenceKey));
+          for (const taskId of taskIds) {
+            const record = await tables.tasks.get(taskKey(ownerId, taskId));
+            if (!record) continue;
+            let task = record.serverTask;
+            for (const pending of remaining) {
+              if (queuedRowIds(pending.mutation).includes(taskId)) {
+                task = applyQueuedToRow(task, pending.mutation, pending.createdAt, taskId);
+              }
+            }
+            await tables.tasks.put({ ...record, task });
+          }
+          await tables.meta.put(withTaskRowsStamp(meta));
+        }
+      )
+    );
+    // The rows changed outside the projection's incremental path.
+    await this.reloadAll();
+    this.notifyChanged(null);
   }
 
   /**

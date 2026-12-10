@@ -31,7 +31,28 @@ import {
   normalizeAdvancedName,
   requireOwnedTask
 } from "./advanced-task-helpers";
+import { allocateOwnerRevision, recordOwnerEntityWrite } from "../task-sync";
 import { lockTaskOwner, runTaskTransaction, type TaskRepositoryDatabase } from "./task-helpers";
+
+/**
+ * A task's label assignment named a label that does not exist for the owner in the task's
+ * scope. The sync adapter settles it as a `deleted` conflict on `labels` (ADR 0055, "Delete
+ * wins"); other callers keep treating it as a missing entity.
+ */
+export class TaskLabelReferenceNotFoundError extends AdvancedEntityNotFoundError {
+  constructor() {
+    super("label");
+    this.name = "TaskLabelReferenceNotFoundError";
+  }
+}
+
+/** A task's label assignment added an archived label (ADR 0055, "Archive and restore"). */
+export class TaskLabelReferenceArchivedError extends AdvancedEntityConflictError {
+  constructor() {
+    super("Archived labels cannot receive new task assignments.");
+    this.name = "TaskLabelReferenceArchivedError";
+  }
+}
 
 const createLabelInputSchema = z
   .object({
@@ -251,6 +272,9 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
         if (!updated) {
           throw new AdvancedEntityConflictError("The label changed while its icon was saved.");
         }
+        await recordOwnerEntityWrite(transaction, ownerId, [
+          { entityKind: "label", entityId: labelId, changeKind: "upsert" }
+        ]);
         return { labelVersion: updated.version, icon: storedIcon };
       });
     },
@@ -501,6 +525,9 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           })
           .returning();
         if (!created) throw new AdvancedEntityConflictError("The label could not be created.");
+        await recordOwnerEntityWrite(transaction, ownerId, [
+          { entityKind: "label", entityId: created.id, changeKind: "upsert" }
+        ]);
         return created;
       });
     },
@@ -567,6 +594,11 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           }
           reordered.push(updated);
         }
+        await recordOwnerEntityWrite(
+          transaction,
+          ownerId,
+          reordered.map(({ id }) => ({ entityKind: "label", entityId: id, changeKind: "upsert" }))
+        );
         return reordered;
       });
     },
@@ -623,11 +655,20 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           )
           .returning();
         if (!updated) throw new AdvancedEntityConflictError("The label changed during rename.");
+        // The label and every task that shows it are one revision group (ADR 0055 D2).
+        const revision = await allocateOwnerRevision(transaction, ownerId);
         for (const { taskId } of assignments) {
           await bumpOwnedTaskVersion(transaction, ownerId, taskId, undefined, {
-            activeOnly: false
+            activeOnly: false,
+            revision
           });
         }
+        await recordOwnerEntityWrite(
+          transaction,
+          ownerId,
+          [{ entityKind: "label", entityId: updated.id, changeKind: "upsert" }],
+          { revision }
+        );
         return updated;
       });
     },
@@ -675,11 +716,20 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           )
           .returning();
         if (!updated) throw new AdvancedEntityConflictError("The label changed during recolor.");
+        // The label and every task that shows it are one revision group (ADR 0055 D2).
+        const revision = await allocateOwnerRevision(transaction, ownerId);
         for (const { taskId } of assignments) {
           await bumpOwnedTaskVersion(transaction, ownerId, taskId, undefined, {
-            activeOnly: false
+            activeOnly: false,
+            revision
           });
         }
+        await recordOwnerEntityWrite(
+          transaction,
+          ownerId,
+          [{ entityKind: "label", entityId: updated.id, changeKind: "upsert" }],
+          { revision }
+        );
         return updated;
       });
     },
@@ -727,11 +777,20 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           )
           .returning();
         if (!updated) throw new AdvancedEntityConflictError("The label changed during update.");
+        // The label and every task that shows it are one revision group (ADR 0055 D2).
+        const revision = await allocateOwnerRevision(transaction, ownerId);
         for (const { taskId } of assignments) {
           await bumpOwnedTaskVersion(transaction, ownerId, taskId, undefined, {
-            activeOnly: false
+            activeOnly: false,
+            revision
           });
         }
+        await recordOwnerEntityWrite(
+          transaction,
+          ownerId,
+          [{ entityKind: "label", entityId: updated.id, changeKind: "upsert" }],
+          { revision }
+        );
         return updated;
       });
     },
@@ -771,6 +830,9 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           )
           .returning();
         if (!updated) throw new AdvancedEntityConflictError("The label lifecycle changed.");
+        await recordOwnerEntityWrite(transaction, ownerId, [
+          { entityKind: "label", entityId: updated.id, changeKind: "upsert" }
+        ]);
         return updated;
       });
     },
@@ -829,9 +891,12 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           )
           .map(({ id }) => id);
 
+        // The removal and every task it unassigns are one revision group (ADR 0055 D2).
+        const revision = await allocateOwnerRevision(transaction, ownerId);
         for (const { taskId } of assignments) {
           await bumpOwnedTaskVersion(transaction, ownerId, taskId, undefined, {
-            activeOnly: false
+            activeOnly: false,
+            revision
           });
         }
         const now = new Date();
@@ -864,6 +929,12 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           )
           .returning({ id: taskLabels.id });
         if (!removed) throw new AdvancedEntityConflictError("The label changed during deletion.");
+        await recordOwnerEntityWrite(
+          transaction,
+          ownerId,
+          [{ entityKind: "label", entityId: removed.id, changeKind: "delete" }],
+          { revision }
+        );
         return {
           labelId: removed.id,
           version: current.version,
@@ -942,12 +1013,10 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
                   )
                 );
         if (labels.length !== input.labelIds.length) {
-          throw new AdvancedEntityNotFoundError("label");
+          throw new TaskLabelReferenceNotFoundError();
         }
         if (labels.some((label) => label.archivedAt !== null && !currentIds.has(label.id))) {
-          throw new AdvancedEntityConflictError(
-            "Archived labels cannot receive new task assignments."
-          );
+          throw new TaskLabelReferenceArchivedError();
         }
         const nextIds = new Set(input.labelIds);
         const removed = [...currentIds].filter((labelId) => !nextIds.has(labelId));

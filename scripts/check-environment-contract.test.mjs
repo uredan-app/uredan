@@ -9,6 +9,7 @@ import {
   evaluateEnvironmentInventory,
   parseEnvironmentContractArguments,
   readExamplePlaceholders,
+  SYNC_MUTATION_SWITCH_KINDS,
   validateContractSources
 } from "./check-environment-contract.mjs";
 
@@ -311,6 +312,83 @@ describe("deployment target scoping", () => {
       "DATABASE_URL is configured on uredan-web but is not part of the hosted environment contract."
     ]);
   });
+
+  const neonStoreAliases = Object.freeze({
+    POSTGRES_URL: "postgresql://alias:production-alias-password@production.neon.tech/uredan",
+    POSTGRES_URL_NON_POOLING:
+      "postgresql://alias:production-alias-password@production-direct.neon.tech/uredan",
+    POSTGRES_URL_NO_SSL: "postgres://alias:production-alias-password@production.neon.tech/uredan",
+    POSTGRES_PRISMA_URL:
+      "postgres://alias:production-alias-password@production.neon.tech/uredan?pgbouncer=true",
+    POSTGRES_HOST: "production.neon.tech",
+    POSTGRES_USER: "alias",
+    POSTGRES_PASSWORD: "production-alias-password",
+    POSTGRES_DATABASE: "uredan",
+    PGHOST: "production.neon.tech",
+    PGHOST_UNPOOLED: "production-direct.neon.tech",
+    PGUSER: "alias",
+    PGPASSWORD: "production-alias-password",
+    PGDATABASE: "uredan",
+    NEON_PROJECT_ID: "production-project-00000000",
+    NEON_DATA_API_URL: "https://production.data-api.neon.tech/uredan/rest/v1",
+    NEON_AI_GATEWAY_BASE_URL: "https://production.ai-gateway.neon.tech/v1",
+    NEON_AI_GATEWAY_TOKEN: "production-ai-gateway-token-0000000000",
+    VITE_NEON_AUTH_URL: "https://production.neonauth.example/neondb/auth",
+    AWS_ENDPOINT_URL_S3: "https://production.storage.example",
+    AWS_REGION: "auto",
+    AWS_ACCESS_KEY_ID: "production-access-key-id",
+    AWS_SECRET_ACCESS_KEY: "production-secret-access-key-000000000000"
+  });
+
+  it("accepts the Neon store aliases as optional Production integration records", () => {
+    const inventory = compliantApp();
+    Object.assign(inventory.production, neonStoreAliases);
+
+    expect(evaluateApp(inventory).violations).toEqual([]);
+    expect(evaluateApp(compliantApp()).violations).toEqual([]);
+  });
+
+  it("keeps Neon store aliases environment-specific without disclosing credentials", () => {
+    const shared = compliantApp();
+    Object.assign(shared.production, neonStoreAliases);
+    delete shared.production.POSTGRES_PASSWORD;
+    shared.shared.POSTGRES_PASSWORD = neonStoreAliases.POSTGRES_PASSWORD;
+    expect(evaluateApp(shared).violations).toEqual([
+      "POSTGRES_PASSWORD must not share one Vercel entry between Production and nonproduction targets.",
+      "POSTGRES_PASSWORD must use separate production and preview values on uredan-app.",
+      "POSTGRES_PASSWORD must use separate production and development values on uredan-app."
+    ]);
+
+    const reused = compliantApp();
+    Object.assign(reused.production, neonStoreAliases);
+    reused.preview.PGPASSWORD = neonStoreAliases.PGPASSWORD;
+    reused.preview.AWS_SECRET_ACCESS_KEY = neonStoreAliases.AWS_SECRET_ACCESS_KEY;
+    const report = evaluateApp(reused);
+    expect(report.violations).toEqual([
+      "PGPASSWORD must use separate production and preview values on uredan-app.",
+      "AWS_SECRET_ACCESS_KEY must use separate production and preview values on uredan-app."
+    ]);
+    expect(JSON.stringify(report)).not.toContain(neonStoreAliases.PGPASSWORD);
+    expect(JSON.stringify(report)).not.toContain(neonStoreAliases.AWS_SECRET_ACCESS_KEY);
+  });
+
+  it("keeps Neon store aliases off the public website project", () => {
+    const report = evaluateEnvironmentInventory({
+      project: "web",
+      entries: entriesFrom({
+        shared: {
+          NEXT_PUBLIC_APP_URL: "https://app.uredan.com",
+          NEXT_PUBLIC_WEB_URL: "https://uredan.com"
+        },
+        production: { POSTGRES_URL: neonStoreAliases.POSTGRES_URL }
+      }),
+      placeholders
+    });
+
+    expect(report.violations).toEqual([
+      "POSTGRES_URL is configured on uredan-web but is not part of the hosted environment contract."
+    ]);
+  });
 });
 
 describe("URL and mode formats", () => {
@@ -395,6 +473,37 @@ describe("URL and mode formats", () => {
     expect(evaluateApp(inventory).violations).toEqual([
       "UREDAN_AI_TASK_SUGGESTIONS_ENABLED is configured on uredan-app but is not part of the hosted environment contract."
     ]);
+  });
+
+  it("accepts only known, distinct offline entity kinds", () => {
+    const inventory = compliantApp();
+    inventory.production.UREDAN_SYNC_ENTITY_KINDS = "";
+    inventory.preview.UREDAN_SYNC_ENTITY_KINDS = "list,label";
+    expect(evaluateApp(inventory).violations).toEqual([]);
+
+    inventory.production.UREDAN_SYNC_ENTITY_KINDS = "list,lists";
+    inventory.preview.UREDAN_SYNC_ENTITY_KINDS = "label,label";
+    const message = (target) =>
+      `UREDAN_SYNC_ENTITY_KINDS must be empty or a comma-separated list of distinct entity kinds (list, label, saved-view, planner-preferences, trashed-task) without spaces in ${target}.`;
+    expect(evaluateApp(inventory).violations).toEqual([message("production"), message("preview")]);
+  });
+
+  it("accepts only switchable, distinct offline mutation kinds", () => {
+    const inventory = compliantApp();
+    inventory.production.UREDAN_SYNC_MUTATION_KINDS = "";
+    inventory.preview.UREDAN_SYNC_MUTATION_KINDS = "set-status,set-list-labels";
+    expect(evaluateApp(inventory).violations).toEqual([]);
+
+    // Each Track D checklist kind is switched on on its own.
+    inventory.production.UREDAN_SYNC_MUTATION_KINDS = "checklist-add,split-duration";
+    expect(evaluateApp(inventory).violations).toEqual([]);
+
+    // Revision-2 kinds are always on and never listed, and a kind is listed once.
+    inventory.production.UREDAN_SYNC_MUTATION_KINDS = "patch";
+    inventory.preview.UREDAN_SYNC_MUTATION_KINDS = "checklist-add,checklist-add";
+    const message = (target) =>
+      `UREDAN_SYNC_MUTATION_KINDS must be empty or a comma-separated list of distinct switchable mutation kinds (${SYNC_MUTATION_SWITCH_KINDS.join(", ")}) without spaces in ${target}.`;
+    expect(evaluateApp(inventory).violations).toEqual([message("production"), message("preview")]);
   });
 
   it("rejects a deployed mock provider mode", () => {

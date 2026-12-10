@@ -664,6 +664,7 @@ export {
   type TaskApplication,
   type TaskApplicationPorts,
   type TaskAttachmentPort,
+  type TaskAttachmentVersionObserver,
   type TaskEntitlementPort,
   type TaskIdempotencyPort,
   type TaskListRepositoryPort,
@@ -680,6 +681,7 @@ export {
   type AdvancedTaskApplication,
   type AdvancedTaskApplicationDependencies,
   type AdvancedTaskApplicationPort,
+  type AdvancedTaskVersionObserver,
   type TaskWorkSessionActor
 } from "./tasks/advanced/application";
 export * from "./tasks/advanced/capability-schemas";

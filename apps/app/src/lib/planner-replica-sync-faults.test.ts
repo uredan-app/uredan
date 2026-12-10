@@ -348,7 +348,7 @@ describe("planner sync fault injection", () => {
       entitlement: { state: "active", canWrite: true }
     });
     expect(getPlannerSyncUpdateState()).toBe("available");
-    expect(transport.requests[0]!.headers["x-uredan-sync-client"]).toBe("2");
+    expect(transport.requests[0]!.headers["x-uredan-sync-client"]).toBe("3");
     await replica.purge();
     replica.close();
   });
@@ -364,7 +364,7 @@ describe("planner sync fault injection", () => {
     {
       label: "an unknown result status",
       body: response({ cursor: "9" }),
-      resultStatus: "deferred"
+      resultStatus: "postponed"
     },
     {
       label: "a newer schema version",

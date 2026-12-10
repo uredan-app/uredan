@@ -11,6 +11,7 @@ import {
   taskAdvancedWorkSessions,
   taskAdvancedShared,
   type AdvancedTaskApplicationPort,
+  type AdvancedTaskVersionObserver,
   type TaskWorkSessionActor,
   type AdvancedTaskMutationCapabilityId
 } from "@uredan/application";
@@ -37,6 +38,7 @@ import {
   tasks,
   TaskConflictError,
   TaskNotFoundError,
+  type Task,
   type TaskImportBatchView,
   type TaskLabel,
   type AdvancedMutationResult,
@@ -46,7 +48,35 @@ import {
   type TaskSavedView,
   type TaskView
 } from "@uredan/db";
+import { and, eq } from "drizzle-orm";
 import sharp from "sharp";
+import {
+  addChecklistItems,
+  checklistAddViolation,
+  checklistChildFields,
+  checklistChildListId,
+  checklistItemTitle,
+  CHECKLIST_RULE_MESSAGES,
+  checklistRestoreApplied,
+  checklistRestoreChildChanged,
+  checklistRestoreViolation,
+  groupChecklistItems,
+  groupParentPosition,
+  groupSourceChanges,
+  groupSourceViolation,
+  legacySortKeyOf,
+  newChecklistAdditions,
+  planChecklistGroup,
+  removeChecklistItem,
+  reorderChecklistItem,
+  restoreChecklistItem,
+  splitCreatedPosition,
+  splitCreatedStartMinutes,
+  splitSourceViolation,
+  type ChecklistPosition,
+  type ChecklistRuleItem,
+  type ChecklistRuleViolation
+} from "./checklist-rules";
 import { createTaskReminderRepository, signalReminderSchedule } from "./reminder-wakeup";
 
 export type AdvancedRepositories = {
@@ -255,6 +285,23 @@ function generatedOccurrenceIsUntouched(
     reminder.deliveryAttempts === 0 &&
     reminder.nextDeliveryAttemptAt === null
   );
+}
+
+/**
+ * The trailing repository arguments that report committed task versions to a command's
+ * observer (ADR 0057 A.3): none without an observer, so the repository call is unchanged.
+ */
+function reportTaskVersion(
+  taskId: string,
+  observe: AdvancedTaskVersionObserver | undefined
+): [] | [{ onTaskVersion: (taskVersion: number) => void }] {
+  return observe ? [{ onTaskVersion: (taskVersion) => observe({ [taskId]: taskVersion }) }] : [];
+}
+
+function reportTaskVersions(
+  observe: AdvancedTaskVersionObserver | undefined
+): [] | [AdvancedTaskVersionObserver] {
+  return observe ? [observe] : [];
 }
 
 function requireDomainResult<T>(
@@ -599,6 +646,59 @@ function canonicalChecklistTasks(
       version
     }))
   );
+}
+
+/** Refuses a checklist rule violation with the message the server has always used for it. */
+function requireChecklistRule(violation: ChecklistRuleViolation | null): void {
+  if (violation === null) return;
+  throw new ApplicationError("CONFLICT", CHECKLIST_RULE_MESSAGES[violation], {
+    details: { rule: violation }
+  });
+}
+
+/** A task's position facts as the checklist rules read them. */
+function checklistPositionOf(task: Task | TaskView): ChecklistPosition {
+  return {
+    id: task.id,
+    positionKey: task.positionKey ?? positionKeyFromLegacySortKey(task.sortKey),
+    organizationSortKey: "organizationSortKey" in task ? task.organizationSortKey : task.sortKey
+  };
+}
+
+/**
+ * Stores a position key the rules chose exactly, with the legacy sort key it stands for, as sync
+ * placement does. Creating a task derives its key from a numeric sort key, which cannot hold
+ * every key between two neighbours.
+ *
+ * Only for a task this owner transaction just created: the create recorded the task at this
+ * revision, and a pull serves its current row, so the adjustment needs no change of its own
+ * (`task-change-log-contract.test.ts`, "same-revision adjustments").
+ */
+async function storeExactPositionKey(
+  database: TaskRepositoryDatabase,
+  ownerId: string,
+  created: Pick<Task, "id" | "positionKey" | "sortKey">,
+  positionKey: string
+): Promise<void> {
+  const sortKey = legacySortKeyOf(positionKey);
+  if (created.positionKey === positionKey && created.sortKey === sortKey) return;
+  await database
+    .update(tasks)
+    .set({ positionKey, sortKey })
+    .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, created.id)));
+}
+
+/** A checklist rule item as the checklist repository stores it. */
+function checklistItemRecord({ id, taskId, title, completed, version }: ChecklistRuleItem) {
+  return { id, linkedTaskId: taskId, title, completed, version };
+}
+
+function placementOf(task: TaskView) {
+  return {
+    listId: task.listId,
+    plannedDate: task.plannedDate,
+    backlogWeekStart: task.backlogWeekStart
+  };
 }
 
 function canonicalSavedView(view: TaskSavedView): taskAdvancedLabelsAndSavedViews.SavedTaskView {
@@ -1396,17 +1496,21 @@ export function createAdvancedTaskPersistencePort(
     options.getRepositories?.() ?? options.repositories ?? createAdvancedRepositories();
   const repositoriesFor = options.repositoriesFor ?? createAdvancedRepositories;
 
+  const readTaskStatus = (ownerId: string, taskId: string) =>
+    Promise.all([
+      repositories()
+        .statuses.getForTasks(ownerId, [taskId])
+        .then(([selection]) => selection),
+      repositories().tasks.getById(ownerId, taskId)
+    ]);
+
   const assignStatus = async (
     ownerId: string,
     input: { taskId: string; statusId: string; expectedTaskVersion: number },
-    allowGlobal = false
+    allowGlobal = false,
+    preloaded?: Awaited<ReturnType<typeof readTaskStatus>>
   ) => {
-    const [current, task] = await Promise.all([
-      repositories()
-        .statuses.getForTasks(ownerId, [input.taskId])
-        .then(([selection]) => selection),
-      repositories().tasks.getById(ownerId, input.taskId)
-    ]);
+    const [current, task] = preloaded ?? (await readTaskStatus(ownerId, input.taskId));
     if (!task) throw new ApplicationError("NOT_FOUND", "The task was not found.");
     if (!current || (!allowGlobal && current.catalog.listId === null)) {
       throw new ApplicationError("CONFLICT", "Statuses are not enabled for this task's List.");
@@ -1468,13 +1572,13 @@ export function createAdvancedTaskPersistencePort(
       return value ? canonicalRecurrence(value) : null;
     },
 
-    async createRecurrence(ownerId, input) {
+    async createRecurrence(ownerId, input, observeTaskVersions) {
       if (await repositories().checklists.getParentForLinkedTask(ownerId, input.taskId)) {
         throw new ApplicationError("CONFLICT", "Checklist tasks cannot repeat.");
       }
-      const created = await repositories().recurrence.create(ownerId, {
+      const series = {
         id: input.seriesId,
-        status: "active",
+        status: "active" as const,
         timezone: input.timezone,
         anchorKind: input.anchorKind,
         rule: input.rule,
@@ -1484,11 +1588,14 @@ export function createAdvancedTaskPersistencePort(
           sequence: 1,
           anchorDate: input.anchorDate
         }
-      });
+      };
+      const created = observeTaskVersions
+        ? await repositories().recurrence.create(ownerId, series, undefined, observeTaskVersions)
+        : await repositories().recurrence.create(ownerId, series);
       return canonicalRecurrence(created);
     },
 
-    async applyRecurrence(ownerId, input) {
+    async applyRecurrence(ownerId, input, observeTaskVersions) {
       const current = await repositories().recurrence.getById(ownerId, input.seriesId);
       if (!current) {
         throw new ApplicationError("NOT_FOUND", "The recurrence series was not found.");
@@ -1767,7 +1874,8 @@ export function createAdvancedTaskPersistencePort(
           if (transition.nextOccurrence) {
             await materializeRecurringOccurrence(database, ownerId, transition.nextOccurrence);
           }
-        }
+        },
+        ...reportTaskVersions(observeTaskVersions)
       );
       return canonicalRecurrence(persisted);
     },
@@ -1822,7 +1930,7 @@ export function createAdvancedTaskPersistencePort(
       return reminder ? canonicalReminder(reminder) : null;
     },
 
-    async setReminder(ownerId, input) {
+    async setReminder(ownerId, input, observeTaskVersions) {
       const repositorySet = repositories();
       const { now, timezone, schedule, ...identity } = input;
       function prepare(current: TaskReminder | null, task: TaskView) {
@@ -1919,7 +2027,8 @@ export function createAdvancedTaskPersistencePort(
               persistedReminder(prepared.transition.reminder),
               prepared.command.expectedVersion
             );
-          }
+          },
+          ...reportTaskVersions(observeTaskVersions)
         );
         if (!saved) throw new AdvancedEntityConflictError("The reminder was not saved.");
         return canonicalReminder(saved);
@@ -1935,12 +2044,13 @@ export function createAdvancedTaskPersistencePort(
         await repositorySet.reminders.save(
           ownerId,
           persistedReminder(prepared.transition.reminder),
-          prepared.command.expectedVersion
+          prepared.command.expectedVersion,
+          ...reportTaskVersion(input.taskId, observeTaskVersions)
         )
       );
     },
 
-    async cancelReminder(ownerId, input) {
+    async cancelReminder(ownerId, input, observeTaskVersions) {
       const command = {
         expectedVersion: input.expectedVersion,
         idempotencyKey: input.idempotencyKey,
@@ -1988,7 +2098,8 @@ export function createAdvancedTaskPersistencePort(
               persistedReminder(transition.reminder),
               input.expectedVersion
             );
-          }
+          },
+          ...reportTaskVersions(observeTaskVersions)
         );
         if (!saved) throw new AdvancedEntityConflictError("The reminder was not cancelled.");
         return canonicalReminder(saved);
@@ -2005,12 +2116,13 @@ export function createAdvancedTaskPersistencePort(
         await repositorySet.reminders.save(
           ownerId,
           persistedReminder(transition.reminder),
-          input.expectedVersion
+          input.expectedVersion,
+          ...reportTaskVersion(input.taskId, observeTaskVersions)
         )
       );
     },
 
-    async snoozeReminder(ownerId, input) {
+    async snoozeReminder(ownerId, input, observeTaskVersions) {
       const current = await repositories().reminders.getForTask(ownerId, input.taskId);
       if (!current || current.id !== input.reminderId) {
         throw new ApplicationError("NOT_FOUND", "The reminder was not found.");
@@ -2034,12 +2146,13 @@ export function createAdvancedTaskPersistencePort(
         await repositories().reminders.save(
           ownerId,
           persistedReminder(transition.reminder),
-          input.expectedVersion
+          input.expectedVersion,
+          ...reportTaskVersion(input.taskId, observeTaskVersions)
         )
       );
     },
 
-    async dismissReminder(ownerId, input) {
+    async dismissReminder(ownerId, input, observeTaskVersions) {
       const current = await repositories().reminders.getForTask(ownerId, input.taskId);
       if (!current || current.id !== input.reminderId) {
         throw new ApplicationError("NOT_FOUND", "The reminder was not found.");
@@ -2055,7 +2168,8 @@ export function createAdvancedTaskPersistencePort(
         await repositories().reminders.save(
           ownerId,
           persistedReminder(transition.reminder),
-          input.expectedVersion
+          input.expectedVersion,
+          ...reportTaskVersion(input.taskId, observeTaskVersions)
         )
       );
     },
@@ -2690,6 +2804,376 @@ export function createAdvancedTaskPersistencePort(
       });
     },
 
+    async applyChecklistTasksV3(ownerId, input) {
+      return repositories().tasks.runOwnerTransaction(ownerId, async (database) => {
+        const scoped = repositoriesFor(database);
+        const parent = await scoped.tasks.getById(ownerId, input.taskId);
+        if (!parent) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+        const [parentLink, recurrence, currentRows] = await Promise.all([
+          scoped.checklists.getParentForLinkedTask(ownerId, parent.id),
+          scoped.recurrence.getByTask(ownerId, parent.id),
+          scoped.checklists.listForTask(ownerId, parent.id)
+        ]);
+        const parentFacts = {
+          parentTaskId: parentLink?.parentTaskId ?? null,
+          recurring: recurrence !== null
+        };
+        const current = canonicalChecklistTasks(currentRows);
+        const unchanged = () => ({
+          taskId: parent.id,
+          taskVersion: parent.version,
+          items: current,
+          undo: null
+        });
+        const command = input.command;
+        let next: ChecklistRuleItem[];
+        let undo: taskAdvancedChecklists.ChecklistUndoTokenV3 | null = null;
+
+        if (command.kind === "add") {
+          requireChecklistRule(checklistAddViolation(parentFacts, current, command.items));
+          const pending = newChecklistAdditions(current, command.items);
+          // An add that already happened changes nothing.
+          if (pending.length === 0) return unchanged();
+          const fields = checklistChildFields(parent);
+          for (const item of pending) {
+            await scoped.tasks.createWithTaskSystemMetadata(ownerId, {
+              id: item.taskId,
+              title: checklistItemTitle(item.title),
+              ...fields
+            });
+          }
+          next = addChecklistItems(current, command.items, command);
+        } else if (command.kind === "reorder") {
+          const moved = reorderChecklistItem(current, command.childTaskId, command);
+          if (!moved) throw new ApplicationError("NOT_FOUND", "The checklist task was not found.");
+          next = moved;
+        } else if (command.kind === "remove") {
+          const removal = removeChecklistItem(current, command.childTaskId);
+          // Removing a child that is no longer linked here already happened.
+          if (!removal) return unchanged();
+          const child = await scoped.tasks.getById(ownerId, command.childTaskId);
+          if (child) {
+            await scoped.tasks.trash(
+              ownerId,
+              child.id,
+              { expectedVersion: child.version },
+              async (taskDatabase) => {
+                await cancelTaskLifecycleReminder(
+                  repositoriesFor(taskDatabase).reminders,
+                  ownerId,
+                  child.id,
+                  "task_trashed"
+                );
+              }
+            );
+          }
+          next = removal.items;
+          undo = {
+            childTaskId: command.childTaskId,
+            itemId: removal.removed.id,
+            itemVersion: removal.removed.version,
+            ...removal.anchor
+          };
+        } else {
+          // A restore that already happened changes nothing.
+          if (
+            checklistRestoreApplied(current, { id: command.itemId, taskId: command.childTaskId })
+          ) {
+            return unchanged();
+          }
+          requireChecklistRule(checklistRestoreViolation(parentFacts, current));
+          const child = await scoped.tasks.getByIdIncludingTrash(ownerId, command.childTaskId);
+          if (!child) {
+            throw new ApplicationError("NOT_FOUND", "The checklist task was not found.");
+          }
+          const [childLink, childRows] = await Promise.all([
+            scoped.checklists.getParentForLinkedTask(ownerId, child.id),
+            "deletedAt" in child
+              ? Promise.resolve([])
+              : scoped.checklists.listForTask(ownerId, child.id)
+          ]);
+          if (
+            checklistRestoreChildChanged({
+              parentTaskId: childLink?.parentTaskId ?? null,
+              hasChecklist: childRows.length > 0
+            })
+          ) {
+            throw new ApplicationError("CONFLICT", CHECKLIST_RULE_MESSAGES["nested-parent"]);
+          }
+          let childVersion = child.version;
+          if ("deletedAt" in child) {
+            childVersion = (
+              await scoped.tasks.restore(ownerId, child.id, { expectedVersion: child.version })
+            ).version;
+          }
+          // The child rejoins its parent's current List.
+          const listId = checklistChildListId(parent);
+          if (child.listId !== listId) {
+            await scoped.lists.assignTasks(
+              ownerId,
+              { taskIds: [child.id], listId },
+              { expectedVersions: { [child.id]: childVersion } }
+            );
+          }
+          next = restoreChecklistItem(
+            current,
+            {
+              id: command.itemId,
+              taskId: child.id,
+              title: child.title,
+              completed: child.completedAt !== null,
+              version: command.itemVersion
+            },
+            command
+          );
+        }
+
+        const persisted = await scoped.checklists.replace(ownerId, parent.id, {
+          expectedTaskVersion: parent.version,
+          expectedItemVersions: Object.fromEntries(
+            currentRows.map(({ id, version }) => [id, version])
+          ),
+          items: next.map(checklistItemRecord)
+        });
+        return {
+          taskId: parent.id,
+          taskVersion: persisted.taskVersion,
+          items: canonicalChecklistTasks(persisted.items),
+          undo
+        };
+      });
+    },
+
+    async splitTaskDurationV2(ownerId, input) {
+      return repositories().tasks.runOwnerTransaction(ownerId, async (database) => {
+        const scoped = repositoriesFor(database);
+        const source = await scoped.tasks.getById(ownerId, input.sourceTaskId);
+        if (!source) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+        if (input.expected && source.plannedMinutes !== input.expected.plannedMinutes) {
+          throw new ApplicationError("CONFLICT", "The task estimate changed before it was split.", {
+            details: { fields: ["plannedMinutes"] }
+          });
+        }
+        if (source.version !== input.expectedVersion) {
+          throw new ApplicationError("CONFLICT", "The task changed before it was split.");
+        }
+        const [recurrence, parentLink] = await Promise.all([
+          scoped.recurrence.getByTask(ownerId, source.id),
+          scoped.checklists.getParentForLinkedTask(ownerId, source.id)
+        ]);
+        requireChecklistRule(
+          splitSourceViolation({
+            completed: source.completedAt !== null,
+            plannedMinutes: source.plannedMinutes,
+            calendarEvent: source.originKind !== null,
+            recurring: recurrence !== null,
+            parentTaskId: parentLink?.parentTaskId ?? null
+          })
+        );
+
+        const [globalLabels, listLabels, placementTasks, listTasks] = await Promise.all([
+          scoped.labels.getForTask(ownerId, source.id),
+          source.listId
+            ? scoped.labels.getForTask(ownerId, source.id, { listId: source.listId })
+            : Promise.resolve([]),
+          scoped.tasks.getPlacement(ownerId, {
+            plannedDate: source.plannedDate,
+            backlogWeekStart: source.backlogWeekStart
+          }),
+          scoped.lists.getTasks(ownerId, source.listId)
+        ]);
+        const position = splitCreatedPosition(
+          checklistPositionOf(source),
+          placementTasks.map(checklistPositionOf),
+          listTasks.map(checklistPositionOf)
+        );
+        const updatedSource = await scoped.tasks.update(
+          ownerId,
+          source.id,
+          { plannedMinutes: input.originalPlannedMinutes },
+          { expectedVersion: source.version }
+        );
+        let created = await scoped.tasks.createWithTaskSystemMetadata(ownerId, {
+          id: input.createdTaskId,
+          title: source.title,
+          notes: source.notes,
+          plannedMinutes: input.createdPlannedMinutes,
+          plannedStartMinutes: splitCreatedStartMinutes(
+            source.plannedStartMinutes,
+            input.originalPlannedMinutes
+          ),
+          priority: source.priority,
+          plannedDate: source.plannedDate,
+          backlogWeekStart: source.backlogWeekStart,
+          sortKey: legacySortKeyOf(position.positionKey),
+          listId: source.listId,
+          organizationSortKey: position.organizationSortKey,
+          dueDate: source.dueDate,
+          dueTime: source.dueTime
+        });
+        await storeExactPositionKey(database, ownerId, created, position.positionKey);
+        if (globalLabels.length > 0) {
+          const assigned = await scoped.labels.setTaskLabels(ownerId, created.id, {
+            expectedTaskVersion: created.version,
+            labelIds: globalLabels.map(({ id }) => id)
+          });
+          created = { ...created, version: assigned.taskVersion };
+        }
+        if (source.listId && listLabels.length > 0) {
+          const assigned = await scoped.labels.setTaskLabels(
+            ownerId,
+            created.id,
+            {
+              expectedTaskVersion: created.version,
+              labelIds: listLabels.map(({ id }) => id)
+            },
+            { listId: source.listId }
+          );
+          created = { ...created, version: assigned.taskVersion };
+        }
+        return {
+          sourceTaskId: updatedSource.id,
+          sourceTaskVersion: updatedSource.version,
+          originalPlannedMinutes: input.originalPlannedMinutes,
+          createdTaskId: created.id,
+          createdTaskVersion: created.version,
+          createdPlannedMinutes: input.createdPlannedMinutes
+        };
+      });
+    },
+
+    async groupTasksAsChecklistTasksV4(ownerId, input) {
+      return repositories().tasks.runOwnerTransaction(ownerId, async (database) => {
+        const scoped = repositoriesFor(database);
+        const sourceTasks = await Promise.all(
+          input.sourceTaskIds.map((taskId) => scoped.tasks.getById(ownerId, taskId))
+        );
+        const facts = await Promise.all(
+          sourceTasks.map(async (task) => {
+            if (!task) return null;
+            const [parentLink, recurrence, childRows] = await Promise.all([
+              scoped.checklists.getParentForLinkedTask(ownerId, task.id),
+              scoped.recurrence.getByTask(ownerId, task.id),
+              scoped.checklists.listForTask(ownerId, task.id)
+            ]);
+            return {
+              task,
+              parentTaskId: parentLink?.parentTaskId ?? null,
+              hasChecklist: childRows.length > 0,
+              recurring: recurrence !== null
+            };
+          })
+        );
+        // With expectations, any difference refuses the whole group as one conflict.
+        if (input.expected) {
+          const changed = new Set<string>();
+          for (const [index, fact] of facts.entries()) {
+            if (!fact) {
+              changed.add("task");
+              continue;
+            }
+            const expected = input.expected[input.sourceTaskIds[index]!]!;
+            for (const field of groupSourceChanges(
+              { ...fact, ...placementOf(fact.task) },
+              expected
+            )) {
+              changed.add(field);
+            }
+          }
+          if (changed.size > 0) {
+            throw new ApplicationError(
+              "CONFLICT",
+              "A selected task changed before the group was created.",
+              { details: { fields: [...changed] } }
+            );
+          }
+        }
+        if (facts.some((fact) => fact === null)) {
+          throw new ApplicationError("NOT_FOUND", "A selected task was not found.");
+        }
+        const sources = facts as NonNullable<(typeof facts)[number]>[];
+        for (const fact of sources) {
+          if (fact.task.version !== input.expectedVersions[fact.task.id]) {
+            throw new ApplicationError(
+              "CONFLICT",
+              "A selected task changed before the group was created."
+            );
+          }
+          requireChecklistRule(groupSourceViolation(fact));
+        }
+
+        const tasksToGroup = sources.map(({ task }) => task);
+        const plan = planChecklistGroup(tasksToGroup);
+        const [unplacedTasks, braindumpTasks] = await Promise.all([
+          plan.placement
+            ? Promise.resolve([])
+            : scoped.tasks.getPlacement(ownerId, { plannedDate: null, backlogWeekStart: null }),
+          plan.sharesList ? Promise.resolve([]) : scoped.lists.getTasks(ownerId, null)
+        ]);
+        const position = groupParentPosition(
+          checklistPositionOf(tasksToGroup[0]!),
+          plan,
+          unplacedTasks.map(checklistPositionOf),
+          braindumpTasks.map(checklistPositionOf)
+        );
+        const parent = await scoped.tasks.createWithTaskSystemMetadata(ownerId, {
+          id: input.parentTaskId,
+          title: input.title,
+          notes: null,
+          plannedMinutes: null,
+          plannedStartMinutes: null,
+          priority: "none",
+          plannedDate: plan.placement?.plannedDate ?? null,
+          backlogWeekStart: plan.placement?.backlogWeekStart ?? null,
+          sortKey: legacySortKeyOf(position.positionKey),
+          listId: plan.listId,
+          organizationSortKey: position.organizationSortKey,
+          dueDate: null,
+          dueTime: null
+        });
+        await storeExactPositionKey(database, ownerId, parent, position.positionKey);
+
+        let linkedTasks = tasksToGroup;
+        if (!plan.sharesList) {
+          linkedTasks = await scoped.lists.assignTasks(
+            ownerId,
+            { taskIds: input.sourceTaskIds, listId: null },
+            { expectedVersions: input.expectedVersions }
+          );
+        }
+        const linkedById = new Map(linkedTasks.map((task) => [task.id, task]));
+        const items = groupChecklistItems(
+          input.sourceTaskIds.map((taskId) => {
+            const task = linkedById.get(taskId)!;
+            return { id: task.id, title: task.title, completed: task.completedAt !== null };
+          }),
+          input.sourceTaskIds.map((_, index) => input.itemIds?.[index] ?? randomUUID())
+        );
+
+        const checklist = await scoped.checklists.replace(ownerId, parent.id, {
+          expectedTaskVersion: parent.version,
+          expectedItemVersions: {},
+          items: items.map(checklistItemRecord)
+        });
+
+        linkedTasks = await scoped.tasks.touchRelationshipMetadata(ownerId, {
+          taskIds: input.sourceTaskIds,
+          expectedVersions: Object.fromEntries(linkedTasks.map(({ id, version }) => [id, version])),
+          clearPlacement: true
+        });
+
+        return {
+          parentTaskId: parent.id,
+          parentTaskVersion: checklist.taskVersion,
+          parentListId: plan.listId,
+          items: canonicalChecklistTasks(checklist.items),
+          sourceTaskVersions: Object.fromEntries(
+            linkedTasks.map(({ id, version }) => [id, version])
+          )
+        };
+      });
+    },
+
     async reorderListTasks(ownerId, input) {
       const reordered = await repositories().lists.reorderTasksWithPlannerDays(
         ownerId,
@@ -2984,6 +3468,89 @@ export function createAdvancedTaskPersistencePort(
       };
     },
 
+    /**
+     * v1 with an optional compare-and-set base, checked in ADR 0026's order
+     * (2026-11-08 amendment) before anything is written:
+     * 1. the task must still belong to `listId`, whose List is not archived;
+     * 2. every target label must exist in that List, so a removed label
+     *    conflicts; a newly added archived label conflicts, while one the task
+     *    already has may stay, as in v1 (ADR 0026 step 2, owner decision of
+     *    2026-12-10);
+     * 3. an assignment set equal to the target writes nothing, whatever the
+     *    task version;
+     * 4. a set that differs from `previousLabelIds` conflicts.
+     * Every failure is a `CONFLICT` with a `details.reason` for the sync adapter.
+     */
+    async assignListLabelsV2(ownerId, input) {
+      const task = await repositories().tasks.getById(ownerId, input.taskId);
+      if (!task) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+      if (task.listId !== input.listId) {
+        throw new ApplicationError("CONFLICT", "The task belongs to another List.", {
+          details: { reason: "list_changed" }
+        });
+      }
+      const [list, assigned, catalog] = await Promise.all([
+        repositories().lists.getById(ownerId, input.listId),
+        repositories().labels.getForTask(ownerId, input.taskId, { listId: input.listId }),
+        repositories().labels.list(ownerId, { archived: "all", listId: input.listId })
+      ]);
+      if (!list) throw new ApplicationError("NOT_FOUND", "The List was not found.");
+      if (list.archivedAt !== null) {
+        throw new ApplicationError("CONFLICT", "Restore the List before changing its labels.", {
+          details: { reason: "list_archived" }
+        });
+      }
+      const catalogById = new Map(catalog.map((label) => [label.id, label]));
+      if (input.labelIds.some((labelId) => !catalogById.has(labelId))) {
+        throw new ApplicationError("CONFLICT", "A label was removed from the List.", {
+          details: { reason: "label_missing" }
+        });
+      }
+      const assignedIds = assigned.map(({ id }) => id);
+      const assignedSet = new Set(assignedIds);
+      if (
+        input.labelIds.some(
+          (labelId) => !assignedSet.has(labelId) && catalogById.get(labelId)!.archivedAt !== null
+        )
+      ) {
+        throw new ApplicationError("CONFLICT", "Restore the archived label before assigning it.", {
+          details: { reason: "label_archived" }
+        });
+      }
+      const sameIds = (left: readonly string[], right: readonly string[]) =>
+        left.length === right.length && [...left].sort().join() === [...right].sort().join();
+      if (sameIds(assignedIds, input.labelIds)) {
+        const withCustomIcon = new Set(await repositories().labels.listCustomIconLabelIds(ownerId));
+        const assignedById = new Map(assigned.map((label) => [label.id, label]));
+        return {
+          taskId: input.taskId,
+          taskVersion: task.version,
+          labels: input.labelIds.map((labelId) =>
+            canonicalListLabel(assignedById.get(labelId)!, withCustomIcon.has(labelId))
+          )
+        };
+      }
+      if (input.previousLabelIds !== undefined && !sameIds(assignedIds, input.previousLabelIds)) {
+        throw new ApplicationError("CONFLICT", "The task's List labels changed.", {
+          details: { reason: "list_labels_changed" }
+        });
+      }
+      const persisted = await repositories().labels.setTaskLabels(
+        ownerId,
+        input.taskId,
+        { expectedTaskVersion: input.expectedTaskVersion, labelIds: input.labelIds },
+        { listId: input.listId }
+      );
+      const withCustomIcon = new Set(await repositories().labels.listCustomIconLabelIds(ownerId));
+      return {
+        taskId: input.taskId,
+        taskVersion: persisted.taskVersion,
+        labels: persisted.labels.map((label) =>
+          canonicalListLabel(label, withCustomIcon.has(label.id))
+        )
+      };
+    },
+
     async removeListLabel(ownerId, input) {
       const current = (
         await repositories().labels.list(ownerId, {
@@ -3118,6 +3685,56 @@ export function createAdvancedTaskPersistencePort(
 
     async assignTaskStatusV3(ownerId, input) {
       return canonicalStatusSelectionV3(await assignStatus(ownerId, input, true));
+    },
+
+    /**
+     * v3 with optional expected values, checked in ADR 0032's order before
+     * anything is written (2026-11-08 amendment). Identity is the definition:
+     * a rename, colour, order, or default change applies, while a different
+     * catalog, a disabled scope, a missing definition, or a changed category
+     * is a `CONFLICT` with a `details.reason` for the sync adapter.
+     *
+     * The no-op needs the owner's stored choice to equal `statusId`, and the
+     * task to show it. Choosing a status the task shows only as a default
+     * still stores the choice, as v3 does, so a later default change leaves
+     * it alone. `previousStatusId` is compared with the status the task shows,
+     * which is what a caller reads.
+     */
+    async assignTaskStatusV4(ownerId, input) {
+      const preloaded = await readTaskStatus(ownerId, input.taskId);
+      const [current, task] = preloaded;
+      if (!task) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+      if (!current) {
+        throw new ApplicationError("CONFLICT", "Statuses are not enabled for this task.", {
+          details: { reason: "status_scope_disabled" }
+        });
+      }
+      if (input.expectedCatalogId !== undefined && current.catalog.id !== input.expectedCatalogId) {
+        throw new ApplicationError("CONFLICT", "The task's status workflow changed.", {
+          details: { reason: "status_catalog_changed" }
+        });
+      }
+      const shownStatusId = current.status?.id ?? null;
+      if (current.selectedStatusId === input.statusId && shownStatusId === input.statusId) {
+        return canonicalStatusSelectionV3(current);
+      }
+      if (input.previousStatusId !== undefined && shownStatusId !== input.previousStatusId) {
+        throw new ApplicationError("CONFLICT", "The task's status changed.", {
+          details: { reason: "status_changed" }
+        });
+      }
+      const next = current.catalog.statuses.find(({ id }) => id === input.statusId);
+      if (!next) {
+        throw new ApplicationError("CONFLICT", "The status was removed from the workflow.", {
+          details: { reason: "status_missing" }
+        });
+      }
+      if (input.expectedCategory !== undefined && next.category !== input.expectedCategory) {
+        throw new ApplicationError("CONFLICT", "The status's progress category changed.", {
+          details: { reason: "status_category_changed" }
+        });
+      }
+      return canonicalStatusSelectionV3(await assignStatus(ownerId, input, true, preloaded));
     },
 
     async listWorkSessions(ownerId, taskId) {
@@ -3742,7 +4359,9 @@ export function advancedMutationResources(
     return [
       {
         kind:
-          operation === "labels.assign" || operation === "list_labels.assign"
+          operation === "labels.assign" ||
+          operation === "list_labels.assign" ||
+          operation === "list_labels.assign_v2"
             ? "task_labels"
             : "task_checklist",
         id: String(output.taskId),
@@ -3892,11 +4511,33 @@ export async function replayAdvancedTaskMutation(input: {
       if (!result) throw new ApplicationError("NOT_FOUND", "The work session was not found.");
       return result;
     }
+    // A replay answers with the stored state, as each strict result requires. The versioned
+    // results leave out `taskVersions` and `taskVersion`: a task may have changed since the
+    // write, and its newer version would hide that change from the client's own-echo check
+    // (ADR 0057 A.3).
     case "recurrence.create":
-    case "recurrence.apply": {
-      const seriesId = String(payload.seriesId);
+    case "recurrence.create_v2":
+    case "recurrence.apply":
+    case "recurrence.apply_v2": {
+      const series = await input.port.getRecurrence(input.ownerId, {
+        seriesId: String(payload.seriesId)
+      });
+      if (!series) {
+        throw new ApplicationError("NOT_FOUND", "The repeating task was not found.");
+      }
+      if (!input.localToday) {
+        throw new ApplicationError("UNAVAILABLE", "The task service is temporarily unavailable.");
+      }
+      const exceptionDates = await input.port.listRecurrenceExceptionDates(
+        input.ownerId,
+        series.id
+      );
       return {
-        series: await input.port.getRecurrence(input.ownerId, { seriesId })
+        series,
+        futureDates: taskAdvancedRecurrence.recurrencePreviewDates(
+          { ...series, exceptionDates },
+          input.localToday
+        )
       };
     }
     case "recurrence.set_preview_visibility": {
@@ -3919,9 +4560,14 @@ export async function replayAdvancedTaskMutation(input: {
       };
     }
     case "reminders.set":
+    case "reminders.set_v2":
+    case "reminders.set_v3":
     case "reminders.cancel":
+    case "reminders.cancel_v2":
     case "reminders.snooze":
-    case "reminders.dismiss": {
+    case "reminders.snooze_v2":
+    case "reminders.dismiss":
+    case "reminders.dismiss_v2": {
       return {
         reminder: await input.port.getReminder(input.ownerId, String(payload.taskId))
       };
@@ -3932,7 +4578,10 @@ export async function replayAdvancedTaskMutation(input: {
         undo: null
       };
     }
-    case "checklists.apply_v2": {
+    case "checklists.apply_v2":
+    // A replayed v3 command returns the checklist as it is now. Like v2, it carries no Undo
+    // token: the removed item's former neighbours cannot be read back after the removal.
+    case "checklists.apply_v3": {
       return {
         ...(await input.port.getChecklistTasks(input.ownerId, String(payload.taskId))),
         undo: null
@@ -3963,7 +4612,8 @@ export async function replayAdvancedTaskMutation(input: {
       };
     }
     case "tasks.group_as_checklist_v2":
-    case "tasks.group_as_checklist_v3": {
+    case "tasks.group_as_checklist_v3":
+    case "tasks.group_as_checklist_v4": {
       const parentTaskId = String(payload.parentTaskId);
       const sourceTaskIds = Array.isArray(payload.sourceTaskIds)
         ? payload.sourceTaskIds.map(String)
@@ -3986,7 +4636,8 @@ export async function replayAdvancedTaskMutation(input: {
         sourceTaskVersions: Object.fromEntries(sourceTasks.map((task) => [task!.id, task!.version]))
       };
     }
-    case "tasks.split_duration": {
+    case "tasks.split_duration":
+    case "tasks.split_duration_v2": {
       const sourceTaskId = String(payload.sourceTaskId);
       const createdTaskId = String(payload.createdTaskId);
       const [source, created] = await Promise.all([
@@ -4026,6 +4677,10 @@ export async function replayAdvancedTaskMutation(input: {
       return input.port.getCustomListIcon(input.ownerId, {
         listId: String(payload.listId)
       });
+    case "labels.set_custom_icon":
+      return input.port.getCustomLabelIcon(input.ownerId, {
+        labelId: String(payload.labelId)
+      });
     case "labels.apply": {
       const command = recordValue(payload.command);
       const labelId = String(command.kind === "create" ? command.id : command.labelId);
@@ -4060,6 +4715,7 @@ export async function replayAdvancedTaskMutation(input: {
       return { label };
     }
     case "list_labels.assign":
+    case "list_labels.assign_v2":
       return input.port.getTaskListLabels(input.ownerId, {
         taskId: String(payload.taskId),
         listId: String(payload.listId)
@@ -4088,9 +4744,10 @@ export async function replayAdvancedTaskMutation(input: {
     }
     case "statuses.assign":
     case "statuses.assign_v2":
-    case "statuses.assign_v3": {
+    case "statuses.assign_v3":
+    case "statuses.assign_v4": {
       const getTaskStatuses =
-        input.operation === "statuses.assign_v3"
+        input.operation === "statuses.assign_v3" || input.operation === "statuses.assign_v4"
           ? input.port.getTaskStatusesV3
           : input.operation === "statuses.assign_v2"
             ? input.port.getTaskStatusesV2
@@ -4144,6 +4801,23 @@ export async function replayAdvancedTaskMutation(input: {
         })
       };
     }
+    default: {
+      // Every mutation needs a replay: without one, a retried write that already committed
+      // would fail. A new capability that misses this switch fails to compile here.
+      const unhandled: never = input.operation;
+      throw new UnreplayableAdvancedTaskMutationError(String(unhandled));
+    }
+  }
+}
+
+/** A replay for an operation `replayAdvancedTaskMutation` does not know. */
+export class UnreplayableAdvancedTaskMutationError extends ApplicationError {
+  readonly operation: string;
+
+  constructor(operation: string) {
+    super("UNAVAILABLE", "The task service is temporarily unavailable.");
+    this.name = "UnreplayableAdvancedTaskMutationError";
+    this.operation = operation;
   }
 }
 

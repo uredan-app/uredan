@@ -9,6 +9,11 @@ import {
   type QuickAddPanelProps,
   type QuickAddValue
 } from "./quick-add-panel";
+import {
+  TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE,
+  TASK_ATTACHMENT_IMAGE_URL_RECONNECT_MESSAGE,
+  TaskAttachmentDraftError
+} from "./task-attachment-drafts";
 
 const planningOptions = [
   { label: "Today", value: "2026-07-29" },
@@ -67,6 +72,9 @@ function RemountingQuickAdd(props: QuickAddPanelProps) {
     </div>
   );
 }
+
+/** Skips the screen-reader status region, which repeats the visible message. */
+const VISIBLE_ONLY = '[role="status"], script, style';
 
 const meta = {
   title: "Product/QuickAddPanel",
@@ -487,4 +495,193 @@ export const DroppedAttachment: Story = {
 
 export const Narrow: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } }
+};
+
+export const OfflineFilesSavedOnDevice: Story = {
+  args: { offline: true, attachmentsSavedOnDevice: true, onSubmit: fn() },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("textbox", { name: "Task title" });
+    await expect(canvas.getByText(/Task details and files are saved on this device/)).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Attach files" })).toBeEnabled();
+
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(["brief"], "project-brief.pdf", { type: "application/pdf" }));
+    title.dispatchEvent(
+      new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: transfer })
+    );
+    title.dispatchEvent(
+      new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer })
+    );
+    await expect(await canvas.findByText("project-brief.pdf")).toBeVisible();
+    await expect(canvas.getByText("Uploads when online")).toBeVisible();
+
+    await userEvent.type(title, "Read the brief");
+    await userEvent.click(canvas.getByRole("button", { name: "Queue task" }));
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Read the brief" }),
+      expect.any(Object),
+      [expect.objectContaining({ kind: "file" })],
+      null
+    );
+  }
+};
+
+export const OfflineImageUrlStaysText: Story = {
+  args: { offline: true, attachmentsSavedOnDevice: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("textbox", { name: "Task title" });
+    await userEvent.click(title);
+    await userEvent.paste("https://images.example.test/garden.jpg");
+    await expect(title).toHaveValue("https://images.example.test/garden.jpg");
+    await expect(
+      canvas.getByText(/Images from links are added when online\./, { ignore: VISIBLE_ONLY })
+    ).toBeVisible();
+
+    // The hint describes the link in the title, so it goes when the link does.
+    await userEvent.clear(title);
+    await userEvent.type(title, "Water the plants");
+    await expect(
+      canvas.queryByText(/Images from links are added when online\./, { ignore: VISIBLE_ONLY })
+    ).not.toBeInTheDocument();
+  }
+};
+
+/** The feature flag alone changes nothing online: an image URL still becomes a chip (ADR 0024). */
+export const OnlineImageUrlWithSavedOnDevice: Story = {
+  args: { attachmentsSavedOnDevice: true, onSubmit: fn() },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("textbox", { name: "Task title" });
+    await userEvent.click(title);
+    await userEvent.paste("https://images.example.test/garden.jpg");
+    await expect(title).toHaveValue("");
+    await expect(canvas.getByText("images.example.test")).toBeVisible();
+
+    await userEvent.type(title, "Review garden photo");
+    await userEvent.click(canvas.getByRole("button", { name: "Add task" }));
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Review garden photo" }),
+      expect.any(Object),
+      [expect.objectContaining({ kind: "image_url" })],
+      null
+    );
+  }
+};
+
+/** Quick Add with Track E's feature enabled, and a switch for the device's connection. */
+function ConnectivityQuickAdd(props: QuickAddPanelProps) {
+  const [offline, setOffline] = useState(false);
+  return (
+    <div>
+      <button type="button" onClick={() => setOffline((current) => !current)}>
+        {offline ? "Go online" : "Go offline"}
+      </button>
+      <QuickAddPanel {...props} attachmentsSavedOnDevice offline={offline} />
+    </div>
+  );
+}
+
+/**
+ * An image URL staged online is not queued when the device goes offline (ADR 0056 A3): its chip
+ * says it needs a connection, and submit stops on that chip until it is removed.
+ */
+export const OfflineImageUrlDraftWaits: Story = {
+  args: { onSubmit: fn() },
+  render: (args) => <ConnectivityQuickAdd {...args} />,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("textbox", { name: "Task title" });
+    await userEvent.click(title);
+    await userEvent.paste("https://images.example.test/garden.jpg");
+    await expect(canvas.getByText("images.example.test")).toBeVisible();
+
+    await userEvent.click(canvas.getByRole("button", { name: "Go offline" }));
+    await expect(canvas.getByText("Needs a connection")).toBeVisible();
+    await userEvent.type(title, "Garden");
+    await userEvent.click(canvas.getByRole("button", { name: "Queue task" }));
+
+    await expect(args.onSubmit).not.toHaveBeenCalled();
+    const remove = canvas.getByRole("button", { name: "Remove images.example.test" });
+    await expect(remove).toHaveAccessibleDescription(TASK_ATTACHMENT_IMAGE_URL_RECONNECT_MESSAGE);
+    await waitFor(() =>
+      expect(canvas.getByRole("status")).toHaveTextContent(
+        TASK_ATTACHMENT_IMAGE_URL_RECONNECT_MESSAGE
+      )
+    );
+
+    remove.focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(canvas.getByRole("button", { name: "Attach files" })).toHaveFocus());
+    await userEvent.click(canvas.getByRole("button", { name: "Queue task" }));
+    await expect(args.onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Garden" }),
+      expect.any(Object),
+      [],
+      null
+    );
+  }
+};
+
+const refuseAttachments = fn(
+  async (_value: QuickAddValue, _keys: unknown, attachments: Array<{ id: string }>) => {
+    throw new TaskAttachmentDraftError(
+      TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE,
+      attachments.map(({ id }) => id)
+    );
+  }
+);
+
+/** A clipped line has more content than room; `toBeVisible()` passes either way. */
+async function expectFullyShown(element: HTMLElement) {
+  await expect({
+    scrollWidth: element.scrollWidth,
+    overflows: element.scrollWidth > element.clientWidth
+  }).toEqual({ scrollWidth: element.clientWidth, overflows: false });
+  await expect(element.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
+}
+
+export const OfflineDeviceStorageRefusal: Story = {
+  args: { offline: true, attachmentsSavedOnDevice: true, onSubmit: refuseAttachments },
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("textbox", { name: "Task title" });
+    const clipboard = new DataTransfer();
+    clipboard.items.add(new File(["video"], "walkthrough.mov", { type: "video/quicktime" }));
+    await userEvent.click(title);
+    await userEvent.paste(clipboard);
+    await userEvent.type(title, "Share the walkthrough");
+    await userEvent.click(canvas.getByRole("button", { name: "Queue task" }));
+
+    const reason = await canvas.findByText(TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE, {
+      ignore: VISIBLE_ONLY
+    });
+    await expect(reason).toBeVisible();
+    // Touch has no hover tooltip, so the whole reason wraps inside the narrow panel.
+    await expectFullyShown(reason);
+    await expect(title).toHaveValue("Share the walkthrough");
+    await expect(canvas.getByText("walkthrough.mov")).toBeVisible();
+    await expect(canvas.queryByText(/could not be queued/)).not.toBeInTheDocument();
+    const remove = canvas.getByRole("button", { name: "Remove walkthrough.mov" });
+    await expect(remove).toHaveAccessibleDescription(TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE);
+
+    // A second identical refusal empties the live region, then announces again.
+    const status = canvas.getByRole("status");
+    await waitFor(() => expect(status).toHaveTextContent(TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE));
+    const texts: string[] = [];
+    const observer = new MutationObserver(() => texts.push(status.textContent ?? ""));
+    observer.observe(status, { childList: true, characterData: true, subtree: true });
+    await userEvent.click(canvas.getByRole("button", { name: "Queue task" }));
+    await waitFor(() => expect(args.onSubmit).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(texts.at(-1)).toBe(TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE));
+    observer.disconnect();
+    await expect(texts).toContain("");
+
+    // Removing the refused file by keyboard leaves focus on the attach button.
+    canvas.getByRole("button", { name: "Remove walkthrough.mov" }).focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(canvas.getByRole("button", { name: "Attach files" })).toHaveFocus());
+  }
 };

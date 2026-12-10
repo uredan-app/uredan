@@ -794,7 +794,7 @@ describePostgres("one owner revision sequence across task and entity changes", (
     ]);
   });
 
-  it("writes no entity change or entity receipt while syncing tasks", async () => {
+  it("records only the Trash entity change, and no entity receipt, while syncing tasks", async () => {
     const taskId = randomUUID();
     const created = await sync({
       cursor: null,
@@ -848,6 +848,19 @@ describePostgres("one owner revision sequence across task and entity changes", (
           where owner_id = $1 and entity_kind is not null) as "entityReceipts"`,
       [ownerId]
     );
-    expect(counts).toEqual({ entities: 0, entityReceipts: 0 });
+    expect(counts).toEqual({ entities: 1, entityReceipts: 0 });
+    // Release B: the deletion moved the task to Trash, a `trashed-task` change
+    // in the task change's own revision.
+    expect(
+      await harness.queryRows(
+        `select entity.entity_kind as "entityKind", entity.change_kind as "changeKind",
+                entity.revision = task.revision as "sameRevision"
+         from owner_entity_changes entity
+         join task_changes task
+           on task.owner_id = entity.owner_id and task.task_id = entity.entity_id
+         where entity.owner_id = $1 and task.change_kind = 'delete'`,
+        [ownerId]
+      )
+    ).toEqual([{ entityKind: "trashed-task", changeKind: "upsert", sameRevision: true }]);
   });
 });

@@ -1,15 +1,10 @@
 import { createHash } from "node:crypto";
 
-import {
-  ApplicationError,
-  createTaskInputSchema as canonicalCreateTaskInputSchema,
-  setTaskDueInputSchema as canonicalSetTaskDueInputSchema
-} from "@uredan/application";
+import { ApplicationError } from "@uredan/application";
 import {
   createTaskAttachmentRepository,
   createTaskChecklistRepository,
   createTaskLabelRepository,
-  createTaskListRepository,
   createTaskRecurrenceRepository,
   createTaskRepository,
   createTaskStatusRepository,
@@ -18,6 +13,7 @@ import {
   listOwnerChanges,
   lockTaskSyncOwner,
   ownerChangeExists,
+  ownerEntityChanges,
   profiles,
   readOwnerRevisionAnchorChange,
   readOwnerTaskSyncPosition,
@@ -39,80 +35,89 @@ import {
 import { and, desc, eq, sql } from "drizzle-orm";
 
 import {
+  isSyncEntityKind,
+  isSyncEntityMutation,
   PLANNER_SYNC_CHANGE_LIMIT,
-  PLANNER_SYNC_CLIENT_REVISION,
   PLANNER_SYNC_ENTITY_CLIENT_REVISION,
   PLANNER_SYNC_SCHEMA_VERSION,
+  PLANNER_SYNC_SERVER_ACCEPTED_REVISION,
+  plannerSyncEntityResponseSchema,
   plannerSyncResponseSchema,
   SYNC_CONTINUATION_ENTITY_TASK_ID,
+  SYNC_MUTATION_GATES,
   SYNC_MUTATION_KINDS,
+  syncDeferredMutationResultSchema,
+  syncEntityMutationReceiptIdentitySchema,
+  syncMutationKindSwitchedOff,
+  syncMutationRecordKeys,
   syncMutationReceiptIdentitySchema,
   syncMutationResultSchema,
+  syncEntityMutationSchema,
   syncMutationSchema,
+  type PlannerSyncEntityResponse,
+  type PlannerSyncMutation,
   type PlannerSyncRequestEnvelope,
   type PlannerSyncResponse,
   type SyncChange,
   type SyncContinuation,
+  type SyncEntityChange,
+  type SyncEntityKind,
+  type SyncEntitySnapshotPage,
+  type SyncEntitySnapshotRequest,
+  type SyncDeferredMutationResult,
+  type SyncEntityMutation,
   type SyncMutation,
   type SyncMutationResult,
   type SyncTask
 } from "./planner-sync-protocol";
-import { createAdvancedBrowserTaskApplication } from "./advanced-task-system-server";
 import {
-  createAdvancedRepositories,
-  createAdvancedTaskPersistencePort
-} from "./advanced-task-persistence";
-import { createBrowserTaskApplication } from "./task-application-server";
-import type { TaskSystemContext } from "./task-system-server";
+  readEntitySnapshotPages,
+  serializeEntityChanges,
+  type StoredEntityChange
+} from "./planner-sync-server/entity-reads";
 import {
-  serializeSyncTask,
-  serializeSyncTasksWithMetadata,
-  type SyncEntitlementView
-} from "./planner-server";
+  createCanonicalAdvancedSyncApplication,
+  createCanonicalSyncApplication
+} from "./planner-sync-server/canonical";
+import type { SyncEntityMutationHandlers } from "./planner-sync-server/context";
+import {
+  dispatchSyncEntityMutation,
+  dispatchSyncMutation,
+  legacyReceiptMutationKind,
+  SYNC_ENTITY_MUTATION_HANDLERS
+} from "./planner-sync-server/registry";
+import {
+  conflictResult,
+  rejectedResult,
+  requireTaskRevision,
+  type PersistedMutationResult
+} from "./planner-sync-server/results";
+import { serializeSyncTasksWithMetadata, type SyncEntitlementView } from "./planner-server";
 import { createTaskReminderRepository } from "./reminder-wakeup";
+
+/**
+ * The sync route's server: receipts, replay protection, and pulls. Mutation
+ * dispatch lives in per-family modules under `planner-sync-server/` behind
+ * one handler registry; this entrypoint keeps every name it exported before.
+ */
+export {
+  canonicalSyncCreateInput,
+  canonicalSyncSetDueInput,
+  canonicalSyncTaskProfile
+} from "./planner-sync-server/canonical";
 
 const TRANSACTION_RETRY_LIMIT = 3;
 const TRANSACTION_CONFLICT_CODES = new Set(["40001", "40P01"]);
-const LEGACY_SORT_KEY_SCALE = 1_000_000_000_000;
-const PATCH_FIELDS = [
-  "title",
-  "notes",
-  "plannedMinutes",
-  "plannedStartMinutes",
-  "priority"
-] as const;
 
-type PatchMutation = Extract<SyncMutation, { kind: "patch" }>;
-type CreateMutation = Extract<SyncMutation, { kind: "create" }>;
 type StoredReceipt = typeof syncMutationReceipts.$inferSelect;
 type StoredTaskChange = typeof taskChanges.$inferSelect;
 type StoredOwnerTaskChange = Extract<OwnerChange, { source: "task" }>;
-type AppliedMutationResult = {
-  mutationId: string;
-  status: "applied";
-  revision: string | null;
-};
-type ConflictMutationResult = Extract<SyncMutationResult, { status: "conflict" }>;
-type RejectedMutationResult = Extract<SyncMutationResult, { status: "rejected" }>;
-type PersistedMutationResult =
-  AppliedMutationResult | ConflictMutationResult | RejectedMutationResult;
-type LegacyReceiptMutationKind = "create" | "delete" | "patch" | "place" | "set-completion";
-
-const LEGACY_RECEIPT_MUTATION_KIND = {
-  create: "create",
-  patch: "patch",
-  "set-completion": "set-completion",
-  "correct-completed-timeline": "patch",
-  place: "place",
-  "assign-list": "patch",
-  "set-labels": "patch",
-  delete: "delete"
-} as const satisfies Record<SyncMutation["kind"], LegacyReceiptMutationKind>;
 
 export interface PlannerSyncPersistence {
   applyMutation(input: {
     ownerId: string;
-    mutation: SyncMutation;
+    /** A task mutation, or an entity mutation of a registered kind (ADR 0055). */
+    mutation: PlannerSyncMutation;
     /** The item exactly as the client sent it, before schema defaults. */
     rawMutation: unknown;
     canWrite: boolean;
@@ -143,32 +148,56 @@ export interface PlannerSyncPersistence {
      * only costly pulls count against a limit. A rejection propagates as is.
      */
     admitCostlyPull?: () => Promise<void>;
+    /**
+     * Entity kinds whose changes this pull serves (ADR 0055, Release B); empty
+     * for every client below revision 3, whose pulls stay task-only.
+     */
+    entityKinds?: readonly SyncEntityKind[];
   }): Promise<{
-    changes: SyncChange[];
+    changes: PlannerSyncChange[];
     cursor: string;
     /** Anchor of the returned cursor, or null at revision zero. */
     cursorAnchor?: string | null;
     continuation: SyncContinuation | null;
     hasMore: boolean;
   }>;
+  /**
+   * Snapshot pages for the entity kinds a revision-3 client still needs to
+   * bootstrap, read in their own transaction after the pull. `complete` is
+   * false while any requested kind has pages left.
+   */
+  readEntitySnapshots?(input: {
+    ownerId: string;
+    requests: readonly SyncEntitySnapshotRequest[];
+    recurrencePreviewToday: string;
+  }): Promise<{ pages: SyncEntitySnapshotPage[]; complete: boolean }>;
 }
 
+/** A task change, or an entity change for a revision-3 client that listed its kind. */
+export type PlannerSyncChange = SyncChange | SyncEntityChange;
+
 export type PlannerSyncOutcome = {
-  response: PlannerSyncResponse;
+  response: PlannerSyncResponse | PlannerSyncEntityResponse;
   /** Sent as a header so that strict revision-1 response parsers never see it. */
   cursorAnchor: string | null;
+  /**
+   * The request's mutations held because a closed gate holds a change that writes their record,
+   * so the route logs them as held, never as invalid.
+   */
+  gateHeldMutationIndexes?: number[];
 };
 
 export class PlannerSyncExecutionError extends Error {
   readonly phase: "mutation" | "pull" | "response";
   readonly mutationIndex: number | null;
-  readonly mutationKind: SyncMutation["kind"] | null;
+  /** A parsed, registered kind: a task kind, or an entity kind (ADR 0055). */
+  readonly mutationKind: PlannerSyncMutation["kind"] | null;
 
   constructor(input: {
     cause: unknown;
     phase: "mutation" | "pull" | "response";
     mutationIndex?: number;
-    mutationKind?: SyncMutation["kind"] | null;
+    mutationKind?: PlannerSyncMutation["kind"] | null;
   }) {
     super("Planner synchronization failed.", { cause: input.cause });
     this.name = "PlannerSyncExecutionError";
@@ -189,6 +218,23 @@ export interface PlannerSyncContext {
   clientRevision?: number;
   /** Admission check for a pull that is not an up-to-date poll, such as a rate limit. */
   admitCostlyPull?: () => Promise<void>;
+  /**
+   * Entity kinds switched on for this deployment (ADR 0055, Release B). A
+   * mutation for any other entity kind stays unsettled, so switching its
+   * kind back on applies it.
+   */
+  enabledEntityKinds?: readonly SyncEntityKind[];
+  /** Entity kinds this request receives: listed by a revision-3 client and switched on. */
+  entityKinds?: readonly SyncEntityKind[];
+  /** Entity snapshots a revision-3 client asked for, limited to `entityKinds`. */
+  entitySnapshots?: readonly SyncEntitySnapshotRequest[];
+  /**
+   * Mutation kinds switched on through `UREDAN_SYNC_MUTATION_KINDS`. A
+   * registered kind whose gate is closed, by this list or by
+   * `enabledEntityKinds`, stays unsettled, so opening it again applies it.
+   * Revision-2 kinds are always open.
+   */
+  enabledMutationKinds?: readonly string[];
 }
 
 /** Wraps an admission rejection so the route sees the original error, not a pull failure. */
@@ -306,12 +352,10 @@ export function plannerSyncCursorAnchor(change: OwnerRevisionAnchorChange): stri
   ).slice(0, 32);
 }
 
-/**
- * Entity kinds this release serves to clients that ask for them. Release A of
- * ADR 0055 reads the union change log but serves no entity rows, so every
- * pull reads task rows only.
- */
-const SERVED_ENTITY_KINDS: readonly string[] = [];
+/** Byte order, the `collate "C"` order the change-log page uses for entity kinds. */
+function byteOrder(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
 
 function continuationPosition(continuation: SyncContinuation): OwnerChangePosition {
   const revision = BigInt(continuation.revision);
@@ -331,224 +375,6 @@ function continuationAfter(change: OwnerChange): SyncContinuation {
       };
 }
 
-function legacySortKey(positionKey: string): number {
-  return Number(BigInt(positionKey)) / LEGACY_SORT_KEY_SCALE;
-}
-
-export function canonicalSyncCreateInput(mutation: CreateMutation) {
-  const result = canonicalCreateTaskInputSchema.safeParse({
-    mutationId: mutation.mutationId,
-    taskId: mutation.task.id,
-    title: mutation.task.title,
-    notes: mutation.task.notes,
-    plannedMinutes: mutation.task.plannedMinutes,
-    priority: mutation.task.priority,
-    organization: { kind: "braindump" },
-    placement:
-      mutation.task.plannedDate !== null
-        ? { kind: "planned_day", date: mutation.task.plannedDate }
-        : mutation.task.backlogWeekStart !== null
-          ? {
-              kind: "weekly_backlog",
-              weekStart: mutation.task.backlogWeekStart
-            }
-          : { kind: "none" },
-    due: mutation.task.dueDate
-      ? {
-          date: mutation.task.dueDate,
-          time: mutation.task.dueTime
-        }
-      : null
-  });
-  return result.success ? result.data : null;
-}
-
-export function canonicalSyncSetDueInput(input: {
-  mutationId: string;
-  taskId: string;
-  expectedVersion: number;
-  dueDate: string;
-  dueTime: string | null;
-}) {
-  return canonicalSetTaskDueInputSchema.parse({
-    mutationId: input.mutationId,
-    taskId: input.taskId,
-    expectedVersion: input.expectedVersion,
-    due: { date: input.dueDate, time: input.dueTime }
-  });
-}
-
-function createCanonicalSyncApplication(
-  database: TaskRepositoryDatabase,
-  ownerId: string,
-  now: Date,
-  timezone: string
-) {
-  const repositoriesFor = (taskDatabase: TaskRepositoryDatabase) => ({
-    taskRepository: createTaskRepository(taskDatabase),
-    taskAttachmentRepository: createTaskAttachmentRepository(taskDatabase),
-    taskListRepository: createTaskListRepository(taskDatabase),
-    taskChecklistRepository: createTaskChecklistRepository(taskDatabase),
-    taskLabelRepository: createTaskLabelRepository(taskDatabase),
-    taskRecurrenceRepository: createTaskRecurrenceRepository(taskDatabase),
-    taskReminderRepository: createTaskReminderRepository(taskDatabase)
-  });
-  const repositories = repositoriesFor(database);
-  const mutationReceiptRepository = {
-    async get() {
-      return null;
-    },
-    async record() {
-      throw new Error("Sync uses its protocol receipt instead of a browser mutation receipt.");
-    },
-    async executeOnce(
-      receiptOwnerId: string,
-      _input: unknown,
-      mutation: (transaction: TaskRepositoryDatabase) => Promise<unknown>
-    ) {
-      if (receiptOwnerId !== ownerId) {
-        throw new ApplicationError("NOT_FOUND", "The requested item was not found.");
-      }
-      return {
-        replayed: false,
-        result: await mutation(database)
-      };
-    }
-  } as TaskSystemContext["mutationReceiptRepository"];
-  return createBrowserTaskApplication(
-    {
-      ownerId,
-      today: now.toISOString().slice(0, 10),
-      now,
-      ...repositories,
-      mutationReceiptRepository,
-      repositoriesFor
-    },
-    {
-      profiles: {
-        async ensure({ ownerId: requestedOwnerId }) {
-          if (requestedOwnerId !== ownerId) {
-            throw new ApplicationError("NOT_FOUND", "The requested item was not found.");
-          }
-          return canonicalSyncTaskProfile(timezone);
-        }
-      }
-    }
-  );
-}
-
-export function canonicalSyncTaskProfile(timezone: string) {
-  return {
-    timezone,
-    workingHoursStartMinutes: 540,
-    workingHoursEndMinutes: 1020,
-    planningIncrementMinutes: 5,
-    dailyCapacityMinutes: 360,
-    automaticDurationEnabled: true
-  };
-}
-
-function createCanonicalAdvancedSyncApplication(
-  database: TaskRepositoryDatabase,
-  ownerId: string,
-  now: Date,
-  timezone: string
-) {
-  const repositories = createAdvancedRepositories(database);
-  const port = createAdvancedTaskPersistencePort({
-    getRepositories: () => repositories,
-    repositoriesFor: createAdvancedRepositories
-  });
-  return createAdvancedBrowserTaskApplication(
-    {
-      ownerId,
-      today: now.toISOString().slice(0, 10),
-      timezone,
-      now: now.toISOString()
-    },
-    {
-      port,
-      executeIdempotently: async (input, mutation) => {
-        if (input.ownerId !== ownerId) {
-          throw new ApplicationError("NOT_FOUND", "The requested item was not found.");
-        }
-        return mutation();
-      }
-    }
-  );
-}
-
-function conflictingPatchFields(task: Task, mutation: PatchMutation): string[] {
-  return PATCH_FIELDS.filter((field) => {
-    if (!Object.prototype.hasOwnProperty.call(mutation.values, field)) return false;
-    const current = task[field];
-    const expected = mutation.expected[field];
-    const desired = mutation.values[field];
-    return current !== expected && current !== desired;
-  });
-}
-
-function mutationBaseIsValid(mutation: SyncMutation, task: Task): boolean {
-  if (mutation.kind === "create" || mutation.baseRevision === null) return false;
-  return BigInt(mutation.baseRevision) <= requireTaskRevision(task);
-}
-
-function requireTaskRevision(task: Task): bigint {
-  if (task.revision === null) {
-    throw new Error("Task sync metadata was not reconciled before synchronization.");
-  }
-  return task.revision;
-}
-
-function appliedResult(mutationId: string, revision: bigint): AppliedMutationResult {
-  return {
-    mutationId,
-    status: "applied",
-    revision: revision.toString()
-  };
-}
-
-function rejectedResult(
-  mutationId: string,
-  reason: RejectedMutationResult["reason"]
-): RejectedMutationResult {
-  return {
-    mutationId,
-    status: "rejected",
-    reason
-  };
-}
-
-function conflictResult(
-  mutationId: string,
-  reason: ConflictMutationResult["reason"],
-  fields: string[],
-  serverTask: Task | null
-): ConflictMutationResult {
-  return {
-    mutationId,
-    status: "conflict",
-    reason,
-    fields,
-    serverTask: serverTask ? serializeSyncTask(serverTask) : null
-  };
-}
-
-function metadataConflictResult(
-  mutationId: string,
-  reason: ConflictMutationResult["reason"],
-  fields: string[],
-  serverTask: SyncTask | null
-): ConflictMutationResult {
-  return {
-    mutationId,
-    status: "conflict",
-    reason,
-    fields,
-    serverTask
-  };
-}
-
 function receiptValues(
   ownerId: string,
   mutation: SyncMutation,
@@ -562,7 +388,7 @@ function receiptValues(
     clientId: mutation.clientId,
     clientSequence: BigInt(mutation.clientSequence),
     taskId: mutation.taskId,
-    mutationKind: LEGACY_RECEIPT_MUTATION_KIND[mutation.kind],
+    mutationKind: legacyReceiptMutationKind(mutation.kind),
     protocolMutationKind: mutation.kind,
     // A rollback-compatible server compares the legacy hash.
     requestHash: hashes.legacy ?? hashes.canonical,
@@ -576,10 +402,47 @@ function receiptValues(
   };
 }
 
+/**
+ * An entity mutation's receipt (ADR 0055): it is addressed by its entity, whose ID goes in the
+ * `task_id` column with `entity_kind` set, exactly as an unparsed entity mutation's receipt is.
+ * No legacy server knows these kinds, so only the canonical hash identifies the request.
+ */
+function entityReceiptValues(
+  ownerId: string,
+  mutation: SyncEntityMutation,
+  canonicalHash: string,
+  result: PersistedMutationResult,
+  now: Date
+): typeof syncMutationReceipts.$inferInsert {
+  return {
+    ownerId,
+    mutationId: mutation.mutationId,
+    clientId: mutation.clientId,
+    clientSequence: BigInt(mutation.clientSequence),
+    taskId: mutation.entityId,
+    entityKind: mutation.entityKind,
+    mutationKind: "patch",
+    protocolMutationKind: mutation.kind,
+    requestHash: canonicalHash,
+    canonicalRequestHash: canonicalHash,
+    status: result.status,
+    reason: result.status === "applied" ? null : result.reason,
+    conflictFields: result.status === "conflict" ? result.fields : [],
+    appliedRevision:
+      result.status === "applied" && result.revision !== null ? BigInt(result.revision) : null,
+    createdAt: now
+  };
+}
+
+/**
+ * The outcome a receipt recorded, replayed for a retry. A conflict carries the task as it is now,
+ * metadata-complete as `currentSyncTaskOf` reads it, so a retry whose first response was lost
+ * rolls the client back to the same task, with its List, labels, due date, and the rest.
+ */
 function resultFromReceipt(
   receipt: StoredReceipt,
   mutationId: string,
-  serverTask: Task | null
+  serverTask: SyncTask | null
 ): SyncMutationResult {
   if (receipt.status === "applied") {
     return syncMutationResultSchema.parse({
@@ -595,7 +458,7 @@ function resultFromReceipt(
       status: "conflict",
       reason: receipt.reason,
       fields: receipt.conflictFields,
-      serverTask: serverTask ? serializeSyncTask(serverTask) : null
+      serverTask
     });
   }
 
@@ -682,7 +545,68 @@ async function forgetUnreceivedSequence(
     );
 }
 
-function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyncPersistence {
+/**
+ * A task outside Trash as a pull serializes it, with its List, labels, due date, checklist,
+ * reminders, recurrence, attachments, status, and work sessions, or null. Conflict results carry
+ * it as `serverTask`, which the client stores as its server copy.
+ */
+async function currentSyncTaskOf(
+  transaction: TaskRepositoryDatabase,
+  ownerId: string,
+  taskId: string
+): Promise<SyncTask | null> {
+  const task = await createTaskRepository(transaction).getById(ownerId, taskId);
+  if (!task) return null;
+  return (
+    await serializeSyncTasksWithMetadata(ownerId, [task], {
+      checklist: createTaskChecklistRepository(transaction),
+      labels: createTaskLabelRepository(transaction),
+      recurrence: createTaskRecurrenceRepository(transaction),
+      reminders: createTaskReminderRepository(transaction),
+      attachments: createTaskAttachmentRepository(transaction),
+      statuses: createTaskStatusRepository(transaction),
+      workSessions: createTaskWorkSessionRepository(transaction)
+    })
+  )[0]!;
+}
+
+/** Serializes tasks for a pull or snapshot page inside its transaction. */
+function pullTaskSerializer(
+  transaction: TaskRepositoryDatabase,
+  ownerId: string,
+  recurrencePreviewToday: string
+) {
+  const statusRepository = createTaskStatusRepository(transaction);
+  return (currentTasks: TaskView[]) =>
+    serializeSyncTasksWithMetadata(
+      ownerId,
+      currentTasks,
+      {
+        checklist: createTaskChecklistRepository(transaction),
+        labels: createTaskLabelRepository(transaction),
+        recurrence: createTaskRecurrenceRepository(transaction),
+        reminders: createTaskReminderRepository(transaction),
+        attachments: createTaskAttachmentRepository(transaction),
+        // A pull holds no owner lock; read statuses without one too, and
+        // tolerate a task hard-deleted since its row was read.
+        statuses: { getForTasks: statusRepository.readForTasks },
+        workSessions: createTaskWorkSessionRepository(transaction)
+      },
+      { recurrencePreviewToday }
+    );
+}
+
+function createPostgresSyncPersistence(
+  database: Database = getDb(),
+  options: {
+    /**
+     * The entity handlers to dispatch to; the registry by default. Tests pass their own to
+     * exercise the entity path before a kind is registered.
+     */
+    entityHandlers?: SyncEntityMutationHandlers;
+  } = {}
+): PlannerSyncPersistence {
+  const entityHandlers = options.entityHandlers ?? SYNC_ENTITY_MUTATION_HANDLERS;
   async function applyMutationOnce({
     ownerId,
     mutation,
@@ -691,11 +615,14 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
     now
   }: {
     ownerId: string;
-    mutation: SyncMutation;
+    mutation: PlannerSyncMutation;
     rawMutation: unknown;
     canWrite: boolean;
     now: Date;
   }): Promise<SyncMutationResult> {
+    if (isSyncEntityMutation(mutation)) {
+      return applyEntityMutationOnce({ ownerId, mutation, rawMutation, canWrite, now });
+    }
     const hashes: MutationRequestHashes = {
       canonical: canonicalMutationRequestHash(rawMutation),
       legacy: legacyMutationRequestHash(mutation)
@@ -719,6 +646,8 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
 
         const loadTask = async (lock = false): Promise<Task | null> =>
           loadActiveTask(transaction, ownerId, mutation.taskId, lock);
+        // The metadata-complete task, for conflict results and their replay.
+        const currentSyncTask = () => currentSyncTaskOf(transaction, ownerId, mutation.taskId);
 
         const latestTaskChange = async (): Promise<StoredTaskChange | null> => {
           const [change] = await transaction
@@ -745,7 +674,11 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           if (!receiptMatchesRequest(receipt, hashes)) {
             return rejectedResult(mutation.mutationId, "invalid");
           }
-          return resultFromReceipt(receipt, mutation.mutationId, await loadTask());
+          return resultFromReceipt(
+            receipt,
+            mutation.mutationId,
+            receipt.status === "conflict" ? await currentSyncTask() : null
+          );
         }
 
         // Receipts expire. A mutation at or below this client's pruned
@@ -795,25 +728,9 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           includeTrash
             ? canonicalTaskRepository.getByIdIncludingTrash(ownerId, mutation.taskId)
             : canonicalTaskRepository.getById(ownerId, mutation.taskId);
-        const currentSyncTask = async () => {
-          const task = await currentTaskView();
-          if (!task) return null;
-          return (
-            await serializeSyncTasksWithMetadata(ownerId, [task], {
-              checklist: createTaskChecklistRepository(transaction),
-              labels: createTaskLabelRepository(transaction),
-              recurrence: createTaskRecurrenceRepository(transaction),
-              reminders: createTaskReminderRepository(transaction),
-              attachments: createTaskAttachmentRepository(transaction),
-              statuses: createTaskStatusRepository(transaction),
-              workSessions: createTaskWorkSessionRepository(transaction)
-            })
-          )[0]!;
-        };
         const canonicalConflict = async (
           error: unknown,
-          fields: string[],
-          includeMetadata = false
+          fields: string[]
         ): Promise<SyncMutationResult | null> => {
           if (error instanceof ApplicationError) {
             if (error.code === "INVALID_INPUT") {
@@ -828,366 +745,160 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
               );
             }
             if (error.code === "CONFLICT") {
-              const metadataTask = includeMetadata ? await currentSyncTask() : null;
               return storeResult(
-                metadataTask
-                  ? metadataConflictResult(
-                      mutation.mutationId,
-                      "changed-field",
-                      fields,
-                      metadataTask
-                    )
-                  : conflictResult(mutation.mutationId, "changed-field", fields, await loadTask())
+                conflictResult(
+                  mutation.mutationId,
+                  "changed-field",
+                  fields,
+                  await currentSyncTask()
+                )
               );
             }
             return null;
           }
           if (error instanceof TaskConflictError) {
-            const metadataTask = includeMetadata ? await currentSyncTask() : null;
             return storeResult(
-              metadataTask
-                ? metadataConflictResult(mutation.mutationId, "changed-field", fields, metadataTask)
-                : conflictResult(mutation.mutationId, "changed-field", fields, await loadTask())
+              conflictResult(mutation.mutationId, "changed-field", fields, await currentSyncTask())
             );
           }
           return null;
         };
 
-        if (mutation.kind === "create") {
-          if (mutation.task.id !== mutation.taskId) {
-            return storeResult(rejectedResult(mutation.mutationId, "invalid"));
-          }
-          const canonicalInput = canonicalSyncCreateInput(mutation);
-          if (!canonicalInput) {
-            return storeResult(rejectedResult(mutation.mutationId, "invalid"));
-          }
+        return dispatchSyncMutation(
+          {
+            transaction,
+            ownerId,
+            canonical,
+            advanced,
+            loadTask,
+            latestTaskChange,
+            currentTaskView,
+            currentSyncTask,
+            canonicalConflict,
+            storeResult
+          },
+          mutation
+        );
+      },
+      {
+        isolationLevel: "read committed",
+        accessMode: "read write"
+      }
+    );
+  }
 
-          const current = await loadTask(true);
-          if (current || (await latestTaskChange())?.changeKind === "delete") {
-            return storeResult(conflictResult(mutation.mutationId, "already-exists", [], current));
-          }
-
-          try {
-            await canonical.application.create(canonical.principal, canonicalInput);
-          } catch (error) {
-            if (error instanceof TaskConflictError || error instanceof ApplicationError) {
-              if (error instanceof ApplicationError && error.code !== "CONFLICT") {
-                if (error.code === "INVALID_INPUT") {
-                  return storeResult(rejectedResult(mutation.mutationId, "invalid"));
-                }
-                if (error.code !== "NOT_FOUND") throw error;
-              }
-              return storeResult(conflictResult(mutation.mutationId, "already-exists", [], null));
-            }
-            throw error;
-          }
-          const created = await currentTaskView();
-          if (!created || created.revision === null) {
-            throw new Error("Canonical task creation did not allocate a sync revision.");
-          }
-          const sortKey = legacySortKey(mutation.task.positionKey);
-          if (created.positionKey !== mutation.task.positionKey || created.sortKey !== sortKey) {
-            await transaction
-              .update(tasks)
-              .set({ positionKey: mutation.task.positionKey, sortKey })
-              .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, created.id)));
-          }
-          return storeResult(appliedResult(mutation.mutationId, created.revision));
+  /**
+   * Applies one entity-addressed mutation (ADR 0055) with the task path's replay rules: the
+   * owner lock, the receipt replay, the client's receipt horizon, and the read-only gate, in
+   * the same order. Only the address and the dispatch differ.
+   */
+  async function applyEntityMutationOnce({
+    ownerId,
+    mutation,
+    rawMutation,
+    canWrite,
+    now
+  }: {
+    ownerId: string;
+    mutation: SyncEntityMutation;
+    rawMutation: unknown;
+    canWrite: boolean;
+    now: Date;
+  }): Promise<SyncMutationResult> {
+    const canonicalHash = canonicalMutationRequestHash(rawMutation);
+    return database.transaction(
+      async (transaction) => {
+        await lockTaskSyncOwner(transaction, ownerId);
+        const [profile] = await transaction
+          .select({ userId: profiles.userId, timezone: profiles.timezone })
+          .from(profiles)
+          .where(eq(profiles.userId, ownerId))
+          .limit(1);
+        if (!profile) {
+          throw new Error("The authenticated planner profile was not found.");
         }
 
-        if (mutation.baseRevision === null) {
+        const [receipt] = await transaction
+          .select()
+          .from(syncMutationReceipts)
+          .where(
+            and(
+              eq(syncMutationReceipts.ownerId, ownerId),
+              eq(syncMutationReceipts.mutationId, mutation.mutationId)
+            )
+          )
+          .limit(1);
+        if (receipt) {
+          if (!receiptMatchesRequest(receipt, { canonical: canonicalHash, legacy: null })) {
+            return rejectedResult(mutation.mutationId, "invalid");
+          }
+          return resultFromReceipt(receipt, mutation.mutationId, null);
+        }
+
+        const horizonState = await receiptHorizonState(transaction, ownerId, mutation);
+        const storeResult = async (
+          result: PersistedMutationResult
+        ): Promise<SyncMutationResult> => {
+          await transaction
+            .insert(syncMutationReceipts)
+            .values(entityReceiptValues(ownerId, mutation, canonicalHash, result, now));
+          if (horizonState === "unreceived") {
+            await forgetUnreceivedSequence(
+              transaction,
+              ownerId,
+              mutation.clientId,
+              mutation.clientSequence
+            );
+          }
+          return result;
+        };
+        if (horizonState === "pruned") {
           return storeResult(rejectedResult(mutation.mutationId, "invalid"));
         }
-
-        const current = await loadTask(true);
-        if (!current) {
-          const deletion = await latestTaskChange();
-          if (mutation.kind === "delete" && deletion?.changeKind === "delete") {
-            return storeResult(appliedResult(mutation.mutationId, deletion.revision));
-          }
-          return storeResult(
-            deletion?.changeKind === "delete"
-              ? conflictResult(mutation.mutationId, "deleted", [], null)
-              : rejectedResult(mutation.mutationId, "not-found")
-          );
+        if (!canWrite) {
+          return storeResult(rejectedResult(mutation.mutationId, "read-only"));
         }
 
-        if (!mutationBaseIsValid(mutation, current)) {
-          return storeResult(rejectedResult(mutation.mutationId, "invalid"));
-        }
+        const latestEntityChange = async () => {
+          const [change] = await transaction
+            .select({
+              revision: ownerEntityChanges.revision,
+              changeKind: ownerEntityChanges.changeKind
+            })
+            .from(ownerEntityChanges)
+            .where(
+              and(
+                eq(ownerEntityChanges.ownerId, ownerId),
+                eq(ownerEntityChanges.entityKind, mutation.entityKind),
+                eq(ownerEntityChanges.entityId, mutation.entityId)
+              )
+            )
+            .orderBy(desc(ownerEntityChanges.revision))
+            .limit(1);
+          if (!change) return null;
+          return {
+            revision: change.revision,
+            changeKind: change.changeKind === "delete" ? ("delete" as const) : ("upsert" as const)
+          };
+        };
 
-        if (mutation.kind === "assign-list") {
-          const currentView = await currentSyncTask();
-          if (!currentView) return storeResult(rejectedResult(mutation.mutationId, "not-found"));
-          if (currentView.listId === mutation.listId) {
-            return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
-          }
-          if (currentView.listId !== mutation.previousListId) {
-            return storeResult(
-              metadataConflictResult(mutation.mutationId, "changed-field", ["listId"], currentView)
-            );
-          }
-          try {
-            await canonical.application.assignOrganization(canonical.principal, {
-              mutationId: mutation.mutationId,
-              taskIds: [mutation.taskId],
-              organization:
-                mutation.listId === null
-                  ? { kind: "braindump" }
-                  : { kind: "list", listId: mutation.listId },
-              expectedVersions: { [mutation.taskId]: current.version ?? 0 },
-              ...(mutation.listId === null
-                ? {}
-                : { expectedListVersion: mutation.expectedListVersion })
-            });
-          } catch (error) {
-            const result = await canonicalConflict(error, ["listId"], true);
-            if (result) return result;
-            throw error;
-          }
-          const updated = await currentTaskView();
-          if (!updated) throw new Error("The task disappeared during synchronization.");
-          return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(updated)));
-        }
-
-        if (mutation.kind === "set-labels") {
-          const currentView = await currentSyncTask();
-          if (!currentView) return storeResult(rejectedResult(mutation.mutationId, "not-found"));
-          const currentLabelIds = currentView.labels.map(({ id }) => id).sort();
-          const previousLabelIds = [...mutation.previousLabelIds].sort();
-          const nextLabelIds = mutation.labels.map(({ id }) => id).sort();
-          if (JSON.stringify(currentLabelIds) === JSON.stringify(nextLabelIds)) {
-            return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
-          }
-          if (JSON.stringify(currentLabelIds) !== JSON.stringify(previousLabelIds)) {
-            return storeResult(
-              metadataConflictResult(mutation.mutationId, "changed-field", ["labels"], currentView)
-            );
-          }
-          try {
-            await advanced.application.assignLabels(advanced.principal, {
-              idempotencyKey: mutation.mutationId,
-              taskId: mutation.taskId,
-              expectedTaskVersion: current.version ?? 0,
-              labelIds: mutation.labels.map(({ id }) => id)
-            });
-          } catch (error) {
-            const result = await canonicalConflict(error, ["labels"], true);
-            if (result) return result;
-            throw error;
-          }
-          const updated = await currentTaskView();
-          if (!updated) throw new Error("The task disappeared during synchronization.");
-          return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(updated)));
-        }
-
-        if (mutation.kind === "patch") {
-          const currentView =
-            mutation.values.dueDate === undefined ? null : await currentSyncTask();
-          const fields =
-            mutation.values.dueDate === undefined
-              ? conflictingPatchFields(current, mutation)
-              : currentView &&
-                  (currentView.dueDate !== mutation.expected.dueDate ||
-                    currentView.dueTime !== mutation.expected.dueTime) &&
-                  (currentView.dueDate !== mutation.values.dueDate ||
-                    currentView.dueTime !== mutation.values.dueTime)
-                ? ["dueDate", "dueTime"]
-                : [];
-          if (fields.length > 0) {
-            return storeResult(
-              currentView
-                ? metadataConflictResult(mutation.mutationId, "changed-field", fields, currentView)
-                : conflictResult(mutation.mutationId, "changed-field", fields, current)
-            );
-          }
-
-          const alreadyApplied =
-            mutation.values.dueDate === undefined
-              ? PATCH_FIELDS.every(
-                  (field) =>
-                    !Object.prototype.hasOwnProperty.call(mutation.values, field) ||
-                    current[field] === mutation.values[field]
-                )
-              : currentView?.dueDate === mutation.values.dueDate &&
-                currentView.dueTime === mutation.values.dueTime;
-          if (alreadyApplied) {
-            return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
-          }
-
-          try {
-            if (mutation.values.dueDate !== undefined) {
-              if (mutation.values.dueDate === null) {
-                await canonical.application.clearDue(canonical.principal, {
-                  mutationId: mutation.mutationId,
-                  taskId: mutation.taskId,
-                  expectedVersion: current.version ?? 0
-                });
-              } else {
-                await canonical.application.setDue(
-                  canonical.principal,
-                  canonicalSyncSetDueInput({
-                    mutationId: mutation.mutationId,
-                    taskId: mutation.taskId,
-                    expectedVersion: current.version ?? 0,
-                    dueDate: mutation.values.dueDate,
-                    dueTime: mutation.values.dueTime ?? null
-                  })
-                );
-              }
-            } else if (mutation.values.plannedStartMinutes !== undefined) {
-              await canonical.application.setTimeline(canonical.principal, {
-                mutationId: mutation.mutationId,
-                taskId: mutation.taskId,
-                expectedVersion: current.version ?? 0,
-                plannedStartMinutes: mutation.values.plannedStartMinutes
-              });
-            } else {
-              const { dueDate: _dueDate, dueTime: _dueTime, ...updateValues } = mutation.values;
-              await canonical.application.update(canonical.principal, {
-                mutationId: mutation.mutationId,
-                taskId: mutation.taskId,
-                expectedVersion: current.version ?? 0,
-                changes: updateValues
-              });
-            }
-          } catch (error) {
-            const result = await canonicalConflict(
-              error,
-              fields.length > 0 ? fields : ["task"],
-              mutation.values.dueDate !== undefined
-            );
-            if (result) return result;
-            throw error;
-          }
-          const updated = await currentTaskView();
-          if (!updated) throw new Error("The task disappeared during synchronization.");
-          return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(updated)));
-        }
-
-        if (mutation.kind === "set-completion") {
-          const currentCompleted = current.completedAt !== null;
-          if (currentCompleted === mutation.completed) {
-            return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
-          }
-
-          try {
-            await canonical.application.setCompleted(canonical.principal, {
-              mutationId: mutation.mutationId,
-              taskId: mutation.taskId,
-              expectedVersion: current.version ?? 0,
-              completed: mutation.completed
-            });
-          } catch (error) {
-            const result = await canonicalConflict(error, ["completion"]);
-            if (result) return result;
-            throw error;
-          }
-          const updated = await currentTaskView();
-          if (!updated) throw new Error("The task disappeared during synchronization.");
-          return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(updated)));
-        }
-
-        if (mutation.kind === "correct-completed-timeline") {
-          const currentCompletedAt = current.completedAt?.toISOString() ?? null;
-          const alreadyApplied =
-            current.plannedStartMinutes === mutation.plannedStartMinutes &&
-            current.plannedMinutes === mutation.plannedMinutes &&
-            currentCompletedAt === mutation.completedAt;
-          if (alreadyApplied) {
-            return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
-          }
-          const changedFields = [
-            current.plannedStartMinutes !== mutation.previousPlannedStartMinutes
-              ? "plannedStartMinutes"
-              : null,
-            current.plannedMinutes !== mutation.previousPlannedMinutes ? "plannedMinutes" : null,
-            currentCompletedAt !== mutation.previousCompletedAt ? "completion" : null
-          ].filter((field): field is string => field !== null);
-          if (changedFields.length > 0) {
-            return storeResult(
-              conflictResult(mutation.mutationId, "changed-field", changedFields, current)
-            );
-          }
-
-          try {
-            await canonical.application.correctCompletedTimeline(canonical.principal, {
-              mutationId: mutation.mutationId,
-              taskId: mutation.taskId,
-              expectedVersion: current.version ?? 0,
-              plannedStartMinutes: mutation.plannedStartMinutes,
-              plannedMinutes: mutation.plannedMinutes
-            });
-          } catch (error) {
-            const result = await canonicalConflict(error, [
-              "plannedStartMinutes",
-              "plannedMinutes",
-              "completion"
-            ]);
-            if (result) return result;
-            throw error;
-          }
-          const updated = await currentTaskView();
-          if (!updated) throw new Error("The task disappeared during synchronization.");
-          return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(updated)));
-        }
-
-        if (mutation.kind === "place") {
-          if (
-            current.plannedDate === mutation.plannedDate &&
-            current.backlogWeekStart === mutation.backlogWeekStart &&
-            current.positionKey === mutation.positionKey
-          ) {
-            return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
-          }
-
-          const placement =
-            mutation.plannedDate !== null
-              ? { kind: "planned_day" as const, date: mutation.plannedDate }
-              : mutation.backlogWeekStart !== null
-                ? {
-                    kind: "weekly_backlog" as const,
-                    weekStart: mutation.backlogWeekStart
-                  }
-                : { kind: "none" as const };
-          try {
-            await canonical.application.move(canonical.principal, {
-              mutationId: mutation.mutationId,
-              taskId: mutation.taskId,
-              expectedVersion: current.version ?? 0,
-              placement
-            });
-          } catch (error) {
-            const result = await canonicalConflict(error, ["placement"]);
-            if (result) return result;
-            throw error;
-          }
-          const moved = await currentTaskView();
-          if (!moved) throw new Error("The task disappeared during synchronization.");
-          const sortKey = legacySortKey(mutation.positionKey);
-          if (moved.positionKey !== mutation.positionKey || moved.sortKey !== sortKey) {
-            await transaction
-              .update(tasks)
-              .set({ positionKey: mutation.positionKey, sortKey })
-              .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, mutation.taskId)));
-          }
-          return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(moved)));
-        }
-
-        try {
-          await canonical.application.trash(canonical.principal, {
-            mutationId: mutation.mutationId,
-            taskId: mutation.taskId,
-            expectedVersion: current.version ?? 0
-          });
-        } catch (error) {
-          const result = await canonicalConflict(error, ["lifecycle"]);
-          if (result) return result;
-          throw error;
-        }
-        const deleted = await currentTaskView(true);
-        if (!deleted) throw new Error("The task disappeared during synchronization.");
-        return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(deleted)));
+        return dispatchSyncEntityMutation(
+          {
+            transaction,
+            ownerId,
+            canonical: createCanonicalSyncApplication(transaction, ownerId, now, profile.timezone),
+            advanced: createCanonicalAdvancedSyncApplication(
+              transaction,
+              ownerId,
+              now,
+              profile.timezone
+            ),
+            latestEntityChange,
+            storeResult
+          },
+          mutation,
+          entityHandlers
+        );
       },
       {
         isolationLevel: "read committed",
@@ -1209,7 +920,26 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
   }): Promise<SyncMutationResult | null> {
     const mutationId = rawMutation.mutationId;
     const canonical = canonicalMutationRequestHash(rawMutation);
-    const identity = syncMutationReceiptIdentitySchema.safeParse(rawMutation);
+    const taskIdentity = syncMutationReceiptIdentitySchema.safeParse(rawMutation);
+    // An entity-addressed mutation (ADR 0055) is receipted under its entity ID.
+    const entityIdentity = taskIdentity.success
+      ? null
+      : syncEntityMutationReceiptIdentitySchema.safeParse(rawMutation);
+    const identity = taskIdentity.success
+      ? {
+          clientId: taskIdentity.data.clientId,
+          clientSequence: taskIdentity.data.clientSequence,
+          taskId: taskIdentity.data.taskId,
+          entityKind: null
+        }
+      : entityIdentity?.success
+        ? {
+            clientId: entityIdentity.data.clientId,
+            clientSequence: entityIdentity.data.clientSequence,
+            taskId: entityIdentity.data.entityId,
+            entityKind: entityIdentity.data.entityKind
+          }
+        : null;
     const kind = (rawMutation as { kind?: unknown }).kind;
     return database.transaction(
       async (transaction) => {
@@ -1234,8 +964,8 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
             receipt,
             mutationId,
             // An entity receipt (ADR 0055) addresses no task.
-            receipt.entityKind === null
-              ? await loadActiveTask(transaction, ownerId, receipt.taskId)
+            receipt.status === "conflict" && receipt.entityKind === null
+              ? await currentSyncTaskOf(transaction, ownerId, receipt.taskId)
               : null
           );
         }
@@ -1244,15 +974,16 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
         if (deferWithoutReceipt) return null;
         const result = rejectedResult(mutationId, "invalid");
         // Without receipt identity the outcome is still returned, just not stored.
-        if (!identity.success) return result;
+        if (identity === null) return result;
         const knownKind = knownMutationKind(kind);
         await transaction.insert(syncMutationReceipts).values({
           ownerId,
           mutationId,
-          clientId: identity.data.clientId,
-          clientSequence: BigInt(identity.data.clientSequence),
-          taskId: identity.data.taskId,
-          mutationKind: knownKind ? LEGACY_RECEIPT_MUTATION_KIND[knownKind] : "patch",
+          clientId: identity.clientId,
+          clientSequence: BigInt(identity.clientSequence),
+          taskId: identity.taskId,
+          entityKind: identity.entityKind,
+          mutationKind: knownKind ? legacyReceiptMutationKind(knownKind) : "patch",
           protocolMutationKind:
             typeof kind === "string" && RECEIPT_KIND_TOKEN.test(kind) ? kind : null,
           requestHash: canonical,
@@ -1266,8 +997,8 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
         await forgetUnreceivedSequence(
           transaction,
           ownerId,
-          identity.data.clientId,
-          identity.data.clientSequence
+          identity.clientId,
+          identity.clientSequence
         );
         return result;
       },
@@ -1303,13 +1034,35 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
       return withTransactionRetry(() => settleInvalidMutationOnce(input));
     },
 
+    async readEntitySnapshots({ ownerId, requests, recurrencePreviewToday }) {
+      return database.transaction(
+        async (transaction) => {
+          const position = await readOwnerTaskSyncPosition(transaction, ownerId);
+          if (!position) {
+            throw new Error("The authenticated planner profile was not found.");
+          }
+          return readEntitySnapshotPages({
+            database: transaction,
+            ownerId,
+            headRevision: position.headRevision,
+            requests,
+            limit: PLANNER_SYNC_CHANGE_LIMIT,
+            serializeTasks: pullTaskSerializer(transaction, ownerId, recurrencePreviewToday)
+          });
+        },
+        // Like the pull: no owner lock, and task status metadata reads stay read-write.
+        { isolationLevel: "read committed", accessMode: "read write" }
+      );
+    },
+
     async pullChanges({
       ownerId,
       cursor,
       cursorAnchor = null,
       continuation,
       recurrencePreviewToday,
-      admitCostlyPull
+      admitCostlyPull,
+      entityKinds = []
     }) {
       const afterRevision = BigInt(cursor ?? "0");
       const continuationRevision = continuation ? BigInt(continuation.revision) : null;
@@ -1366,24 +1119,7 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           }
 
           const taskRepository = createTaskRepository(transaction);
-          const statusRepository = createTaskStatusRepository(transaction);
-          const serialize = (currentTasks: TaskView[]) =>
-            serializeSyncTasksWithMetadata(
-              ownerId,
-              currentTasks,
-              {
-                checklist: createTaskChecklistRepository(transaction),
-                labels: createTaskLabelRepository(transaction),
-                recurrence: createTaskRecurrenceRepository(transaction),
-                reminders: createTaskReminderRepository(transaction),
-                attachments: createTaskAttachmentRepository(transaction),
-                // The pull holds no owner lock; read statuses without one too, and
-                // tolerate a task hard-deleted since its row was read.
-                statuses: { getForTasks: statusRepository.readForTasks },
-                workSessions: createTaskWorkSessionRepository(transaction)
-              },
-              { recurrencePreviewToday }
-            );
+          const serialize = pullTaskSerializer(transaction, ownerId, recurrencePreviewToday);
           const anchorAt = async (revision: bigint): Promise<string | null> => {
             const change = await readOwnerRevisionAnchorChange(transaction, ownerId, revision);
             return change ? plannerSyncCursorAnchor(change) : null;
@@ -1501,7 +1237,7 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
             ownerId,
             afterRevision,
             position: groupPosition,
-            entityKinds: SERVED_ENTITY_KINDS,
+            entityKinds,
             limit: PLANNER_SYNC_CHANGE_LIMIT + 1
           });
 
@@ -1536,12 +1272,22 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
               ? ownerHeadRevision
               : pageRevision;
           const latestByTask = new Map<string, StoredOwnerTaskChange>();
+          const entityChanges: StoredEntityChange[] = [];
           for (const change of page) {
-            if (change.source !== "task") {
-              // Release A serves no entity kinds, so the page cannot hold one.
-              throw new Error("This release does not serve entity changes.");
+            if (change.source === "task") {
+              latestByTask.set(change.taskId, change);
+              continue;
             }
-            latestByTask.set(change.taskId, change);
+            // The page reads only the kinds this client receives.
+            if (!isSyncEntityKind(change.entityKind) || !entityKinds.includes(change.entityKind)) {
+              throw new Error("A pull page held an entity kind this client does not receive.");
+            }
+            entityChanges.push({
+              revision: change.revision,
+              entityKind: change.entityKind,
+              entityId: change.entityId,
+              changeKind: change.changeKind
+            });
           }
 
           const upsertTaskIds = [...latestByTask.values()]
@@ -1552,7 +1298,7 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
           const currentById = new Map(currentTasks.map((task) => [task.id, task]));
           const serializedById = new Map(serializedTasks.map((task) => [task.id, task]));
 
-          const changes: SyncChange[] = [];
+          const changes: PlannerSyncChange[] = [];
           for (const change of latestByTask.values()) {
             if (change.changeKind === "delete") {
               changes.push({
@@ -1575,6 +1321,18 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
               task: serialized
             });
           }
+          if (entityChanges.length > 0) {
+            changes.push(
+              ...(await serializeEntityChanges({
+                database: transaction,
+                ownerId,
+                changes: entityChanges,
+                serializeTasks: serialize
+              }))
+            );
+          }
+          // Pull order: revision, then the group's task changes by task ID,
+          // then its entity changes by kind and ID, as the page was read.
           changes.sort((left, right) => {
             const revisionOrder =
               BigInt(left.revision) < BigInt(right.revision)
@@ -1584,8 +1342,22 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
                   : 0;
             if (revisionOrder !== 0) return revisionOrder;
 
-            const leftTaskId = left.kind === "upsert" ? left.task.id : left.taskId;
-            const rightTaskId = right.kind === "upsert" ? right.task.id : right.taskId;
+            const leftEntity = left.kind === "entity-upsert" || left.kind === "entity-delete";
+            const rightEntity = right.kind === "entity-upsert" || right.kind === "entity-delete";
+            if (leftEntity !== rightEntity) return leftEntity ? 1 : -1;
+            if (leftEntity && rightEntity) {
+              return left.entityKind === right.entityKind
+                ? byteOrder(left.entityId, right.entityId)
+                : byteOrder(left.entityKind, right.entityKind);
+            }
+            const leftTaskId =
+              left.kind === "upsert"
+                ? left.task.id
+                : (left as SyncChange & { kind: "delete" }).taskId;
+            const rightTaskId =
+              right.kind === "upsert"
+                ? right.task.id
+                : (right as SyncChange & { kind: "delete" }).taskId;
             return leftTaskId.localeCompare(rightTaskId);
           });
 
@@ -1610,23 +1382,72 @@ function createPostgresSyncPersistence(database: Database = getDb()): PlannerSyn
 }
 
 /**
- * The record a raw mutation addresses: `entityKind:entityId` for an
- * entity-addressed mutation (ADR 0055), `task:<id>` for a task mutation.
- * Later mutations of a record whose mutation was left unsettled wait for it.
+ * A well-formed mutation kind token this build does not know, from a
+ * revision-3 or later client. A later build may have added it (Track B's `restore` or
+ * `list-create`, say) and the application rolled back to this one, so it
+ * waits unsettled instead of losing the user's intent to a permanent
+ * rejection (ADR 0055, "Rollback"). A known kind that fails validation is
+ * still `rejected/invalid`, and earlier clients, which only send kinds this
+ * build knows, keep that rule for every kind.
  */
-function mutationEntityKey(rawMutation: Record<string, unknown>): string | null {
-  if (typeof rawMutation.entityKind === "string" && typeof rawMutation.entityId === "string") {
-    return `${rawMutation.entityKind}:${rawMutation.entityId}`;
-  }
-  return typeof rawMutation.taskId === "string" ? `task:${rawMutation.taskId}` : null;
+function unknownKindFromEntityClient(
+  rawMutation: Record<string, unknown>,
+  clientRevision: number
+): boolean {
+  const kind = rawMutation.kind;
+  return (
+    clientRevision >= PLANNER_SYNC_ENTITY_CLIENT_REVISION &&
+    // Only a well-formed kind token can ever be registered by a later build.
+    // A malformed kind would wait forever and hold back every later mutation
+    // of its record, so it is settled as invalid like any other bad input.
+    typeof kind === "string" &&
+    RECEIPT_KIND_TOKEN.test(kind) &&
+    // Registered task and entity kinds alike (ADR 0055): a registered kind is never unknown.
+    !Object.hasOwn(SYNC_MUTATION_GATES, kind)
+  );
 }
 
-/** Entities a task mutation references besides its own task (ADR 0055). */
-function referencedEntityKeys(mutation: SyncMutation): string[] {
+/**
+ * An entity-addressed mutation (ADR 0055) whose entity kind is not switched on
+ * here. It stays unsettled without a receipt, like a newer client's mutation.
+ */
+function entityKindSwitchedOff(
+  rawMutation: Record<string, unknown>,
+  enabledEntityKinds: ReadonlySet<string>
+): boolean {
+  return (
+    typeof rawMutation.entityKind === "string" && !enabledEntityKinds.has(rawMutation.entityKind)
+  );
+}
+
+/**
+ * One uploaded mutation, validated on its own against the schema its shape selects: an
+ * entity-addressed mutation (ADR 0055) only against the registered entity kinds, and any other
+ * only against the task kinds. An open entity kind therefore never reaches the task schema and
+ * settles as `rejected/invalid` only when its own schema refuses it.
+ */
+function parsePlannerSyncMutation(
+  rawMutation: Record<string, unknown>
+): { success: true; data: PlannerSyncMutation } | { success: false } {
+  const parsed = isSyncEntityMutation(rawMutation)
+    ? syncEntityMutationSchema.safeParse(rawMutation)
+    : syncMutationSchema.safeParse(rawMutation);
+  return parsed.success ? { success: true, data: parsed.data } : { success: false };
+}
+
+/** Entities a mutation references besides the record it addresses (ADR 0055). */
+function referencedEntityKeys(mutation: PlannerSyncMutation): string[] {
+  // Entity kinds add the records they reference with the kinds themselves (Track B).
+  if (isSyncEntityMutation(mutation)) return [];
   if (mutation.kind === "assign-list") {
     return mutation.listId === null ? [] : [`list:${mutation.listId}`];
   }
   if (mutation.kind === "set-labels") return mutation.labels.map(({ id }) => `label:${id}`);
+  // A List-label assignment names its List and that List's labels (ADR 0026,
+  // 2026-11-08 amendment), so it waits for either one's create.
+  if (mutation.kind === "set-list-labels") {
+    return [`list:${mutation.listId}`, ...mutation.labels.map(({ id }) => `label:${id}`)];
+  }
   return [];
 }
 
@@ -1635,27 +1456,66 @@ export async function syncPlanner(
   request: PlannerSyncRequestEnvelope,
   persistence: PlannerSyncPersistence = createPostgresSyncPersistence()
 ): Promise<PlannerSyncOutcome> {
-  const results: SyncMutationResult[] = [];
+  const results: (SyncMutationResult | SyncDeferredMutationResult)[] = [];
+  const clientRevision = context.clientRevision ?? 1;
   // A client newer than this server (for example during a rollback) may send
   // mutations this build cannot read yet. They stay unsettled without a
   // receipt, and so does each later mutation of the same task, keeping that
   // task's queue in order until a server that understands them answers.
-  const clientIsNewer = (context.clientRevision ?? 1) > PLANNER_SYNC_CLIENT_REVISION;
+  const clientIsNewer = clientRevision > PLANNER_SYNC_SERVER_ACCEPTED_REVISION;
+  // An entity mutation whose kind is switched off waits the same way, so
+  // switching the kind back on applies it (ADR 0055, "Rollback").
+  const enabledEntityKinds = new Set<string>(context.enabledEntityKinds ?? []);
+  // Only a client that parses entity changes receives them.
+  const entityKinds =
+    clientRevision >= PLANNER_SYNC_ENTITY_CLIENT_REVISION ? [...(context.entityKinds ?? [])] : [];
   // Keyed by `entityKind:entityId`, with `task:<id>` for tasks (ADR 0055).
   const deferredEntityKeys = new Set<string>();
+  // The gates the route also advertises from (ADR 0055, "Feature advertisement").
+  const gateSwitches = {
+    mutationKinds: context.enabledMutationKinds ?? [],
+    entityKinds: context.enabledEntityKinds ?? []
+  };
+  // The records a closed gate holds: a held change writes them, so later changes wait too.
+  const gateHeldKeys = new Set<string>();
+  const gateHeldMutationIndexes: number[] = [];
+  // Only a revision-3 client parses a `deferred` result; an earlier one sees an unsettled item.
+  const reportsDeferred = clientRevision >= PLANNER_SYNC_ENTITY_CLIENT_REVISION;
   for (const [mutationIndex, rawMutation] of request.mutations.entries()) {
-    const entityKey = mutationEntityKey(rawMutation);
-    if (entityKey !== null && deferredEntityKeys.has(entityKey)) continue;
+    // Every record the mutation writes, including those its kind's gate declares.
+    const recordKeys = syncMutationRecordKeys(rawMutation, SYNC_MUTATION_GATES);
+    const hold = (gateHeld: boolean) => {
+      for (const key of recordKeys) {
+        deferredEntityKeys.add(key);
+        if (gateHeld) gateHeldKeys.add(key);
+      }
+      if (!gateHeld) return;
+      gateHeldMutationIndexes.push(mutationIndex);
+      const deferred = syncDeferredMutationResultSchema.safeParse({
+        mutationId: rawMutation.mutationId,
+        status: "deferred",
+        reason: "gate-closed"
+      });
+      if (reportsDeferred && deferred.success) results.push(deferred.data);
+    };
+    if (recordKeys.some((key) => deferredEntityKeys.has(key))) {
+      hold(recordKeys.some((key) => gateHeldKeys.has(key)));
+      continue;
+    }
+    // A registered kind whose gate is closed here waits without a receipt or a
+    // conflict, parsed or not, and so does every later mutation of its records.
+    if (syncMutationKindSwitchedOff(rawMutation.kind, gateSwitches, SYNC_MUTATION_GATES)) {
+      hold(true);
+      continue;
+    }
     // Each mutation is validated on its own so one poison item cannot block the batch.
-    const parsed = syncMutationSchema.safeParse(rawMutation);
+    const parsed = parsePlannerSyncMutation(rawMutation);
     // A mutation that references an entity whose own mutation was left
     // unsettled waits too, as does every later mutation of its record, so an
     // assignment never reaches the server before the List or label it names.
-    if (
-      parsed.success &&
-      referencedEntityKeys(parsed.data).some((key) => deferredEntityKeys.has(key))
-    ) {
-      if (entityKey !== null) deferredEntityKeys.add(entityKey);
+    const referenced = parsed.success ? referencedEntityKeys(parsed.data) : [];
+    if (referenced.some((key) => deferredEntityKeys.has(key))) {
+      hold(referenced.some((key) => gateHeldKeys.has(key)));
       continue;
     }
     try {
@@ -1671,10 +1531,13 @@ export async function syncPlanner(
             ownerId: context.ownerId,
             rawMutation,
             now: context.now,
-            deferWithoutReceipt: clientIsNewer
+            deferWithoutReceipt:
+              clientIsNewer ||
+              entityKindSwitchedOff(rawMutation, enabledEntityKinds) ||
+              unknownKindFromEntityClient(rawMutation, clientRevision)
           });
       if (result === null) {
-        if (entityKey !== null) deferredEntityKeys.add(entityKey);
+        hold(false);
         continue;
       }
       results.push(result);
@@ -1688,24 +1551,32 @@ export async function syncPlanner(
     }
   }
 
+  // A request is admitted at most once, whether its pull or its entity
+  // snapshot does the costly work first.
+  const admit = context.admitCostlyPull;
+  let admission: Promise<void> | null = null;
+  const admitCostlyPull = admit
+    ? () =>
+        (admission ??= (async () => {
+          try {
+            await admit();
+          } catch (error) {
+            throw new PlannerSyncAdmissionError(error);
+          }
+        })())
+    : undefined;
+
   let pull: Awaited<ReturnType<PlannerSyncPersistence["pullChanges"]>>;
   try {
-    const admit = context.admitCostlyPull;
     pull = await persistence.pullChanges({
       ownerId: context.ownerId,
       cursor: request.cursor,
       cursorAnchor: request.cursor === null ? null : (context.cursorAnchor ?? null),
       continuation: request.continuation,
       recurrencePreviewToday: context.localToday,
-      admitCostlyPull: admit
-        ? async () => {
-            try {
-              await admit();
-            } catch (error) {
-              throw new PlannerSyncAdmissionError(error);
-            }
-          }
-        : undefined
+      admitCostlyPull,
+      // Only a revision-3 request that receives entity kinds passes any.
+      ...(entityKinds.length > 0 ? { entityKinds } : {})
     });
   } catch (cause) {
     if (cause instanceof PlannerSyncCursorError) throw cause;
@@ -1713,26 +1584,57 @@ export async function syncPlanner(
     throw new PlannerSyncExecutionError({ cause, phase: "pull" });
   }
 
+  // Entity snapshots (ADR 0055) are read after the pull, at the head they
+  // see. Each page's revision becomes the kind's floor on the client.
+  const snapshotRequests = (context.entitySnapshots ?? []).filter(({ entityKind }) =>
+    entityKinds.includes(entityKind)
+  );
+  let snapshots: { pages: SyncEntitySnapshotPage[]; complete: boolean } | null = null;
+  if (snapshotRequests.length > 0 && persistence.readEntitySnapshots) {
+    try {
+      await admitCostlyPull?.();
+      snapshots = await persistence.readEntitySnapshots({
+        ownerId: context.ownerId,
+        requests: snapshotRequests,
+        recurrencePreviewToday: context.localToday
+      });
+    } catch (cause) {
+      if (cause instanceof PlannerSyncAdmissionError) throw cause.cause;
+      throw new PlannerSyncExecutionError({ cause, phase: "pull" });
+    }
+  }
+
   try {
-    if (
-      pull.continuation?.afterEntity !== undefined &&
-      (context.clientRevision ?? 1) < PLANNER_SYNC_ENTITY_CLIENT_REVISION
-    ) {
+    const fields = {
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      results,
+      changes: pull.changes,
+      cursor: pull.cursor,
+      continuation: pull.continuation,
+      // A kind with snapshot pages left keeps the client pulling.
+      hasMore: pull.hasMore || (snapshots !== null && !snapshots.complete),
+      serverNow: context.now.toISOString(),
+      entitlement: context.entitlement
+    };
+    if (clientRevision >= PLANNER_SYNC_ENTITY_CLIENT_REVISION) {
+      return {
+        response: plannerSyncEntityResponseSchema.parse({
+          ...fields,
+          ...(snapshots ? { entitySnapshots: snapshots.pages } : {})
+        }),
+        cursorAnchor: pull.cursorAnchor ?? null,
+        gateHeldMutationIndexes
+      };
+    }
+    if (pull.continuation?.afterEntity !== undefined) {
       // Earlier browsers parse the continuation strictly and would refuse the page.
       throw new Error("An entity continuation was addressed to a client that cannot parse it.");
     }
+    // The strict schema also refuses an entity change addressed to such a client.
     return {
-      response: plannerSyncResponseSchema.parse({
-        schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
-        results,
-        changes: pull.changes,
-        cursor: pull.cursor,
-        continuation: pull.continuation,
-        hasMore: pull.hasMore,
-        serverNow: context.now.toISOString(),
-        entitlement: context.entitlement
-      }),
-      cursorAnchor: pull.cursorAnchor ?? null
+      response: plannerSyncResponseSchema.parse(fields),
+      cursorAnchor: pull.cursorAnchor ?? null,
+      gateHeldMutationIndexes
     };
   } catch (cause) {
     throw new PlannerSyncExecutionError({ cause, phase: "response" });

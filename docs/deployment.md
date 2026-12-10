@@ -4,12 +4,12 @@
 
 Uredan is intended to become a commercial SaaS. The current deployment runs on
 Vercel Pro with free alpha access. Keep both projects on a plan that supports
-the checked-in release workflow and the app's one-minute reminder Cron Job
+the checked-in release workflow and the app's one-minute reminder schedule
 before accepting payments, inviting a public paid cohort, or otherwise
 launching commercially.
 
 - Vercel plans: <https://vercel.com/docs/plans>
-- Vercel Cron Jobs: <https://vercel.com/docs/cron-jobs>
+- Vercel Schedules: <https://vercel.com/docs/schedules>
 
 ## Commercial scope and cost ownership
 
@@ -232,13 +232,33 @@ Use a separately provisioned database and Auth project with synthetic data if
 local live-integration testing requires them.
 
 The managed Production connection supplies `DATABASE_URL`,
-`DATABASE_URL_UNPOOLED`, and `NEON_AUTH_BASE_URL`. After a Marketplace
-resync or credential rotation, check the project environment inventory for
-provider-generated aliases outside the environment contract. Remove unused
-project bindings individually after confirming their source and checking
-consumers. Keep the three required bindings on the connected resource.
-Stage a fresh Git build after changing the bindings so the release verifies
-an artifact built with the current environment.
+`DATABASE_URL_UNPOOLED`, and `NEON_AUTH_BASE_URL`. Uredan reads only those
+three. The same store also writes aliases that the owner accepted on
+2026-12-08 when the store was reconnected, so the environment contract declares
+them as optional, Production-scoped integration records:
+
+- Postgres aliases: `POSTGRES_URL`, `POSTGRES_URL_NON_POOLING`,
+  `POSTGRES_URL_NO_SSL`, `POSTGRES_PRISMA_URL`, `POSTGRES_HOST`,
+  `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DATABASE`, `PGHOST`,
+  `PGHOST_UNPOOLED`, `PGUSER`, `PGPASSWORD`, and `PGDATABASE`;
+- Neon platform values: `NEON_PROJECT_ID`, `NEON_DATA_API_URL`,
+  `NEON_AI_GATEWAY_BASE_URL`, `NEON_AI_GATEWAY_TOKEN`, and
+  `VITE_NEON_AUTH_URL`;
+- S3-compatible storage values: `AWS_ENDPOINT_URL_S3`, `AWS_REGION`,
+  `AWS_ACCESS_KEY_ID`, and `AWS_SECRET_ACCESS_KEY`.
+
+They are environment-specific, and the credential-bearing ones are secret, so
+the hosted audit still rejects a Production alias shared with a nonproduction
+target. None is a Neon management credential: ADR 0054's deletion key remains
+the only one. Application code must keep using the three canonical bindings
+rather than an alias. After a Marketplace resync or credential rotation, check
+the project environment inventory for provider-generated aliases outside the
+environment contract. Either remove such a binding individually after
+confirming its source and checking consumers, or declare it in the contract,
+`.env.example`, and this section in one reviewed change. Keep the three required
+bindings on the connected resource. Stage a fresh Git build after changing the
+bindings so the release verifies an artifact built with the current
+environment.
 
 ### Account deletion management access
 
@@ -317,6 +337,7 @@ optional isolated development configuration.
 | Variable                                     | Production                      | Development                           |
 | -------------------------------------------- | ------------------------------- | ------------------------------------- |
 | Neon connection variables                    | production resource             | isolated synthetic resource if needed |
+| Neon store aliases (see Neon isolation)      | integration-managed, unread     | omit                                  |
 | `UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID`    | pinned production project       | isolated synthetic project            |
 | `UREDAN_ACCOUNT_DELETION_NEON_API_KEY`       | dedicated production scoped key | distinct nonproduction scoped key     |
 | `NEON_AUTH_BASE_URL`                         | production Auth                 | isolated synthetic Auth if needed     |
@@ -371,6 +392,8 @@ optional isolated development configuration.
 | Work-source credential keyring               | production-only keys            | separate nonproduction keys           |
 | Work-source provider-identity keyring        | production-only keys            | separate nonproduction keys           |
 | `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | required dedicated key          | optional separate nonproduction key   |
+| `UREDAN_SYNC_ENTITY_KINDS`                   | empty until Release C rollout   | empty unless isolated verification    |
+| `UREDAN_SYNC_MUTATION_KINDS`                 | empty until each kind's turn-on | empty unless isolated verification    |
 | `UREDAN_WEB_PUSH_ENABLED`                    | `true`                          | `false`                               |
 | `UREDAN_REMINDER_DELIVERY_SCHEDULED`         | `true`                          | `false`                               |
 | `UREDAN_REMINDER_DELIVERY_MANUAL`            | `false`                         | `false`                               |
@@ -1808,6 +1831,43 @@ a stale change again, and deleting a task's latest change hides it from
 replicas. A restore rewinds this state together with the data; see
 [docs/recovery.md](./recovery.md#backup-deletion-limits).
 
+### Offline sync kind switches
+
+`UREDAN_SYNC_ENTITY_KINDS` and `UREDAN_SYNC_MUTATION_KINDS` turn on the offline
+sync kinds added after revision 2 (ADR 0055). Both are empty in production
+until each kind's own turn-on change. The gate rules are in
+[docs/offline-planner-replica.md](./offline-planner-replica.md#mutation-kind-gates).
+
+**Turning a kind on:**
+
+- Turn on one kind per change, after that kind's verification passes.
+- Turn on an entity kind's reads before any write kind that depends on them.
+- A write kind gated by an entity kind is on only while both variables list
+  their kinds: the entity kind in `UREDAN_SYNC_ENTITY_KINDS`, and the write
+  kind in `UREDAN_SYNC_MUTATION_KINDS`.
+- Kinds registered behind `UREDAN_SYNC_MUTATION_KINDS` alone, all off:
+  `set-status` and `set-list-labels` (Track C). `SYNC_MUTATION_SWITCH_KINDS`
+  in `scripts/check-environment-contract.mjs` lists every switchable kind.
+
+**Turning a kind off.** Removing a kind is the rollback lever:
+
+- The server stops advertising the kind. Browsers then route new commands of
+  that kind through the online path, or show "needs a connection" offline.
+- A change of that kind already queued in a browser stays queued. The server
+  holds it with no receipt and no conflict, and so do later changes of the
+  records it writes. Revision-3 browsers receive a `deferred` result: they keep
+  uploading the records behind it in the same sync, with no error state and no
+  backoff.
+- Listing the kind again applies the held changes in their original order.
+
+**Known limit:** keep a gate closed for less than 90 days. Sync history
+retention deletes receipts older than 90 days and raises the browser's
+pruned-sequence horizon. It remembers only the newest 512 sequences below that
+horizon that never had a receipt. A held change older than 90 days whose
+sequence falls outside those 512 is then treated as pruned. When the gate
+reopens, it is rejected as invalid and appears in Review instead of applying.
+Before closing a gate for longer, plan a forward fix instead.
+
 ### Task attachment cleanup
 
 `GET /api/cron/purge-task-attachments` is a direct internal operation protected
@@ -2081,40 +2141,66 @@ the role holder's contact details in the alerting tool, not in this repository.
 
 Vercel builds the app from `apps/app` and evaluates
 [`vercel.mjs`](../apps/app/vercel.mjs) using the `uredan-app` project's
-Production environment on a Production-target Git build. Set the existing
-rollout variables there. The serialized GitHub release verifies the exact-SHA
-staged deployment and promotes it. An environment edit requires a fresh
-staged build with that configuration. Rerunning promotion alone reuses the
-existing deployment. Follow [hosted environment reconciliation](#hosted-environment-reconciliation)
-and land a reviewed `main` merge for rollout or rollback.
+Production environment on a Production-target Git build. The serialized GitHub
+release verifies the exact-SHA staged deployment and promotes it. An environment
+edit requires a fresh staged build with that configuration. Rerunning promotion
+alone reuses the existing deployment. Follow
+[hosted environment reconciliation](#hosted-environment-reconciliation) and land
+a reviewed `main` merge for rollout or rollback.
 
-For Linear or Azure rollout, use the existing hosted environment checks for
-credentials, capability gates and cohorts. Prepare the log-drain monitors
-before rollout. Review the scheduled paths in the staged deployment metadata
-and verify the active list after promotion using the project's Cron Jobs
-inventory. The following read-only command renders the applicable policy for
-the active deployment from that inventory:
+Named Vercel Schedules call the existing authenticated GET routes at the
+reviewed UTC cadences. Promotion replaces the legacy Cron Jobs definitions.
+Schedules on Pro can start within one minute of the nominal tick. Reminder
+creation, editing, cancellation, and device permission still follow
+[ADR 0025](./adr/0025-reminder-delivery-production-rollout.md). Calendar
+selection, events, and stale-state recovery follow the existing
+[Calendar UX research](./research/calendar-integrations-ux.md). The background
+transport adds zero user steps across desktop and mobile. The same authenticated
+routes use the existing Blob deadline gate and authoritative database workers.
+Keeping both schedulers would
+duplicate dispatch. Private function targets would require new route adapters.
+Preview delivery uses the existing authorized manual smoke path.
+
+Check the definitions using the intended Production rollout flags before
+promotion. In the Vercel project after promotion, confirm the expected active
+Schedules and an empty legacy Cron Jobs list. Check two consecutive reminder
+and Calendar ticks for successful authenticated outcomes and confirm
+`database: skipped` on idle ticks. Verify reminder delivery and Calendar
+freshness when there is real demand. For Linear or Azure rollout, use the
+existing hosted environment checks for credentials, capability gates and
+cohorts, and prepare the log-drain monitors before rollout.
+
+Use a Vercel access token and the project and team IDs to render the alert policy
+from the active Production inventory.
 
 ```sh
-pnpm exec vercel api /v9/projects/uredan-app --raw --scope uredan |
-  jq -e '.crons.definitions' |
+curl --fail-with-body --silent --show-error \
+  --header "Authorization: Bearer ${VERCEL_TOKEN}" \
+  "https://vercel-schedules.com/v1/schedules?projectId=${VERCEL_PROJECT_ID}&teamId=${VERCEL_ORG_ID}&env=production&limit=100" |
+  jq -e 'select(.cursor == null) | [.data[] |
+    select(.source == "static" and .state == "active" and
+      .target.type == "path" and .target.requestMethod == "GET") |
+    {path: .target.path, schedule: .expression.cron}]' |
   node scripts/render-telemetry-alerts.mjs
 ```
 
-For the staged deployment, use `/v13/deployments/<deployment-id>` and
-`jq -e '.crons'` in the same pipeline. Reconcile the hosted monitors against
-the rendered alerts and `scheduledJobs`: each scheduled provider needs its
-missed-run and failure monitor at the listed cadence, and scheduled Linear
+Reconcile the hosted monitors against the rendered alerts and
+`scheduledJobs`. Each scheduled provider needs its missed-run and failure
+monitor at the listed cadence, and scheduled Linear
 also needs its reconciliation backlog monitor. Remove those expectations
 when the corresponding schedule is retired. The Linear retention monitor
 is independent. Verify enabled jobs against a synthetic cohort before
 expanding rollout. The renderer produces monitor configuration for the
 operator to apply in the external alerting tool.
 
-A deployment rollback restores the schedule and environment snapshot of the
-restored build. Reconcile monitors with that deployment's active inventory
-too, including if recovery restores an older deployment with both schedules.
-See [Vercel's rollback behavior](https://vercel.com/docs/deployments/instant-rollback).
+For a scheduler rollback, restore a reviewed deployment through the protected
+release process and verify both inventory tabs and the live run cadence.
+If the restored deployment uses legacy Cron Jobs, use
+`pnpm exec vercel api /v9/projects/uredan-app --raw --scope uredan` and
+`jq -e '.crons.definitions'` as input to the same alert renderer. Reconcile
+monitors with the restored active inventory.
+See [Vercel's migration guide](https://vercel.com/docs/schedules/migrate-from-cron-jobs)
+and [rollback behavior](https://vercel.com/docs/deployments/instant-rollback).
 
 ## Merge-to-production checklist
 

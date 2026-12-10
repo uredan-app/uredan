@@ -1,18 +1,60 @@
-import { readFileSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createContext, runInContext } from "node:vm";
+import { gzipSync } from "node:zlib";
 
-import { IDBFactory } from "fake-indexeddb";
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  backgroundSyncEnabled,
+  buildServiceWorker,
+  watchServiceWorker
+} from "../../scripts/build-service-worker.mjs";
+import {
+  PLANNER_BACKGROUND_SYNC_ENABLED,
+  PLANNER_BACKGROUND_SYNC_TAG
+} from "./background-sync-config";
+import {
+  bootstrap,
+  createPlannerReplica,
+  jsonResponse,
+  options,
+  response,
+  task
+} from "./planner-replica-test-support";
+import {
+  installTabCoordination,
+  resetTabCoordination,
+  TestLockManager
+} from "./planner-replica-tab-test-support";
+import {
+  ACTIVE_REPLICA_META_KEY,
+  DEFAULT_REPLICA_DATABASE_NAME,
+  ReplicaDatabase,
+  syncLockName,
+  TASK_PROJECTION_VERSION
+} from "./planner-replica/storage";
+import { syncLeaderLockName, syncLeaderSessionKey } from "./planner-replica/sync-leader";
+
 /**
- * Runs the real `public/sw.js` in an isolated context with fake Cache Storage,
- * fetch, clients, IndexedDB, and timers, so its install, activation, and
- * navigation decisions can be tested without a browser.
+ * Runs the real worker, bundled exactly as the production build bundles it into
+ * `public/sw.js`, in an isolated context with fake Cache Storage, fetch, clients,
+ * IndexedDB, and timers, so its install, activation, and navigation decisions can
+ * be tested without a browser.
  */
 const ORIGIN = "http://localhost:3000";
 const BUILD = "test-build";
 const CACHE_NAME = `uredan-offline-v4-${BUILD}`;
-const workerSource = readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
+const workerSource = (await buildServiceWorker({ write: false })).outputFiles[0]!.text;
+/** The same worker with the Background Sync switch on, as a rollout would build it. */
+const backgroundSyncWorkerSource = (
+  await buildServiceWorker({
+    write: false,
+    define: { "globalThis.__UREDAN_BACKGROUND_SYNC_ENABLED__": "true" }
+  })
+).outputFiles[0]!.text;
 
 type Deferred<T> = { promise: Promise<T>; resolve(value: T): void; reject(error: unknown): void };
 
@@ -92,6 +134,8 @@ function loadWorker(
     fetch?: (request: { url: string } | string, init?: RequestInit) => Promise<Response>;
     indexedDB?: IDBFactory;
     activeBuild?: string | null;
+    source?: string;
+    locks?: TestLockManager;
   } = {}
 ) {
   const handlers = new Map<string, (event: unknown) => void>();
@@ -106,8 +150,11 @@ function loadWorker(
     registration: {
       active: options.activeBuild
         ? { scriptURL: `${ORIGIN}/sw.js?build=${options.activeBuild}` }
-        : null
+        : null,
+      showNotification: vi.fn(async () => undefined)
     },
+    navigator: { locks: options.locks ?? new TestLockManager(), onLine: true },
+    fetch: (request: { url: string } | string, init?: RequestInit) => fetcher(request, init),
     clients: {
       claim: vi.fn(async () => undefined),
       get: vi.fn(async (id: string) => (id === client.id ? client : undefined)),
@@ -122,6 +169,18 @@ function loadWorker(
     caches: cacheStorage,
     fetch: (request: { url: string } | string, init?: RequestInit) => fetcher(request, init),
     indexedDB: options.indexedDB ?? new IDBFactory(),
+    IDBKeyRange,
+    navigator: self.navigator,
+    crypto: globalThis.crypto,
+    TextEncoder,
+    TextDecoder,
+    performance,
+    queueMicrotask,
+    structuredClone,
+    CustomEvent,
+    Event,
+    EventTarget,
+    DOMException,
     Request: WorkerRequest,
     Response,
     URL,
@@ -130,7 +189,7 @@ function loadWorker(
     AbortController,
     console
   });
-  runInContext(workerSource, context);
+  runInContext(options.source ?? workerSource, context);
 
   function dispatchLifecycle(type: "install" | "activate") {
     const waits: Promise<unknown>[] = [];
@@ -168,7 +227,49 @@ function loadWorker(
     return Promise.all(waits);
   }
 
-  return { cacheStorage, client, dispatchLifecycle, fetcher, message, navigate, self };
+  /** Dispatches any fetch event; reports whether the worker answered it. */
+  function request(url: string, init: { method?: string; mode?: string } = {}) {
+    let answered = false;
+    const waits: Promise<unknown>[] = [];
+    handlers.get("fetch")!({
+      request: {
+        method: init.method ?? "GET",
+        url: new URL(url, ORIGIN).href,
+        mode: init.mode ?? "cors"
+      },
+      clientId: client.id,
+      resultingClientId: "",
+      respondWith: () => {
+        answered = true;
+      },
+      waitUntil: (promise: Promise<unknown>) => waits.push(promise)
+    });
+    return { answered, waits: () => Promise.all(waits) };
+  }
+
+  /** Fires a Background Sync tag; `wait` settles as the browser would see the event settle. */
+  function sync(tag: string) {
+    const waits: Promise<unknown>[] = [];
+    handlers.get("sync")?.({
+      tag,
+      lastChance: false,
+      waitUntil: (promise: Promise<unknown>) => waits.push(promise)
+    });
+    return { handled: waits.length > 0, wait: Promise.all(waits) };
+  }
+
+  return {
+    cacheStorage,
+    client,
+    dispatchLifecycle,
+    fetcher,
+    handlers,
+    message,
+    navigate,
+    request,
+    self,
+    sync
+  };
 }
 
 async function seedShell(worker: WorkerHarness) {
@@ -396,6 +497,81 @@ describe("service worker navigation fallback", () => {
   });
 });
 
+describe("service worker bundle and privacy", () => {
+  it("is a classic script with no module syntax or published source map", () => {
+    expect(workerSource).not.toMatch(/^\s*(?:import|export)\s/m);
+    expect(workerSource).not.toContain("sourceMappingURL");
+    expect(workerSource).toContain("uredan-offline");
+  });
+
+  it("serves the production bytes under next dev", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "uredan-sw-"));
+    const outfile = join(directory, "sw.js");
+    const watcher = await watchServiceWorker({ outfile });
+    try {
+      expect(await readFile(outfile, "utf8")).toBe(workerSource);
+    } finally {
+      await watcher.dispose();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("never answers, caches, or reads authenticated API and data requests", async () => {
+    const worker = loadWorker();
+    const requests = [
+      worker.request("/api/sync", { method: "POST" }),
+      worker.request("/api/sync/session", { method: "POST" }),
+      worker.request("/api/tasks?view=today"),
+      worker.request("/api/push-subscriptions"),
+      worker.request("/planner?_rsc=1a2b3"),
+      worker.request("/tasks/today?_rsc=1a2b3"),
+      worker.request("https://uier.io/toolbar.js")
+    ];
+    await Promise.all(requests.map(({ waits }) => waits()));
+
+    expect(requests.map(({ answered }) => answered)).toEqual(requests.map(() => false));
+    expect(worker.fetcher).not.toHaveBeenCalled();
+    expect(worker.cacheStorage.caches.size).toBe(0);
+  });
+
+  it("never stores an authenticated page it serves from the network", async () => {
+    const worker = loadWorker({
+      fetch: async () => new Response("owner one's planner", { status: 200 })
+    });
+    await seedShell(worker);
+
+    for (const path of ["/planner", "/tasks/today", "/settings/profile"]) {
+      const navigation = worker.navigate(path);
+      await expect((await navigation.response).text()).resolves.toBe("owner one's planner");
+      await navigation.waits();
+    }
+
+    const cached = [...worker.cacheStorage.caches.values()].flatMap((cache) => [
+      ...cache.entries.keys()
+    ]);
+    expect(cached.sort()).toEqual(
+      ["/offline", "/offline/planner", "/offline/tasks"].map((path) => `${ORIGIN}${path}`)
+    );
+  });
+
+  it("precaches offline documents without credentials", async () => {
+    const worker = loadWorker();
+    await worker.dispatchLifecycle("install");
+    const documentRequests = worker.fetcher.mock.calls
+      .map(([request]) => request)
+      .filter(
+        (request): request is Request =>
+          typeof request !== "string" && !request.url.includes("/_next/static/")
+      );
+    expect(documentRequests.map(({ url }) => new URL(url).pathname).sort()).toEqual([
+      "/offline",
+      "/offline/planner",
+      "/offline/tasks"
+    ]);
+    expect(documentRequests.every(({ credentials }) => credentials === "omit")).toBe(true);
+  });
+});
+
 describe("service worker install and activation", () => {
   it("deletes the partial cache a failed install created", async () => {
     const worker = loadWorker({
@@ -484,5 +660,174 @@ describe("service worker install and activation", () => {
 
     expect(await worker.cacheStorage.keys()).toEqual([CACHE_NAME]);
     expect(await readActiveBuild(factory)).toBe(BUILD);
+  });
+});
+
+describe("Background Sync in the worker (ADR 0057 B)", () => {
+  beforeEach(() => {
+    installTabCoordination();
+  });
+
+  afterEach(() => {
+    resetTabCoordination();
+  });
+
+  /** A closed tab that activated a live session and queued one change in `factory`. */
+  async function queuedChange(factory: IDBFactory) {
+    const tab = createPlannerReplica({
+      ...options(DEFAULT_REPLICA_DATABASE_NAME, {
+        indexedDB: factory,
+        IDBKeyRange,
+        bootstrap: bootstrap(),
+        initialTasks: [task()],
+        cursor: "10"
+      }),
+      syncLeadership: false
+    });
+    await tab.initialize();
+    await tab.patch(task().id, { title: "Written offline" });
+    tab.close();
+    return new ReplicaDatabase(DEFAULT_REPLICA_DATABASE_NAME, factory, IDBKeyRange);
+  }
+
+  function server(session: () => Response | Promise<Response>) {
+    return async (request: { url: string } | string, init?: RequestInit) => {
+      const url = typeof request === "string" ? request : request.url;
+      if (url === "/api/sync/session") return await session();
+      const body = JSON.parse(String(init?.body)) as { mutations: { mutationId: string }[] };
+      return jsonResponse(
+        response({
+          cursor: "11",
+          results: body.mutations.map(({ mutationId }) => ({
+            mutationId,
+            status: "applied" as const,
+            revision: "11"
+          }))
+        })
+      );
+    };
+  }
+
+  it("ships without a sync handler or the drain while the switch is off", async () => {
+    expect(await backgroundSyncEnabled()).toBe(PLANNER_BACKGROUND_SYNC_ENABLED);
+    expect(PLANNER_BACKGROUND_SYNC_ENABLED).toBe(false);
+    const worker = loadWorker();
+    expect(worker.handlers.has("sync")).toBe(false);
+    expect(worker.sync(PLANNER_BACKGROUND_SYNC_TAG).handled).toBe(false);
+    expect(workerSource).not.toContain("/api/sync");
+    expect(workerSource.length).toBeLessThan(backgroundSyncWorkerSource.length / 10);
+  });
+
+  it("keeps the worker with the drain within its size budget", () => {
+    // Measured at 369 KiB minified and 106 KiB gzipped: Dexie, zod, and the replica's sync
+    // engine. zod's locales are left out, since the worker shows no validation messages.
+    expect(Buffer.byteLength(backgroundSyncWorkerSource)).toBeLessThan(400 * 1024);
+    expect(gzipSync(backgroundSyncWorkerSource).length).toBeLessThan(115 * 1024);
+    expect(backgroundSyncWorkerSource).not.toContain("Ungültige Eingabe");
+  });
+
+  it("uploads queued changes when the tag fires, and shows no notification", async () => {
+    const factory = new IDBFactory();
+    const storage = await queuedChange(factory);
+    expect(await storage.outbox.count()).toBe(1);
+    const worker = loadWorker({
+      source: backgroundSyncWorkerSource,
+      indexedDB: factory,
+      fetch: server(() => jsonResponse({ ownerId: "owner-one" }))
+    });
+
+    expect(worker.sync("some-other-tag").handled).toBe(false);
+    const fired = worker.sync(PLANNER_BACKGROUND_SYNC_TAG);
+    expect(fired.handled).toBe(true);
+    await expect(fired.wait).resolves.toBeDefined();
+    expect(worker.fetcher.mock.calls.map(([request]) => request)).toEqual([
+      "/api/sync/session",
+      "/api/sync"
+    ]);
+    expect(await storage.outbox.count()).toBe(0);
+    expect(worker.self.registration.showNotification).not.toHaveBeenCalled();
+    storage.close();
+  });
+
+  it("asks the browser to retry while the server cannot be reached", async () => {
+    const factory = new IDBFactory();
+    const storage = await queuedChange(factory);
+    const offline = loadWorker({
+      source: backgroundSyncWorkerSource,
+      indexedDB: factory,
+      fetch: server(() => Promise.reject(new TypeError("Failed to fetch")))
+    });
+    await expect(offline.sync(PLANNER_BACKGROUND_SYNC_TAG).wait).rejects.toThrow(
+      "Queued Planner changes will sync later."
+    );
+
+    // A rejected session will not change by retrying: the event resolves.
+    const rejected = loadWorker({
+      source: backgroundSyncWorkerSource,
+      indexedDB: factory,
+      fetch: server(() => new Response(null, { status: 401 }))
+    });
+    await expect(rejected.sync(PLANNER_BACKGROUND_SYNC_TAG).wait).resolves.toBeDefined();
+    expect(await storage.outbox.count()).toBe(1);
+    expect(offline.self.registration.showNotification).not.toHaveBeenCalled();
+    storage.close();
+  });
+
+  it("keeps the fence, owner-switch, projection, and lock guards in the built worker", async () => {
+    const coordinationKey = `${DEFAULT_REPLICA_DATABASE_NAME}:owner-one`;
+    const leader = syncLeaderLockName(coordinationKey, await syncLeaderSessionKey("a".repeat(64)));
+    // A stopped session resolves; an open tab rejects, so the tag fires again if it closes first.
+    const guards: [
+      string,
+      (storage: ReplicaDatabase, locks: TestLockManager) => unknown,
+      "resolves" | "rejects"
+    ][] = [
+      [
+        "session-ending fence",
+        (storage) => storage.meta.update("owner-one", { sessionEnding: true }),
+        "resolves"
+      ],
+      [
+        "switched session",
+        (storage) =>
+          storage.meta.update(ACTIVE_REPLICA_META_KEY, { activeSessionBinding: "b".repeat(64) }),
+        "resolves"
+      ],
+      [
+        "newer projection",
+        (storage) =>
+          storage.meta.update("owner-one", { taskProjectionVersion: TASK_PROJECTION_VERSION + 1 }),
+        "resolves"
+      ],
+      [
+        "leading tab",
+        (_storage, locks) => locks.request(leader, () => new Promise(() => {})),
+        "rejects"
+      ],
+      [
+        "syncing tab",
+        (_storage, locks) =>
+          locks.request(syncLockName(coordinationKey), () => new Promise(() => {})),
+        "rejects"
+      ]
+    ];
+    for (const [guard, arrange, settles] of guards) {
+      const factory = new IDBFactory();
+      const storage = await queuedChange(factory);
+      const locks = new TestLockManager();
+      void arrange(storage, locks);
+      const worker = loadWorker({
+        source: backgroundSyncWorkerSource,
+        indexedDB: factory,
+        locks,
+        fetch: server(() => jsonResponse({ ownerId: "owner-one" }))
+      });
+      const wait = worker.sync(PLANNER_BACKGROUND_SYNC_TAG).wait;
+      if (settles === "resolves") await expect(wait, guard).resolves.toBeDefined();
+      else await expect(wait, guard).rejects.toThrow("Queued Planner changes will sync later.");
+      expect(worker.fetcher, guard).not.toHaveBeenCalled();
+      expect(await storage.outbox.count(), guard).toBe(1);
+      storage.close();
+    }
   });
 });

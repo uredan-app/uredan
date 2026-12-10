@@ -3,11 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@vercel/blob/client", () => ({ upload: vi.fn() }));
 
 import {
+  adoptedTaskVersion,
   attachDraftsToTask,
   pendingTaskAttachmentItem,
   reconcilePendingTaskAttachments,
+  removeTaskAttachment,
   restoreTaskAttachment,
-  savedTaskAttachmentItem
+  savedTaskAttachmentItem,
+  taskAttachmentPreview
 } from "./task-attachments-client";
 
 const ownerId = "99999999-9999-4999-8999-999999999999";
@@ -35,7 +38,9 @@ describe("task attachment client batches", () => {
               sizeBytes: 3,
               createdAt: "2026-08-08T12:00:00.000Z",
               contentUrl: `/api/task-attachments/${firstId}/content`
-            }
+            },
+            previousTaskVersion: 3,
+            taskVersion: 4
           },
           { status: 201 }
         )
@@ -56,9 +61,116 @@ describe("task attachment client batches", () => {
     const result = await attachDraftsToTask(ownerId, taskId, [first, second]);
 
     expect(result.attachments).toEqual([expect.objectContaining({ id: firstId })]);
+    expect(result.taskVersions).toEqual([{ previousTaskVersion: 3, taskVersion: 4 }]);
     expect(result.failures).toHaveLength(1);
     expect(result.failures[0]).toMatchObject({ draft: second, error: expect.any(Error) });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports the task versions a removal saw, or none when the server sends none", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          attachmentId: firstId,
+          removed: true,
+          previousTaskVersion: 6,
+          taskVersion: 7
+        })
+      )
+      .mockResolvedValueOnce(
+        Response.json({ attachmentId: secondId, removed: true, taskVersion: 7 })
+      )
+      .mockResolvedValueOnce(
+        Response.json({ error: "The attachment was not found." }, { status: 404 })
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(removeTaskAttachment(firstId)).resolves.toEqual({
+      previousTaskVersion: 6,
+      taskVersion: 7
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith(`/api/task-attachments/${firstId}`, {
+      method: "DELETE"
+    });
+    // A version without the one it started from cannot be adopted safely.
+    await expect(removeTaskAttachment(secondId)).resolves.toBeNull();
+    await expect(removeTaskAttachment(secondId)).rejects.toThrow("The attachment was not found.");
+  });
+
+  it("adopts only the versions that start from the one the client holds", () => {
+    const report = (previousTaskVersion: number, taskVersion: number) => ({
+      previousTaskVersion,
+      taskVersion
+    });
+
+    // The client's own write: its preview change bumped the task from the version it holds.
+    expect(adoptedTaskVersion(3, [report(3, 4)])).toBe(4);
+    // Several adds in a row follow one another.
+    expect(adoptedTaskVersion(3, [report(3, 3), report(3, 4), report(4, 4)])).toBe(4);
+    // Another device renamed the task (3 to 4) first: the client still shows the old title, so
+    // it keeps 3, and an issue review it sends at 3 is refused instead of publishing stale text.
+    expect(adoptedTaskVersion(3, [report(4, 4)])).toBeNull();
+    expect(adoptedTaskVersion(3, [report(4, 5)])).toBeNull();
+    // A chain that breaks keeps what the client can account for.
+    expect(adoptedTaskVersion(3, [report(3, 4), report(5, 6)])).toBe(4);
+    // Nothing changed, or the client holds no version to start from.
+    expect(adoptedTaskVersion(3, [report(3, 3)])).toBeNull();
+    expect(adoptedTaskVersion(3, [])).toBeNull();
+    expect(adoptedTaskVersion(undefined, [report(3, 4)])).toBeNull();
+  });
+
+  it("chooses the oldest saved image as the preview, as the server does", () => {
+    const item = (
+      id: string,
+      contentType: string,
+      createdAt: string,
+      state = "saved" as const
+    ) => ({
+      ...savedTaskAttachmentItem({
+        id,
+        taskId,
+        taskTitle: "Review garden",
+        taskCompleted: false,
+        taskTrashed: false,
+        filename: id,
+        contentType,
+        sizeBytes: 3,
+        createdAt,
+        contentUrl: ""
+      }),
+      state
+    });
+    const document = item(
+      "aaaaaaaa-0000-4000-8000-000000000001",
+      "application/pdf",
+      "2026-08-08T08:00:00.000Z"
+    );
+    const newest = item(
+      "aaaaaaaa-0000-4000-8000-000000000002",
+      "image/png",
+      "2026-08-08T10:00:00.000Z"
+    );
+    const tiedHigher = item(
+      "aaaaaaaa-0000-4000-8000-000000000004",
+      "IMAGE/JPEG",
+      "2026-08-08T09:00:00.000Z"
+    );
+    const tiedLower = item(
+      "aaaaaaaa-0000-4000-8000-000000000003",
+      "image/jpeg",
+      "2026-08-08T09:00:00.000Z"
+    );
+    const uploading = {
+      ...item("aaaaaaaa-0000-4000-8000-000000000005", "image/png", "2026-08-08T07:00:00.000Z"),
+      state: "uploading" as const
+    };
+
+    expect(taskAttachmentPreview([newest, tiedHigher, tiedLower, document, uploading])).toBe(
+      tiedLower
+    );
+    expect(taskAttachmentPreview([newest, tiedHigher])).toBe(tiedHigher);
+    expect(taskAttachmentPreview([document, uploading])).toBeNull();
   });
 
   it("projects uploads immediately and replaces only successful pending items", () => {

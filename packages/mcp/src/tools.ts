@@ -276,6 +276,10 @@ const taskApplicationDispatch: Record<
   "attachments.add": (application, principal, input) => application.addAttachment(principal, input),
   "attachments.remove": (application, principal, input) =>
     application.removeAttachment(principal, input),
+  "attachments.add_v2": (application, principal, input) =>
+    application.addAttachmentV2(principal, input),
+  "attachments.remove_v2": (application, principal, input) =>
+    application.removeAttachmentV2(principal, input),
   "tasks.list_v2": (application, principal, input) => application.list(principal, input),
   "tasks.query": (application, principal, input) => application.query(principal, input),
   "tasks.get_v2": (application, principal, input) => application.get(principal, input),
@@ -365,20 +369,32 @@ const taskApplicationDispatch: Record<
   "recurrence.get": (application, principal, input) => application.getRecurrence(principal, input),
   "recurrence.create": (application, principal, input) =>
     application.createRecurrence(principal, input),
+  "recurrence.create_v2": (application, principal, input) =>
+    application.createRecurrenceV2(principal, input),
   "recurrence.apply": (application, principal, input) =>
     application.applyRecurrence(principal, input),
+  "recurrence.apply_v2": (application, principal, input) =>
+    application.applyRecurrenceV2(principal, input),
   "recurrence.set_preview_visibility": (application, principal, input) =>
     application.setRecurrencePreviewVisibility(principal, input),
   "reminders.get": (application, principal, input) => application.getReminder(principal, input),
   "reminders.set": (application, principal, input) => application.setReminder(principal, input),
   "reminders.set_v2": (application, principal, input) =>
     application.setReminderV2(principal, input),
+  "reminders.set_v3": (application, principal, input) =>
+    application.setReminderV3(principal, input),
   "reminders.cancel": (application, principal, input) =>
     application.cancelReminder(principal, input),
+  "reminders.cancel_v2": (application, principal, input) =>
+    application.cancelReminderV2(principal, input),
   "reminders.snooze": (application, principal, input) =>
     application.snoozeReminder(principal, input),
+  "reminders.snooze_v2": (application, principal, input) =>
+    application.snoozeReminderV2(principal, input),
   "reminders.dismiss": (application, principal, input) =>
     application.dismissReminder(principal, input),
+  "reminders.dismiss_v2": (application, principal, input) =>
+    application.dismissReminderV2(principal, input),
   "checklists.get": (application, principal, input) => application.getChecklist(principal, input),
   "checklists.get_v2": (application, principal, input) =>
     application.getChecklistTasks(principal, input),
@@ -398,6 +414,12 @@ const taskApplicationDispatch: Record<
     application.groupTasksAsChecklistTasksV3(principal, input),
   "tasks.split_duration": (application, principal, input) =>
     application.splitTaskDuration(principal, input),
+  "checklists.apply_v3": (application, principal, input) =>
+    application.applyChecklistTasksV3(principal, input),
+  "tasks.split_duration_v2": (application, principal, input) =>
+    application.splitTaskDurationV2(principal, input),
+  "tasks.group_as_checklist_v4": (application, principal, input) =>
+    application.groupTasksAsChecklistTasksV4(principal, input),
   "tasks.reorder_in_list": (application, principal, input) =>
     application.reorderListTasks(principal, input),
   "lists.get_custom_icon": (application, principal, input) =>
@@ -423,6 +445,8 @@ const taskApplicationDispatch: Record<
     application.applyListLabel(principal, input),
   "list_labels.assign": (application, principal, input) =>
     application.assignListLabels(principal, input),
+  "list_labels.assign_v2": (application, principal, input) =>
+    application.assignListLabelsV2(principal, input),
   "list_labels.remove": (application, principal, input) =>
     application.removeListLabel(principal, input),
   "statuses.list": (application, principal, input) => application.listStatuses(principal, input),
@@ -448,6 +472,8 @@ const taskApplicationDispatch: Record<
     application.getTaskStatusesV3(principal, input),
   "statuses.assign_v3": (application, principal, input) =>
     application.assignTaskStatusV3(principal, input),
+  "statuses.assign_v4": (application, principal, input) =>
+    application.assignTaskStatusV4(principal, input),
   "work_sessions.list": (application, principal, input) =>
     application.listWorkSessions(principal, input),
   "work_sessions.start": (application, principal, input) =>
@@ -471,6 +497,8 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "attachments.list": "List task attachments",
   "attachments.add": "Attach a file to a task",
   "attachments.remove": "Remove a task attachment",
+  "attachments.add_v2": "Attach a file to a task with task version",
+  "attachments.remove_v2": "Remove a task attachment with task version",
   "tasks.list_v2": "List tasks",
   "tasks.query": "Query tasks",
   "tasks.get_v2": "Get task",
@@ -531,14 +559,20 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "lists.remove": "Remove List",
   "recurrence.get": "Get recurring series",
   "recurrence.create": "Create recurring series",
+  "recurrence.create_v2": "Create recurring series with task versions",
   "recurrence.apply": "Apply recurrence command",
+  "recurrence.apply_v2": "Apply recurrence command with task versions",
   "recurrence.set_preview_visibility": "Dismiss or restore planned repeat date",
   "reminders.get": "Get task reminder",
   "reminders.set": "Set task reminder",
   "reminders.set_v2": "Set task reminder from due or scheduled time",
+  "reminders.set_v3": "Set task reminder with task version",
   "reminders.cancel": "Cancel task reminder",
+  "reminders.cancel_v2": "Cancel task reminder with task version",
   "reminders.snooze": "Snooze delivered reminder",
+  "reminders.snooze_v2": "Snooze delivered reminder with task version",
   "reminders.dismiss": "Dismiss delivered reminder",
+  "reminders.dismiss_v2": "Dismiss delivered reminder with task version",
   "checklists.get": "Get task checklist",
   "checklists.get_v2": "Get canonical checklist tasks",
   "checklists.apply": "Apply checklist command",
@@ -549,6 +583,9 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "tasks.group_as_checklist_v2": "Group canonical tasks as checklist tasks",
   "tasks.group_as_checklist_v3": "Group canonical tasks under one placed checklist parent",
   "tasks.split_duration": "Split task duration",
+  "checklists.apply_v3": "Add, reorder, remove, or restore checklist tasks by anchor",
+  "tasks.split_duration_v2": "Split task duration with an expected estimate",
+  "tasks.group_as_checklist_v4": "Group tasks as a checklist with expected source state",
   "tasks.reorder_in_list": "Reorder tasks in List",
   "lists.get_custom_icon": "Get custom List icon",
   "lists.set_custom_icon": "Set custom List icon",
@@ -564,6 +601,7 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "list_labels.get_for_task": "Get task List labels",
   "list_labels.apply": "Apply List-label command",
   "list_labels.assign": "Assign task List labels",
+  "list_labels.assign_v2": "Assign task List labels if unchanged",
   "list_labels.remove": "Permanently delete List label",
   "statuses.list": "List task statuses",
   "statuses.update": "Update task statuses",
@@ -577,6 +615,7 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "statuses.update_v3": "Update global and List task statuses",
   "statuses.get_for_tasks_v3": "Get global and List task statuses",
   "statuses.assign_v3": "Assign global or List task status",
+  "statuses.assign_v4": "Assign task status if its workflow is unchanged",
   "work_sessions.list": "List task integration work sessions",
   "work_sessions.start": "Start task integration work session",
   "work_sessions.update": "Update task integration work session",
