@@ -841,3 +841,39 @@ amendment). Track E's attachment store takes schema 7 the same way.
   - Only snapshots and changes of the advertised `status-catalog` kind will fill it, once
     Track C registers that kind.
   - An older tab closes on `versionchange`, as for schema 5.
+
+## Status and List-label mutation kinds
+
+Added on 2026-12-08 for Track C of the [offline coverage plan](./local-first-offline-coverage-plan.md).
+Both kinds declare the `mutation-switch` gate, so they stay off until `UREDAN_SYNC_MUTATION_KINDS`
+lists them. Each turns on in its own change.
+
+- **`set-status`** (`planner-sync-protocol/status.ts`) carries the effective `catalogId`, the
+  chosen `statusId` with its `expectedCategory`, the `previousStatusId` the owner saw (or null),
+  and the chosen definition as a `status` snapshot. The server calls `statuses.assign_v4`
+  (ADR 0032, 2026-11-08 amendment):
+  - a rename or colour change since the client read the catalog still applies;
+  - a different catalog, a disabled scope, a removed definition, a changed category, or a
+    different current status settles as a conflict that carries the server task;
+  - choosing the status the owner already chose, while the task shows it, writes nothing. A
+    status the task shows only as a default is stored, as in v3.
+- **`set-list-labels`** (`planner-sync-protocol/list-labels.ts`) replaces only the labels from
+  the task's current List, given `listId`, the chosen `labels`, and `previousLabelIds`. The server
+  calls `list_labels.assign_v2` (ADR 0026, 2026-11-08 amendment):
+  - a task that left the List conflicts on `listId`, and an archived List on `listLabels`;
+  - a removed label settles as `deleted` on `listLabels`, and a newly added archived label
+    conflicts on `listLabels`; an archived label the task already has may stay (the wording of
+    ADR 0026 step 2 awaits an owner decision);
+  - a target equal to the current set then writes nothing;
+  - assignments that changed since the client read them conflict on `listLabels`;
+  - assignments from an earlier List stay with the task, dormant.
+- **Ordering.** `set-list-labels` references `list:<listId>` and each `label:<id>`, so it waits
+  behind a deferred change to that List or label in the same batch.
+- **Replica.** `applyStatusAssignment` shows the chosen definition. A complete category keeps or
+  sets `completedAt`, and any other category clears it. `applyListLabelAssignment` replaces the
+  previous List partition and leaves global labels alone. It changes nothing when the task is no
+  longer in the named List.
+- **Evidence.** `sync-status-list-labels.integration.test.ts` runs both kinds through
+  `/api/sync` against PostgreSQL. It covers the switch off (unsettled, no receipt), the switch
+  on (applied, then `duplicate` on resend), the conflicts above, and completion: a Complete
+  status completes the task and a later non-complete status reopens it.

@@ -38,7 +38,17 @@ export function referencedEntityKeys(mutation: MutationShape): string[] {
         : []
     );
   }
+  if (mutation.kind === "set-list-labels") return listLabelReferences(mutation);
   return [];
+}
+
+/** Track C: a List-label assignment names its List and that List's labels. */
+function listLabelReferences(mutation: MutationShape): string[] {
+  const list = typeof mutation.listId === "string" ? [`list:${mutation.listId}`] : [];
+  const labels = Array.isArray(mutation.labels)
+    ? referencedEntityKeys({ kind: "set-labels", labels: mutation.labels })
+    : [];
+  return [...list, ...labels];
 }
 
 /** An entity-addressed create, such as Track B's `list-create`. */

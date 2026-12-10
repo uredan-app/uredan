@@ -264,3 +264,10 @@ export function syncTaskSchemaFor(mode: SchemaMode) {
 }
 
 export const syncTaskSchema = syncTaskSchemaFor("strict");
+
+/**
+ * A status definition as the task projection carries it. `set-status`
+ * (ADR 0032, 2026-11-08 amendment) sends the chosen definition in this shape,
+ * so a replica can show it before the next pull.
+ */
+export const syncTaskStatusSchema = syncTaskStatusSchemaFor("strict");
