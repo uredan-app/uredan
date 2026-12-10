@@ -862,8 +862,8 @@ lists them. Each turns on in its own change.
   calls `list_labels.assign_v2` (ADR 0026, 2026-11-08 amendment):
   - a task that left the List conflicts on `listId`, and an archived List on `listLabels`;
   - a removed label settles as `deleted` on `listLabels`, and a newly added archived label
-    conflicts on `listLabels`; an archived label the task already has may stay (the wording of
-    ADR 0026 step 2 awaits an owner decision);
+    conflicts on `listLabels`; an archived label the task already has may stay (ADR 0026 step 2,
+    owner decision of 2026-12-10);
   - a target equal to the current set then writes nothing;
   - assignments that changed since the client read them conflict on `listLabels`;
   - assignments from an earlier List stay with the task, dormant.

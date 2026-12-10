@@ -2994,8 +2994,8 @@ export function createAdvancedTaskPersistencePort(
      * 1. the task must still belong to `listId`, whose List is not archived;
      * 2. every target label must exist in that List, so a removed label
      *    conflicts; a newly added archived label conflicts, while one the task
-     *    already has may stay, as in v1 (ADR 0026 step 2 wording awaits an
-     *    owner decision);
+     *    already has may stay, as in v1 (ADR 0026 step 2, owner decision of
+     *    2026-12-10);
      * 3. an assignment set equal to the target writes nothing, whatever the
      *    task version;
      * 4. a set that differs from `previousLabelIds` conflicts.
