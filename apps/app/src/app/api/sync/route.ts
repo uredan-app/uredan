@@ -14,6 +14,10 @@ import {
   servedSyncEntityKinds
 } from "@/lib/planner-sync-server/entity-reads";
 import {
+  advertisedSyncMutationKinds,
+  enabledSyncMutationKinds
+} from "@/lib/planner-sync-server/mutation-gates";
+import {
   formatSyncFeaturesHeader,
   parseSyncEntityKindsHeader,
   parseSyncEntitySnapshotHeader,
@@ -181,9 +185,16 @@ function validationIssueMetadata(issues: unknown[]) {
   };
 }
 
-/** Diagnostics for items settled as `rejected/invalid`; never their values. */
-function invalidMutationMetadata(input: PlannerSyncRequestEnvelope) {
+/**
+ * Diagnostics for items settled as `rejected/invalid`; never their values. An item a closed gate
+ * holds is not settled, malformed or not, so it is counted as held instead.
+ */
+function invalidMutationMetadata(
+  input: PlannerSyncRequestEnvelope,
+  gateHeldIndexes: ReadonlySet<number>
+) {
   const invalid = input.mutations.flatMap((item, index) => {
+    if (gateHeldIndexes.has(index)) return [];
     const parsed = syncMutationSchema.safeParse(item);
     return parsed.success ? [] : [{ index, issues: parsed.error.issues }];
   });
@@ -231,7 +242,7 @@ export async function POST(request: Request): Promise<Response> {
       PLANNER_SYNC_FEATURES_HEADER,
       formatSyncFeaturesHeader({
         entityKinds: enabledSyncEntityKinds(),
-        mutationKinds: SYNC_MUTATION_KINDS
+        mutationKinds: advertisedSyncMutationKinds()
       })
     );
   }
@@ -306,7 +317,11 @@ async function handlePlannerSync(request: Request): Promise<Response> {
       enabledEntityKinds
     );
     phase = "sync";
-    const { response, cursorAnchor } = await syncPlanner(
+    const {
+      response,
+      cursorAnchor,
+      gateHeldMutationIndexes = []
+    } = await syncPlanner(
       {
         ownerId,
         entitlement: serializeSyncEntitlement(context.entitlement),
@@ -318,8 +333,10 @@ async function handlePlannerSync(request: Request): Promise<Response> {
         clientRevision,
         admitCostlyPull,
         // Earlier clients get no entity context, so their sync is unchanged.
+        // They only send revision-2 kinds, which no switch can close.
         ...(clientRevision >= PLANNER_SYNC_ENTITY_CLIENT_REVISION
           ? {
+              enabledMutationKinds: enabledSyncMutationKinds(),
               enabledEntityKinds,
               entityKinds,
               entitySnapshots: parseSyncEntitySnapshotHeader(
@@ -332,7 +349,7 @@ async function handlePlannerSync(request: Request): Promise<Response> {
     );
 
     if (input.mutations.length > 0) {
-      const invalid = invalidMutationMetadata(input);
+      const invalid = invalidMutationMetadata(input, new Set(gateHeldMutationIndexes));
       if (invalid) {
         console.warn("planner_sync_mutation_invalid", {
           event: "planner_sync_mutation_invalid",
@@ -347,7 +364,9 @@ async function handlePlannerSync(request: Request): Promise<Response> {
         requestId: correlationId,
         durationMs: Date.now() - startedAt,
         ...requestMetadata(input, clientRevision),
-        ...responseMetadata(response, input)
+        ...responseMetadata(response, input),
+        // Held by a closed gate (ADR 0055, "Rollback"): neither settled nor invalid.
+        gateHeldMutationCount: gateHeldMutationIndexes.length
       });
     }
 

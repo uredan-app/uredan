@@ -324,6 +324,7 @@ import {
   duplicateTask as duplicateTaskCommand,
   localTaskDetailFailureMessage,
   partitionCaptureLabels,
+  partitionDuplicateLabels,
   retryCaptureDetails,
   uploadCaptureAttachments,
   type DuplicateTaskResult,
@@ -3525,7 +3526,12 @@ export function PlannerClient({
    * Duplicate as one local command (ADR 0025, LF-38): the shared capture command commits the copy,
    * its List, and its global labels to the replica first. The checklist and List-scoped labels,
    * which the replica cannot express yet, follow online once the copy's create is acknowledged and
-   * never block it (LF-10). A List this device does not know is reported, not retried.
+   * never block it (LF-10).
+   *
+   * Planner-specific: the copy shows at once at the top of its group, as a Planner create does,
+   * and its replica write queues behind earlier mutations of that group, so copies save in the
+   * order they are shown. Planner also reports a List this device does not know instead of
+   * offering the command's `retryList`, which Tasks offers.
    */
   async function duplicateTaskLocally(source: PlannerTask, placement: string): Promise<void> {
     const showDuplicateWarning = (description: string) =>
@@ -3536,22 +3542,67 @@ export function PlannerClient({
         });
       });
     const copyId = createTaskId();
+    const { globalLabels } = partitionDuplicateLabels(
+      source,
+      replicaRef.current?.getSnapshot().tasks.find(({ id }) => id === source.id) ?? null,
+      allTaskLabelsById
+    );
+    const firstInGroup = (groupsRef.current[placement] ?? [])[0];
+    const optimisticCopy: PlannerTask = {
+      id: copyId,
+      title: source.title,
+      notes: source.notes,
+      plannedMinutes: source.plannedMinutes,
+      plannedStartMinutes: null,
+      priority: source.priority,
+      plannedDate: source.plannedDate,
+      backlogWeekStart: source.backlogWeekStart,
+      dueDate: source.dueDate ?? null,
+      dueTime: source.dueDate ? (source.dueTime ?? null) : null,
+      completed: false,
+      rolloverCount: 0,
+      createdAt: new Date().toISOString(),
+      sortKey: firstInGroup ? firstInGroup.sortKey - 1024 : 1024,
+      organizationSortKey:
+        placement === BRAINDUMP_GROUP
+          ? firstInGroup?.organizationSortKey != null
+            ? firstInGroup.organizationSortKey - 1024
+            : 1024
+          : undefined,
+      listId:
+        source.listId && quickAddLists.some(({ id }) => id === source.listId)
+          ? source.listId
+          : null,
+      labelIds: globalLabels.map(({ id }) => id),
+      labels: globalLabels.map(({ name }) => name)
+    };
+    const keys = [
+      taskQueueKey(copyId),
+      plannerListKey(source.plannedDate, source.backlogWeekStart)
+    ];
+    const mutationId = beginMutation({ kind: "create", task: optimisticCopy }, keys);
     const automaticDurationExpected =
       automaticDurationPendingEnabled && source.plannedMinutes == null;
     if (automaticDurationExpected) automaticDurationProgress.begin(copyId);
     let duplicate: DuplicateTaskResult;
     try {
-      duplicate = await duplicateTaskCommand(
-        { replica: currentReplica() },
-        {
-          source,
-          id: copyId,
-          labelsById: allTaskLabelsById,
-          listVersion: (listId) => quickAddLists.find(({ id }) => id === listId)?.version ?? null
-        }
+      duplicate = await enqueueMutationRef.current(keys, () =>
+        duplicateTaskCommand(
+          { replica: currentReplica() },
+          {
+            source,
+            id: copyId,
+            labelsById: allTaskLabelsById,
+            listVersion: (listId) => quickAddLists.find(({ id }) => id === listId)?.version ?? null
+          }
+        )
       );
     } catch {
+      failMutation(mutationId);
       automaticDurationProgress.cancel(copyId);
+      if (inspectedTaskRef.current?.id === copyId) {
+        focusTaskComposer(placement === BRAINDUMP_GROUP ? null : placement);
+      }
       showPlannerNotification(() => {
         notifications.error("Task wasn’t duplicated", {
           id: "planner-task-duplicate",
@@ -3560,6 +3611,7 @@ export function PlannerClient({
       });
       return;
     }
+    confirmMutation(mutationId, [duplicate.task]);
     void syncReplica();
     setActionAnnouncement(`Duplicated ${source.title} in ${taskGroupLabel(placement)}.`);
     // The local preview replica has no server-only details to copy.

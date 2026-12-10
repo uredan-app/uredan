@@ -249,6 +249,29 @@ describe("shared task duplication", () => {
     }
   });
 
+  it("drops a due time the source keeps without a due date", async () => {
+    const replica = await openReplica();
+    try {
+      const result = await duplicateTask(
+        { replica },
+        {
+          source: { ...replicaSource, dueDate: null, dueTime: "09:30" },
+          id: COPY_ID,
+          labelsById: new Map(),
+          listVersion: () => 7
+        }
+      );
+
+      expect(result.task).toMatchObject({ id: COPY_ID, dueDate: null, dueTime: null });
+      const create = replica
+        .getSnapshot()
+        .queuedChanges.find(({ mutation }) => mutation.kind === "create")?.mutation;
+      expect(create).toMatchObject({ task: { dueDate: null, dueTime: null } });
+    } finally {
+      replica.close();
+    }
+  });
+
   it("keeps the local copy and reports the List when its version is unknown", async () => {
     const replica = await openReplica();
     try {
