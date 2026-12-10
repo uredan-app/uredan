@@ -1,22 +1,32 @@
+import type { TaskAttachmentDraft } from "@uredan/ui";
+
 import type { PlannerTask } from "../planner";
+import { waitForPlannerReplicaCreateAcknowledgement } from "../planner-mutations";
 import type {
   PlannerReplica,
   PlannerReplicaCreateInput,
   PlannerReplicaLabel
 } from "../planner-replica";
 import { assignQuickAddLabels, assignQuickAddListLabels } from "../quick-add-labels";
+import { attachDraftsToTask, type TaskAttachmentBatchResult } from "../task-attachments-client";
 import { duplicateIncompleteChecklistItems, duplicateTaskCreatePayload } from "../task-duplication";
 import { taskSystemTaskToPlannerTask, type TaskSystemTaskPayload } from "../task-system-client";
 import { readTaskSystemJson } from "../task-system-request";
 
 /**
- * Capture commands (ADR 0055, LF-38): creating a task with its List and global labels as one
- * local replica write, and Duplicate. Planner, Tasks, and route Quick Add call these; focus,
- * announcements, notifications, and layout stay in the components.
+ * Capture commands (ADR 0055, LF-38): Quick Add, which creates a task with its List and global
+ * labels as one local replica write, and Duplicate. Planner, Tasks, and route Quick Add call
+ * these; focus, announcements, notifications, and layout stay in the components.
  */
 
 /** The replica methods a capture command uses. */
 export type CaptureReplica = Pick<PlannerReplica, "write" | "assignList" | "setLabels">;
+
+/** The replica methods a step that waits for the server's acknowledgement uses. */
+export type CaptureSyncReplica = Pick<
+  PlannerReplica,
+  "sync" | "attemptSync" | "getSnapshot" | "subscribe"
+>;
 
 function readTaskJson<T>(response: Response): Promise<T> {
   return readTaskSystemJson<T>(response, "The task request could not be completed.");
@@ -186,6 +196,151 @@ export async function createLocallyOrOnServer<Result>({
     if (error instanceof LocalTaskCreateUnavailableError && online()) return createOnServer();
     throw error;
   }
+}
+
+// Quick Add (ADR 0025, LF-11): the task, its List, and its global labels commit to the replica
+// first. List-scoped labels and staged attachments need the task on the server, so they follow
+// once its create is acknowledged and never block it.
+
+/** A label a capture may carry. A global label has no List. */
+export type CaptureLabelOption = { id: string; name: string; listId?: string | null };
+
+export type CaptureTaskInput = PlannerReplicaCreateInput & {
+  /** The List to assign, or null for none. */
+  listId: string | null;
+  /** Every selected label: global labels commit with the task, List labels follow online. */
+  labelIds: readonly string[];
+};
+
+export type CaptureTaskCatalog = {
+  labelsById: ReadonlyMap<string, CaptureLabelOption>;
+  /** Whether this device offers the List. */
+  listAvailable: (listId: string) => boolean;
+  /**
+   * Reads the List's version, which the protocol requires to assign it. Read again on a retry.
+   * Null leaves the List unassigned and reports it with a retry for the same task.
+   */
+  listVersion: (listId: string) => number | null | Promise<number | null>;
+};
+
+export type CaptureTaskResult = CreateTaskWithLocalDetailsResult & {
+  /** The selected List labels, which {@link assignCaptureListLabels} applies once synced. */
+  listLabels: CaptureLabelOption[];
+};
+
+/** The selected List is not one this device offers. Nothing was written. */
+export class CaptureListUnavailableError extends Error {
+  constructor() {
+    super("The selected List is no longer available.");
+    this.name = "CaptureListUnavailableError";
+  }
+}
+
+/**
+ * Refuse a List this device does not offer before anything is written, so nothing is
+ * half-created. {@link captureTask} checks this itself; a caller may check it first, before it
+ * opens storage.
+ */
+export function assertCaptureListAvailable(
+  listId: string | null,
+  catalog: Pick<CaptureTaskCatalog, "listAvailable">
+): void {
+  if (listId && !catalog.listAvailable(listId)) throw new CaptureListUnavailableError();
+}
+
+/**
+ * Split the selected labels into global labels and labels of the selected List. A label the
+ * catalog does not know, or one of another List, is left out.
+ */
+export function partitionCaptureLabels(
+  labelIds: readonly string[],
+  listId: string | null,
+  labelsById: ReadonlyMap<string, CaptureLabelOption>
+): { globalLabels: CaptureLabelOption[]; listLabels: CaptureLabelOption[] } {
+  const selected = labelIds.flatMap((labelId) => {
+    const label = labelsById.get(labelId);
+    return label ? [label] : [];
+  });
+  return {
+    globalLabels: selected.filter((label) => !label.listId),
+    listLabels: listId ? selected.filter((label) => label.listId === listId) : []
+  };
+}
+
+/**
+ * Quick Add: create a task with its List and global labels as one replica write (see
+ * {@link createTaskWithLocalDetails}). An unavailable List fails before anything is written. The
+ * List labels are returned for {@link assignCaptureListLabels} once the server has the task.
+ */
+export async function captureTask(
+  context: { replica: CaptureReplica },
+  { listId, labelIds, ...input }: CaptureTaskInput,
+  catalog: CaptureTaskCatalog
+): Promise<CaptureTaskResult> {
+  assertCaptureListAvailable(listId, catalog);
+  const { globalLabels, listLabels } = partitionCaptureLabels(labelIds, listId, catalog.labelsById);
+  const details = await createTaskWithLocalDetails(context.replica, input, {
+    listId,
+    listVersion: () => (listId ? catalog.listVersion(listId) : null),
+    globalLabels: globalLabels.map(({ id, name }) => ({ id, name }))
+  });
+  return { ...details, listLabels };
+}
+
+/**
+ * A retry for the details a capture could not commit locally. Each attempt re-applies only what
+ * is still missing on the same task, so it never creates another; while something is still
+ * missing it throws, naming what remains. `onApplied` sees every attempt's result.
+ */
+export function retryCaptureDetails(
+  title: string,
+  retry: () => Promise<LocalTaskDetailsResult>,
+  onApplied?: (result: LocalTaskDetailsResult) => void
+): () => Promise<void> {
+  let pendingRetry = retry;
+  return async () => {
+    const result = await pendingRetry();
+    onApplied?.(result);
+    if (result.retry) {
+      pendingRetry = result.retry;
+      throw new Error(localTaskDetailFailureMessage(title, result.failures));
+    }
+  };
+}
+
+/**
+ * Apply a captured task's List labels once the server has acknowledged its create. List labels
+ * are not replica fields yet, so the server assigns them, and the replica then syncs the result.
+ */
+export async function assignCaptureListLabels(
+  replica: CaptureSyncReplica,
+  input: { taskId: string; listId: string; labelIds: readonly string[]; idempotencyKey: string }
+): Promise<void> {
+  const snapshot = await waitForPlannerReplicaCreateAcknowledgement(replica, input.taskId);
+  const syncedTask = snapshot.tasks.find(({ id }) => id === input.taskId);
+  if (!syncedTask) throw new Error("The created task could not be refreshed.");
+  await assignQuickAddListLabels({
+    taskId: input.taskId,
+    expectedTaskVersion: syncedTask.version ?? 0,
+    listId: input.listId,
+    labelIds: input.labelIds,
+    idempotencyKey: input.idempotencyKey
+  });
+  await replica.sync();
+}
+
+/**
+ * Upload a captured task's staged attachments once the server has acknowledged its create. This
+ * is the one place a local capture hands its staged files on.
+ */
+export async function uploadCaptureAttachments(
+  replica: CaptureSyncReplica,
+  ownerId: string,
+  taskId: string,
+  drafts: readonly TaskAttachmentDraft[]
+): Promise<TaskAttachmentBatchResult> {
+  await waitForPlannerReplicaCreateAcknowledgement(replica, taskId);
+  return attachDraftsToTask(ownerId, taskId, drafts);
 }
 
 // Duplicate (ADR 0025): the copy, its List, and its global labels commit to the replica first.
