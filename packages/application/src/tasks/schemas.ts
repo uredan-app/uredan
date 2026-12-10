@@ -965,6 +965,32 @@ export const removeTaskAttachmentOutputSchema = z
   .object({ attachmentId: z.uuid(), removed: z.literal(true) })
   .strict();
 
+const attachmentTaskVersionSchema = z.number().int().nonnegative();
+
+/**
+ * The task's version before the attachment write and the version the write left it at,
+ * committed with it. An attachment that changes the task's preview image bumps it; any other
+ * leaves it as it was. A caller that pins the task's version, such as `tasks.update` or an
+ * issue review, adopts `taskVersion` only when `previousTaskVersion` is the version it holds;
+ * otherwise another edit came between, and it reads the task again.
+ */
+const attachmentTaskVersionsShape = {
+  previousTaskVersion: attachmentTaskVersionSchema,
+  taskVersion: attachmentTaskVersionSchema
+};
+
+export const addTaskAttachmentV2OutputSchema = z
+  .object({ attachment: taskAttachmentSchema, ...attachmentTaskVersionsShape })
+  .strict();
+
+export const removeTaskAttachmentV2OutputSchema = z
+  .object({
+    attachmentId: z.uuid(),
+    removed: z.literal(true),
+    ...attachmentTaskVersionsShape
+  })
+  .strict();
+
 const taskListNameSchema = z.string().trim().min(1).max(100);
 
 export const listTaskListsInputSchema = z
@@ -1187,6 +1213,14 @@ export const capabilitySchemasById = {
   "attachments.remove": {
     input: removeTaskAttachmentInputSchema,
     output: removeTaskAttachmentOutputSchema
+  },
+  "attachments.add_v2": {
+    input: addTaskAttachmentInputSchema,
+    output: addTaskAttachmentV2OutputSchema
+  },
+  "attachments.remove_v2": {
+    input: removeTaskAttachmentInputSchema,
+    output: removeTaskAttachmentV2OutputSchema
   },
   "tasks.create_v2": {
     input: createTaskInputSchema,
@@ -1442,6 +1476,8 @@ export type TaskMutationCapabilityId =
   | "tasks.delete"
   | "attachments.add"
   | "attachments.remove"
+  | "attachments.add_v2"
+  | "attachments.remove_v2"
   | "lists.create"
   | "lists.create_v2"
   | "lists.create_v3"
@@ -1487,3 +1523,5 @@ export type ListTaskAttachmentsInput = z.output<typeof listTaskAttachmentsInputS
 export type ListTaskAttachmentsOutput = z.output<typeof listTaskAttachmentsOutputSchema>;
 export type AddTaskAttachmentInput = z.output<typeof addTaskAttachmentInputSchema>;
 export type AddTaskAttachmentOutput = z.output<typeof addTaskAttachmentOutputSchema>;
+export type AddTaskAttachmentV2Output = z.output<typeof addTaskAttachmentV2OutputSchema>;
+export type RemoveTaskAttachmentV2Output = z.output<typeof removeTaskAttachmentV2OutputSchema>;

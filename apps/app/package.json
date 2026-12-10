@@ -4,8 +4,8 @@
   "private": true,
   "scripts": {
     "build": "node ../../scripts/vercel-build-app.mjs",
-    "clean": "rm -rf .next coverage playwright-report test-results",
-    "dev": "next dev --port 3000",
+    "clean": "rm -rf .next coverage playwright-report test-results public/sw.js",
+    "dev": "node scripts/dev.mjs",
     "lint": "biome lint scripts src e2e e2e-linear test-fixtures/linear-drag playwright.config.ts playwright.public.config.ts playwright.linear-drag.config.ts vitest.config.mts",
     "start": "next start --port 3000",
     "test": "node ../../scripts/run-app-tests.mjs",

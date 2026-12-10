@@ -813,6 +813,70 @@ unchanged. The UX contract is the
 - **Follow-up.** A tab opened during a burst starts at 30 seconds until the next remote change;
   cadence state is not replayed to a joining tab.
 
+## Background Sync drain and the sync budget (ADR 0057 B)
+
+Added on 2026-12-08 (Track F) and hardened on 2026-12-10 after the #804
+review. The drain ships behind `PLANNER_BACKGROUND_SYNC_ENABLED`, which is off;
+`docs/pwa.md` describes the worker side.
+
+- **Sync budget.** `PlannerReplicaSyncOptions.syncBudget`
+  (`{ maxRequests, deadlineMs }`) caps each sync run. Only the Background Sync
+  drain passes one; page syncs never do, and without it a run sends the same
+  requests and stores the same result as before. A budgeted run always sends
+  its first request. It checks the budget only at the top of the page loop,
+  after the previous page committed, so the cursor, entity floors, and staged
+  entity snapshots stay where that page left them. Queued changes stay queued,
+  the sync lock is released, and no `lastError` or conflict is written.
+  `attemptBudgetedSync()` then answers
+  `{ status: "incomplete", reason: "budget" }`, distinct from `synced`; the
+  next run resumes from the committed cursor with no gap and no page twice.
+  A budgeted run never starts an attachment transfer (ADR 0056), even in the
+  sync leader. The transfer keeps its own deadline and abort, which the budget
+  does not bound, so it runs only in a tab's sync.
+- **Budget options for the drain.** At the same point, `uploadsOnly` ends the
+  run as `synced` once no queued change is uploadable, so it never pulls for
+  its own sake, though it still pulls the rest of an interrupted initial
+  snapshot that a change waits behind. `shouldYield()` is asked before each
+  request; `true` stops the run as `{ status: "incomplete", reason: "yielded" }`.
+  Every budgeted request aborts at the later of the deadline and
+  `minRequestMs` (10 seconds by default) after it starts, and fails as a
+  transient `Planner sync timed out.`.
+- **Replica options for the drain.** `syncLockHeld` runs syncs without
+  requesting the sync lock, because the caller holds it for the replica's whole
+  life. `backgroundDrain` makes `initialize()` skip session activation and the
+  newer-tab projection probe. Inside its write transaction it throws, instead of
+  resetting the projection or creating the owner record, when the stored
+  `taskProjectionVersion` differs from this build's or the owner record is
+  missing. Page replicas set neither, and behave as before.
+- **Drain.** `planner-replica/background-drain.ts` reads the active-owner,
+  session-activation, and owner records in one read-only transaction and stops
+  unless a live session is active, its record matches, no activation is in
+  progress or failed, no session-ending fence is set, the stored
+  `taskProjectionVersion` equals this build's, and the outbox holds a change
+  that is not waiting on a conflict (`heldOutboxRecords`). It stops when a tab
+  holds or requests the sync leader lock (`locks.query()`, or an `ifAvailable`
+  probe without it). Otherwise it takes the sync lock with `ifAvailable`, or
+  stops as `busy`, and holds it for the rest of the run. It verifies the stored
+  binding with `/api/sync/session` (aborted after 10 seconds) before opening a
+  replica, so a rejection records no failed activation. Then it opens a
+  non-leading replica with `backgroundDrain`, `syncLockHeld`, the stored
+  binding, one attempt per request, and a budget of five requests within what
+  is left of 30 seconds, `uploadsOnly`, and a `shouldYield` that is `true` once
+  a tab leads.
+- **Outcomes.** `drained`, `idle`, `busy` (a tab leads or syncs, also when it
+  started during the run), `needs-owner` (a conflict or a change waiting on
+  one), `stopped`, and `retry` (a transient failure, a timed-out request, or a
+  spent budget). `retry` and `busy` reject the Background Sync event, so the
+  browser fires it again; the page also registers the tag again on each stuck
+  phase and when it is hidden or unloaded with changes queued.
+- **Coordination.** A worker has no `window`, so the replica opens no
+  coordination channel there. After a run that may have written, the drain
+  posts `{ kind: "changed", requestSync: false }` on the replica channel, and
+  open tabs reread every row.
+- **Attachments.** ADR 0056 uploads stay with the tab leader. While its upload
+  queue is not part of the replica's pending count, a drain that empties the
+  outbox reports `drained` even if attachment uploads still wait for a tab.
+
 ## Mutation-kind gates
 
 Added on 2026-12-08 for the [offline coverage plan](./local-first-offline-coverage-plan.md)'s

@@ -78,7 +78,7 @@ export const listLabelMutationHandlers: SyncMutationHandlers<"set-list-labels"> 
             )
           );
         }
-        const result = await canonicalConflict(error, ["listLabels"], true);
+        const result = await canonicalConflict(error, ["listLabels"]);
         if (result) return result;
         throw error;
       }

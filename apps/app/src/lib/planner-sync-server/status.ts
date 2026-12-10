@@ -83,7 +83,7 @@ export const statusMutationHandlers: SyncMutationHandlers<"set-status"> = {
             metadataConflictResult(mutation.mutationId, "changed-field", ["status"], serverTask)
           );
         }
-        const result = await canonicalConflict(error, ["status"], true);
+        const result = await canonicalConflict(error, ["status"]);
         if (result) return result;
         throw error;
       }

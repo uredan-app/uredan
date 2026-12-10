@@ -24,13 +24,10 @@ export interface TaskMutationContext {
   currentSyncTask(): Promise<SyncTask | null>;
   /**
    * Maps a canonical capability error to a settled result, or null when the
-   * error is not a known outcome and must propagate.
+   * error is not a known outcome and must propagate. A conflict carries
+   * `currentSyncTask()`.
    */
-  canonicalConflict(
-    error: unknown,
-    fields: string[],
-    includeMetadata?: boolean
-  ): Promise<SyncMutationResult | null>;
+  canonicalConflict(error: unknown, fields: string[]): Promise<SyncMutationResult | null>;
   storeResult(result: PersistedMutationResult): Promise<SyncMutationResult>;
 }
 

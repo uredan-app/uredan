@@ -59,7 +59,8 @@ import {
   type TaskPreparationIntent,
   type PlannerOptimisticChange,
   type PlannerReorderList,
-  type PlannerTaskGroups
+  type PlannerTaskGroups,
+  mergeReportedTaskValues
 } from "@/lib/planner-mutations";
 import { completedTaskIds, restackCompletedPlanTiming } from "@/lib/completed-plan-order";
 import { instantForLocalDateMinutes } from "@/lib/zoned-date";
@@ -3991,7 +3992,8 @@ export function PlannerClient({
           .catch(() => undefined);
       }
       const current = inspectedTaskRef.current;
-      if (current?.id === taskId) setInspectedTask({ ...current, ...resolvedValues });
+      if (current?.id === taskId)
+        setInspectedTask(mergeReportedTaskValues(current, resolvedValues));
     },
     [groupsRef, replicaRef, setInspectedTask, setMutationState, usesReplica]
   );

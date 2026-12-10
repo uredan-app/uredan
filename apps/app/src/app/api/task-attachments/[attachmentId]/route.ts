@@ -8,7 +8,9 @@ export async function DELETE(request: Request, routeContext: RouteContext): Prom
     const browser = await prepareBrowserTaskApplicationMutation(request);
     const { attachmentId: rawAttachmentId } = await routeContext.params;
     const attachmentId = z.uuid().parse(rawAttachmentId);
-    const result = await browser.application.removeAttachment(browser.principal, { attachmentId });
+    const result = await browser.application.removeAttachmentV2(browser.principal, {
+      attachmentId
+    });
     return Response.json(result);
   } catch (error) {
     return taskSystemRouteError(error);

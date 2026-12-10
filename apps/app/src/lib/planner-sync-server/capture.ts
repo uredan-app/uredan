@@ -19,6 +19,7 @@ export const captureMutationHandlers: SyncMutationHandlers<"create"> = {
         loadTask,
         latestTaskChange,
         currentTaskView,
+        currentSyncTask,
         storeResult
       } = context;
       if (mutation.task.id !== mutation.taskId) {
@@ -31,7 +32,14 @@ export const captureMutationHandlers: SyncMutationHandlers<"create"> = {
 
       const current = await loadTask(true);
       if (current || (await latestTaskChange())?.changeKind === "delete") {
-        return storeResult(conflictResult(mutation.mutationId, "already-exists", [], current));
+        return storeResult(
+          conflictResult(
+            mutation.mutationId,
+            "already-exists",
+            [],
+            current ? await currentSyncTask() : null
+          )
+        );
       }
 
       try {
