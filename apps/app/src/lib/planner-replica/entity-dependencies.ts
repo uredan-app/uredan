@@ -67,8 +67,9 @@ function conflictEntityKey(conflict: PlannerReplicaConflict): string {
 
 /**
  * Queued records held back from upload, each mapped to the mutation IDs of every entity create it
- * waits for, in conflict order. A create needs attention while it is a conflict, a rejection, or
- * set aside. A record waits for each create it references or writes, and for every create that
+ * waits for, each once, in the order the record names them: the records it writes, then the
+ * records it references. A create needs attention while it is a conflict, a rejection, or set
+ * aside. A record waits for each create it references or writes, and for every create that
  * an earlier held record writing one of the same records waits for (its own record, plus the
  * records its gate's `recordKeys` declare), so discarding any one of them sets it aside.
  */
