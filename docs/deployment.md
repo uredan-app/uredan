@@ -372,6 +372,7 @@ optional isolated development configuration.
 | Work-source provider-identity keyring        | production-only keys            | separate nonproduction keys           |
 | `UREDAN_TASK_SUGGESTIONS_AI_GATEWAY_API_KEY` | required dedicated key          | optional separate nonproduction key   |
 | `UREDAN_SYNC_ENTITY_KINDS`                   | empty until Release C rollout   | empty unless isolated verification    |
+| `UREDAN_SYNC_MUTATION_KINDS`                 | empty until each kind's turn-on | empty unless isolated verification    |
 | `UREDAN_WEB_PUSH_ENABLED`                    | `true`                          | `false`                               |
 | `UREDAN_REMINDER_DELIVERY_SCHEDULED`         | `true`                          | `false`                               |
 | `UREDAN_REMINDER_DELIVERY_MANUAL`            | `false`                         | `false`                               |
@@ -1808,6 +1809,40 @@ deleting a receipt without raising its client horizon lets a late replay apply
 a stale change again, and deleting a task's latest change hides it from
 replicas. A restore rewinds this state together with the data; see
 [docs/recovery.md](./recovery.md#backup-deletion-limits).
+
+### Offline sync kind switches
+
+`UREDAN_SYNC_ENTITY_KINDS` and `UREDAN_SYNC_MUTATION_KINDS` turn on the offline
+sync kinds added after revision 2 (ADR 0055). Both are empty in production
+until each kind's own turn-on change. The gate rules are in
+[docs/offline-planner-replica.md](./offline-planner-replica.md#mutation-kind-gates).
+
+**Turning a kind on:**
+
+- Turn on one kind per change, after that kind's verification passes.
+- Turn on an entity kind's reads before any write kind that depends on them.
+- A write kind gated by an entity kind is on only while both variables list
+  their kinds: the entity kind in `UREDAN_SYNC_ENTITY_KINDS`, and the write
+  kind in `UREDAN_SYNC_MUTATION_KINDS`.
+
+**Turning a kind off.** Removing a kind is the rollback lever:
+
+- The server stops advertising the kind. Browsers then route new commands of
+  that kind through the online path, or show "needs a connection" offline.
+- A change of that kind already queued in a browser stays queued. The server
+  holds it with no receipt and no conflict, and so do later changes of the
+  records it writes. Revision-3 browsers receive a `deferred` result: they keep
+  uploading the records behind it in the same sync, with no error state and no
+  backoff.
+- Listing the kind again applies the held changes in their original order.
+
+**Known limit:** keep a gate closed for less than 90 days. Sync history
+retention deletes receipts older than 90 days and raises the browser's
+pruned-sequence horizon. It remembers only the newest 512 sequences below that
+horizon that never had a receipt. A held change older than 90 days whose
+sequence falls outside those 512 is then treated as pruned. When the gate
+reopens, it is rejected as invalid and appears in Review instead of applying.
+Before closing a gate for longer, plan a forward fix instead.
 
 ### Task attachment cleanup
 
