@@ -5,11 +5,17 @@
  * does today, through the callback the Tasks card or menu calls, so moving the command into
  * `task-commands/` can be checked against unchanged expectations.
  */
-import { act, type ReactNode } from "react";
+import { act, type ReactElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { TaskActionsDropdownMenuProps, TaskCardProps } from "@uredan/ui";
+import type {
+  QuickAddPanelProps,
+  QuickAddValue,
+  TaskActionsDropdownMenuProps,
+  TaskAttachmentDraft,
+  TaskCardProps
+} from "@uredan/ui";
 import type { PlannerReplica, PlannerReplicaOptions } from "@/lib/planner-replica";
 import {
   entitlement,
@@ -26,12 +32,19 @@ import {
   createAliaser,
   FakeTaskServer,
   errorResponse,
+  fixtureAttachment,
   fixtureIds,
+  fixtureOtherTask,
   fixtureSourceTask,
   isCommandRequest,
+  listLabelsResponse,
   parseRequestBody,
   queuedMutations,
+  quickAddKeys,
+  quickAddValue,
   recordNotifications,
+  submitOutcome,
+  type RecordedAttachmentUpload,
   type RecordedRequest
 } from "./page-client-commands-test-support";
 
@@ -42,7 +55,13 @@ const injected = vi.hoisted(() => ({
   replicaOptions: {} as Partial<PlannerReplicaOptions>,
   replicas: [] as PlannerReplica[],
   cards: new Map<string, TaskCardProps>(),
-  menus: new Map<string, TaskActionsDropdownMenuProps>()
+  menus: new Map<string, TaskActionsDropdownMenuProps>(),
+  quickAddShell: null as { onActivate: (trigger: HTMLButtonElement | null) => void } | null,
+  quickAdd: null as QuickAddPanelProps | null,
+  sortableMoves: new Map<string, (sourceId: string, targetId: string) => Promise<boolean>>(),
+  owner: "",
+  acknowledged: ((_taskId: string) => false) as (taskId: string) => boolean,
+  attachmentUploads: [] as RecordedAttachmentUpload[]
 }));
 
 vi.mock("@/lib/planner-replica", async (importOriginal) => {
@@ -63,7 +82,11 @@ vi.mock("@/components/authenticated-product-shell", () => ({
   AUTHENTICATED_PRODUCT_IDENTITY_ID: "test-product-identity",
   ProductShellActions: () => null,
   useProductShellAccount: () => undefined,
-  useProductShellQuickAdd: () => undefined,
+  useProductShellQuickAdd: (options: {
+    onActivate: (trigger: HTMLButtonElement | null) => void;
+  }) => {
+    injected.quickAddShell = options;
+  },
   useAuthenticatedProductShell: () => ({
     braindumpCollapsed: true,
     focusBraindumpToggle: vi.fn(),
@@ -76,14 +99,22 @@ vi.mock("@/lib/task-completion-sound", () => ({
   playTaskCompletionSound: vi.fn(),
   prepareTaskCompletionSound: vi.fn()
 }));
+// The sortable list is a seam too: its move callback is the Task Library's reorder command.
 vi.mock("./tasks/task-view-sortable-list", () => ({
   TaskViewSortableList: ({
     tasks,
+    group,
+    onMove,
     renderTask
   }: {
     tasks: PlannerTask[];
+    group: string;
+    onMove: (sourceId: string, targetId: string) => Promise<boolean>;
     renderTask: (task: PlannerTask) => ReactNode;
-  }) => tasks.map((task) => <div key={task.id}>{renderTask(task)}</div>)
+  }) => {
+    injected.sortableMoves.set(group, onMove);
+    return tasks.map((task) => <div key={task.id}>{renderTask(task)}</div>);
+  }
 }));
 // The card and its action menu are the seam: their callbacks are the Task Library's command
 // entry points. Everything Tasks does after a callback (replica writes, sync, page merges,
@@ -106,7 +137,30 @@ vi.mock("@uredan/ui", async (importOriginal) => ({
     injected.menus.set(props.taskTitle, props);
     return null;
   },
-  TaskActionsContextMenuContent: () => null
+  TaskActionsContextMenuContent: () => null,
+  // The Quick Add panel's submit callback is the Task Library's Quick Add command.
+  QuickAddPopup: ({ children }: { children: ReactNode }) => children,
+  QuickAddPanel: (props: QuickAddPanelProps) => {
+    injected.quickAdd = props;
+    return null;
+  }
+}));
+// Uploads are recorded with whether the server already had the task, and never sent.
+vi.mock("@/lib/task-attachments-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/task-attachments-client")>()),
+  attachDraftsToTask: async (
+    ownerId: string,
+    taskId: string,
+    drafts: readonly TaskAttachmentDraft[]
+  ) => {
+    injected.attachmentUploads.push({
+      taskId,
+      drafts: drafts.map(({ id }) => id),
+      ownedByUser: ownerId === injected.owner,
+      acknowledged: injected.acknowledged(taskId)
+    });
+    return { attachments: [], failures: [] };
+  }
 }));
 
 import { TasksClient } from "./tasks-client";
@@ -212,13 +266,20 @@ async function settled({ queued = false }: { queued?: boolean } = {}): Promise<v
   }
 }
 
-async function mount(seed: SyncTask[]) {
+async function mount(seed: SyncTask[], props: { initialCompletion?: "active" | "any" } = {}) {
   injected.cards.clear();
   injected.menus.clear();
+  injected.sortableMoves.clear();
   injected.replicas = [];
+  injected.quickAddShell = null;
+  injected.quickAdd = null;
+  injected.attachmentUploads = [];
   server = new FakeTaskServer(seed);
   // A distinct owner per case keeps a replica left open by a failed case out of the next one.
   owner = `owner-${crypto.randomUUID()}`;
+  injected.owner = owner;
+  const fakeServer = server;
+  injected.acknowledged = (taskId) => fakeServer.tasks.has(taskId);
   injected.replicaOptions = options(`tasks-commands-${crypto.randomUUID()}`, {
     ownerId: owner,
     initialTasks: seed,
@@ -231,7 +292,7 @@ async function mount(seed: SyncTask[]) {
       <TasksClient
         initialTasks={syncTasksToPlannerTasks(seed)}
         initialView="all"
-        initialCompletion="active"
+        initialCompletion={props.initialCompletion ?? "active"}
         today="2026-07-28"
         timeZone="Europe/Zagreb"
         mode="live"
@@ -283,8 +344,11 @@ async function untilNotified(id: string): Promise<void> {
   await until(() => expect(notices.records.map((record) => record.id)).toContain(id));
 }
 
-/** Everything a command did, with generated identifiers aliased. */
-function trace() {
+/**
+ * Everything a command did, with generated identifiers aliased. `extra` is aliased after the
+ * rest, so it never renumbers what the other fields show.
+ */
+function trace(extra: Record<string, unknown> = {}) {
   const alias = createAliaser();
   return alias({
     status: statusMessage(),
@@ -301,8 +365,16 @@ function trace() {
     queued: queuedMutations(replica()),
     uploaded: server.uploads,
     requests: requests.filter(isCommandRequest),
-    notifications: commandNotifications()
+    notifications: commandNotifications(),
+    ...extra
   });
+}
+
+/** The page's error lines. */
+function alerts(): string[] {
+  return [...container.querySelectorAll('[role="alert"]')].map(
+    (element) => element.textContent ?? ""
+  );
 }
 
 beforeEach(() => {
@@ -938,6 +1010,616 @@ describe("Tasks Duplicate", () => {
             "title": "Task wasn’t duplicated",
           },
         ],
+        "queued": [],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+});
+
+describe("Tasks Quick Add", () => {
+  /** Every Quick Add field, with a global and a List label. */
+  const completeValue = () =>
+    quickAddValue({
+      listId: fixtureIds.list,
+      labelIds: [fixtureIds.globalLabel, fixtureIds.listLabel],
+      plannedDestination: "2026-07-28",
+      dueDate: "2026-07-31",
+      dueTime: "16:00",
+      priority: "medium",
+      plannedMinutes: 30
+    });
+
+  async function quickAdd(value: QuickAddValue, attachments: TaskAttachmentDraft[] = []) {
+    await act(async () => {
+      injected.quickAddShell!.onActivate(null);
+    });
+    await until(() => expect(injected.quickAdd).not.toBeNull());
+    let outcome: Awaited<ReturnType<typeof submitOutcome>> | undefined;
+    await act(async () => {
+      outcome = await submitOutcome(() =>
+        Promise.resolve(injected.quickAdd!.onSubmit(value, quickAddKeys, attachments, null))
+      );
+    });
+    return outcome!;
+  }
+
+  it("creates the task, its List, and its global label locally, then the rest once synced", async () => {
+    await mount([fixtureSourceTask()]);
+    route = (method, path) => listLabelsResponse(server, method, path);
+
+    const outcome = await quickAdd(completeValue(), [fixtureAttachment()]);
+    await until(() => expect(injected.attachmentUploads).toHaveLength(1));
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts(), attachmentUploads: injected.attachmentUploads }))
+      .toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "attachmentUploads": [
+          {
+            "acknowledged": true,
+            "drafts": [
+              "<attachment>",
+            ],
+            "ownedByUser": true,
+            "taskId": "<new:1>",
+          },
+        ],
+        "cards": [
+          {
+            "id": "<new:1>",
+            "labelIds": [
+              "<globalLabel>",
+              "<listLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Call the printer",
+          },
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": "created",
+        },
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "expectedTaskVersion": 3,
+              "idempotencyKey": "<labelAssignment>",
+              "labelIds": [
+                "<listLabel>",
+              ],
+              "listId": "<list>",
+            },
+            "method": "PUT",
+            "path": "/api/task-system/tasks/<new:1>/list-labels",
+          },
+        ],
+        "status": "",
+        "uploaded": [
+          {
+            "baseRevision": null,
+            "clientId": "<new:2>",
+            "clientSequence": "1",
+            "kind": "create",
+            "schemaVersion": 1,
+            "task": {
+              "backlogWeekStart": null,
+              "dueDate": "2026-07-31",
+              "dueTime": "16:00",
+              "id": "<new:1>",
+              "notes": null,
+              "plannedDate": "2026-07-28",
+              "plannedMinutes": 30,
+              "plannedStartMinutes": null,
+              "positionKey": "0000000000000000000000000512000000000000",
+              "priority": "medium",
+              "title": "Call the printer",
+            },
+            "taskId": "<new:1>",
+          },
+          {
+            "baseRevision": "0",
+            "clientId": "<new:2>",
+            "clientSequence": "2",
+            "expectedListVersion": 3,
+            "kind": "assign-list",
+            "listId": "<list>",
+            "previousListId": null,
+            "schemaVersion": 1,
+            "taskId": "<new:1>",
+          },
+          {
+            "baseRevision": "0",
+            "clientId": "<new:2>",
+            "clientSequence": "3",
+            "kind": "set-labels",
+            "labels": [
+              {
+                "id": "<globalLabel>",
+                "name": "Focus",
+              },
+            ],
+            "previousLabelIds": [],
+            "schemaVersion": 1,
+            "taskId": "<new:1>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("saves the task, its List, and its global label on this device while offline", async () => {
+    await mount([fixtureSourceTask()]);
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+
+    const outcome = await quickAdd(
+      quickAddValue({ listId: fixtureIds.list, labelIds: [fixtureIds.globalLabel] }),
+      [fixtureAttachment()]
+    );
+    await until(() => expect(alerts()).not.toHaveLength(0));
+    await settled({ queued: true });
+
+    expect(trace({ outcome, alerts: alerts(), attachmentUploads: injected.attachmentUploads }))
+      .toMatchInlineSnapshot(`
+      {
+        "alerts": [
+          "The task was created, but one or more attachments could not be uploaded. Add the failed files again from task details.Try again",
+        ],
+        "attachmentUploads": [],
+        "cards": [],
+        "notifications": [],
+        "outcome": {
+          "result": "created",
+        },
+        "queued": [
+          {
+            "baseRevision": null,
+            "clientId": "<new:2>",
+            "clientSequence": "1",
+            "kind": "create",
+            "schemaVersion": 1,
+            "task": {
+              "backlogWeekStart": null,
+              "dueDate": null,
+              "dueTime": null,
+              "id": "<new:1>",
+              "notes": null,
+              "plannedDate": null,
+              "plannedMinutes": null,
+              "plannedStartMinutes": null,
+              "positionKey": "0000000000000000000000001024000000000000",
+              "priority": "none",
+              "title": "Call the printer",
+            },
+            "taskId": "<new:1>",
+          },
+          {
+            "baseRevision": "0",
+            "clientId": "<new:2>",
+            "clientSequence": "2",
+            "expectedListVersion": 3,
+            "kind": "assign-list",
+            "listId": "<list>",
+            "previousListId": null,
+            "schemaVersion": 1,
+            "taskId": "<new:1>",
+          },
+          {
+            "baseRevision": "0",
+            "clientId": "<new:2>",
+            "clientSequence": "3",
+            "kind": "set-labels",
+            "labels": [
+              {
+                "id": "<globalLabel>",
+                "name": "Focus",
+              },
+            ],
+            "previousLabelIds": [],
+            "schemaVersion": 1,
+            "taskId": "<new:1>",
+          },
+        ],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("offers to apply the List labels again when the server refuses them", async () => {
+    await mount([fixtureSourceTask()]);
+    route = (method, path) => listLabelsResponse(server, method, path, { fail: true });
+
+    const outcome = await quickAdd(
+      quickAddValue({ listId: fixtureIds.list, labelIds: [fixtureIds.listLabel] })
+    );
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<new:1>",
+            "labelIds": [],
+            "listId": "<list>",
+            "title": "Call the printer",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "followUp": {
+            "id": "quick-add-list-labels:<new:1>",
+            "message": "Call the printer was created, but its List labels still need to be applied.",
+          },
+        },
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "expectedTaskVersion": 2,
+              "idempotencyKey": "<labelAssignment>",
+              "labelIds": [
+                "<listLabel>",
+              ],
+              "listId": "<list>",
+            },
+            "method": "PUT",
+            "path": "/api/task-system/tasks/<new:1>/list-labels",
+          },
+        ],
+        "status": "",
+        "uploaded": [
+          {
+            "baseRevision": null,
+            "clientId": "<new:2>",
+            "clientSequence": "1",
+            "kind": "create",
+            "schemaVersion": 1,
+            "task": {
+              "backlogWeekStart": null,
+              "dueDate": null,
+              "dueTime": null,
+              "id": "<new:1>",
+              "notes": null,
+              "plannedDate": null,
+              "plannedMinutes": null,
+              "plannedStartMinutes": null,
+              "positionKey": "0000000000000000000000001024000000000000",
+              "priority": "none",
+              "title": "Call the printer",
+            },
+            "taskId": "<new:1>",
+          },
+          {
+            "baseRevision": "0",
+            "clientId": "<new:2>",
+            "clientSequence": "2",
+            "expectedListVersion": 3,
+            "kind": "assign-list",
+            "listId": "<list>",
+            "previousListId": null,
+            "schemaVersion": 1,
+            "taskId": "<new:1>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("refuses a List the device does not offer before writing anything", async () => {
+    await mount([fixtureSourceTask()]);
+
+    const outcome = await quickAdd(quickAddValue({ listId: fixtureIds.unknownList }));
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "error": "The selected List is no longer available.",
+        },
+        "queued": [],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("writes nothing and says so when the device cannot store the task", async () => {
+    await mount([fixtureSourceTask()]);
+    vi.spyOn(replica(), "write").mockRejectedValue(new Error("QuotaExceededError"));
+
+    const outcome = await quickAdd(quickAddValue({ labelIds: [fixtureIds.globalLabel] }));
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "error": "QuotaExceededError",
+        },
+        "queued": [],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+});
+
+describe("Tasks placement", () => {
+  type Outcome = { result: unknown } | { error: string };
+
+  async function settle(run: () => Promise<unknown>): Promise<Outcome> {
+    let outcome: Outcome = { result: undefined };
+    await act(async () => {
+      try {
+        outcome = { result: await run() };
+      } catch (error) {
+        outcome = { error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    return outcome;
+  }
+
+  /** Plans a task through its card's planned-date control. */
+  function plan(taskId: string, destination: string | null) {
+    const control = card(taskId).plannedDateControl as ReactElement<{
+      onSelect: (destination: string | null) => Promise<void>;
+    }>;
+    expect(control, `planned-date control of ${taskId}`).toBeDefined();
+    return settle(() => control.props.onSelect(destination));
+  }
+
+  it("plans a task for another day from its card and saves its place there", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()]);
+
+    const outcome = await plan(fixtureIds.source, "2026-07-29");
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [],
+        "requests": [],
+        "status": "",
+        "uploaded": [
+          {
+            "afterId": "<other>",
+            "backlogWeekStart": null,
+            "baseRevision": "2",
+            "beforeId": null,
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "kind": "place",
+            "plannedDate": "2026-07-29",
+            "positionKey": "0000000000000000000000002048000000000000",
+            "previousBacklogWeekStart": null,
+            "previousPlannedDate": "2026-07-28",
+            "previousPositionKey": "0000000000000000000000001024000000000000",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("moves a task to Braindump on this device while offline", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()]);
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+
+    const outcome = await plan(fixtureIds.source, null);
+    await settled({ queued: true });
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [
+          {
+            "afterId": null,
+            "backlogWeekStart": null,
+            "baseRevision": "2",
+            "beforeId": null,
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "kind": "place",
+            "plannedDate": null,
+            "positionKey": "0000000000000000000000001024000000000000",
+            "previousBacklogWeekStart": null,
+            "previousPlannedDate": "2026-07-28",
+            "previousPositionKey": "0000000000000000000000001024000000000000",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("reorders a task within its planned day", async () => {
+    // Same-day order is manual only in the unfiltered All view, which shows completed tasks too.
+    await mount([fixtureSourceTask(), fixtureOtherTask({ plannedDate: "2026-07-28" })], {
+      initialCompletion: "any"
+    });
+    const reorder = [...injected.sortableMoves.values()][0];
+    expect(reorder, "the sortable list's move callback").toBeDefined();
+
+    const outcome = await settle(() => reorder!(fixtureIds.other, fixtureIds.source));
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": true,
+        },
+        "queued": [],
+        "requests": [],
+        "status": "Moved Book the venue within this view.",
+        "uploaded": [
+          {
+            "afterId": null,
+            "backlogWeekStart": null,
+            "baseRevision": "2",
+            "beforeId": "<source>",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "kind": "place",
+            "plannedDate": "2026-07-28",
+            "positionKey": "0000000000000000000000000512000000000000",
+            "previousBacklogWeekStart": null,
+            "previousPlannedDate": "2026-07-28",
+            "previousPositionKey": "0000000000000000000000001024000000000000",
+            "schemaVersion": 1,
+            "taskId": "<other>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("keeps the task where it was and says so when the device cannot store the move", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()]);
+    vi.spyOn(replica(), "place").mockRejectedValue(new Error("QuotaExceededError"));
+
+    const outcome = await plan(fixtureIds.source, "2026-07-29");
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "error": "QuotaExceededError",
+        },
         "queued": [],
         "requests": [],
         "status": "",
