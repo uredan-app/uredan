@@ -142,6 +142,7 @@ describe("advanced capability contracts", () => {
       "list_labels.get_for_task",
       "list_labels.apply",
       "list_labels.assign",
+      "list_labels.assign_v2",
       "list_labels.remove",
       "statuses.list",
       "statuses.update",
@@ -155,6 +156,7 @@ describe("advanced capability contracts", () => {
       "statuses.update_v3",
       "statuses.get_for_tasks_v3",
       "statuses.assign_v3",
+      "statuses.assign_v4",
       "work_sessions.list",
       "work_sessions.start",
       "work_sessions.update",
@@ -237,6 +239,66 @@ describe("advanced capability contracts", () => {
       },
       mcp: { tool: "statuses_assign", scope: "tasks:write" }
     });
+    expect(getCapability("statuses.assign_v4")).toMatchObject({
+      mode: "write",
+      inputSchema: "statuses.assign_v4.input.v4",
+      outputSchema: "statuses.assign_v4.output.v3",
+      browser: {
+        entrypoint: "apps/app/src/app/api/task-system/tasks/[taskId]/status/route.ts",
+        operation: "PUT"
+      },
+      mcp: { tool: "statuses_assign_v4", scope: "tasks:write" }
+    });
+    expect(getCapability("list_labels.assign_v2")).toMatchObject({
+      mode: "write",
+      inputSchema: "list_labels.assign_v2.input.v2",
+      outputSchema: "list_labels.assign_v2.output.v3",
+      browser: {
+        entrypoint: "apps/app/src/app/api/task-system/tasks/[taskId]/list-labels/route.ts",
+        operation: "PUT"
+      },
+      mcp: { tool: "list_labels_assign_v2", scope: "tasks:write" }
+    });
+  });
+
+  it("keeps the v4 status and v2 List-label expectations optional and strict", () => {
+    const taskId = "11111111-1111-4111-8111-111111111111";
+    const catalogId = "22222222-2222-4222-8222-222222222222";
+    const statusId = "33333333-3333-4333-8333-333333333333";
+    const listId = "44444444-4444-4444-8444-444444444444";
+    const status = advancedCapabilitySchemasById["statuses.assign_v4"].input;
+    const v3 = { idempotencyKey, taskId, statusId, expectedTaskVersion: 2 };
+    expect(status.parse(v3)).toEqual(v3);
+    expect(
+      status.parse({
+        ...v3,
+        expectedCatalogId: catalogId,
+        previousStatusId: null,
+        expectedCategory: "in_progress"
+      })
+    ).toMatchObject({ previousStatusId: null, expectedCategory: "in_progress" });
+    expect(status.safeParse({ ...v3, expectedCategory: "done" }).success).toBe(false);
+    expect(status.safeParse({ ...v3, expectedVersion: 2 }).success).toBe(false);
+    // v3 keeps its exact contract.
+    expect(
+      advancedCapabilitySchemasById["statuses.assign_v3"].input.safeParse({
+        ...v3,
+        expectedCatalogId: catalogId
+      }).success
+    ).toBe(false);
+
+    const labels = advancedCapabilitySchemasById["list_labels.assign_v2"].input;
+    const v1 = { idempotencyKey, taskId, listId, expectedTaskVersion: 2, labelIds: [statusId] };
+    expect(labels.parse(v1)).toEqual(v1);
+    expect(labels.parse({ ...v1, previousLabelIds: [] })).toMatchObject({ previousLabelIds: [] });
+    expect(labels.safeParse({ ...v1, previousLabelIds: [statusId, statusId] }).success).toBe(false);
+    expect(labels.safeParse({ ...v1, listId: undefined }).success).toBe(false);
+    expect(
+      advancedCapabilitySchemasById["list_labels.assign"].input.safeParse({
+        ...v1,
+        previousLabelIds: []
+      }).success
+    ).toBe(false);
   });
 
   it("validates and dispatches atomic task-to-checklist grouping", async () => {

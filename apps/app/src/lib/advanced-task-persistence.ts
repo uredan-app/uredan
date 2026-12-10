@@ -1414,17 +1414,21 @@ export function createAdvancedTaskPersistencePort(
     options.getRepositories?.() ?? options.repositories ?? createAdvancedRepositories();
   const repositoriesFor = options.repositoriesFor ?? createAdvancedRepositories;
 
+  const readTaskStatus = (ownerId: string, taskId: string) =>
+    Promise.all([
+      repositories()
+        .statuses.getForTasks(ownerId, [taskId])
+        .then(([selection]) => selection),
+      repositories().tasks.getById(ownerId, taskId)
+    ]);
+
   const assignStatus = async (
     ownerId: string,
     input: { taskId: string; statusId: string; expectedTaskVersion: number },
-    allowGlobal = false
+    allowGlobal = false,
+    preloaded?: Awaited<ReturnType<typeof readTaskStatus>>
   ) => {
-    const [current, task] = await Promise.all([
-      repositories()
-        .statuses.getForTasks(ownerId, [input.taskId])
-        .then(([selection]) => selection),
-      repositories().tasks.getById(ownerId, input.taskId)
-    ]);
+    const [current, task] = preloaded ?? (await readTaskStatus(ownerId, input.taskId));
     if (!task) throw new ApplicationError("NOT_FOUND", "The task was not found.");
     if (!current || (!allowGlobal && current.catalog.listId === null)) {
       throw new ApplicationError("CONFLICT", "Statuses are not enabled for this task's List.");
@@ -3012,6 +3016,89 @@ export function createAdvancedTaskPersistencePort(
       };
     },
 
+    /**
+     * v1 with an optional compare-and-set base, checked in ADR 0026's order
+     * (2026-11-08 amendment) before anything is written:
+     * 1. the task must still belong to `listId`, whose List is not archived;
+     * 2. every target label must exist in that List, so a removed label
+     *    conflicts; a newly added archived label conflicts, while one the task
+     *    already has may stay, as in v1 (ADR 0026 step 2 wording awaits an
+     *    owner decision);
+     * 3. an assignment set equal to the target writes nothing, whatever the
+     *    task version;
+     * 4. a set that differs from `previousLabelIds` conflicts.
+     * Every failure is a `CONFLICT` with a `details.reason` for the sync adapter.
+     */
+    async assignListLabelsV2(ownerId, input) {
+      const task = await repositories().tasks.getById(ownerId, input.taskId);
+      if (!task) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+      if (task.listId !== input.listId) {
+        throw new ApplicationError("CONFLICT", "The task belongs to another List.", {
+          details: { reason: "list_changed" }
+        });
+      }
+      const [list, assigned, catalog] = await Promise.all([
+        repositories().lists.getById(ownerId, input.listId),
+        repositories().labels.getForTask(ownerId, input.taskId, { listId: input.listId }),
+        repositories().labels.list(ownerId, { archived: "all", listId: input.listId })
+      ]);
+      if (!list) throw new ApplicationError("NOT_FOUND", "The List was not found.");
+      if (list.archivedAt !== null) {
+        throw new ApplicationError("CONFLICT", "Restore the List before changing its labels.", {
+          details: { reason: "list_archived" }
+        });
+      }
+      const catalogById = new Map(catalog.map((label) => [label.id, label]));
+      if (input.labelIds.some((labelId) => !catalogById.has(labelId))) {
+        throw new ApplicationError("CONFLICT", "A label was removed from the List.", {
+          details: { reason: "label_missing" }
+        });
+      }
+      const assignedIds = assigned.map(({ id }) => id);
+      const assignedSet = new Set(assignedIds);
+      if (
+        input.labelIds.some(
+          (labelId) => !assignedSet.has(labelId) && catalogById.get(labelId)!.archivedAt !== null
+        )
+      ) {
+        throw new ApplicationError("CONFLICT", "Restore the archived label before assigning it.", {
+          details: { reason: "label_archived" }
+        });
+      }
+      const sameIds = (left: readonly string[], right: readonly string[]) =>
+        left.length === right.length && [...left].sort().join() === [...right].sort().join();
+      if (sameIds(assignedIds, input.labelIds)) {
+        const withCustomIcon = new Set(await repositories().labels.listCustomIconLabelIds(ownerId));
+        const assignedById = new Map(assigned.map((label) => [label.id, label]));
+        return {
+          taskId: input.taskId,
+          taskVersion: task.version,
+          labels: input.labelIds.map((labelId) =>
+            canonicalListLabel(assignedById.get(labelId)!, withCustomIcon.has(labelId))
+          )
+        };
+      }
+      if (input.previousLabelIds !== undefined && !sameIds(assignedIds, input.previousLabelIds)) {
+        throw new ApplicationError("CONFLICT", "The task's List labels changed.", {
+          details: { reason: "list_labels_changed" }
+        });
+      }
+      const persisted = await repositories().labels.setTaskLabels(
+        ownerId,
+        input.taskId,
+        { expectedTaskVersion: input.expectedTaskVersion, labelIds: input.labelIds },
+        { listId: input.listId }
+      );
+      const withCustomIcon = new Set(await repositories().labels.listCustomIconLabelIds(ownerId));
+      return {
+        taskId: input.taskId,
+        taskVersion: persisted.taskVersion,
+        labels: persisted.labels.map((label) =>
+          canonicalListLabel(label, withCustomIcon.has(label.id))
+        )
+      };
+    },
+
     async removeListLabel(ownerId, input) {
       const current = (
         await repositories().labels.list(ownerId, {
@@ -3146,6 +3233,56 @@ export function createAdvancedTaskPersistencePort(
 
     async assignTaskStatusV3(ownerId, input) {
       return canonicalStatusSelectionV3(await assignStatus(ownerId, input, true));
+    },
+
+    /**
+     * v3 with optional expected values, checked in ADR 0032's order before
+     * anything is written (2026-11-08 amendment). Identity is the definition:
+     * a rename, colour, order, or default change applies, while a different
+     * catalog, a disabled scope, a missing definition, or a changed category
+     * is a `CONFLICT` with a `details.reason` for the sync adapter.
+     *
+     * The no-op needs the owner's stored choice to equal `statusId`, and the
+     * task to show it. Choosing a status the task shows only as a default
+     * still stores the choice, as v3 does, so a later default change leaves
+     * it alone. `previousStatusId` is compared with the status the task shows,
+     * which is what a caller reads.
+     */
+    async assignTaskStatusV4(ownerId, input) {
+      const preloaded = await readTaskStatus(ownerId, input.taskId);
+      const [current, task] = preloaded;
+      if (!task) throw new ApplicationError("NOT_FOUND", "The task was not found.");
+      if (!current) {
+        throw new ApplicationError("CONFLICT", "Statuses are not enabled for this task.", {
+          details: { reason: "status_scope_disabled" }
+        });
+      }
+      if (input.expectedCatalogId !== undefined && current.catalog.id !== input.expectedCatalogId) {
+        throw new ApplicationError("CONFLICT", "The task's status workflow changed.", {
+          details: { reason: "status_catalog_changed" }
+        });
+      }
+      const shownStatusId = current.status?.id ?? null;
+      if (current.selectedStatusId === input.statusId && shownStatusId === input.statusId) {
+        return canonicalStatusSelectionV3(current);
+      }
+      if (input.previousStatusId !== undefined && shownStatusId !== input.previousStatusId) {
+        throw new ApplicationError("CONFLICT", "The task's status changed.", {
+          details: { reason: "status_changed" }
+        });
+      }
+      const next = current.catalog.statuses.find(({ id }) => id === input.statusId);
+      if (!next) {
+        throw new ApplicationError("CONFLICT", "The status was removed from the workflow.", {
+          details: { reason: "status_missing" }
+        });
+      }
+      if (input.expectedCategory !== undefined && next.category !== input.expectedCategory) {
+        throw new ApplicationError("CONFLICT", "The status's progress category changed.", {
+          details: { reason: "status_category_changed" }
+        });
+      }
+      return canonicalStatusSelectionV3(await assignStatus(ownerId, input, true, preloaded));
     },
 
     async listWorkSessions(ownerId, taskId) {
@@ -3770,7 +3907,9 @@ export function advancedMutationResources(
     return [
       {
         kind:
-          operation === "labels.assign" || operation === "list_labels.assign"
+          operation === "labels.assign" ||
+          operation === "list_labels.assign" ||
+          operation === "list_labels.assign_v2"
             ? "task_labels"
             : "task_checklist",
         id: String(output.taskId),
@@ -4119,6 +4258,7 @@ export async function replayAdvancedTaskMutation(input: {
       return { label };
     }
     case "list_labels.assign":
+    case "list_labels.assign_v2":
       return input.port.getTaskListLabels(input.ownerId, {
         taskId: String(payload.taskId),
         listId: String(payload.listId)
@@ -4147,9 +4287,10 @@ export async function replayAdvancedTaskMutation(input: {
     }
     case "statuses.assign":
     case "statuses.assign_v2":
-    case "statuses.assign_v3": {
+    case "statuses.assign_v3":
+    case "statuses.assign_v4": {
       const getTaskStatuses =
-        input.operation === "statuses.assign_v3"
+        input.operation === "statuses.assign_v3" || input.operation === "statuses.assign_v4"
           ? input.port.getTaskStatusesV3
           : input.operation === "statuses.assign_v2"
             ? input.port.getTaskStatusesV2

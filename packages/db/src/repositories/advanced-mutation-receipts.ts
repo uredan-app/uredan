@@ -31,8 +31,27 @@ export class AdvancedMutationReplayConflictError extends AdvancedEntityConflictE
   }
 }
 
+/**
+ * Versions that a browser route moved between, each added beside its predecessor with only
+ * optional new fields. A request sent before the deploy and retried after it keeps its
+ * idempotency key and payload, so both names must settle as one operation: the later
+ * version's receipt fingerprint uses the earlier name, and a receipt of either name matches.
+ */
+const RECEIPT_OPERATION_PREDECESSORS: Readonly<Record<string, string>> = {
+  "list_labels.assign_v2": "list_labels.assign",
+  "statuses.assign_v4": "statuses.assign_v3"
+};
+
+/** The operation name a receipt fingerprint and replay match use for `operation`. */
+export function advancedReceiptOperation(operation: string): string {
+  return RECEIPT_OPERATION_PREDECESSORS[operation] ?? operation;
+}
+
 function assertReceiptMatches(receipt: AdvancedMutationReceipt, input: AdvancedMutationKey): void {
-  if (receipt.operation !== input.operation || receipt.fingerprint !== input.fingerprint) {
+  if (
+    advancedReceiptOperation(receipt.operation) !== advancedReceiptOperation(input.operation) ||
+    receipt.fingerprint !== input.fingerprint
+  ) {
     throw new AdvancedMutationReplayConflictError();
   }
 }

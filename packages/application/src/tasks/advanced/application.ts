@@ -218,6 +218,10 @@ export type AdvancedTaskApplicationPort = {
     ownerId: string,
     input: SchemaInput<"list_labels.assign">
   ): Promise<SchemaOutput<"list_labels.assign">>;
+  assignListLabelsV2(
+    ownerId: string,
+    input: SchemaInput<"list_labels.assign_v2">
+  ): Promise<SchemaOutput<"list_labels.assign_v2">>;
   removeListLabel(
     ownerId: string,
     input: SchemaInput<"list_labels.remove">
@@ -266,6 +270,10 @@ export type AdvancedTaskApplicationPort = {
   assignTaskStatusV3(
     ownerId: string,
     input: SchemaInput<"statuses.assign_v3">
+  ): Promise<TaskStatusSelectionV3>;
+  assignTaskStatusV4(
+    ownerId: string,
+    input: SchemaInput<"statuses.assign_v4">
   ): Promise<TaskStatusSelectionV3>;
   listSavedViews(
     ownerId: string,
@@ -913,6 +921,16 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
       );
     },
 
+    assignListLabelsV2(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "list_labels.assign_v2",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        (port, ownerId, parsed) => port.assignListLabelsV2(ownerId, parsed)
+      );
+    },
+
     removeListLabel(principal: ApplicationPrincipal, input: unknown) {
       return mutation(
         "list_labels.remove",
@@ -1028,6 +1046,18 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
         ({ idempotencyKey }) => idempotencyKey,
         async (port, ownerId, parsed) => ({
           selection: await port.assignTaskStatusV3(ownerId, parsed)
+        })
+      );
+    },
+
+    assignTaskStatusV4(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "statuses.assign_v4",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        async (port, ownerId, parsed) => ({
+          selection: await port.assignTaskStatusV4(ownerId, parsed)
         })
       );
     },
