@@ -11,7 +11,7 @@ import { createPostgresTestHarness, type PostgresTestHarness } from "@uredan/db/
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TEST_NOW_HEADER } from "@/lib/clock";
-import { SYNC_MUTATION_KINDS } from "@/lib/planner-sync-protocol";
+import { BASELINE_SYNC_MUTATION_KINDS } from "@/lib/planner-sync-protocol";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { createPostgresSyncPersistence } from "@/lib/planner-sync-server";
 import { TEST_SESSION_HEADER, TEST_SESSION_SIGNATURE_HEADER } from "@/lib/runtime";
@@ -187,11 +187,15 @@ async function createLabels(count: number) {
   return created;
 }
 
+/**
+ * The advertisement with no `UREDAN_SYNC_MUTATION_KINDS` switch: only the revision-2 kinds,
+ * since every kind added later is default-off (ADR 0055).
+ */
 function features(entityKinds: string[]): string {
   return [
     "v1",
     ...entityKinds.map((kind) => `entity:${kind}`),
-    ...SYNC_MUTATION_KINDS.map((kind) => `mutation:${kind}`)
+    ...BASELINE_SYNC_MUTATION_KINDS.map((kind) => `mutation:${kind}`)
   ].join(", ");
 }
 
