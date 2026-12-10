@@ -7,7 +7,13 @@
  * announcement. Generated identifiers are replaced with stable aliases so a trace compares
  * across runs and across the move of a command into `task-commands/`.
  */
-import { notifications } from "@uredan/ui";
+import {
+  notifications,
+  type QuickAddOperationKeys,
+  type QuickAddSubmitResult,
+  type QuickAddValue,
+  type TaskAttachmentDraft
+} from "@uredan/ui";
 import { vi } from "vitest";
 
 import type { PlannerReplica } from "@/lib/planner-replica";
@@ -29,7 +35,11 @@ export const fixtureIds = {
   globalLabel: "00000000-0000-4000-8000-0000000000c1",
   otherGlobalLabel: "00000000-0000-4000-8000-0000000000c2",
   listLabel: "00000000-0000-4000-8000-0000000000d1",
-  unknownLabel: "00000000-0000-4000-8000-0000000000e1"
+  unknownLabel: "00000000-0000-4000-8000-0000000000e1",
+  createMutation: "00000000-0000-4000-8000-000000000101",
+  labelAssignment: "00000000-0000-4000-8000-000000000102",
+  attachment: "00000000-0000-4000-8000-000000000103",
+  serverTask: "00000000-0000-4000-8000-000000000104"
 } as const;
 
 const fixtureAliases = new Map<string, string>(
@@ -94,6 +104,87 @@ export function fixtureSourceTask(overrides: Partial<SyncTask> = {}): SyncTask {
     dueTime: "09:30",
     labels: [{ id: fixtureIds.globalLabel, name: "Focus" }],
     ...overrides
+  });
+}
+
+/** The operation keys a Quick Add panel hands its submit callback. */
+export const quickAddKeys: QuickAddOperationKeys = {
+  createMutationId: fixtureIds.createMutation,
+  labelAssignmentIdempotencyKey: fixtureIds.labelAssignment
+};
+
+/** A Quick Add value: an unplanned, unlabeled task unless a case says otherwise. */
+export function quickAddValue(overrides: Partial<QuickAddValue> = {}): QuickAddValue {
+  return {
+    title: "Call the printer",
+    listId: null,
+    plannedDestination: null,
+    dueDate: null,
+    dueTime: null,
+    priority: "none",
+    plannedMinutes: null,
+    labelIds: [],
+    ...overrides
+  };
+}
+
+/** A staged image link; the suites record its upload instead of sending it. */
+export function fixtureAttachment(): TaskAttachmentDraft {
+  return {
+    id: fixtureIds.attachment,
+    kind: "image_url",
+    url: "https://images.example.test/receipt.png"
+  };
+}
+
+/** One attachment upload a command started. */
+export type RecordedAttachmentUpload = {
+  taskId: string;
+  drafts: string[];
+  /** The upload was made for the signed-in owner. */
+  ownedByUser: boolean;
+  /** The server already had the task when the upload started. */
+  acknowledged: boolean;
+};
+
+/**
+ * What a Quick Add submit returned to its panel: nothing, a follow-up (its retry is left out), or
+ * the error the panel shows.
+ */
+export async function submitOutcome(submit: () => Promise<QuickAddSubmitResult>) {
+  try {
+    const result = await submit();
+    return result
+      ? { followUp: { id: result.followUp.id, message: result.followUp.message } }
+      : { result: "created" };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/**
+ * Answers the List-label assignment of a created task and records it on the fake server. The
+ * source task's own requests fall through.
+ */
+export function listLabelsResponse(
+  server: FakeTaskServer,
+  method: string,
+  path: string,
+  options: { fail?: boolean } = {}
+): Response | undefined {
+  const match = /^\/api\/task-system\/tasks\/([^/]+)\/list-labels$/.exec(path);
+  if (method !== "PUT" || !match || match[1] === fixtureIds.source) return undefined;
+  if (options.fail) return errorResponse(503);
+  const updated = server.update(match[1]!, (current) => ({
+    labels: [...current.labels, { id: fixtureIds.listLabel, name: "Client" }]
+  }));
+  return jsonResponse({
+    taskId: match[1],
+    taskVersion: updated.version,
+    labels: updated.labels.map((label) => ({
+      ...label,
+      normalizedName: label.name.toLocaleLowerCase()
+    }))
   });
 }
 
