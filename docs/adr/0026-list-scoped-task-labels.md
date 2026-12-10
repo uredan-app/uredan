@@ -164,9 +164,11 @@ removals.
   1. The task's current List must be `listId`. Otherwise the mutation is a
      `changed-field` conflict on `listId`. Assignment authority still requires
      current membership.
-  2. Every label must belong to that List and be active. A removed label is a
-     `deleted` conflict. An archived label is a `changed-field` conflict on
-     `listLabels`.
+  2. Every label must belong to that List. A removed label is a `deleted`
+     conflict (`CONFLICT` with reason `label_missing`). An archived label the
+     assignment would add is a `changed-field` conflict on `listLabels`
+     (`CONFLICT` with reason `label_archived`); an archived label the task
+     already has may stay. Owner decision, 2026-12-10, recorded below.
   3. A current assignment set already equal to the target is applied as a
      no-op.
   4. A current set that differs from `previousLabelIds` is a `changed-field`
@@ -205,3 +207,13 @@ below is recorded as rejected.
   that requires the task's current List to match. Rejected alternative: widen
   `set-labels` to carry both scopes, which changes its global-only contract and
   breaks older servers that receive a List label in it.
+
+### Owner decision, 2026-12-10
+
+- **Archived labels in step 2.** Accepted: an archived List label the task
+  already has stays, and only an archived label the assignment would add
+  conflicts, as `list_labels.assign` (v1) already behaves. Rationale: archiving
+  a label should not make an unrelated label edit on an older task fail. The
+  label picker sends the task's whole List-label set, so under the original
+  wording every toggle on such a task would fail. Rejected alternative: the
+  original wording, under which any archived label in the target conflicts.

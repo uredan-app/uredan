@@ -15,7 +15,7 @@ export async function PATCH(request: Request, routeContext: RouteContext): Promi
     const body = await readAdvancedTaskJsonObject(request);
     const { seriesId: rawSeriesId } = await routeContext.params;
     const seriesId = parseAdvancedTaskRouteId(rawSeriesId);
-    const result = await browser.application.applyRecurrence(browser.principal, {
+    const result = await browser.application.applyRecurrenceV2(browser.principal, {
       ...body,
       seriesId
     });

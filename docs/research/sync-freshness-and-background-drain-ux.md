@@ -187,13 +187,13 @@ The standard-flow step delta is zero.
   30 seconds. Opening a tab counts as input.
 - **Remote change** means a pulled task change that is newer than the server row this device
   already held, at a revision none of the same sync's uploads was applied at. An online command
-  whose result carries the task's new version (a full task result, checklist edits, or label
-  assignment) writes it into that row first, so its echo is not remote. A snapshot page (cursor
-  null or "0") never counts. Entity changes (Lists, labels, saved views, preferences, Trash) never count:
-  online entity commands do not write their result into the replica, so this device's own edit
-  could not be told apart. A task trashed or moved elsewhere still arrives as a task change. A
-  remote edit that the server collapses into this device's own later change on the same task is
-  not seen; the next remote edit is.
+  whose result carries the task's new version (a full task result, checklist edits, label
+  assignment, reminders, or recurrence) writes it into that row first, so its echo is not remote.
+  A snapshot page (cursor null or "0") never counts. Entity changes (Lists, labels, saved views,
+  preferences, Trash) never count: online entity commands do not write their result into the
+  replica, so this device's own edit could not be told apart. A task trashed or moved elsewhere
+  still arrives as a task change. A remote edit that the server collapses into this device's own
+  later change on the same task is not seen; the next remote edit is.
 - **Healthy:** no new UI. The activity glyph may appear every 15 seconds during a burst, within
   its existing transient rules.
 - **Errors, offline, read-only, sign-out, account switch:** unchanged. A cadence message carries
@@ -203,12 +203,9 @@ The standard-flow step delta is zero.
 - **Rollback:** `PLANNER_SYNC_ADAPTIVE_CADENCE = false` in `sync-cadence.ts` restores the fixed
   30 seconds in every tab and the leader. A replica takes the value as its `adaptiveSyncCadence`
   option, which tests set directly.
-- **Known gaps (follow-up):** this device's own reminder and recurrence edits, and a label
-  rename, recolour, or delete, still count as remote changes. The reminder and recurrence
-  endpoints do not return the task's new version, so the replica cannot record it, and a label
-  change bumps every task carrying the label without the new versions reaching the replica. Each
-  such edit costs up to two minutes of 15-second polling, never a missed change. The follow-up
-  has those endpoints return the task version and the client write it back.
+- **Accepted gap:** a label rename, recolour, or delete still counts as a remote change, because
+  it bumps every task carrying the label and the label result does not list them. It costs up to
+  two minutes of 15-second polling, never a missed change, for an edit made in Settings.
 - **Known gap (follow-up):** a tab opened during a burst starts at 30 seconds until the next
   remote change, because cadence messages are not replayed to a joining tab. Only a follower's
   timer is affected; the leader that saw the change keeps 15 seconds, and freshness is never

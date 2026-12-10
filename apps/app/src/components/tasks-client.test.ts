@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { PlannerTask } from "@/lib/planner";
 import type { PlannerReplicaSnapshot } from "@/lib/planner-replica";
+import { sameDayReorderPersists, sameDayReplicaPlacement } from "@/lib/task-commands/placement";
 import { taskLibraryPageCount } from "@/lib/task-library-views";
 import {
   isBraindumpProjection,
@@ -35,8 +36,6 @@ import {
   applyVisibleOrderToPlannerDays,
   plannerDayListsForVisibleOrder,
   newerVersion,
-  sameDayReorderPersists,
-  sameDayReplicaPlacement,
   savedViewDefinition,
   synchronizeTaskLibraryCanonicalTask,
   taskLibraryGroups,
