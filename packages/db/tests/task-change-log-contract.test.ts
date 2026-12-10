@@ -21,7 +21,8 @@ import { describe, expect, it } from "vitest";
  * sequence. The entity rules below: every head and allocation reads both
  * logs, only the sync helpers write the entity log, and (Release B) every
  * writer of a replicated entity records an entity change through
- * `recordOwnerEntityWrite` in the same function, as task writers do.
+ * `recordOwnerEntityWrite` in the same function, as task writers do. ADR 0056
+ * makes each task attachment a replicated entity under the same rule.
  */
 const repositoryRoot = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -182,15 +183,24 @@ function scannedFiles(): { file: string; source: string }[] {
 /**
  * Replicated entity tables (ADR 0055, "Every writer records a change"), by
  * Drizzle name and SQL name. Trash is both a task change and a
- * `trashed-task` entity change.
+ * `trashed-task` entity change. Attachments are `attachment` entities
+ * (ADR 0056).
  */
 const ENTITY_TABLES = [
   { drizzle: "taskLists", sql: "task_lists" },
   { drizzle: "taskLabels", sql: "task_labels" },
   { drizzle: "taskSavedViews", sql: "task_saved_views" },
-  { drizzle: "taskTrash", sql: "task_trash" }
+  { drizzle: "taskTrash", sql: "task_trash" },
+  { drizzle: "taskAttachments", sql: "task_attachments" }
 ];
 const ENTITY_WRITE_RECORDER = /\brecordOwnerEntityWrite\(/;
+/**
+ * A `task_attachments` write records an `attachment` change, not only some
+ * entity change: a permanent delete also records its `trashed-task` change.
+ * `attachmentDeletes` in tasks.ts builds the `attachment` deletes.
+ */
+const ATTACHMENT_TABLE = /\b(?:taskAttachments|task_attachments)\b/;
+const ATTACHMENT_CHANGE = /\bentityKind:\s*"attachment"|\battachmentDeletes\(/;
 /** The planning-preference columns of `profiles` that the `planner-preferences` entity replicates. */
 const PLANNING_PREFERENCE_COLUMN =
   /\b(?:dailyCapacityMinutes|workingHoursStartMinutes|workingHoursEndMinutes|planningIncrementMinutes|daily_capacity_minutes|working_hours_start_minutes|working_hours_end_minutes|planning_increment_minutes)\b/;
@@ -360,6 +370,7 @@ describe("task change-log contract", () => {
     expect(writes.length).toBeGreaterThanOrEqual(24);
     expect([...new Set(writes.map(({ file }) => file))].sort()).toEqual(
       expect.arrayContaining([
+        "packages/db/src/repositories/attachments.ts",
         "packages/db/src/repositories/labels.ts",
         "packages/db/src/repositories/profiles.ts",
         "packages/db/src/repositories/saved-views.ts",
@@ -368,6 +379,34 @@ describe("task change-log contract", () => {
       ])
     );
     expect(writes.filter(({ recorded }) => !recorded)).toEqual([]);
+  });
+
+  it("records an attachment change wherever any workspace source writes task attachments", () => {
+    const writes = scannedFiles().flatMap(({ file, source }) => {
+      const lines = source.split("\n");
+      return findEntityWrites(file, source)
+        .filter(({ line }) => ATTACHMENT_TABLE.test(lines[line - 1]!))
+        .map(({ line, scope }) => {
+          const body = enclosingFunction(lines, line - 1);
+          return {
+            file,
+            line,
+            scope,
+            recordsAttachment: body
+              ? ATTACHMENT_CHANGE.test(lines.slice(body.start, body.end + 1).join("\n"))
+              : false
+          };
+        });
+    });
+
+    // Creating and removing one attachment, and deleting a task with its
+    // attachments (a permanent delete and an Undo of a generated task).
+    expect(writes.length).toBeGreaterThanOrEqual(4);
+    expect([...new Set(writes.map(({ file }) => file))].sort()).toEqual([
+      "packages/db/src/repositories/attachments.ts",
+      "packages/db/src/repositories/tasks.ts"
+    ]);
+    expect(writes.filter(({ recordsAttachment }) => !recordsAttachment)).toEqual([]);
   });
 
   it("records entity changes only through recordOwnerEntityWrite", () => {

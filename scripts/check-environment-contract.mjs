@@ -38,9 +38,11 @@ const SYNC_ENTITY_KINDS = Object.freeze([
 ]);
 
 /**
- * The offline planner mutation kinds that `UREDAN_SYNC_MUTATION_KINDS` may list: those whose
- * registered gate is the mutation switch (ADR 0055). Revision-2 kinds are always on and never
- * listed. `planner-sync-mutation-gates.test.ts` keeps this equal to the app's registry.
+ * The offline planner mutation kinds that `UREDAN_SYNC_MUTATION_KINDS` may list: every kind added
+ * after revision 2, whether its gate is the mutation switch or an entity kind (ADR 0055). An
+ * entity-gated kind is on only while this lists it and `UREDAN_SYNC_ENTITY_KINDS` lists its
+ * entity kind. Revision-2 kinds are always on and never listed.
+ * `planner-sync-mutation-gates.test.ts` keeps this equal to the app's registry.
  */
 export const SYNC_MUTATION_SWITCH_KINDS = Object.freeze([
   "checklist-add",
@@ -62,6 +64,43 @@ function variable(name, descriptor = {}) {
     ...descriptor
   });
 }
+
+/**
+ * Aliases the Neon Vercel Marketplace store writes beside `DATABASE_URL`, `DATABASE_URL_UNPOOLED`,
+ * and `NEON_AUTH_BASE_URL`. The owner accepted them on uredan-app when the store was reconnected
+ * on 2026-12-08. Uredan reads none of them, so none is required and none carries a format check:
+ * their shape is the integration's concern. They stay environment-specific so a Production
+ * credential never shares an entry with a nonproduction target, and credential-bearing aliases
+ * are secret so the audit withholds any message that would repeat their values.
+ */
+const NEON_INTEGRATION_ALIASES = Object.freeze(
+  [
+    ["POSTGRES_URL", true],
+    ["POSTGRES_URL_NON_POOLING", true],
+    ["POSTGRES_URL_NO_SSL", true],
+    ["POSTGRES_PRISMA_URL", true],
+    ["POSTGRES_HOST", false],
+    ["POSTGRES_USER", false],
+    ["POSTGRES_PASSWORD", true],
+    ["POSTGRES_DATABASE", false],
+    ["PGHOST", false],
+    ["PGHOST_UNPOOLED", false],
+    ["PGUSER", false],
+    ["PGPASSWORD", true],
+    ["PGDATABASE", false],
+    ["NEON_PROJECT_ID", false],
+    ["NEON_DATA_API_URL", false],
+    ["NEON_AI_GATEWAY_BASE_URL", false],
+    ["NEON_AI_GATEWAY_TOKEN", true],
+    ["VITE_NEON_AUTH_URL", false],
+    ["AWS_ENDPOINT_URL_S3", false],
+    ["AWS_REGION", false],
+    ["AWS_ACCESS_KEY_ID", true],
+    ["AWS_SECRET_ACCESS_KEY", true]
+  ].map(([name, secret]) =>
+    variable(name, { isolation: "environment-specific", provisioning: "integration", secret })
+  )
+);
 
 const APP_VARIABLES = Object.freeze([
   variable("NEXT_PUBLIC_APP_URL", {
@@ -94,6 +133,7 @@ const APP_VARIABLES = Object.freeze([
     requiredIn: ["production"],
     format: "https-url"
   }),
+  ...NEON_INTEGRATION_ALIASES,
   variable("UREDAN_ACCOUNT_DELETION_NEON_PROJECT_ID", {
     isolation: "environment-specific",
     requiredIn: DEPLOYED_TARGETS,
