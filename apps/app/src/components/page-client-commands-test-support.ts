@@ -107,6 +107,18 @@ export function fixtureSourceTask(overrides: Partial<SyncTask> = {}): SyncTask {
   });
 }
 
+/** A second task, planned for tomorrow unless a case says otherwise. */
+export function fixtureOtherTask(overrides: Partial<SyncTask> = {}): SyncTask {
+  return task({
+    id: fixtureIds.other,
+    title: "Book the venue",
+    plannedMinutes: 30,
+    plannedDate: "2026-07-29",
+    version: 2,
+    ...overrides
+  });
+}
+
 /** The operation keys a Quick Add panel hands its submit callback. */
 export const quickAddKeys: QuickAddOperationKeys = {
   createMutationId: fixtureIds.createMutation,

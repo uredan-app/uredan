@@ -5,7 +5,9 @@ import {
   createSyncEntityRepository,
   createTaskAttachmentCleanupRepository,
   createTaskAttachmentRepository,
-  createTaskRepository
+  createTaskRepository,
+  listOwnerChanges,
+  readOwnerTaskSyncPosition
 } from "../src";
 import { createPostgresTestHarness, type PostgresTestHarness } from "../src/testing";
 
@@ -214,7 +216,15 @@ describePostgres("task attachments with disposable PostgreSQL", () => {
     const created = await attachmentRepository.create(ownerId, first);
     const createdAt = await head();
     expect(BigInt(createdAt)).toBe(BigInt(before) + 1n);
+    // The task's first image becomes its preview, so the task changes in the same revision.
     await expect(changesAfter(before)).resolves.toEqual([
+      {
+        revision: createdAt,
+        source: "task",
+        entity_kind: null,
+        entity_id: task.id,
+        change_kind: "upsert"
+      },
       {
         revision: createdAt,
         source: "entity",
@@ -255,6 +265,13 @@ describePostgres("task attachments with disposable PostgreSQL", () => {
     await expect(changesAfter(before)).resolves.toEqual([
       {
         revision: removedAt,
+        source: "task",
+        entity_kind: null,
+        entity_id: task.id,
+        change_kind: "upsert"
+      },
+      {
+        revision: removedAt,
         source: "entity",
         entity_kind: "attachment",
         entity_id: firstId,
@@ -274,8 +291,10 @@ describePostgres("task attachments with disposable PostgreSQL", () => {
       contentType: "application/pdf",
       pathname: "task-attachments/notes.pdf"
     });
+    // The first image bumped the task's version.
+    const current = await taskRepository.getById(ownerId, task.id);
     const trashed = await taskRepository.trash(ownerId, task.id, {
-      expectedVersion: task.version
+      expectedVersion: current!.version
     });
     before = await head();
     await taskRepository.permanentlyDelete(ownerId, task.id, {
@@ -314,5 +333,95 @@ describePostgres("task attachments with disposable PostgreSQL", () => {
       }
     ]);
     await expect(syncEntities.listAfter(ownerId, "attachment", null, 10)).resolves.toEqual([]);
+  });
+
+  it("changes the task in the attachment's revision when its preview changes", async () => {
+    const taskRepository = createTaskRepository(harness.database);
+    const attachmentRepository = createTaskAttachmentRepository(harness.database);
+    const task = await taskRepository.create(ownerId, { title: "Preview", plannedDate: null });
+    const head = async () =>
+      (await readOwnerTaskSyncPosition(harness.database, ownerId))!.headRevision;
+    // A client that receives no entity kinds, as every client does today: only task changes.
+    const taskChangesAfter = (afterRevision: bigint) =>
+      listOwnerChanges(harness.database, {
+        ownerId,
+        afterRevision,
+        position: null,
+        entityKinds: [],
+        limit: 100
+      });
+    const attachment = (id: number, filename: string, contentType: string) => ({
+      id: `20000000-0000-4000-8000-${id.toString(16).padStart(12, "0")}`,
+      taskId: task.id,
+      filename,
+      contentType,
+      sizeBytes: 64,
+      pathname: `task-attachments/owner/${filename}`
+    });
+    const brief = attachment(0x21, "brief.pdf", "application/pdf");
+    const photo = attachment(0x22, "photo.png", "image/png");
+    const sketch = attachment(0x23, "sketch.jpg", "image/jpeg");
+    const previewOf = async () =>
+      (await attachmentRepository.listPreviewsForTasks(ownerId, [task.id]))[0]?.id ?? null;
+
+    // A document is no preview: the task is unchanged.
+    let before = await head();
+    await attachmentRepository.create(ownerId, brief);
+    await expect(taskChangesAfter(before)).resolves.toEqual([]);
+
+    // The first image becomes the preview: the task changes at the attachment's revision.
+    before = await head();
+    await attachmentRepository.create(ownerId, photo);
+    let at = await head();
+    expect(at).toBe(before + 1n);
+    await expect(previewOf()).resolves.toBe(photo.id);
+    await expect(taskChangesAfter(before)).resolves.toEqual([
+      { source: "task", revision: at, taskId: task.id, changeKind: "upsert" }
+    ]);
+    // A client holding the old version sees the change as any other task edit.
+    expect((await taskRepository.getById(ownerId, task.id))!.version).not.toBe(task.version);
+
+    // A later image leaves the preview, and the task, as they are.
+    before = await head();
+    await attachmentRepository.create(ownerId, sketch);
+    await expect(taskChangesAfter(before)).resolves.toEqual([]);
+    before = await head();
+    await attachmentRepository.remove(ownerId, brief.id);
+    await expect(taskChangesAfter(before)).resolves.toEqual([]);
+
+    // Removing the preview shows the next image: the task changes with the removal.
+    before = await head();
+    await attachmentRepository.remove(ownerId, photo.id);
+    at = await head();
+    await expect(previewOf()).resolves.toBe(sketch.id);
+    await expect(taskChangesAfter(before)).resolves.toEqual([
+      { source: "task", revision: at, taskId: task.id, changeKind: "upsert" }
+    ]);
+
+    // In Trash, removing the last image clears the preview of the Trash entry.
+    const current = await taskRepository.getById(ownerId, task.id);
+    await taskRepository.trash(ownerId, task.id, { expectedVersion: current!.version });
+    before = await head();
+    await attachmentRepository.remove(ownerId, sketch.id);
+    at = await head();
+    await expect(previewOf()).resolves.toBeNull();
+    await expect(
+      listOwnerChanges(harness.database, {
+        ownerId,
+        afterRevision: before,
+        position: null,
+        entityKinds: ["trashed-task"],
+        limit: 100
+      })
+    ).resolves.toEqual([
+      { source: "task", revision: at, taskId: task.id, changeKind: "delete" },
+      {
+        source: "entity",
+        revision: at,
+        entityKind: "trashed-task",
+        entityId: task.id,
+        changeKind: "upsert"
+      }
+    ]);
   });
 });

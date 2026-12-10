@@ -5,7 +5,7 @@
  * does today, through the callback the Tasks card or menu calls, so moving the command into
  * `task-commands/` can be checked against unchanged expectations.
  */
-import { act, type ReactNode } from "react";
+import { act, type ReactElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -34,6 +34,7 @@ import {
   errorResponse,
   fixtureAttachment,
   fixtureIds,
+  fixtureOtherTask,
   fixtureSourceTask,
   isCommandRequest,
   listLabelsResponse,
@@ -57,6 +58,7 @@ const injected = vi.hoisted(() => ({
   menus: new Map<string, TaskActionsDropdownMenuProps>(),
   quickAddShell: null as { onActivate: (trigger: HTMLButtonElement | null) => void } | null,
   quickAdd: null as QuickAddPanelProps | null,
+  sortableMoves: new Map<string, (sourceId: string, targetId: string) => Promise<boolean>>(),
   owner: "",
   acknowledged: ((_taskId: string) => false) as (taskId: string) => boolean,
   attachmentUploads: [] as RecordedAttachmentUpload[]
@@ -97,14 +99,22 @@ vi.mock("@/lib/task-completion-sound", () => ({
   playTaskCompletionSound: vi.fn(),
   prepareTaskCompletionSound: vi.fn()
 }));
+// The sortable list is a seam too: its move callback is the Task Library's reorder command.
 vi.mock("./tasks/task-view-sortable-list", () => ({
   TaskViewSortableList: ({
     tasks,
+    group,
+    onMove,
     renderTask
   }: {
     tasks: PlannerTask[];
+    group: string;
+    onMove: (sourceId: string, targetId: string) => Promise<boolean>;
     renderTask: (task: PlannerTask) => ReactNode;
-  }) => tasks.map((task) => <div key={task.id}>{renderTask(task)}</div>)
+  }) => {
+    injected.sortableMoves.set(group, onMove);
+    return tasks.map((task) => <div key={task.id}>{renderTask(task)}</div>);
+  }
 }));
 // The card and its action menu are the seam: their callbacks are the Task Library's command
 // entry points. Everything Tasks does after a callback (replica writes, sync, page merges,
@@ -256,9 +266,10 @@ async function settled({ queued = false }: { queued?: boolean } = {}): Promise<v
   }
 }
 
-async function mount(seed: SyncTask[]) {
+async function mount(seed: SyncTask[], props: { initialCompletion?: "active" | "any" } = {}) {
   injected.cards.clear();
   injected.menus.clear();
+  injected.sortableMoves.clear();
   injected.replicas = [];
   injected.quickAddShell = null;
   injected.quickAdd = null;
@@ -281,7 +292,7 @@ async function mount(seed: SyncTask[]) {
       <TasksClient
         initialTasks={syncTasksToPlannerTasks(seed)}
         initialView="all"
-        initialCompletion="active"
+        initialCompletion={props.initialCompletion ?? "active"}
         today="2026-07-28"
         timeZone="Europe/Zagreb"
         mode="live"
@@ -1369,6 +1380,240 @@ describe("Tasks Quick Add", () => {
             ],
             "listId": "<list>",
             "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "error": "QuotaExceededError",
+        },
+        "queued": [],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+});
+
+describe("Tasks placement", () => {
+  type Outcome = { result: unknown } | { error: string };
+
+  async function settle(run: () => Promise<unknown>): Promise<Outcome> {
+    let outcome: Outcome = { result: undefined };
+    await act(async () => {
+      try {
+        outcome = { result: await run() };
+      } catch (error) {
+        outcome = { error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    return outcome;
+  }
+
+  /** Plans a task through its card's planned-date control. */
+  function plan(taskId: string, destination: string | null) {
+    const control = card(taskId).plannedDateControl as ReactElement<{
+      onSelect: (destination: string | null) => Promise<void>;
+    }>;
+    expect(control, `planned-date control of ${taskId}`).toBeDefined();
+    return settle(() => control.props.onSelect(destination));
+  }
+
+  it("plans a task for another day from its card and saves its place there", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()]);
+
+    const outcome = await plan(fixtureIds.source, "2026-07-29");
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [],
+        "requests": [],
+        "status": "",
+        "uploaded": [
+          {
+            "afterId": "<other>",
+            "backlogWeekStart": null,
+            "baseRevision": "2",
+            "beforeId": null,
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "kind": "place",
+            "plannedDate": "2026-07-29",
+            "positionKey": "0000000000000000000000002048000000000000",
+            "previousBacklogWeekStart": null,
+            "previousPlannedDate": "2026-07-28",
+            "previousPositionKey": "0000000000000000000000001024000000000000",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("moves a task to Braindump on this device while offline", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()]);
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+
+    const outcome = await plan(fixtureIds.source, null);
+    await settled({ queued: true });
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [
+          {
+            "afterId": null,
+            "backlogWeekStart": null,
+            "baseRevision": "2",
+            "beforeId": null,
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "kind": "place",
+            "plannedDate": null,
+            "positionKey": "0000000000000000000000001024000000000000",
+            "previousBacklogWeekStart": null,
+            "previousPlannedDate": "2026-07-28",
+            "previousPositionKey": "0000000000000000000000001024000000000000",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("reorders a task within its planned day", async () => {
+    // Same-day order is manual only in the unfiltered All view, which shows completed tasks too.
+    await mount([fixtureSourceTask(), fixtureOtherTask({ plannedDate: "2026-07-28" })], {
+      initialCompletion: "any"
+    });
+    const reorder = [...injected.sortableMoves.values()][0];
+    expect(reorder, "the sortable list's move callback").toBeDefined();
+
+    const outcome = await settle(() => reorder!(fixtureIds.other, fixtureIds.source));
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": true,
+        },
+        "queued": [],
+        "requests": [],
+        "status": "Moved Book the venue within this view.",
+        "uploaded": [
+          {
+            "afterId": null,
+            "backlogWeekStart": null,
+            "baseRevision": "2",
+            "beforeId": "<source>",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "kind": "place",
+            "plannedDate": "2026-07-28",
+            "positionKey": "0000000000000000000000000512000000000000",
+            "previousBacklogWeekStart": null,
+            "previousPlannedDate": "2026-07-28",
+            "previousPositionKey": "0000000000000000000000001024000000000000",
+            "schemaVersion": 1,
+            "taskId": "<other>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("keeps the task where it was and says so when the device cannot store the move", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()]);
+    vi.spyOn(replica(), "place").mockRejectedValue(new Error("QuotaExceededError"));
+
+    const outcome = await plan(fixtureIds.source, "2026-07-29");
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
           },
         ],
         "notifications": [],
