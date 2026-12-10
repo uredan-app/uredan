@@ -18,7 +18,6 @@ import {
   type EntitlementView,
   type PlannerTask
 } from "@/lib/planner";
-import { tomorrowTaskInsertionIndex } from "@/lib/tomorrow-task-order";
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
 import { useAvailableWork, type AvailableWorkDestinationInput } from "@/hooks/use-available-work";
 import { useTaskSourceUnlinkRevalidation } from "@/hooks/use-task-source-unlink-revalidation";
@@ -291,6 +290,13 @@ import {
   type DuplicateMetadataFailure,
   type LocalTaskDetailsResult
 } from "@/lib/task-commands/capture";
+import {
+  placeTask,
+  placementInsertionIndex,
+  reorderTaskWithinDay,
+  sameDayReorderPersists,
+  type PlannedDayOrder
+} from "@/lib/task-commands/placement";
 import { afterReplicaSync, partialBulkChangeMessage } from "./task-client/task-client-sync";
 import {
   catalogRefreshFailureNotice,
@@ -490,7 +496,7 @@ export function applyVisibleOrderToPlannerDays(
 export function plannerDayListsForVisibleOrder(
   canonical: readonly PlannerTask[],
   visibleOrdered: readonly PlannerTask[]
-): Array<{ plannedDate: string; backlogWeekStart: null; taskIds: string[] }> {
+): PlannedDayOrder[] {
   const mirrored = applyVisibleOrderToPlannerDays(canonical, visibleOrdered);
   const dates = [
     ...new Set(visibleOrdered.flatMap((task) => (task.plannedDate ? [task.plannedDate] : [])))
@@ -505,20 +511,6 @@ export function plannerDayListsForVisibleOrder(
   }));
 }
 
-/**
- * The replica placement for one task reordered within its planned day. The replica orders a day
- * by position keys, and `place` inserts at an index among the day's other replica rows. A day
- * list can also contain visible tasks the replica does not hold (checklist children), so the
- * index counts only replica rows before the moved task.
- */
-/** Whether a same-day reorder changes a persisted planned-day order. */
-export function sameDayReorderPersists(
-  dayLists: ReturnType<typeof plannerDayListsForVisibleOrder>,
-  taskId: string
-): boolean {
-  return dayLists.some((list) => list.taskIds.includes(taskId));
-}
-
 /** The newer of two task versions, so a view never takes an older replica version. */
 export function newerVersion(
   current: Pick<PlannerTask, "version">,
@@ -527,20 +519,6 @@ export function newerVersion(
   if (current.version === undefined) return next.version;
   if (next.version === undefined) return current.version;
   return Math.max(current.version, next.version);
-}
-
-export function sameDayReplicaPlacement(
-  dayLists: ReturnType<typeof plannerDayListsForVisibleOrder>,
-  taskId: string,
-  replicaTaskIds: ReadonlySet<string>
-): { plannedDate: string; backlogWeekStart: null; index: number } | null {
-  const dayList = dayLists.find((list) => list.taskIds.includes(taskId));
-  if (!dayList) return null;
-  return {
-    plannedDate: dayList.plannedDate,
-    backlogWeekStart: null,
-    index: dayList.taskIds.filter((id) => id === taskId || replicaTaskIds.has(id)).indexOf(taskId)
-  };
 }
 
 const OFFLINE_SHELL_SERVER_MESSAGE =
@@ -4233,14 +4211,14 @@ export function TasksClient({
     destinationTasks: readonly PlannerTask[],
     movingTasks: readonly PlannerTask[]
   ): number {
-    const tomorrow = format(addDays(parseISO(today), 1), "yyyy-MM-dd");
-    if (destinationGroup !== tomorrow) return destinationTasks.length;
     // Saved preferences are refreshed in the background; a local move never waits for them.
-    return tomorrowTaskInsertionIndex(
+    return placementInsertionIndex({
+      destinationGroup,
+      today,
       destinationTasks,
       movingTasks,
-      tomorrowPreferencesRef.current
-    );
+      tomorrowOrder: tomorrowPreferencesRef.current
+    });
   }
 
   async function moveSelectedTasks(destination: string | null) {
@@ -6333,7 +6311,10 @@ export function TasksClient({
               sortKey: (index + 1) * 1024,
               version: (task.version ?? 0) + 1
             }
-          : await quickAddReplica.place(task.id, { ...placement, index });
+          : await placeTask(
+              { replica: quickAddReplica },
+              { taskId: task.id, group: destinationGroup, index }
+            );
       mergeTaskLocally(updated);
       setError(null);
       if (mode === "live") void offlineQuickAdd.drain();
@@ -7306,23 +7287,19 @@ export function TasksClient({
       }
       const dayTaskIds = new Set(dayLists.flatMap((list) => list.taskIds));
       const affected = optimistic.filter((candidate) => dayTaskIds.has(candidate.id));
-      const replicaPlacement = placesInReplica
-        ? sameDayReplicaPlacement(
-            dayLists,
-            task.id,
-            new Set(quickAddReplica.getSnapshot().tasks.map(({ id }) => id))
-          )
-        : null;
       let authoritative: PlannerTask[];
       if (mode === "mock") {
         authoritative = optimistic.map((candidate) => ({
           ...candidate,
           version: (candidate.version ?? 0) + 1
         }));
-      } else if (replicaPlacement) {
+      } else if (placesInReplica) {
         // Only the moved task changed. A single-task replica projection carries no day-relative
         // sort key, so the view keeps its optimistic slot and takes only the new version.
-        const placed = await quickAddReplica.place(task.id, replicaPlacement);
+        const placed = await reorderTaskWithinDay(
+          { replica: quickAddReplica },
+          { dayLists, taskId: task.id }
+        );
         const moved = optimisticById.get(task.id) ?? task;
         authoritative = [{ ...moved, version: placed.version }];
       } else {

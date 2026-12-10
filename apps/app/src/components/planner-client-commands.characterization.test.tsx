@@ -31,6 +31,7 @@ import {
   errorResponse,
   fixtureAttachment,
   fixtureIds,
+  fixtureOtherTask,
   fixtureSourceTask,
   isCommandRequest,
   listLabelsResponse,
@@ -1530,6 +1531,176 @@ describe("Planner Quick Add", () => {
         "notifications": [],
         "outcome": {
           "error": "Task creation failed",
+        },
+        "queued": [],
+        "requests": [],
+        "uploaded": [],
+      }
+    `);
+  });
+});
+
+describe("Planner placement", () => {
+  /** Moves a task through its card and returns what the card's callback settled with. */
+  async function move(taskId: string, destination: string | null) {
+    let outcome: { result: "moved" } | { error: string } = { result: "moved" };
+    await act(async () => {
+      try {
+        await card(taskId).onMove(card(taskId).task, destination);
+      } catch (error) {
+        outcome = { error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    return outcome;
+  }
+
+  it("moves a task to another day and saves its place there", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()]);
+
+    await move(fixtureIds.source, "2026-07-29");
+    await settled();
+
+    expect(trace()).toMatchInlineSnapshot(`
+      {
+        "announcement": "Moved Draft the brief to Wednesday, July 29, 2026.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "queued": [],
+        "requests": [],
+        "uploaded": [
+          {
+            "afterId": "<other>",
+            "backlogWeekStart": null,
+            "baseRevision": "2",
+            "beforeId": null,
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "kind": "place",
+            "plannedDate": "2026-07-29",
+            "positionKey": "0000000000000000000000002048000000000000",
+            "previousBacklogWeekStart": null,
+            "previousPlannedDate": "2026-07-28",
+            "previousPositionKey": "0000000000000000000000001024000000000000",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("moves a task to Braindump on this device while offline", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()]);
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+
+    await move(fixtureIds.source, null);
+    await settled({ queued: true });
+
+    expect(trace()).toMatchInlineSnapshot(`
+      {
+        "announcement": "Moved Draft the brief to Braindump.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "durationPending": false,
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "notifications": [],
+        "queued": [
+          {
+            "afterId": null,
+            "backlogWeekStart": null,
+            "baseRevision": "2",
+            "beforeId": null,
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "kind": "place",
+            "plannedDate": null,
+            "positionKey": "0000000000000000000000001024000000000000",
+            "previousBacklogWeekStart": null,
+            "previousPlannedDate": "2026-07-28",
+            "previousPositionKey": "0000000000000000000000001024000000000000",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+        "requests": [],
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("keeps the task where it was and says so when the device cannot store the move", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()]);
+    vi.spyOn(replica(), "write").mockRejectedValue(new Error("QuotaExceededError"));
+
+    const outcome = await move(fixtureIds.source, "2026-07-29");
+    await untilNotified("planner-task-placement");
+    await settled();
+
+    expect(trace({ outcome })).toMatchInlineSnapshot(`
+      {
+        "announcement": "",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "durationPending": false,
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "notifications": [
+          {
+            "description": "The task was not moved. Newer planner changes were kept.",
+            "id": "planner-task-placement",
+            "kind": "error",
+            "title": "Task wasn’t moved",
+          },
+        ],
+        "outcome": {
+          "error": "The task was not moved.",
         },
         "queued": [],
         "requests": [],
