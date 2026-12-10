@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   addChecklistItems,
+  checklistAddViolation,
   checklistAnchorAt,
   removeChecklistItem,
   reorderChecklistItem,
@@ -199,5 +200,23 @@ describe("titles are normalized as the server stores them", () => {
     });
     expect(client[0]!.title).toBe("padded");
     expect(client[0]!.title).toBe(server.items[0]!.title);
+  });
+
+  it("refuses a title that is empty after trimming, as the server does", () => {
+    for (const title of ["", "   ", " \n\t "]) {
+      const added = { itemId: randomUUID(), taskId: randomUUID(), title };
+      // v2's input schema refuses it (`trim().min(1)`) before applying the command.
+      expect(() =>
+        taskAdvancedChecklists.applyChecklistCommand([], {
+          idempotencyKey: key(),
+          kind: "add_many",
+          expectedItemCount: 0,
+          items: [{ id: added.itemId, title }]
+        })
+      ).toThrow(/too_small/);
+      expect(checklistAddViolation({ parentTaskId: null, recurring: false }, [], [added])).toBe(
+        "empty-title"
+      );
+    }
   });
 });

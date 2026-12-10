@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   addChecklistItems,
+  CHECKLIST_RULE_MESSAGES,
   checklistAddViolation,
   checklistAnchorAt,
   checklistAnchorIndex,
@@ -124,6 +125,20 @@ describe("checklist commands", () => {
       anchor(null, null)
     );
     expect(padded!.title).toBe("Padded");
+  });
+
+  it("refuses a title that is empty after trimming, before any other rule", () => {
+    const blank = [
+      { itemId: "n1", taskId: "t1", title: "Pack" },
+      { itemId: "n2", taskId: "t2", title: " \t\n " }
+    ];
+    expect(checklistAddViolation(task(), [], blank)).toBe("empty-title");
+    expect(checklistAddViolation(task(), [], [{ itemId: "n", taskId: "t", title: "" }])).toBe(
+      "empty-title"
+    );
+    // The server's input schema refuses it before reading the parent or its items.
+    expect(checklistAddViolation(task({ recurring: true }), [], blank)).toBe("empty-title");
+    expect(CHECKLIST_RULE_MESSAGES["empty-title"]).toBe("Enter a task title.");
   });
 
   it("skips additions it already holds, so a replayed add changes nothing", () => {
