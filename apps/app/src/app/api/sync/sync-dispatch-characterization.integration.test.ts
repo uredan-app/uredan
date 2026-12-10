@@ -26,6 +26,10 @@ import { POST } from "./route";
  * ADR 0055 Release B re-recorded it once, deliberately: the Lists and label
  * each history creates first now take owner revisions, so every later
  * revision moved by that count (3 and 1) and nothing else changed.
+ *
+ * Track B (review of #796) re-recorded it once more: a replayed conflict receipt now carries the
+ * metadata-complete server task, as the first response did, so the replayed stale rename shows
+ * the task's List and List order instead of none.
  */
 const integrationEnabled = process.env.UREDAN_RUN_DB_INTEGRATION === "1";
 const describePostgres = integrationEnabled ? describe.sequential : describe.skip;

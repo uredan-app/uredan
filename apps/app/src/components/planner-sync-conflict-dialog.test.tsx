@@ -7,7 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlannerReplicaConflict } from "@/lib/planner-replica";
 import { task as syncTask } from "@/lib/planner-replica-test-support";
 
-import { PlannerSyncConflictDialog } from "./planner-sync-conflict-dialog";
+import {
+  conflictReferenceCatalog,
+  PlannerSyncConflictDialog,
+  type ConflictReferenceCatalog
+} from "./planner-sync-conflict-dialog";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -223,6 +227,133 @@ describe("PlannerSyncConflictDialog", () => {
     const buttons = [...document.querySelectorAll("button")].map(({ textContent }) => textContent);
     expect(buttons.filter((label) => label === "Try my change again")).toHaveLength(0);
     expect(buttons.filter((label) => label === "Discard local change")).toHaveLength(3);
+  });
+
+  it("names an archived List or label and offers a retry only once it is restored", async () => {
+    const [goneList, activeList, keptLabel, goneLabel] = [
+      "66666666-6666-4666-8666-666666666666",
+      "67666666-6666-4666-8666-666666666666",
+      "68666666-6666-4666-8666-666666666666",
+      "69666666-6666-4666-8666-666666666666"
+    ];
+    const assignTo = (listId: string) =>
+      ({
+        ...conflict.mutation,
+        kind: "assign-list",
+        listId,
+        previousListId: null,
+        expectedListVersion: 2
+      }) as unknown as PlannerReplicaConflict["mutation"];
+    const addGoneLabel = {
+      ...conflict.mutation,
+      kind: "set-labels",
+      labels: [
+        { id: keptLabel, name: "Kept" },
+        { id: goneLabel, name: "Gone label" }
+      ],
+      previousLabelIds: [keptLabel]
+    } as unknown as PlannerReplicaConflict["mutation"];
+    const withKeptLabel = syncTask({
+      id: conflict.taskId,
+      title: "Changed elsewhere",
+      labels: [{ id: keptLabel, name: "Kept" }]
+    });
+    const archivedList: PlannerReplicaConflict = {
+      ...conflict,
+      mutation: assignTo(goneList),
+      fields: ["listId"]
+    };
+    // The List version moved but the List is active: a retry with the new version can succeed.
+    const staleList: PlannerReplicaConflict = {
+      ...conflict,
+      mutationId: "77777777-7777-4777-8777-777777777777",
+      taskId: "88888888-8888-4888-8888-888888888888",
+      mutation: assignTo(activeList),
+      fields: ["listId"]
+    };
+    // The server still has the labels the change started from, so it refused the added label.
+    const archivedLabel: PlannerReplicaConflict = {
+      ...conflict,
+      mutationId: "99999999-9999-4999-8999-999999999999",
+      taskId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      mutation: addGoneLabel,
+      fields: ["labels"],
+      serverTask: withKeptLabel
+    };
+    // The labels changed elsewhere: an ordinary conflict, whatever the catalog says.
+    const changedLabels: PlannerReplicaConflict = {
+      ...archivedLabel,
+      mutationId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      taskId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      serverTask: { ...withKeptLabel, labels: [] }
+    };
+    const render = (referenceCatalog: ConflictReferenceCatalog | null) =>
+      act(async () =>
+        root.render(
+          <PlannerSyncConflictDialog
+            open
+            conflicts={[archivedList, staleList, archivedLabel, changedLabels]}
+            onOpenChange={vi.fn()}
+            onDiscard={vi.fn()}
+            onRetry={vi.fn()}
+            canRetryReadOnly
+            referenceCatalog={referenceCatalog}
+          />
+        )
+      );
+    const retries = () =>
+      [...document.querySelectorAll("button")].filter(
+        ({ textContent }) => textContent === "Try my change again"
+      ).length;
+
+    await render({
+      archivedLists: new Map([[goneList, "Gone List"]]),
+      activeLabelIds: new Set([keptLabel])
+    });
+    const text = document.body.textContent ?? "";
+    expect(text).toContain(
+      "This change used the List “Gone List”, which was archived on another device. Restore the List to try the change again."
+    );
+    expect(text).toContain(
+      "This change added the label “Gone label”, which was archived on another device. Restore the label to try the change again."
+    );
+    expect(text.match(/The same task field changed elsewhere/g)).toHaveLength(2);
+    expect(retries()).toBe(2);
+
+    // Restored elsewhere and reread: both are ordinary conflicts again, and each can be retried.
+    await render({ archivedLists: new Map(), activeLabelIds: new Set([keptLabel, goneLabel]) });
+    expect(document.body.textContent).not.toContain("archived on another device");
+    expect(retries()).toBe(4);
+
+    // Without a saved catalog the dialog cannot tell, and keeps every retry.
+    await render(null);
+    expect(retries()).toBe(4);
+  });
+
+  it("reads archived Lists and active global labels from the saved catalog", () => {
+    expect(conflictReferenceCatalog(null)).toBeNull();
+    const catalog = conflictReferenceCatalog({
+      schemaVersion: 1,
+      savedAt: "2026-12-10T10:00:00.000Z",
+      lists: [
+        { id: "list-active", name: "Active", icon: null, colorToken: null, version: 1 },
+        {
+          id: "list-archived",
+          name: "Archived",
+          icon: null,
+          colorToken: null,
+          version: 2,
+          archivedAt: "2026-12-09T10:00:00.000Z"
+        }
+      ],
+      globalLabels: [
+        { id: "label-active", name: "Active", colorToken: "stone" },
+        { id: "label-archived", name: "Archived", colorToken: "stone", archived: true }
+      ],
+      listLabels: []
+    } as unknown as Parameters<typeof conflictReferenceCatalog>[0]);
+    expect([...catalog!.archivedLists]).toEqual([["list-archived", "Archived"]]);
+    expect([...catalog!.activeLabelIds]).toEqual(["label-active"]);
   });
 
   it("explains unknown failures and keeps offline and read-only decisions disabled", async () => {

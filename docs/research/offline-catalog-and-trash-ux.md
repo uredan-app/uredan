@@ -245,8 +245,23 @@ removed:
 
 **Discard local change** is the only action for a removed reference, because
 retrying would send the same reference again. Discarding keeps the server's
-List and labels for the task. An archived reference keeps **Try my change
-again**, which conflicts again until the List or label is restored.
+List and labels for the task.
+
+An archived reference is named, and **Try my change again** is offered only
+once the List or label is restored, because until then a retry conflicts again
+(review of #796):
+
+- "This change used the List “Errands”, which was archived on another device.
+  Restore the List to try the change again."
+- "This change added the label “Waiting”, which was archived on another
+  device. Restore the label to try the change again."
+
+The dialog tells an archived reference from a stale one with the Lists and
+labels this device last read: a List marked archived there, or an added label
+missing from the active global labels when the server still holds the labels
+the change started from. It rereads them whenever a conflict arrives. Without
+that catalog, or with a List the device has not yet seen archived, it shows the
+generic changed-field summary and keeps the retry, as before.
 
 Step delta: the standard flow is unchanged. A change that previously blocked
 the queue now costs one Review decision.
@@ -266,6 +281,13 @@ States:
 - Unit: each sync handler settles a removed List, a removed label, and an
   archived label as described, without calling the generic conflict mapping.
 - Component: the Review dialog shows the reference copy, keeps the task-removed
-  copy for a removed task, and offers no retry for either.
+  copy for a removed task, and offers no retry for either. It names an archived
+  List or label and offers a retry only once the catalog shows it restored.
 - PostgreSQL: the dispatch characterization records a 200 response with a
   receipted `deleted` conflict for each reference.
+- PostgreSQL: a List or label removed after this device saw it settles as a
+  `deleted` conflict, and a resend of the same batch replays it with the same
+  complete server task (List, labels, and due date), so the rollback keeps them.
+- Unit: browser and MCP List assignment to an archived List is a `CONFLICT`,
+  not `NOT_FOUND`; the replica rollback of a removed-reference conflict keeps
+  the server's List and labels.
