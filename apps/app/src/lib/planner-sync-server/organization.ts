@@ -45,7 +45,7 @@ export const organizationMutationHandlers: SyncMutationHandlers<"assign-list"> =
             metadataConflictResult(mutation.mutationId, "deleted", ["listId"], currentView)
           );
         }
-        const result = await canonicalConflict(error, ["listId"], true);
+        const result = await canonicalConflict(error, ["listId"]);
         if (result) return result;
         throw error;
       }
