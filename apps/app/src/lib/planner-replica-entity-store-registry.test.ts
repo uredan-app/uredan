@@ -11,6 +11,7 @@ import {
   ownerId
 } from "./planner-replica-test-support";
 import { resetEntityHistory } from "./planner-replica/entities";
+import { purgePlannerReplica } from "./planner-replica/session";
 import {
   REPLICA_ENTITY_STORES,
   ReplicaDatabase,
@@ -67,11 +68,56 @@ describe("the replica entity-store registry", () => {
     expect(replicaEntityStoreTables(database).map(({ name }) => name)).toEqual(
       REPLICA_ENTITY_STORES.map(({ table }) => table)
     );
-    expect(REPLICA_ENTITY_STORES.find(({ table }) => table === "statusCatalogs")).toEqual({
-      table: "statusCatalogs",
-      owner: "index"
-    });
     replica.close();
+    database.close();
+  });
+
+  it("keys every registered store's owner by `ownerId`, never inside a compound key", async () => {
+    const { replica, database } = await openReplica();
+    await database.open();
+    for (const { table } of REPLICA_ENTITY_STORES) {
+      const { schema } = database.table(table);
+      // Owner discovery reads unique `ownerId` values: an index, or the whole primary key.
+      const ownerKeyed =
+        schema.primKey.keyPath === "ownerId" ||
+        schema.indexes.some(({ keyPath }) => keyPath === "ownerId");
+      expect([table, ownerKeyed]).toEqual([table, true]);
+    }
+    replica.close();
+    database.close();
+  });
+
+  it("sweeps staged entity pages of owners without a live session when a session activates", async () => {
+    const { replica, database, databaseName } = await openReplica();
+    replica.close();
+    const stage = (owner: string, id: string) => ({
+      ownerId: owner,
+      entityKind: "list" as const,
+      id,
+      revision: "4",
+      entity: null
+    });
+    // Only staged pages are left for owner-two, from a build that predates the entity stores.
+    await database.entityStages.bulkPut([
+      stage("owner-two", "list-two"),
+      stage(ownerId, "list-own")
+    ]);
+
+    const next = createPlannerReplica(options(databaseName, { syncLeadership: false } as never));
+    await next.initialize();
+    expect(await database.entityStages.toArray()).toEqual([stage(ownerId, "list-own")]);
+    next.close();
+    database.close();
+  });
+
+  it("reports a purge for an owner whose only rows left are entity rows", async () => {
+    const { replica, database, databaseName } = await openReplica();
+    replica.close();
+    await database.statusCatalogs.put(catalog("owner-two", "catalog-two"));
+    const purgeOptions = { databaseName, indexedDB, IDBKeyRange };
+    await expect(purgePlannerReplica("owner-two", purgeOptions)).resolves.toBe(true);
+    expect(await database.statusCatalogs.where("ownerId").equals("owner-two").count()).toBe(0);
+    await expect(purgePlannerReplica("owner-two", purgeOptions)).resolves.toBe(false);
     database.close();
   });
 
