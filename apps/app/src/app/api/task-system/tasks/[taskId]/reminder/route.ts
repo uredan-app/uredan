@@ -31,7 +31,7 @@ export async function PUT(request: Request, routeContext: RouteContext): Promise
   try {
     const browser = await prepareAdvancedBrowserTaskApplicationMutation(request);
     const body = await readAdvancedTaskJsonObject(request);
-    const result = await browser.application.setReminderV2(browser.principal, {
+    const result = await browser.application.setReminderV3(browser.principal, {
       ...body,
       taskId: await taskIdFrom(routeContext)
     });
@@ -51,9 +51,9 @@ export async function PATCH(request: Request, routeContext: RouteContext): Promi
     };
     const result =
       action === "snooze"
-        ? await browser.application.snoozeReminder(browser.principal, input)
+        ? await browser.application.snoozeReminderV2(browser.principal, input)
         : action === "dismiss"
-          ? await browser.application.dismissReminder(browser.principal, input)
+          ? await browser.application.dismissReminderV2(browser.principal, input)
           : null;
     if (!result) {
       return Response.json(
@@ -71,7 +71,7 @@ export async function DELETE(request: Request, routeContext: RouteContext): Prom
   try {
     const browser = await prepareAdvancedBrowserTaskApplicationMutation(request);
     const body = await readAdvancedTaskJsonObject(request);
-    const result = await browser.application.cancelReminder(browser.principal, {
+    const result = await browser.application.cancelReminderV2(browser.principal, {
       ...body,
       taskId: await taskIdFrom(routeContext)
     });

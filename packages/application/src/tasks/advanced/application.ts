@@ -363,6 +363,16 @@ function taskVersionCollector() {
   };
 }
 
+/** Completes a skip, complete, or trash command with the owner's local day. */
+function recurrenceCommand(
+  command: SchemaInput<"recurrence.apply">["command"],
+  localToday: string
+): RecurrenceCommand {
+  return command.kind === "complete" || command.kind === "skip" || command.kind === "trash"
+    ? { ...command, localToday, actionLocalDate: localToday }
+    : (command as RecurrenceCommand);
+}
+
 function requirePort(port: AdvancedTaskApplicationPort | undefined): AdvancedTaskApplicationPort {
   if (!port) {
     throw new ApplicationError("UNAVAILABLE", "The task service is temporarily unavailable.");
@@ -446,6 +456,23 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
         input,
         ({ idempotencyKey }) => idempotencyKey,
         async (port, ownerId, parsed, { localToday, timezone }) => {
+          const series = await port.createRecurrence(ownerId, { ...parsed, timezone });
+          return {
+            series,
+            futureDates: recurrencePreviewDates({ ...series, exceptionDates: [] }, localToday)
+          };
+        }
+      );
+    },
+
+    /** `recurrence.create` that also reports each task's committed version (ADR 0057 A.3). */
+    createRecurrenceV2(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "recurrence.create_v2",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        async (port, ownerId, parsed, { localToday, timezone }) => {
           const versions = taskVersionCollector();
           const series = await port.createRecurrence(
             ownerId,
@@ -468,20 +495,31 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
         input,
         ({ command }) => command.idempotencyKey,
         async (port, ownerId, parsed, { localToday }) => {
-          const command: RecurrenceCommand =
-            parsed.command.kind === "complete" ||
-            parsed.command.kind === "skip" ||
-            parsed.command.kind === "trash"
-              ? {
-                  ...parsed.command,
-                  localToday,
-                  actionLocalDate: localToday
-                }
-              : (parsed.command as RecurrenceCommand);
+          const series = await port.applyRecurrence(ownerId, {
+            seriesId: parsed.seriesId,
+            command: recurrenceCommand(parsed.command, localToday)
+          });
+          const exceptionDates = await port.listRecurrenceExceptionDates(ownerId, series.id);
+          return {
+            series,
+            futureDates: recurrencePreviewDates({ ...series, exceptionDates }, localToday)
+          };
+        }
+      );
+    },
+
+    /** `recurrence.apply` that also reports each task's committed version (ADR 0057 A.3). */
+    applyRecurrenceV2(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "recurrence.apply_v2",
+        principal,
+        input,
+        ({ command }) => command.idempotencyKey,
+        async (port, ownerId, parsed, { localToday }) => {
           const versions = taskVersionCollector();
           const series = await port.applyRecurrence(
             ownerId,
-            { seriesId: parsed.seriesId, command },
+            { seriesId: parsed.seriesId, command: recurrenceCommand(parsed.command, localToday) },
             versions.observe
           );
           const exceptionDates = await port.listRecurrenceExceptionDates(ownerId, series.id);
@@ -526,21 +564,28 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
         principal,
         input,
         ({ idempotencyKey }) => idempotencyKey,
-        async (port, ownerId, parsed, { timezone, now }) => {
-          const versions = taskVersionCollector();
-          const reminder = await port.setReminder(
-            ownerId,
-            { ...parsed, timezone, now },
-            versions.observe
-          );
-          return { reminder, ...versions.taskVersion(parsed.taskId) };
-        }
+        async (port, ownerId, parsed, { timezone, now }) => ({
+          reminder: await port.setReminder(ownerId, { ...parsed, timezone, now })
+        })
       );
     },
 
     setReminderV2(principal: ApplicationPrincipal, input: unknown) {
       return mutation(
         "reminders.set_v2",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        async (port, ownerId, parsed, { timezone, now }) => ({
+          reminder: await port.setReminder(ownerId, { ...parsed, timezone, now })
+        })
+      );
+    },
+
+    /** `reminders.set_v2` that also reports the task's committed version (ADR 0057 A.3). */
+    setReminderV3(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "reminders.set_v3",
         principal,
         input,
         ({ idempotencyKey }) => idempotencyKey,
@@ -562,6 +607,19 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
         principal,
         input,
         ({ idempotencyKey }) => idempotencyKey,
+        async (port, ownerId, parsed) => ({
+          reminder: await port.cancelReminder(ownerId, parsed)
+        })
+      );
+    },
+
+    /** `reminders.cancel` that also reports the task's committed version (ADR 0057 A.3). */
+    cancelReminderV2(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "reminders.cancel_v2",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
         async (port, ownerId, parsed) => {
           const versions = taskVersionCollector();
           const reminder = await port.cancelReminder(ownerId, parsed, versions.observe);
@@ -573,6 +631,19 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
     snoozeReminder(principal: ApplicationPrincipal, input: unknown) {
       return mutation(
         "reminders.snooze",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        async (port, ownerId, parsed, { timezone, now }) => ({
+          reminder: await port.snoozeReminder(ownerId, { ...parsed, timezone, now })
+        })
+      );
+    },
+
+    /** `reminders.snooze` that also reports the task's committed version (ADR 0057 A.3). */
+    snoozeReminderV2(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "reminders.snooze_v2",
         principal,
         input,
         ({ idempotencyKey }) => idempotencyKey,
@@ -591,6 +662,19 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
     dismissReminder(principal: ApplicationPrincipal, input: unknown) {
       return mutation(
         "reminders.dismiss",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        async (port, ownerId, parsed) => ({
+          reminder: await port.dismissReminder(ownerId, parsed)
+        })
+      );
+    },
+
+    /** `reminders.dismiss` that also reports the task's committed version (ADR 0057 A.3). */
+    dismissReminderV2(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "reminders.dismiss_v2",
         principal,
         input,
         ({ idempotencyKey }) => idempotencyKey,

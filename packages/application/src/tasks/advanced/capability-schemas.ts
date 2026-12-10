@@ -91,9 +91,9 @@ const recurrenceMutationResultSchema = z
   })
   .strict();
 /**
- * A create or transition result, with the committed version of each task it involved, so a
- * client can record its own change before a pull echoes it (ADR 0057 A.3). Absent from a result
- * stored before this field existed and replayed by its idempotency key.
+ * The `_v2` create and transition result: also the committed version of each task the change
+ * involved, so a client can record its own change before a pull echoes it (ADR 0057 A.3). The
+ * original capabilities keep their strict result unchanged for existing clients.
  */
 const recurrenceVersionedMutationResultSchema = recurrenceMutationResultSchema
   .extend({ taskVersions: z.record(taskIdSchema, taskVersionSchema).optional() })
@@ -192,12 +192,14 @@ const setRecurrencePreviewVisibilityInputSchema = z
 
 const getReminderInputSchema = z.object({ taskId: taskIdSchema }).strict();
 const reminderResultSchema = z.object({ reminder: reminderSchema.nullable() }).strict();
+const reminderMutationResultSchema = z.object({ reminder: reminderSchema }).strict();
 /**
- * `taskVersion` is the version the reminder's task committed at (ADR 0057 A.3). It is absent from
- * a result stored before the field existed and replayed by its idempotency key.
+ * The versioned reminder result: also `taskVersion`, the version the reminder's task committed at
+ * (ADR 0057 A.3). It is absent only when the command changed no task. The original capabilities
+ * keep their strict result unchanged for existing clients.
  */
-const reminderMutationResultSchema = z
-  .object({ reminder: reminderSchema, taskVersion: taskVersionSchema.optional() })
+const reminderVersionedMutationResultSchema = reminderMutationResultSchema
+  .extend({ taskVersion: taskVersionSchema.optional() })
   .strict();
 
 const setReminderInputSchema = z
@@ -830,9 +832,17 @@ export const advancedCapabilitySchemasById = {
   },
   "recurrence.create": {
     input: createRecurrenceInputSchema,
+    output: recurrenceMutationResultSchema
+  },
+  "recurrence.create_v2": {
+    input: createRecurrenceInputSchema,
     output: recurrenceVersionedMutationResultSchema
   },
   "recurrence.apply": {
+    input: applyRecurrenceInputSchema,
+    output: recurrenceMutationResultSchema
+  },
+  "recurrence.apply_v2": {
     input: applyRecurrenceInputSchema,
     output: recurrenceVersionedMutationResultSchema
   },
@@ -852,17 +862,33 @@ export const advancedCapabilitySchemasById = {
     input: setReminderV2InputSchema,
     output: reminderMutationResultSchema
   },
+  "reminders.set_v3": {
+    input: setReminderV2InputSchema,
+    output: reminderVersionedMutationResultSchema
+  },
   "reminders.cancel": {
     input: cancelReminderInputSchema,
     output: reminderMutationResultSchema
+  },
+  "reminders.cancel_v2": {
+    input: cancelReminderInputSchema,
+    output: reminderVersionedMutationResultSchema
   },
   "reminders.snooze": {
     input: snoozeReminderInputSchema,
     output: reminderMutationResultSchema
   },
+  "reminders.snooze_v2": {
+    input: snoozeReminderInputSchema,
+    output: reminderVersionedMutationResultSchema
+  },
   "reminders.dismiss": {
     input: dismissReminderInputSchema,
     output: reminderMutationResultSchema
+  },
+  "reminders.dismiss_v2": {
+    input: dismissReminderInputSchema,
+    output: reminderVersionedMutationResultSchema
   },
   "checklists.get": {
     input: getChecklistInputSchema,

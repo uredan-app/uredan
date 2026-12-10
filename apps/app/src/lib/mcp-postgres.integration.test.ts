@@ -319,7 +319,7 @@ describePostgres("MCP and browser conformance with disposable PostgreSQL", () =>
 
     const mcpTask = await tasks.create(ownerA, { title: "Call the plumber", plannedDate: today });
     const mcp: ToolResult = await rpc("tools/call", {
-      name: "tasks_reminder_set_v2",
+      name: "tasks_reminder_set_v3",
       arguments: {
         taskId: mcpTask.id,
         idempotencyKey: "c1000000-0000-4000-8000-000000000002",
@@ -332,6 +332,21 @@ describePostgres("MCP and browser conformance with disposable PostgreSQL", () =>
     const mcpVersion = (await tasks.getById(ownerA, mcpTask.id))!.version;
     expect(mcpVersion).toBeGreaterThan(mcpTask.version);
     expect(mcp.structuredContent).toMatchObject({ taskVersion: mcpVersion });
+
+    // The original tool keeps its strict result, so an existing client never sees the field.
+    const originalTask = await tasks.create(ownerA, { title: "Book a table", plannedDate: today });
+    const original: ToolResult = await rpc("tools/call", {
+      name: "tasks_reminder_set_v2",
+      arguments: {
+        taskId: originalTask.id,
+        idempotencyKey: "c1000000-0000-4000-8000-000000000003",
+        reminderId: "c2000000-0000-4000-8000-000000000003",
+        expectedVersion: null,
+        schedule
+      }
+    });
+    expect(original.isError).not.toBe(true);
+    expect(original.structuredContent).not.toHaveProperty("taskVersion");
   });
 
   it("negotiates stateless JSON and discovers the registry's exact original tools", async () => {

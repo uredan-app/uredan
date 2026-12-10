@@ -791,12 +791,14 @@ unchanged. The UX contract is the
   a task the replica had no confirmed row for; a delete of a task the server had confirmed here.
   An online command whose result carries the task's new version writes it first (a full task with
   `applyCanonicalTasks`; checklist edits, label assignment, reminders, and recurrence with
-  `applyCanonicalTaskValues`), so its echo is not remote. Reminder results carry `taskVersion`,
-  and recurrence create and transition results carry `taskVersions` for every task the change
-  involved, read at the end of its transaction; both are optional, because a result stored before
-  the fields existed replays without them. Entity changes never count, because online entity
-  commands leave no canonical record to compare with. A page requested from cursor null or "0" is
-  a snapshot and never counts.
+  `applyCanonicalTaskValues`), so its echo is not remote. The browser calls versioned
+  capabilities for this: `reminders.set_v3`, `cancel_v2`, `snooze_v2`, and `dismiss_v2` return
+  `taskVersion`, and `recurrence.create_v2` and `apply_v2` return `taskVersions` for every task
+  the change involved, read at the end of its transaction. The original capabilities and their MCP
+  tools keep their strict results unchanged. Planner completion and Trash of a recurring task use
+  the same `taskVersions` for the closed occurrence. Entity changes never count, because online
+  entity commands leave no canonical record to compare with. A page requested from cursor null or
+  "0" is a snapshot and never counts.
 - **Rollback.** `PLANNER_SYNC_ADAPTIVE_CADENCE = false` restores the fixed 30 seconds. The replica
   takes it as the `adaptiveSyncCadence` option (defaulting to the constant).
 - **Accepted gaps.** A label rename, recolour, or delete bumps every task carrying the label in
