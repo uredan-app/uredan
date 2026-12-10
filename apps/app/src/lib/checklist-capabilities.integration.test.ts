@@ -4,6 +4,7 @@ import type { taskAdvancedChecklists } from "@uredan/application";
 import {
   createProfileRepository,
   createTaskChecklistRepository,
+  createTaskLabelRepository,
   createTaskListRepository,
   createTaskRepository
 } from "@uredan/db";
@@ -25,7 +26,7 @@ import {
   splitCreatedPosition
 } from "./checklist-rules";
 import { comparePositionKeys } from "./planner-position";
-import type { SyncTask } from "./planner-sync-protocol";
+import { syncMutationSchema, type SyncTask } from "./planner-sync-protocol";
 import { createPostgresSyncPersistence } from "./planner-sync-server";
 import {
   createCanonicalAdvancedSyncApplication,
@@ -952,6 +953,80 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
       });
       expect(group.second).toEqual(group.first);
       expect(childOrder(required(await pullAll(), parentTaskId))).toEqual([first, second]);
+    });
+  });
+
+  /**
+   * A resent sync mutation (#799 review): when the first response is lost, the client sends the
+   * same mutation again and the receipt replays the outcome. A replayed conflict must carry the
+   * same metadata-complete `serverTask` as the first response, or the client would roll the task
+   * back without its labels, checklist, and the rest.
+   */
+  describe("sync resend", () => {
+    it("replays a split-duration conflict with the task's full metadata", async () => {
+      const labelId = randomUUID();
+      const labels = createTaskLabelRepository(harness.database);
+      await labels.create(ownerId, { id: labelId, name: "Tagged", expectedCount: 0 });
+      const sourceId = await createTask("Source", { plannedMinutes: 60, plannedDate: day });
+      await labels.setTaskLabels(ownerId, sourceId, {
+        expectedTaskVersion: required(await pullAll(), sourceId).version,
+        labelIds: [labelId]
+      });
+      await addChildren(sourceId, ["Child"]);
+      const source = required(await pullAll(), sourceId);
+      expect(source.labels).toHaveLength(1);
+      expect(source.checklistItems).toHaveLength(1);
+
+      const createdTaskId = randomUUID();
+      const raw = {
+        schemaVersion: 1,
+        mutationId: randomUUID(),
+        clientId: randomUUID(),
+        clientSequence: "1",
+        taskId: sourceId,
+        baseRevision: source.revision,
+        kind: "split-duration",
+        createdTaskId,
+        originalPlannedMinutes: 20,
+        createdPlannedMinutes: 25,
+        // The client saw 45 minutes; the server has 60, so the split is a conflict.
+        expectedPlannedMinutes: 45,
+        created: {
+          title: "Source",
+          notes: null,
+          priority: "none",
+          plannedDate: day,
+          backlogWeekStart: null,
+          plannedStartMinutes: null,
+          positionKey: source.positionKey,
+          organizationSortKey: 0,
+          listId: null,
+          dueDate: null,
+          dueTime: null,
+          labels: []
+        },
+        affectedTaskIds: [createdTaskId]
+      };
+      const persistence = createPostgresSyncPersistence(harness.database);
+      const send = () =>
+        persistence.applyMutation({
+          ownerId,
+          mutation: syncMutationSchema.parse(raw),
+          rawMutation: raw,
+          canWrite: true,
+          now
+        });
+
+      const first = await send();
+      const resent = await send();
+
+      expect(first).toMatchObject({ status: "conflict", fields: ["plannedMinutes"] });
+      // A conflict carries the task as a pull does, less the pull-only recurrence preview.
+      const { recurrenceFutureDates, ...current } = source;
+      expect(recurrenceFutureDates).toEqual([]);
+      expect(first.status === "conflict" && first.serverTask).toEqual(current);
+      expect(resent).toEqual(first);
+      expect((await pullAll()).has(createdTaskId)).toBe(false);
     });
   });
 });
