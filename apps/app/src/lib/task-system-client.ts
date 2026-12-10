@@ -309,6 +309,8 @@ export async function transitionRecurringTask(
   const result = await readTaskSystemJson<{
     series: RecurrenceSeriesPayload;
     futureDates: string[];
+    /** The version each task the transition touched committed at (ADR 0057 A.3). */
+    taskVersions?: Record<string, number>;
   }>(
     await fetch(`/api/task-system/recurrence/${encodeURIComponent(series.id)}`, {
       method: "PATCH",
@@ -328,7 +330,9 @@ export async function transitionRecurringTask(
   const closedTask: PlannerTask = {
     ...preparedTask,
     completed: kind === "complete" ? true : preparedTask.completed,
-    version: (preparedTask.version ?? 0) + 1
+    // The server's committed version. Only a result stored before the field existed, replayed by
+    // its idempotency key, lacks it; then the closed task's version is estimated as before.
+    version: result.taskVersions?.[preparedTask.id] ?? (preparedTask.version ?? 0) + 1
   };
   const nextOccurrenceId = result.series.currentOccurrence?.id;
   let nextTask: PlannerTask | null = null;

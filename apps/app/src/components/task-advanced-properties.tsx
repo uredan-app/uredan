@@ -103,6 +103,14 @@ type RecurrenceUndo = {
 type RecurrencePayload = {
   series: RecurrenceSeries;
   futureDates: string[];
+  /** The committed version of each task the change involved; absent from an older replay. */
+  taskVersions?: Record<string, number>;
+};
+
+type ReminderMutationPayload = {
+  reminder: ReminderPayload;
+  /** The version the task committed at; absent from an older replay. */
+  taskVersion?: number;
 };
 
 type OptionalRecurrencePayload = {
@@ -646,18 +654,26 @@ function TaskAdvancedProperties({
     taskVersionRef.current = version;
   }, []);
 
+  // A server result's task version lets the replica store it as canonical, so the next pull's
+  // echo of this change is not mistaken for an edit made elsewhere (ADR 0057 A.3).
   const commitReminder = useCallback(
-    (nextReminder: ReminderPayload | null) => {
+    (nextReminder: ReminderPayload | null, version?: number) => {
       setReminder(nextReminder);
-      onTaskMetadataChange(task.id, { reminder: plannerReminder(nextReminder) });
+      if (version !== undefined) updateTaskVersion(version);
+      onTaskMetadataChange(task.id, {
+        ...(version === undefined ? {} : { version }),
+        reminder: plannerReminder(nextReminder)
+      });
     },
-    [onTaskMetadataChange, task.id]
+    [onTaskMetadataChange, task.id, updateTaskVersion]
   );
 
   const commitRecurrence = useCallback(
-    (nextRecurrence: RecurrenceSeries | null, futureDates: string[] = []) => {
+    (nextRecurrence: RecurrenceSeries | null, futureDates: string[] = [], version?: number) => {
       setRecurrence(nextRecurrence);
+      if (version !== undefined) updateTaskVersion(version);
       onTaskMetadataChange(task.id, {
+        ...(version === undefined ? {} : { version }),
         recurrenceStatus:
           nextRecurrence?.status === "active" || nextRecurrence?.status === "paused"
             ? nextRecurrence.status
@@ -668,7 +684,7 @@ function TaskAdvancedProperties({
           : undefined
       });
     },
-    [onTaskMetadataChange, task.id]
+    [onTaskMetadataChange, task.id, updateTaskVersion]
   );
 
   const refreshRecurrence = useCallback(async () => {
@@ -1387,7 +1403,7 @@ function TaskAdvancedProperties({
         setReminderUndo(null);
         return;
       }
-      const payload = await readJson<{ reminder: ReminderPayload }>(
+      const payload = await readJson<ReminderMutationPayload>(
         await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/reminder`, {
           method: "PUT",
           headers: { "content-type": "application/json" },
@@ -1399,7 +1415,7 @@ function TaskAdvancedProperties({
           })
         })
       );
-      commitReminder(payload.reminder);
+      commitReminder(payload.reminder, payload.taskVersion);
       await refreshRecurrence();
       setReminderUndo(null);
     } catch (error) {
@@ -1430,7 +1446,7 @@ function TaskAdvancedProperties({
         }
         return;
       }
-      const payload = await readJson<{ reminder: ReminderPayload }>(
+      const payload = await readJson<ReminderMutationPayload>(
         await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/reminder`, {
           method: "DELETE",
           headers: { "content-type": "application/json" },
@@ -1443,7 +1459,7 @@ function TaskAdvancedProperties({
         })
       );
       if (existing) setReminderUndo(existing);
-      commitReminder(payload.reminder);
+      commitReminder(payload.reminder, payload.taskVersion);
       await refreshRecurrence();
     } catch (error) {
       await handleAdvancedFailure(
@@ -1497,7 +1513,7 @@ function TaskAdvancedProperties({
         });
         return;
       }
-      const payload = await readJson<{ reminder: ReminderPayload }>(
+      const payload = await readJson<ReminderMutationPayload>(
         await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/reminder`, {
           method: "PATCH",
           headers: { "content-type": "application/json" },
@@ -1511,7 +1527,7 @@ function TaskAdvancedProperties({
           })
         })
       );
-      commitReminder(payload.reminder);
+      commitReminder(payload.reminder, payload.taskVersion);
     } catch (error) {
       await handleAdvancedFailure(
         "reminder",
@@ -1539,7 +1555,7 @@ function TaskAdvancedProperties({
         });
         return;
       }
-      const payload = await readJson<{ reminder: ReminderPayload }>(
+      const payload = await readJson<ReminderMutationPayload>(
         await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/reminder`, {
           method: "PATCH",
           headers: { "content-type": "application/json" },
@@ -1551,7 +1567,7 @@ function TaskAdvancedProperties({
           })
         })
       );
-      commitReminder(payload.reminder);
+      commitReminder(payload.reminder, payload.taskVersion);
     } catch (error) {
       await handleAdvancedFailure(
         "reminder",
@@ -1625,7 +1641,7 @@ function TaskAdvancedProperties({
             })
           })
         );
-        commitRecurrence(payload.series, payload.futureDates);
+        commitRecurrence(payload.series, payload.futureDates, payload.taskVersions?.[task.id]);
         setRecurrenceUndo(null);
         return;
       }
@@ -1645,7 +1661,7 @@ function TaskAdvancedProperties({
           })
         })
       );
-      commitRecurrence(payload.series, payload.futureDates);
+      commitRecurrence(payload.series, payload.futureDates, payload.taskVersions?.[task.id]);
       setRecurrenceUndo(null);
     } catch (error) {
       await handleAdvancedFailure(
@@ -1694,7 +1710,7 @@ function TaskAdvancedProperties({
           })
         })
       );
-      commitRecurrence(payload.series, payload.futureDates);
+      commitRecurrence(payload.series, payload.futureDates, payload.taskVersions?.[task.id]);
       setRecurrenceUndo(null);
     } catch (error) {
       await handleAdvancedFailure(
@@ -1776,7 +1792,7 @@ function TaskAdvancedProperties({
           })
         })
       );
-      commitRecurrence(payload.series, payload.futureDates);
+      commitRecurrence(payload.series, payload.futureDates, payload.taskVersions?.[task.id]);
       setRecurrenceUndo(kind === "resume" ? null : { kind, before });
       if (kind === "skip") {
         window.dispatchEvent(new CustomEvent("uredan:task-system-changed"));
@@ -1850,7 +1866,7 @@ function TaskAdvancedProperties({
           body: JSON.stringify({ command })
         })
       );
-      commitRecurrence(payload.series, payload.futureDates);
+      commitRecurrence(payload.series, payload.futureDates, payload.taskVersions?.[task.id]);
       setRecurrenceUndo(null);
       if (undo.kind === "skip") {
         window.dispatchEvent(new CustomEvent("uredan:task-system-changed"));

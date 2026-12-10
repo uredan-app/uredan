@@ -784,24 +784,32 @@ unchanged. The UX contract is the
   its last sync start (`PlannerSyncCadence.intervalSyncDue`), so several visible windows still
   cost one poll per interval.
 - **Remote changes.** `remoteChangeCandidates` keeps each pulled task change at a revision none of
-  this sync's uploads was applied at (`uploadedRevisions`, from `applied` and `duplicate`
-  results, across every page of the sync). `pullAppliedRemoteChange` then counts a candidate only
-  when it is newer than the server row the replica held before `rebase()` (read by
-  `storedServerVersions`): an upsert whose version exceeds the stored `serverTask.version`, or
-  for a task the replica had no confirmed row for; a delete of a task the server had confirmed
-  here. An online command whose result carries the task's new version writes it first (a full
-  task with `applyCanonicalTasks`; checklist edits and label assignment with
-  `applyCanonicalTaskValues`), so its echo is not remote. Entity changes never count, because online entity commands leave no
-  canonical record to compare with. A page requested from cursor null or "0" is a snapshot and
-  never counts.
+  this sync's uploads was applied at (`uploadedRevisions`, from `applied` and `duplicate` results,
+  across every page of the sync). `pullAppliedRemoteChange` then counts a candidate only when it
+  is newer than the server row the replica held before `rebase()` (read by
+  `storedServerVersions`): an upsert whose version exceeds the stored `serverTask.version`, or for
+  a task the replica had no confirmed row for; a delete of a task the server had confirmed here.
+  An online command whose result carries the task's new version writes it first (a full task with
+  `applyCanonicalTasks`; checklist edits, label assignment, reminders, and recurrence with
+  `applyCanonicalTaskValues`), so its echo is not remote. The browser calls versioned
+  capabilities for this: `reminders.set_v3`, `cancel_v2`, `snooze_v2`, and `dismiss_v2` return
+  `taskVersion`, and `recurrence.create_v2` and `apply_v2` return `taskVersions` for every task
+  the change involved, read at the end of its transaction. A retry that replays an idempotency
+  receipt returns the stored reminder or series without versions: the task may have changed
+  since, and a newer version would hide that change. The client then records nothing, or
+  estimates the closed occurrence's version. The original capabilities and their MCP tools keep
+  their strict results unchanged. Planner completion and Trash of a recurring task use
+  the same `taskVersions` for the closed occurrence. Entity changes never count, because online
+  entity commands leave no canonical record to compare with. A page requested from cursor null or
+  "0" is a snapshot and never counts.
 - **Rollback.** `PLANNER_SYNC_ADAPTIVE_CADENCE = false` restores the fixed 30 seconds. The replica
   takes it as the `adaptiveSyncCadence` option (defaulting to the constant).
-- **Known gaps.** The reminder and recurrence endpoints return no task version, so
-  `applyCanonicalTaskValues` stores nothing while the server bumps the version; and a label
-  rename, recolour, or delete bumps every carrying task in one revision group without writing
-  the new versions back. The echoes of these own edits count as remote, costing up to two minutes
-  of 15-second polling each. The follow-up returns `taskVersion` from those endpoints and passes
-  it through, as checklists do.
+- **Accepted gaps.** A label rename, recolour, or delete bumps every task carrying the label in
+  one revision group, and the label result does not list them, so their echo counts as remote:
+  up to two minutes of 15-second polling, never a missed change. Listing every carrying task's
+  version would make the label result unbounded, for an edit made in Settings. The occurrence a
+  skip from task details creates is new to the replica when it is echoed, and a planned-repeat
+  preview toggle returns no task version; both cost the same.
 - **Follow-up.** A tab opened during a burst starts at 30 seconds until the next remote change;
   cadence state is not replayed to a joining tab.
 

@@ -11,6 +11,7 @@ import {
   taskAdvancedWorkSessions,
   taskAdvancedShared,
   type AdvancedTaskApplicationPort,
+  type AdvancedTaskVersionObserver,
   type TaskWorkSessionActor,
   type AdvancedTaskMutationCapabilityId
 } from "@uredan/application";
@@ -255,6 +256,23 @@ function generatedOccurrenceIsUntouched(
     reminder.deliveryAttempts === 0 &&
     reminder.nextDeliveryAttemptAt === null
   );
+}
+
+/**
+ * The trailing repository arguments that report committed task versions to a command's
+ * observer (ADR 0057 A.3): none without an observer, so the repository call is unchanged.
+ */
+function reportTaskVersion(
+  taskId: string,
+  observe: AdvancedTaskVersionObserver | undefined
+): [] | [{ onTaskVersion: (taskVersion: number) => void }] {
+  return observe ? [{ onTaskVersion: (taskVersion) => observe({ [taskId]: taskVersion }) }] : [];
+}
+
+function reportTaskVersions(
+  observe: AdvancedTaskVersionObserver | undefined
+): [] | [AdvancedTaskVersionObserver] {
+  return observe ? [observe] : [];
 }
 
 function requireDomainResult<T>(
@@ -1472,13 +1490,13 @@ export function createAdvancedTaskPersistencePort(
       return value ? canonicalRecurrence(value) : null;
     },
 
-    async createRecurrence(ownerId, input) {
+    async createRecurrence(ownerId, input, observeTaskVersions) {
       if (await repositories().checklists.getParentForLinkedTask(ownerId, input.taskId)) {
         throw new ApplicationError("CONFLICT", "Checklist tasks cannot repeat.");
       }
-      const created = await repositories().recurrence.create(ownerId, {
+      const series = {
         id: input.seriesId,
-        status: "active",
+        status: "active" as const,
         timezone: input.timezone,
         anchorKind: input.anchorKind,
         rule: input.rule,
@@ -1488,11 +1506,14 @@ export function createAdvancedTaskPersistencePort(
           sequence: 1,
           anchorDate: input.anchorDate
         }
-      });
+      };
+      const created = observeTaskVersions
+        ? await repositories().recurrence.create(ownerId, series, undefined, observeTaskVersions)
+        : await repositories().recurrence.create(ownerId, series);
       return canonicalRecurrence(created);
     },
 
-    async applyRecurrence(ownerId, input) {
+    async applyRecurrence(ownerId, input, observeTaskVersions) {
       const current = await repositories().recurrence.getById(ownerId, input.seriesId);
       if (!current) {
         throw new ApplicationError("NOT_FOUND", "The recurrence series was not found.");
@@ -1771,7 +1792,8 @@ export function createAdvancedTaskPersistencePort(
           if (transition.nextOccurrence) {
             await materializeRecurringOccurrence(database, ownerId, transition.nextOccurrence);
           }
-        }
+        },
+        ...reportTaskVersions(observeTaskVersions)
       );
       return canonicalRecurrence(persisted);
     },
@@ -1826,7 +1848,7 @@ export function createAdvancedTaskPersistencePort(
       return reminder ? canonicalReminder(reminder) : null;
     },
 
-    async setReminder(ownerId, input) {
+    async setReminder(ownerId, input, observeTaskVersions) {
       const repositorySet = repositories();
       const { now, timezone, schedule, ...identity } = input;
       function prepare(current: TaskReminder | null, task: TaskView) {
@@ -1923,7 +1945,8 @@ export function createAdvancedTaskPersistencePort(
               persistedReminder(prepared.transition.reminder),
               prepared.command.expectedVersion
             );
-          }
+          },
+          ...reportTaskVersions(observeTaskVersions)
         );
         if (!saved) throw new AdvancedEntityConflictError("The reminder was not saved.");
         return canonicalReminder(saved);
@@ -1939,12 +1962,13 @@ export function createAdvancedTaskPersistencePort(
         await repositorySet.reminders.save(
           ownerId,
           persistedReminder(prepared.transition.reminder),
-          prepared.command.expectedVersion
+          prepared.command.expectedVersion,
+          ...reportTaskVersion(input.taskId, observeTaskVersions)
         )
       );
     },
 
-    async cancelReminder(ownerId, input) {
+    async cancelReminder(ownerId, input, observeTaskVersions) {
       const command = {
         expectedVersion: input.expectedVersion,
         idempotencyKey: input.idempotencyKey,
@@ -1992,7 +2016,8 @@ export function createAdvancedTaskPersistencePort(
               persistedReminder(transition.reminder),
               input.expectedVersion
             );
-          }
+          },
+          ...reportTaskVersions(observeTaskVersions)
         );
         if (!saved) throw new AdvancedEntityConflictError("The reminder was not cancelled.");
         return canonicalReminder(saved);
@@ -2009,12 +2034,13 @@ export function createAdvancedTaskPersistencePort(
         await repositorySet.reminders.save(
           ownerId,
           persistedReminder(transition.reminder),
-          input.expectedVersion
+          input.expectedVersion,
+          ...reportTaskVersion(input.taskId, observeTaskVersions)
         )
       );
     },
 
-    async snoozeReminder(ownerId, input) {
+    async snoozeReminder(ownerId, input, observeTaskVersions) {
       const current = await repositories().reminders.getForTask(ownerId, input.taskId);
       if (!current || current.id !== input.reminderId) {
         throw new ApplicationError("NOT_FOUND", "The reminder was not found.");
@@ -2038,12 +2064,13 @@ export function createAdvancedTaskPersistencePort(
         await repositories().reminders.save(
           ownerId,
           persistedReminder(transition.reminder),
-          input.expectedVersion
+          input.expectedVersion,
+          ...reportTaskVersion(input.taskId, observeTaskVersions)
         )
       );
     },
 
-    async dismissReminder(ownerId, input) {
+    async dismissReminder(ownerId, input, observeTaskVersions) {
       const current = await repositories().reminders.getForTask(ownerId, input.taskId);
       if (!current || current.id !== input.reminderId) {
         throw new ApplicationError("NOT_FOUND", "The reminder was not found.");
@@ -2059,7 +2086,8 @@ export function createAdvancedTaskPersistencePort(
         await repositories().reminders.save(
           ownerId,
           persistedReminder(transition.reminder),
-          input.expectedVersion
+          input.expectedVersion,
+          ...reportTaskVersion(input.taskId, observeTaskVersions)
         )
       );
     },
@@ -4031,11 +4059,33 @@ export async function replayAdvancedTaskMutation(input: {
       if (!result) throw new ApplicationError("NOT_FOUND", "The work session was not found.");
       return result;
     }
+    // A replay answers with the stored state, as each strict result requires. The versioned
+    // results leave out `taskVersions` and `taskVersion`: a task may have changed since the
+    // write, and its newer version would hide that change from the client's own-echo check
+    // (ADR 0057 A.3).
     case "recurrence.create":
-    case "recurrence.apply": {
-      const seriesId = String(payload.seriesId);
+    case "recurrence.create_v2":
+    case "recurrence.apply":
+    case "recurrence.apply_v2": {
+      const series = await input.port.getRecurrence(input.ownerId, {
+        seriesId: String(payload.seriesId)
+      });
+      if (!series) {
+        throw new ApplicationError("NOT_FOUND", "The repeating task was not found.");
+      }
+      if (!input.localToday) {
+        throw new ApplicationError("UNAVAILABLE", "The task service is temporarily unavailable.");
+      }
+      const exceptionDates = await input.port.listRecurrenceExceptionDates(
+        input.ownerId,
+        series.id
+      );
       return {
-        series: await input.port.getRecurrence(input.ownerId, { seriesId })
+        series,
+        futureDates: taskAdvancedRecurrence.recurrencePreviewDates(
+          { ...series, exceptionDates },
+          input.localToday
+        )
       };
     }
     case "recurrence.set_preview_visibility": {
@@ -4058,9 +4108,14 @@ export async function replayAdvancedTaskMutation(input: {
       };
     }
     case "reminders.set":
+    case "reminders.set_v2":
+    case "reminders.set_v3":
     case "reminders.cancel":
+    case "reminders.cancel_v2":
     case "reminders.snooze":
-    case "reminders.dismiss": {
+    case "reminders.snooze_v2":
+    case "reminders.dismiss":
+    case "reminders.dismiss_v2": {
       return {
         reminder: await input.port.getReminder(input.ownerId, String(payload.taskId))
       };
@@ -4164,6 +4219,10 @@ export async function replayAdvancedTaskMutation(input: {
     case "lists.set_custom_icon":
       return input.port.getCustomListIcon(input.ownerId, {
         listId: String(payload.listId)
+      });
+    case "labels.set_custom_icon":
+      return input.port.getCustomLabelIcon(input.ownerId, {
+        labelId: String(payload.labelId)
       });
     case "labels.apply": {
       const command = recordValue(payload.command);
@@ -4285,6 +4344,23 @@ export async function replayAdvancedTaskMutation(input: {
         })
       };
     }
+    default: {
+      // Every mutation needs a replay: without one, a retried write that already committed
+      // would fail. A new capability that misses this switch fails to compile here.
+      const unhandled: never = input.operation;
+      throw new UnreplayableAdvancedTaskMutationError(String(unhandled));
+    }
+  }
+}
+
+/** A replay for an operation `replayAdvancedTaskMutation` does not know. */
+export class UnreplayableAdvancedTaskMutationError extends ApplicationError {
+  readonly operation: string;
+
+  constructor(operation: string) {
+    super("UNAVAILABLE", "The task service is temporarily unavailable.");
+    this.name = "UnreplayableAdvancedTaskMutationError";
+    this.operation = operation;
   }
 }
 
