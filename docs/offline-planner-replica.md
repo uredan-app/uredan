@@ -221,6 +221,9 @@ Tests are split by the responsibility they protect and share deterministic fixtu
   calendar-range invalidation during the v3 upgrade.
 - `planner-replica-coordination.test.ts`: cross-tab change, purge, calendar-purge, active-session,
   and close behavior plus serialized sync, discard, and namespace migration Web Lock paths.
+- `planner-replica-session-purge.test.ts`: an `active-session` message purges a tab only when the
+  stored active marker no longer names its session, so a late quarantine message from its own or
+  a joined activation leaves it running, while sign-out, quarantine, and a session switch still purge.
 - `planner-replica-namespace.test.ts`: namespace quarantine, verified copy, retained source on
   unsafe destination, and deletion coordination.
 - `planner-replica-projection.test.ts`: projection materialization, checklist continuity,
