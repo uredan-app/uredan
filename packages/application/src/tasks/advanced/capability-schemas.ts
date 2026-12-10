@@ -38,6 +38,7 @@ import {
 } from "./recurrence";
 import { reminderCancellationReasonSchema, reminderSchema } from "./reminders";
 import {
+  taskStatusCategorySchema,
   taskStatusCatalogCommandSchema,
   taskStatusCatalogCommandV2Schema,
   taskStatusCatalogCommandV3Schema,
@@ -89,6 +90,14 @@ const recurrenceMutationResultSchema = z
     series: recurrenceSeriesSchema,
     futureDates: recurrencePreviewDatesSchema
   })
+  .strict();
+/**
+ * The `_v2` create and transition result: also the committed version of each task the change
+ * involved, so a client can record its own change before a pull echoes it (ADR 0057 A.3). The
+ * original capabilities keep their strict result unchanged for existing clients.
+ */
+const recurrenceVersionedMutationResultSchema = recurrenceMutationResultSchema
+  .extend({ taskVersions: z.record(taskIdSchema, taskVersionSchema).optional() })
   .strict();
 
 const createRecurrenceInputSchema = z
@@ -185,6 +194,14 @@ const setRecurrencePreviewVisibilityInputSchema = z
 const getReminderInputSchema = z.object({ taskId: taskIdSchema }).strict();
 const reminderResultSchema = z.object({ reminder: reminderSchema.nullable() }).strict();
 const reminderMutationResultSchema = z.object({ reminder: reminderSchema }).strict();
+/**
+ * The versioned reminder result: also `taskVersion`, the version the reminder's task committed at
+ * (ADR 0057 A.3). It is absent only when the command changed no task. The original capabilities
+ * keep their strict result unchanged for existing clients.
+ */
+const reminderVersionedMutationResultSchema = reminderMutationResultSchema
+  .extend({ taskVersion: taskVersionSchema.optional() })
+  .strict();
 
 const setReminderInputSchema = z
   .object({
@@ -625,6 +642,22 @@ const applyListLabelInputSchema = z
 const applyListLabelOutputSchema = z.object({ label: listLabelSchema }).strict();
 const assignListLabelsInputSchema = assignLabelsInputSchema.extend({ listId: z.uuid() }).strict();
 const assignListLabelsOutputSchema = getTaskListLabelsOutputSchema;
+/**
+ * v2 adds an optional compare-and-set base (ADR 0026, 2026-11-08 amendment):
+ * the task's List assignments as the caller last saw them. `listId` already
+ * names the List the caller believes the task belongs to.
+ */
+const assignListLabelsV2InputSchema = assignListLabelsInputSchema
+  .extend({
+    previousLabelIds: z
+      .array(advancedEntityIdSchema)
+      .max(100)
+      .refine((values) => new Set(values).size === values.length, {
+        message: "Previous label IDs must be unique."
+      })
+      .optional()
+  })
+  .strict();
 const removeListLabelInputSchema = removeLabelInputSchema.extend({ listId: z.uuid() }).strict();
 
 const listSavedViewsInputSchema = z
@@ -780,6 +813,18 @@ const getTaskStatusesV3OutputSchema = z
 const assignTaskStatusV3OutputSchema = z
   .object({ selection: taskStatusSelectionV3Schema })
   .strict();
+/**
+ * v4 adds optional expected values (ADR 0032, 2026-11-08 amendment): the
+ * catalog the caller resolved for the task, the status the task showed in it
+ * (null for none), and the chosen definition's progress category.
+ */
+const assignTaskStatusV4InputSchema = assignTaskStatusInputSchema
+  .extend({
+    expectedCatalogId: advancedEntityIdSchema.optional(),
+    previousStatusId: advancedEntityIdSchema.nullable().optional(),
+    expectedCategory: taskStatusCategorySchema.optional()
+  })
+  .strict();
 
 const listWorkSessionsInputSchema = z.object({ taskId: taskIdSchema }).strict();
 const listWorkSessionsOutputSchema = z
@@ -818,9 +863,17 @@ export const advancedCapabilitySchemasById = {
     input: createRecurrenceInputSchema,
     output: recurrenceMutationResultSchema
   },
+  "recurrence.create_v2": {
+    input: createRecurrenceInputSchema,
+    output: recurrenceVersionedMutationResultSchema
+  },
   "recurrence.apply": {
     input: applyRecurrenceInputSchema,
     output: recurrenceMutationResultSchema
+  },
+  "recurrence.apply_v2": {
+    input: applyRecurrenceInputSchema,
+    output: recurrenceVersionedMutationResultSchema
   },
   "recurrence.set_preview_visibility": {
     input: setRecurrencePreviewVisibilityInputSchema,
@@ -838,17 +891,33 @@ export const advancedCapabilitySchemasById = {
     input: setReminderV2InputSchema,
     output: reminderMutationResultSchema
   },
+  "reminders.set_v3": {
+    input: setReminderV2InputSchema,
+    output: reminderVersionedMutationResultSchema
+  },
   "reminders.cancel": {
     input: cancelReminderInputSchema,
     output: reminderMutationResultSchema
+  },
+  "reminders.cancel_v2": {
+    input: cancelReminderInputSchema,
+    output: reminderVersionedMutationResultSchema
   },
   "reminders.snooze": {
     input: snoozeReminderInputSchema,
     output: reminderMutationResultSchema
   },
+  "reminders.snooze_v2": {
+    input: snoozeReminderInputSchema,
+    output: reminderVersionedMutationResultSchema
+  },
   "reminders.dismiss": {
     input: dismissReminderInputSchema,
     output: reminderMutationResultSchema
+  },
+  "reminders.dismiss_v2": {
+    input: dismissReminderInputSchema,
+    output: reminderVersionedMutationResultSchema
   },
   "checklists.get": {
     input: getChecklistInputSchema,
@@ -950,6 +1019,10 @@ export const advancedCapabilitySchemasById = {
     input: assignListLabelsInputSchema,
     output: assignListLabelsOutputSchema
   },
+  "list_labels.assign_v2": {
+    input: assignListLabelsV2InputSchema,
+    output: assignListLabelsOutputSchema
+  },
   "list_labels.remove": {
     input: removeListLabelInputSchema,
     output: removeLabelOutputSchema
@@ -1000,6 +1073,10 @@ export const advancedCapabilitySchemasById = {
   },
   "statuses.assign_v3": {
     input: assignTaskStatusInputSchema,
+    output: assignTaskStatusV3OutputSchema
+  },
+  "statuses.assign_v4": {
+    input: assignTaskStatusV4InputSchema,
     output: assignTaskStatusV3OutputSchema
   },
   "work_sessions.list": {
@@ -1078,8 +1155,10 @@ export {
   setRecurrencePreviewVisibilityInputSchema,
   applySavedViewInputSchema,
   assignTaskStatusInputSchema,
+  assignTaskStatusV4InputSchema,
   assignLabelsInputSchema,
   assignListLabelsInputSchema,
+  assignListLabelsV2InputSchema,
   cancelImportInputSchema,
   cancelReminderInputSchema,
   commitImportInputSchema,
