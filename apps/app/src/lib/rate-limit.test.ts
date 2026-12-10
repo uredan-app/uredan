@@ -221,6 +221,37 @@ describe("enforceRateLimit", () => {
     ).resolves.toBeUndefined();
   });
 
+  it("admits 240 costly pulls per owner each minute, apart from uploads (ADR 0057 B3)", async () => {
+    const pullPolicy = rateLimitPolicies.taskSyncPull;
+    expect(pullPolicy).toEqual({ scope: "task-sync-pull", limit: 240, windowMs: 60_000 });
+    expect(pullPolicy.scope).not.toBe(rateLimitPolicies.taskMutation.scope);
+    // The steadiest adaptive cadence (one 15-second poll) is far inside the allowance.
+    expect(60_000 / 15_000).toBeLessThan(pullPolicy.limit / 10);
+
+    const store = createMemoryStore();
+    const now = new Date("2026-07-27T10:00:00.000Z");
+    const pull = (ownerId: string, at = now) =>
+      enforceRateLimit({ request: request(), ownerId, policy: pullPolicy, secret, store, now: at });
+    for (let index = 0; index < pullPolicy.limit; index += 1) await pull("owner-1");
+
+    const exhausted = pull("owner-1", new Date(now.getTime() + 15_000));
+    await expect(exhausted).rejects.toBeInstanceOf(RateLimitExceededError);
+    await expect(exhausted).rejects.toMatchObject({ retryAfterSeconds: 45 });
+    // Another owner and the upload allowance are separate buckets.
+    await expect(pull("owner-2")).resolves.toBeUndefined();
+    await expect(
+      enforceRateLimit({
+        request: request(),
+        ownerId: "owner-1",
+        policy: rateLimitPolicies.taskMutation,
+        secret,
+        store,
+        now
+      })
+    ).resolves.toBeUndefined();
+    await expect(pull("owner-1", new Date(now.getTime() + 60_000))).resolves.toBeUndefined();
+  });
+
   it("fails closed when the database store is unavailable", async () => {
     const store: RateLimitStore = {
       consume: vi.fn().mockRejectedValue(new Error("database unavailable"))
