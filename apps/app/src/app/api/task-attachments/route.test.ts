@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const routeMocks = vi.hoisted(() => ({
   application: {
-    addAttachment: vi.fn(),
+    addAttachmentV2: vi.fn(),
     listAttachments: vi.fn(),
-    removeAttachment: vi.fn()
+    removeAttachmentV2: vi.fn()
   },
   getReadableBrowserTaskApplication: vi.fn(),
   prepareBrowserTaskApplicationMutation: vi.fn()
@@ -45,8 +45,17 @@ describe("task attachment browser routes", () => {
       nextCursor: null,
       total: 1
     });
-    routeMocks.application.addAttachment.mockResolvedValue({ attachment });
-    routeMocks.application.removeAttachment.mockResolvedValue({ attachmentId, removed: true });
+    routeMocks.application.addAttachmentV2.mockResolvedValue({
+      attachment,
+      previousTaskVersion: 3,
+      taskVersion: 4
+    });
+    routeMocks.application.removeAttachmentV2.mockResolvedValue({
+      attachmentId,
+      removed: true,
+      previousTaskVersion: 4,
+      taskVersion: 5
+    });
   });
 
   it("maps typed library filters and adds authenticated content URLs", async () => {
@@ -76,7 +85,7 @@ describe("task attachment browser routes", () => {
     });
   });
 
-  it("delegates add and permanent remove through the shared application", async () => {
+  it("delegates add and permanent remove through the shared application with the task version", async () => {
     const addInput = {
       attachmentId,
       taskId,
@@ -90,7 +99,12 @@ describe("task attachment browser routes", () => {
       })
     );
     expect(addResponse.status).toBe(201);
-    expect(routeMocks.application.addAttachment).toHaveBeenCalledWith(principal, addInput);
+    expect(routeMocks.application.addAttachmentV2).toHaveBeenCalledWith(principal, addInput);
+    await expect(addResponse.json()).resolves.toEqual({
+      attachment: { ...attachment, contentUrl: `/api/task-attachments/${attachmentId}/content` },
+      previousTaskVersion: 3,
+      taskVersion: 4
+    });
 
     const removeResponse = await DELETE(
       new Request(`https://app.uredan.example/api/task-attachments/${attachmentId}`, {
@@ -99,8 +113,14 @@ describe("task attachment browser routes", () => {
       { params: Promise.resolve({ attachmentId }) }
     );
     expect(removeResponse.status).toBe(200);
-    expect(routeMocks.application.removeAttachment).toHaveBeenCalledWith(principal, {
+    expect(routeMocks.application.removeAttachmentV2).toHaveBeenCalledWith(principal, {
       attachmentId
+    });
+    await expect(removeResponse.json()).resolves.toEqual({
+      attachmentId,
+      removed: true,
+      previousTaskVersion: 4,
+      taskVersion: 5
     });
   });
 });

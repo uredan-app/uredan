@@ -177,6 +177,115 @@ describe("TaskInspector AI suggestions", () => {
     }
   });
 
+  // The task is at version 3 here. A removal that started from 3 is this view's own write; one
+  // that started from 4 followed an edit this view has not seen, such as a rename elsewhere.
+  for (const { name, previousTaskVersion, taskVersion, adopted } of [
+    { name: "adopts", previousTaskVersion: 3, taskVersion: 4, adopted: 4 },
+    { name: "leaves to the next pull", previousTaskVersion: 4, taskVersion: 5, adopted: null }
+  ]) {
+    it(`${name} the task version a removal reports from ${previousTaskVersion}`, async () => {
+      const owner = "33333333-3333-4333-8333-333333333333";
+      const saved = (id: string, filename: string, createdAt: string) => ({
+        id,
+        taskId: task.id,
+        taskTitle: task.title,
+        taskCompleted: false,
+        taskTrashed: false,
+        filename,
+        contentType: "image/png",
+        sizeBytes: 10,
+        createdAt,
+        contentUrl: `/api/task-attachments/${id}/content`
+      });
+      const older = saved(
+        "44444444-4444-4444-8444-444444444444",
+        "older.png",
+        "2026-08-08T08:00:00.000Z"
+      );
+      const newer = saved(
+        "55555555-5555-4555-8555-555555555555",
+        "newer.png",
+        "2026-08-08T09:00:00.000Z"
+      );
+      const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+        if (String(url).startsWith("/api/task-attachments?")) {
+          // The library lists the newest first.
+          return Response.json({ attachments: [newer, older], nextCursor: null, total: 2 });
+        }
+        if (init?.method === "DELETE" && String(url) === `/api/task-attachments/${older.id}`) {
+          return Response.json({
+            attachmentId: older.id,
+            removed: true,
+            previousTaskVersion,
+            taskVersion
+          });
+        }
+        return Response.json({ error: "not_found" }, { status: 404 });
+      });
+      vi.stubGlobal("fetch", fetcher);
+      const onAdvancedMetadataChange = vi.fn();
+      const container = document.createElement("div");
+      document.body.append(container);
+      const root = createRoot(container);
+      const preview = (attachment: typeof older) => ({
+        id: attachment.id,
+        filename: attachment.filename,
+        contentType: attachment.contentType
+      });
+
+      try {
+        await act(async () =>
+          root.render(
+            cloneElement(
+              inspectorElement(
+                false,
+                task,
+                false,
+                vi.fn(async () => undefined),
+                true,
+                vi.fn(async () => undefined),
+                undefined,
+                onAdvancedMetadataChange,
+                "live"
+              ),
+              { ownerId: owner }
+            )
+          )
+        );
+        await act(async () => undefined);
+        // The preview is the oldest image, as the server chooses it.
+        expect(onAdvancedMetadataChange).toHaveBeenLastCalledWith(task.id, {
+          attachmentPreview: preview(older)
+        });
+
+        const remove = container.querySelector<HTMLButtonElement>(
+          `button[aria-label="Remove ${older.filename}"]`
+        );
+        await act(async () => remove!.click());
+        await act(async () => undefined);
+
+        expect(fetcher).toHaveBeenCalledWith(`/api/task-attachments/${older.id}`, {
+          method: "DELETE"
+        });
+        expect(onAdvancedMetadataChange).toHaveBeenLastCalledWith(task.id, {
+          ...(adopted === null ? {} : { version: adopted }),
+          attachmentPreview: preview(newer)
+        });
+        if (adopted === null) {
+          expect(
+            onAdvancedMetadataChange.mock.calls.some(([, values]) =>
+              Object.hasOwn(values, "version")
+            )
+          ).toBe(false);
+        }
+      } finally {
+        await act(async () => root.unmount());
+        container.remove();
+        vi.unstubAllGlobals();
+      }
+    });
+  }
+
   it("exposes duration and label suggestions only when their callbacks are available", () => {
     const available = renderInspector(true);
     expect(available).toContain('data-test-duration-suggestion="available"');
