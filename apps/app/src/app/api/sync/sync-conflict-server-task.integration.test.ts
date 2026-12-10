@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import { ApplicationError } from "@uredan/application";
 import {
   createProfileRepository,
+  createTaskChecklistRepository,
   createTaskLabelRepository,
   createTaskListRepository,
   positionKeyFromLegacySortKey
@@ -18,7 +19,7 @@ import { POST } from "./route";
 
 /**
  * The first response to a conflict carries the task as a pull sends it, with its List, labels,
- * and due date. The client stores that `serverTask` as its server copy and rolls the task back
+ * due date, and checklist, and a replay of the same batch returns the same result. The client stores that `serverTask` as its server copy and rolls the task back
  * to it, so a serialized `tasks` row (no List, no labels, no due date) moved the task to Braindump
  * and dropped its labels and due date, with nothing to repair it: a conflict does not advance the
  * revision. Each field kind is covered, through its own checks and through the canonical mapping.
@@ -37,6 +38,10 @@ const scopeToken = createPlannerSyncScopeToken(ownerId, sessionId, rateLimitSecr
 const taskId = "c0000000-0000-4000-8000-0000000000c7";
 const keptListId = "f0000000-0000-4000-8000-0000000000c1";
 const keptLabelId = "d0000000-0000-4000-8000-0000000000c1";
+const [doneItemId, openItemId] = [
+  "a0000000-0000-4000-8000-0000000000c1",
+  "a0000000-0000-4000-8000-0000000000c2"
+];
 
 /** The canonical capability the next request refuses with CONFLICT, if any. */
 const refusal = vi.hoisted(() => ({ capability: null as string | null }));
@@ -151,7 +156,12 @@ const fullTask = {
   title: "Keep my metadata",
   listId: keptListId,
   labels: [expect.objectContaining({ id: keptLabelId, name: "Kept" })],
-  dueDate: "2026-12-12"
+  dueDate: "2026-12-12",
+  checklistProgress: { completed: 1, total: 2 },
+  checklistItems: [
+    expect.objectContaining({ id: doneItemId, title: "Done", completed: true }),
+    expect.objectContaining({ id: openItemId, title: "Open", completed: false })
+  ]
 };
 
 type Case = {
@@ -270,7 +280,7 @@ describePostgres("the first response to a task conflict", () => {
     });
   });
 
-  /** The task in List "Kept" with label "Kept" and a due date, at its current revision. */
+  /** The task in List "Kept" with label "Kept", a due date, and a checklist, at its revision. */
   async function keptTask(): Promise<string> {
     const kept = await createTaskListRepository(harness.database).create(ownerId, {
       id: keptListId,
@@ -295,7 +305,15 @@ describePostgres("the first response to a task conflict", () => {
         previousLabelIds: []
       })
     ]);
-    const seen = pulledTask(labelled);
+    await createTaskChecklistRepository(harness.database).replace(ownerId, taskId, {
+      expectedTaskVersion: Number(pulledTask(labelled).version),
+      expectedItemVersions: {},
+      items: [
+        { id: doneItemId, title: "Done", completed: true, version: 1 },
+        { id: openItemId, title: "Open", completed: false, version: 1 }
+      ]
+    });
+    const seen = pulledTask(await sync([]));
     expect(seen).toMatchObject(fullTask);
     return String(seen.revision);
   }
@@ -305,8 +323,8 @@ describePostgres("the first response to a task conflict", () => {
     refusal.capability = refuse ?? null;
     const conflicting = change(revision);
 
-    const { results } = await sync([conflicting]);
-    expect(results).toEqual([
+    const first = await sync([conflicting]);
+    expect(first.results).toEqual([
       expect.objectContaining({
         mutationId: conflicting.mutationId,
         status: "conflict",
@@ -315,5 +333,9 @@ describePostgres("the first response to a task conflict", () => {
         serverTask: expect.objectContaining(fullTask)
       })
     ]);
+    // The first response was lost: the same batch replays the receipt with the same task.
+    refusal.capability = null;
+    const replay = await sync([conflicting]);
+    expect(replay.results).toEqual(first.results);
   });
 });
