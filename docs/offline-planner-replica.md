@@ -794,8 +794,11 @@ unchanged. The UX contract is the
   `applyCanonicalTaskValues`), so its echo is not remote. The browser calls versioned
   capabilities for this: `reminders.set_v3`, `cancel_v2`, `snooze_v2`, and `dismiss_v2` return
   `taskVersion`, and `recurrence.create_v2` and `apply_v2` return `taskVersions` for every task
-  the change involved, read at the end of its transaction. The original capabilities and their MCP
-  tools keep their strict results unchanged. Planner completion and Trash of a recurring task use
+  the change involved, read at the end of its transaction. A retry that replays an idempotency
+  receipt returns the stored reminder or series without versions: the task may have changed
+  since, and a newer version would hide that change. The client then records nothing, or
+  estimates the closed occurrence's version. The original capabilities and their MCP tools keep
+  their strict results unchanged. Planner completion and Trash of a recurring task use
   the same `taskVersions` for the closed occurrence. Entity changes never count, because online
   entity commands leave no canonical record to compare with. A page requested from cursor null or
   "0" is a snapshot and never counts.

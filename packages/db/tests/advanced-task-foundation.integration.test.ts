@@ -242,6 +242,62 @@ describePostgres("advanced task persistence with disposable PostgreSQL", () => {
     expect(reminderTaskVersion).toBe(reminded);
   });
 
+  it("reports every task a recurrence transition involves at its committed version", async () => {
+    const tasksRepository = createTaskRepository(harness.database);
+    const recurrence = createTaskRecurrenceRepository(harness.database);
+    const firstTask = await tasksRepository.create(ownerId, {
+      title: recurrenceTemplate.title,
+      plannedDate: "2026-08-10"
+    });
+    const series = {
+      status: "active" as const,
+      timezone: "Europe/Zagreb",
+      anchorKind: "planned_date" as const,
+      rule: { kind: "daily" as const, interval: 1, endsOn: null },
+      template: recurrenceTemplate
+    };
+    await recurrence.create(ownerId, {
+      ...series,
+      id: seriesId,
+      occurrence: { taskId: firstTask.id, sequence: 1, anchorDate: "2026-08-10" }
+    });
+    const reported: Record<string, number>[] = [];
+
+    // Completing closes the first occurrence and opens the next: two tasks change.
+    await recurrence.persistTransition(
+      ownerId,
+      seriesId,
+      {
+        ...series,
+        expectedVersion: 1,
+        occurrence: {
+          kind: "close",
+          taskId: firstTask.id,
+          anchorDate: "2026-08-10",
+          status: "completed",
+          next: { taskId: nextTaskId, sequence: 2, anchorDate: "2026-08-11" }
+        }
+      },
+      async (transaction) => {
+        await transaction.insert(tasks).values({
+          id: nextTaskId,
+          ownerId,
+          title: recurrenceTemplate.title,
+          plannedDate: "2026-08-11",
+          version: 1
+        });
+      },
+      (taskVersions) => reported.push({ ...taskVersions })
+    );
+
+    const stored = async (taskId: string) =>
+      (await tasksRepository.getById(ownerId, taskId))!.version;
+    expect(reported).toEqual([
+      { [firstTask.id]: await stored(firstTask.id), [nextTaskId]: await stored(nextTaskId) }
+    ]);
+    expect(await stored(firstTask.id)).toBeGreaterThan(firstTask.version);
+  });
+
   it("persists one active recurrence occurrence and idempotent reminder delivery", async () => {
     const tasksRepository = createTaskRepository(harness.database);
     const recurrence = createTaskRecurrenceRepository(harness.database);
