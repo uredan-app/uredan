@@ -266,35 +266,7 @@ jobs:
       - name: Run database capability integration tests
         env:
           UREDAN_RUN_DB_INTEGRATION: "1"
-        run: >-
-          pnpm --filter @uredan/db exec vitest run
-          tests/task-foundation.integration.test.ts
-          tests/advanced-task-foundation.integration.test.ts
-          tests/due-work.integration.test.ts
-          tests/calendar-integrations.integration.test.ts
-          tests/work-sources.integration.test.ts
-          tests/integration-connections.integration.test.ts
-          tests/integration-resources.integration.test.ts
-          tests/integration-items.integration.test.ts
-          tests/azure-devops-work.integration.test.ts
-          tests/azure-devops-capture.integration.test.ts
-          tests/linear-storage.integration.test.ts
-          tests/linear-credentials.integration.test.ts
-          tests/linear-maintenance.integration.test.ts
-          tests/linear-observations.integration.test.ts
-          tests/linear-reconciliation.integration.test.ts
-          tests/linear-task-sources.integration.test.ts
-          tests/linear-available-work.integration.test.ts
-          tests/linear-task-capture.integration.test.ts
-          tests/linear-capture-resources.integration.test.ts
-          tests/linear-issue-publications.integration.test.ts
-          tests/gmail-current-message-capture.integration.test.ts
-          tests/slack-integrations.integration.test.ts
-          tests/external-drafts.integration.test.ts
-          tests/external-work-source-link-writer.integration.test.ts
-          tests/account-export.integration.test.ts
-          tests/task-attachments.integration.test.ts
-          --no-file-parallelism
+        run: pnpm --filter @uredan/db test:db
 
       - name: Run migration-runner integration tests
         env:

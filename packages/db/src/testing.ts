@@ -278,69 +278,21 @@ export async function createPostgresTestHarness(): Promise<PostgresTestHarness> 
     queryRows,
 
     async reset() {
+      // Clear every table in the public schema rather than a hand-kept list: a table that
+      // references no owner (a delivery log, a blob-deletion outbox) is reached by no cascade,
+      // so a list silently missed each one that was added. Product migrations may write only to
+      // public and seed no rows there; the migration ledger lives in the separate drizzle schema.
+      const tables = await queryRows<{ name: string }>(
+        `select format('%I.%I', schemaname, tablename) as name
+         from pg_tables
+         where schemaname = 'public'
+         order by tablename`
+      );
+      if (tables.length === 0) {
+        throw new Error("The complete Uredan migration chain has not been applied.");
+      }
       await pool.query(
-        `truncate table
-           advanced_mutation_receipts,
-           calendar_account_deletion_fences,
-           calendar_provider_subject_quarantines,
-           external_draft_commands,
-           external_draft_receipts,
-           gmail_capture_receipts,
-           task_integration_source_links,
-           gmail_message_source_projections,
-           linear_maintenance_owners,
-           linear_connection_sync_states,
-           linear_issue_publications,
-           slack_oauth_transactions,
-           slack_user_bindings,
-           slack_installations,
-           integration_oauth_transactions,
-           integration_item_observations,
-           integration_item_collections,
-           integration_resource_observations,
-           integration_resource_discovery_omissions,
-           integration_source_resources,
-           integration_connection_discovery_claims,
-           integration_connections,
-           integration_provider_subjects,
-           github_webhook_deliveries,
-           task_attachment_cleanup,
-           calendar_oauth_transactions,
-           calendar_projection_states,
-           calendar_watch_channels,
-           calendar_event_observations,
-           calendar_events,
-           calendar_connection_calendars,
-           calendar_connections,
-           mcp_audit_events,
-           mcp_oauth_grants,
-           reminder_push_deliveries,
-           push_subscriptions,
-           sync_mutation_receipts,
-           sync_client_receipt_horizons,
-           task_sync_retention,
-           task_changes,
-           owner_entity_changes,
-           task_import_batches,
-           task_saved_views,
-           task_label_assignments,
-           task_labels,
-           task_checklist_items,
-           task_reminders,
-           task_recurrence_occurrences,
-           task_recurrence_series,
-           mutation_receipts,
-           task_trash,
-           task_work_sessions,
-           task_due,
-           task_organization,
-           task_lists,
-           rate_limits,
-           billing_events,
-           subscriptions,
-           tasks,
-           profiles
-         restart identity cascade`
+        `truncate table ${tables.map(({ name }) => name).join(", ")} restart identity cascade`
       );
       await pool.query('delete from neon_auth."user"');
     },
