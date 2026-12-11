@@ -105,12 +105,29 @@ harness refuses to start unless:
 - the database name is explicitly test-scoped and does not contain a
   production or staging marker.
 
-It truncates only the known Uredan tables in that validated test database and
-removes the synthetic `neon_auth.user` fixture rows between cases.
+It truncates every table in the `public` schema of that validated test
+database, reading the list from the catalog so a new table needs no harness
+change, and removes the synthetic `neon_auth.user` fixture rows between cases.
+Product migrations write only to `public` and seed no rows there, and the
+migration ledger lives in the separate `drizzle` schema, so nothing the
+migration chain owns is cleared.
+
+The `@uredan/db` repository suites run the same way:
+
+```sh
+UREDAN_RUN_DB_INTEGRATION=1 \
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/uredan_test \
+pnpm --filter @uredan/db test:db
+```
+
+That `test:db` selects every `packages/db/tests` file whose name contains
+`.integration.test.ts`. The migration-runner suite
+(`migrations.integration.test.mjs`) needs its own database and runs separately,
+as described below.
 
 GitHub Actions supplies a disposable PostgreSQL 17 service, prepares the
-minimal managed-auth schema, applies every migration, and then enables this
-suite. This CI run is the authoritative execution proof when a developer does
+minimal managed-auth schema, applies every migration, and then runs both
+`test:db` commands. This CI run is the authoritative execution proof when a developer does
 not have local PostgreSQL.
 
 The live suite covers owner-scoped create/range/update-and-move/completion/
