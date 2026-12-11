@@ -126,8 +126,8 @@ That `test:db` selects every `packages/db/tests` file whose name contains
 as described below.
 
 GitHub Actions supplies a disposable PostgreSQL 17 service, prepares the
-minimal managed-auth schema, applies every migration, and then enables this
-suite. This CI run is the authoritative execution proof when a developer does
+minimal managed-auth schema, applies every migration, and then runs both
+`test:db` commands. This CI run is the authoritative execution proof when a developer does
 not have local PostgreSQL.
 
 The live suite covers owner-scoped create/range/update-and-move/completion/
