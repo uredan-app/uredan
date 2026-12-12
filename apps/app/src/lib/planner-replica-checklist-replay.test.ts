@@ -21,6 +21,7 @@ import {
   resetTabCoordination,
   TestLockManager
 } from "./planner-replica-tab-test-support";
+import { PlannerQueueRecoveryError } from "./planner-queue-recovery-error";
 import type { SyncMutation } from "./planner-sync-protocol";
 import { heldOutboxRecords } from "./planner-replica/entity-dependencies";
 import {
@@ -285,6 +286,179 @@ describe("Track D records in the replica's outbox", () => {
       expect(replica.getSnapshot().pendingCount).toBe(0);
       expect(replica.getTask(id(40))).toBeUndefined();
       expect(replica.getTask(id(1))?.plannedMinutes).toBe(60);
+    } finally {
+      replica.close();
+    }
+  });
+});
+
+describe("Track D records in queue recovery and settlement", () => {
+  // A Track D record writes rows beyond its own task, so removing, restoring, or settling it
+  // rebuilds every row it wrote, keeping any other queued change to those rows.
+  async function queue(mutation: unknown) {
+    const opened = await scriptedReplica([{ body: response({ cursor: "10" }) }]);
+    await opened.replica.write(async (write) => {
+      await (write.append as Append)(mutation as Parameters<Append>[0]);
+    });
+    return opened;
+  }
+
+  const queuedIds = (replica: Awaited<ReturnType<typeof queue>>["replica"], taskId: string) =>
+    replica
+      .getSnapshot()
+      .queuedChanges.filter((item) => item.taskId === taskId)
+      .map(({ mutationId }) => mutationId);
+
+  it("lists every row a queued record writes as pending", async () => {
+    const { replica } = await queue(split);
+    try {
+      expect(replica.getSnapshot().pendingTaskIds).toEqual([id(1), id(40)]);
+      await replica.write(async (write) => {
+        await (write.append as Append)(group as unknown as Parameters<Append>[0]);
+      });
+      expect(replica.getSnapshot().pendingTaskIds).toEqual([id(1), id(2), id(3), id(40), id(50)]);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("removes a split's copy with it, and restores both", async () => {
+    const { replica } = await queue(split);
+    try {
+      await replica.setAsideQueuedTask(id(1), queuedIds(replica, id(1)));
+      expect(replica.getSnapshot()).toMatchObject({
+        pendingCount: 0,
+        conflicts: [{ status: "paused" }]
+      });
+      expect(replica.getTask(id(1))?.plannedMinutes).toBe(60);
+      expect(replica.getTask(id(40))).toBeUndefined();
+
+      await replica.restoreQueuedTask(id(1));
+      expect(replica.getSnapshot()).toMatchObject({ pendingCount: 1, conflicts: [] });
+      expect(replica.getTask(id(1))?.plannedMinutes).toBe(40);
+      expect(replica.getTask(id(40))).toMatchObject({ title: "Task 1", plannedMinutes: 20 });
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("returns a group's sources to their day when the group is removed, and restores it", async () => {
+    const { replica } = await queue(group);
+    try {
+      await replica.setAsideQueuedTask(id(50), queuedIds(replica, id(50)));
+      expect(replica.getSnapshot().pendingCount).toBe(0);
+      expect(replica.getTask(id(50))).toBeUndefined();
+      for (const index of [2, 3]) {
+        expect(replica.getTask(id(index))).toMatchObject({ plannedDate: DAY });
+        expect(replica.getTask(id(index))?.parentTaskId ?? null).toBeNull();
+      }
+
+      await replica.restoreQueuedTask(id(50));
+      expect(replica.getSnapshot().pendingCount).toBe(1);
+      expect(replica.getTask(id(50))?.checklistItems?.map(({ taskId }) => taskId)).toEqual([
+        id(2),
+        id(3)
+      ]);
+      for (const index of [2, 3]) {
+        expect(replica.getTask(id(index))).toMatchObject({
+          parentTaskId: id(50),
+          plannedDate: null
+        });
+      }
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("keeps a source inside a queued group when the source's own changes are removed and restored", async () => {
+    const { replica } = await queue(group);
+    try {
+      await replica.patch(id(2), { title: "Pharmacy" });
+      await replica.setAsideQueuedTask(id(2), queuedIds(replica, id(2)));
+      expect(replica.getTask(id(2))).toMatchObject({
+        title: "Task 2",
+        parentTaskId: id(50),
+        plannedDate: null
+      });
+
+      await replica.restoreQueuedTask(id(2));
+      expect(replica.getTask(id(2))).toMatchObject({
+        title: "Pharmacy",
+        parentTaskId: id(50),
+        plannedDate: null
+      });
+      expect(replica.getSnapshot().pendingCount).toBe(2);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("refuses to remove a split while a change to its copy is queued", async () => {
+    const { replica } = await queue(split);
+    try {
+      await replica.patch(id(40), { title: "Second half" });
+      await expect(
+        replica.setAsideQueuedTask(id(1), queuedIds(replica, id(1)))
+      ).rejects.toBeInstanceOf(PlannerQueueRecoveryError);
+      expect(replica.getSnapshot().pendingCount).toBe(2);
+      expect(replica.getTask(id(40))).toMatchObject({ title: "Second half", plannedMinutes: 20 });
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("rolls back both rows of a split the server answers with a conflict", async () => {
+    const { replica, replies } = await queue(split);
+    try {
+      const [queued] = replica.getSnapshot().queuedChanges;
+      const changed = dayTask(1, { plannedMinutes: 90, revision: "12" });
+      replies.push({
+        body: response({
+          cursor: "12",
+          results: [
+            {
+              mutationId: queued!.mutationId,
+              status: "conflict",
+              reason: "changed-field",
+              fields: ["plannedMinutes"],
+              serverTask: changed
+            }
+          ],
+          changes: [{ kind: "upsert", revision: "12", task: changed }]
+        })
+      });
+      await replica.sync().catch(() => undefined);
+      expect(replica.getSnapshot()).toMatchObject({
+        pendingCount: 0,
+        conflicts: [{ status: "conflict", fields: ["plannedMinutes"] }]
+      });
+      expect(replica.getTask(id(1))?.plannedMinutes).toBe(90);
+      expect(replica.getTask(id(40))).toBeUndefined();
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("rolls back a group's parent and sources when the server rejects it", async () => {
+    const { replica, replies } = await queue(group);
+    try {
+      const [queued] = replica.getSnapshot().queuedChanges;
+      replies.push({
+        body: response({
+          cursor: "12",
+          results: [{ mutationId: queued!.mutationId, status: "rejected", reason: "invalid" }]
+        })
+      });
+      await replica.sync().catch(() => undefined);
+      expect(replica.getSnapshot()).toMatchObject({
+        pendingCount: 0,
+        conflicts: [{ status: "rejected" }]
+      });
+      expect(replica.getTask(id(50))).toBeUndefined();
+      for (const index of [2, 3]) {
+        expect(replica.getTask(id(index))).toMatchObject({ plannedDate: DAY });
+        expect(replica.getTask(id(index))?.parentTaskId ?? null).toBeNull();
+      }
     } finally {
       replica.close();
     }

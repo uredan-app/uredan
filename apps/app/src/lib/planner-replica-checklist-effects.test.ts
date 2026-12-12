@@ -307,6 +307,23 @@ describe("checklist-restore on the replica", () => {
     expect(rows.get(id(30))).toEqual({ ...held, parentTaskId: parentId, updatedAt: at });
     expect(rows.get(parentId)?.checklistItems).toEqual(parent().checklistItems);
   });
+
+  it("leaves a child that joined another checklist or gained its own items as it is", () => {
+    // The server answers both restores with a conflict, which rolls the parent back.
+    for (const held of [
+      child(30, { parentTaskId: id(77) }),
+      child(30, { parentTaskId: undefined, checklistItems: [item(90, null)] })
+    ]) {
+      const rows = applyAll(
+        restore,
+        new Map([
+          [parentId, removed()],
+          [id(30), held]
+        ])
+      );
+      expect(rows.get(id(30))).toEqual(held);
+    }
+  });
 });
 
 describe("split-duration on the replica", () => {

@@ -169,9 +169,11 @@ const checklistRemove = effects<"checklist-remove">({
 
 /**
  * `checklist-restore`: the item returns between its former neighbours at the next version, and
- * the child returns from Trash under the parent. The replica holds no row for a child in Trash,
- * so until the pull brings it back the child is shown from the item's projection: its title and
- * completion, in no List.
+ * the child returns from Trash under the parent. A child that joined another checklist or gained
+ * its own items stays as it is, because the server answers that restore with a conflict. The
+ * replica holds no row for a child in Trash, so until the pull brings it back the child is shown
+ * from the item's projection: its title and completion, in no List. The server moves it to the
+ * parent's List, which neither the child's row nor the mutation carries.
  */
 const checklistRestore = effects<"checklist-restore">({
   rows: (mutation) => [mutation.taskId, mutation.childTaskId],
@@ -187,7 +189,12 @@ const checklistRestore = effects<"checklist-restore">({
       };
       return withItems(task, restoreChecklistItem(itemsOf(task), removed, anchorOf(mutation)), at);
     }
-    if (task) return { ...task, parentTaskId: mutation.taskId, updatedAt: at };
+    if (task) {
+      const parentTaskId = task.parentTaskId ?? null;
+      if (parentTaskId !== null && parentTaskId !== mutation.taskId) return task;
+      if ((task.checklistItems?.length ?? 0) > 0) return task;
+      return { ...task, parentTaskId: mutation.taskId, updatedAt: at };
+    }
     return createdRow(
       {
         id: mutation.childTaskId,
