@@ -403,7 +403,20 @@ export function applyMutation(
         updatedAt: at
       };
     case "assign-list":
-      return { ...task, listId: mutation.listId, updatedAt: at };
+      // The server keeps one selection per task and effective catalog, so what the task shows in
+      // another List depends on that List's workflow, its Statuses setting, and any selection the
+      // task kept there. The replica learns it only from the server's row, so until that arrives
+      // a move to another List clears the status, as the online command does
+      // (`withoutListStatus`).
+      return (task.listId ?? null) === mutation.listId
+        ? { ...task, updatedAt: at }
+        : {
+            ...task,
+            listId: mutation.listId,
+            status: undefined,
+            statusOptions: undefined,
+            updatedAt: at
+          };
     case "set-labels":
       return { ...task, labels: mutation.labels, updatedAt: at };
     case "delete":
