@@ -337,3 +337,76 @@ export const Narrow: Story = {
     await expect(canvasElement.querySelector('[data-slot="task-library-content"]')).toBeVisible();
   }
 };
+
+const commandFailure =
+  "Your latest change could not be saved on this device. Your tasks are unchanged. Try again.";
+
+/** A command's failure above the results, which stay visible and keep their actions. */
+export const CommandError: Story = {
+  args: { commandError: commandFailure },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const message = canvas.getByRole("alert");
+
+    await expect(message).toHaveTextContent(commandFailure);
+    await expect(message).toHaveAttribute("data-slot", "task-library-command-error");
+    await expect(canvas.getByText("Prepare weekly review")).toBeVisible();
+    await expect(canvas.getByText("Book the dentist")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Load more" })).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    // The message is announced without taking focus.
+    await expect(message).not.toHaveFocus();
+    await expect(message.contains(document.activeElement)).toBe(false);
+  }
+};
+
+/** A command's failure above the empty state, which keeps its own guidance. */
+export const CommandErrorOverEmpty: Story = {
+  args: {
+    ...Empty.args,
+    commandError: commandFailure
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+
+    await expect(canvas.getByRole("alert")).toHaveTextContent(commandFailure);
+    await expect(canvas.getByRole("heading", { name: "No overdue tasks" })).toBeVisible();
+  }
+};
+
+/** A load error leaves no results to show, so it replaces them and the command error. */
+export const CommandErrorWithLoadError: Story = {
+  args: {
+    ...Error.args,
+    commandError: commandFailure
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const alerts = canvas.getAllByRole("alert");
+
+    await expect(alerts).toHaveLength(1);
+    await expect(alerts[0]).toHaveTextContent(
+      "Tasks could not be loaded. Your current view has not changed."
+    );
+    await expect(canvas.queryByText(commandFailure)).not.toBeInTheDocument();
+    await expect(canvas.getByRole("button", { name: "Try again" })).toBeVisible();
+  }
+};
+
+/** At 375 px the message wraps inside the results column instead of overflowing it. */
+export const CommandErrorNarrow: Story = {
+  args: { commandError: commandFailure },
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const message = canvas.getByRole("alert");
+    const results = canvasElement.querySelector("[data-task-library-results]")!;
+
+    await expect(message).toBeVisible();
+    await expect(message.getBoundingClientRect().right).toBeLessThanOrEqual(
+      results.getBoundingClientRect().right
+    );
+    await expect(message.scrollWidth).toBeLessThanOrEqual(message.clientWidth);
+    await expect(canvas.getByText("Prepare weekly review")).toBeVisible();
+  }
+};

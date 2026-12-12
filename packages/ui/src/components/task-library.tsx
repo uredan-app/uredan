@@ -179,8 +179,14 @@ export type TaskLibraryProps = {
     plural: string;
   };
   loading?: boolean;
+  /** The view could not load: shown in place of the results, with `onRetry`. */
   error?: string | null;
   onRetry?: () => void;
+  /**
+   * A command's failure. Shown above the preserved results (or the empty state) and announced,
+   * without a reload and without taking focus. A load `error` takes precedence.
+   */
+  commandError?: string | null;
   empty?: {
     title: string;
     description?: string;
@@ -216,6 +222,7 @@ function TaskLibrary({
   loading = false,
   error,
   onRetry,
+  commandError,
   empty,
   hasResults = true,
   hasMore = false,
@@ -658,34 +665,47 @@ function TaskLibrary({
                 </Button>
               ) : null}
             </InlineError>
-          ) : !hasResults && empty ? (
-            <EmptyState
-              title={empty.title}
-              description={empty.description}
-              action={empty.action}
-              headingLevel={2}
-            />
           ) : (
             <>
-              {children}
-              {hasMore && onLoadMore ? (
-                <div className="mt-5 flex justify-center">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={loadingMore}
-                    onClick={onLoadMore}
-                  >
-                    {loadingMore ? (
-                      <LoaderCircleIcon
-                        className="animate-spin motion-reduce:animate-none"
-                        aria-hidden="true"
-                      />
-                    ) : null}
-                    {loadingMore ? "Loading…" : "Load more"}
-                  </Button>
-                </div>
+              {commandError ? (
+                <InlineError
+                  data-slot="task-library-command-error"
+                  className="mb-3 flex items-start gap-2"
+                >
+                  <AlertCircleIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 break-words">{commandError}</span>
+                </InlineError>
               ) : null}
+              {!hasResults && empty ? (
+                <EmptyState
+                  title={empty.title}
+                  description={empty.description}
+                  action={empty.action}
+                  headingLevel={2}
+                />
+              ) : (
+                <>
+                  {children}
+                  {hasMore && onLoadMore ? (
+                    <div className="mt-5 flex justify-center">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={loadingMore}
+                        onClick={onLoadMore}
+                      >
+                        {loadingMore ? (
+                          <LoaderCircleIcon
+                            className="animate-spin motion-reduce:animate-none"
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                        {loadingMore ? "Loading…" : "Load more"}
+                      </Button>
+                    </div>
+                  ) : null}
+                </>
+              )}
             </>
           )}
         </div>
