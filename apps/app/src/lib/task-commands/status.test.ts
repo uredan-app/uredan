@@ -5,7 +5,6 @@ import { task as syncTask } from "../planner-replica-test-support";
 import type { SyncMutation, SyncTask } from "../planner-sync-protocol";
 import { TaskCommandNeedsConnectionError, type TaskCommandContext } from "./context";
 import {
-  cachedStatusOptions,
   chooseTaskStatus,
   effectiveStatusCatalog,
   TaskStatusChoiceError,
@@ -99,12 +98,6 @@ describe("effectiveStatusCatalog", () => {
 
   it("resolves nothing before the global catalog is cached", () => {
     expect(effectiveStatusCatalog([catalogs[1]!], LAUNCH)).toBeNull();
-    expect(cachedStatusOptions(null, null)).toBeUndefined();
-  });
-
-  it("offers options only while the workflow is on", () => {
-    expect(cachedStatusOptions(catalogs, LAUNCH)).toEqual([draft, shipped]);
-    expect(cachedStatusOptions(catalogs, UNSET)).toBeUndefined();
   });
 });
 
