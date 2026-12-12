@@ -1,12 +1,19 @@
 import type { PlannerTask, TaskPriority } from "../planner";
-import type { PlannerReplica, PlannerReplicaLabel, PlannerReplicaPatch } from "../planner-replica";
+import type {
+  PlannerReplica,
+  PlannerReplicaCompletedTimelineCorrection,
+  PlannerReplicaLabel,
+  PlannerReplicaPatch
+} from "../planner-replica";
+import { instantForLocalDateMinutes } from "../zoned-date";
 
 /**
  * Field commands (ADR 0055, LF-38): changes to an existing task's fields as local replica writes:
- * its title, notes, duration, priority, due date, scheduled time, List and labels. Planner and
- * Tasks call these; read-only checks, the "Plan this task for a day" check, checking that a List
- * or label is still offered, optimistic rows, announcements, status refreshes, and the canonical
- * route for tasks the replica does not hold (checklist children) stay in the components.
+ * its title, notes, duration, priority, due date, scheduled time, completion, completed Timeline
+ * timing, List and labels. Planner and Tasks call these; read-only checks, the "Plan this task for
+ * a day" check, checking that a List or label is still offered, optimistic rows, announcements,
+ * status refreshes, and the online routes (for tasks the replica does not hold, such as checklist
+ * children, and for a recurring task's completion) stay in the components.
  */
 
 /** The List to assign, or null for none, with the List version the protocol expects. */
@@ -234,9 +241,54 @@ export async function updateTaskFields(
   let saved: PlannerTask | null = null;
   if (Object.keys(patch).length > 0) saved = await context.replica.patch(taskId, patch);
   if (values.completed !== undefined) {
-    saved = await context.replica.setCompletion(taskId, values.completed);
+    saved = await setTaskCompletion(context, { taskId, completed: values.completed });
   }
   return saved;
+}
+
+/**
+ * Mark a replica task complete or incomplete as one local replica write: a queued
+ * `set-completion`. Status choice (Track C) relies on that kind: while a completion change is
+ * queued, the task's status is unknown and choosing one needs a connection, and a conflict's Retry
+ * reopens a task through it.
+ */
+export async function setTaskCompletion(
+  context: { replica: Pick<PlannerReplica, "setCompletion"> },
+  { taskId, completed }: { taskId: string; completed: boolean }
+): Promise<PlannerTask> {
+  return context.replica.setCompletion(taskId, completed);
+}
+
+/**
+ * The correction that moves a completed task's Timeline block to start at `plannedStartMinutes`
+ * and last `plannedMinutes` on its planned day: the task then completed when that block ends, at
+ * that local time in `timeZone`. Null for an open task or one with no planned day, which has no
+ * completed timing to correct.
+ */
+export function completedTimelineCorrection(
+  task: Pick<PlannerTask, "completed" | "plannedDate">,
+  plannedStartMinutes: number,
+  plannedMinutes: number,
+  timeZone: string
+): PlannerReplicaCompletedTimelineCorrection | null {
+  if (!task.completed || !task.plannedDate) return null;
+  return {
+    plannedStartMinutes,
+    plannedMinutes,
+    completedAt: instantForLocalDateMinutes(
+      task.plannedDate,
+      plannedStartMinutes + plannedMinutes,
+      timeZone
+    ).toISOString()
+  };
+}
+
+/** Save a completed task's corrected Timeline timing as one local replica write. */
+export async function correctCompletedTaskTimeline(
+  context: { replica: Pick<PlannerReplica, "correctCompletedTimeline"> },
+  { taskId, correction }: { taskId: string; correction: PlannerReplicaCompletedTimelineCorrection }
+): Promise<PlannerTask> {
+  return context.replica.correctCompletedTimeline(taskId, correction);
 }
 
 /** Set or clear a task's due date as one replica patch. A time without a date is not kept. */
