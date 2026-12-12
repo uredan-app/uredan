@@ -9,7 +9,7 @@ import { rebuildListLabelAssignment } from "../planner-sync-protocol/list-labels
 import {
   effectiveStatusCatalog,
   planStatusRetry,
-  queuedListMovePending
+  queuedShownStatusChange
 } from "../planner-sync-protocol/status";
 import type { ProjectedEntityRecord } from "./entity-projection";
 import type { PlannerReplicaSnapshot } from "./storage";
@@ -81,11 +81,12 @@ export const CONFLICT_RETRY_REBUILDERS: {
     const { result } = await replica.write(async (write): Promise<ConflictRetryOutcome> => {
       const task = await write.get(mutation.taskId);
       if (!task) return "unavailable";
-      // After a queued List move, only the server's row can say which status the task shows.
+      // After a queued List move or completion change, only the server's row can say which
+      // status the task shows (`queuedShownStatusChange`).
       const { queuedChanges, pendingCreates } = replica.getSnapshot();
-      const listMovePending = queuedListMovePending(task.id, queuedChanges, pendingCreates);
+      const shownStatusPending = queuedShownStatusChange(task.id, queuedChanges, pendingCreates);
       const plan = planStatusRetry(
-        { ...task, listMovePending },
+        { ...task, shownStatusPending },
         mutation,
         effectiveStatusCatalog(catalogs, task.listId)
       );

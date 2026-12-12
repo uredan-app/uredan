@@ -107,12 +107,10 @@ export type StatusChoiceTask = {
   recurrenceStatus: string | null;
   status?: SyncTaskStatus | null;
   /**
-   * The outbox holds a List move (`assign-list`) for a task the server already has. The server
-   * keeps one selection per task and effective catalog, so what the task shows after the move
-   * depends on the target's workflow and on any selection the task kept there, which only the
-   * server's row brings. An unsynced capture has no selection anywhere, so it never sets this.
+   * The outbox holds a change after which only the server's row can say which status the task
+   * shows (`queuedShownStatusChange`), so `shownStatus` treats it as unknown.
    */
-  listMovePending?: boolean;
+  shownStatusPending?: boolean;
 };
 
 /**
@@ -260,59 +258,82 @@ export function planStatusRetry(
 }
 
 /**
+ * Whether the outbox holds a change after which only the server's row can say which status the
+ * task shows (`shownStatusPending`). The server keeps one selection per task and effective
+ * catalog, plus the task's last non-Complete choice, and the replica holds neither:
+ *
+ * - for a task the server already has, a queued List move (`assign-list`) or completion change
+ *   (`set-completion`). After a move, the task shows any selection it kept in the target's
+ *   workflow; after completing or reopening, a selection whose category matches again, or the
+ *   last non-Complete choice;
+ * - for a capture (its create still queued), a List move queued after a status choice. The
+ *   replica's move clears the status, while the server keeps that choice in a shared workflow.
+ *   Every other capture state is known: its row starts with no status, and each status it shows
+ *   came from a queued choice the server will store.
+ */
+export function queuedShownStatusChange(
+  taskId: string,
+  queued: ReadonlyArray<{ mutation: { kind: string; taskId?: string } }>,
+  pendingCreates: ReadonlyArray<{ taskId: string }>
+): boolean {
+  const capture = pendingCreates.some((create) => create.taskId === taskId);
+  let chosen = false;
+  for (const { mutation } of queued) {
+    if (mutation.taskId !== taskId) continue;
+    if (mutation.kind === "set-status") chosen = true;
+    if (mutation.kind === "assign-list" && (!capture || chosen)) return true;
+    if (mutation.kind === "set-completion" && !capture) return true;
+  }
+  return false;
+}
+
+/**
  * What the server shows for a task in `effective`, its current workflow, as far as the replica
  * can know it (`getForTasks`):
  *
  * - `row`: the row's own status, which the workflow has and whose category matches the task's
  *   completion;
- * - `derived`: the workflow's default for the task's completion when it assigns by default, and
- *   nothing otherwise. That holds when the row shows no status yet, as after an offline capture,
- *   and when a queued completion left the row a non-Complete status: the server keeps that
- *   selection but shows the Complete default;
+ * - `derived`: what the server shows instead for a capture, whose state the replica knows. With
+ *   no status yet, the default for its completion when the workflow assigns by default, and
+ *   nothing otherwise. Completed while still showing a non-Complete status it chose, the
+ *   Complete default, whatever the assignment setting, because the server stores that choice;
  * - `unknown`: the server's answer depends on a selection the replica does not hold. That is
- *   the case after a queued List move (`listMovePending`), for a status the workflow does not
- *   have, and for a Complete status on an open task, where the server shows the task's last
- *   non-Complete choice.
+ *   the case after a queued List move or completion change (`shownStatusPending`), for a status
+ *   the workflow does not have, and for a Complete status on an open task, where the server
+ *   shows the task's last non-Complete choice.
  */
-/**
- * Whether the outbox holds a List move (`assign-list`) for a task the server already has, after
- * which only the server's row can say which status the task shows (`listMovePending`). A task
- * whose create is still queued is a capture: no selection exists for it anywhere.
- */
-export function queuedListMovePending(
-  taskId: string,
-  queued: ReadonlyArray<{ mutation: { kind: string; taskId?: string } }>,
-  pendingCreates: ReadonlyArray<{ taskId: string }>
-): boolean {
-  return (
-    queued.some(({ mutation }) => mutation.kind === "assign-list" && mutation.taskId === taskId) &&
-    !pendingCreates.some((create) => create.taskId === taskId)
-  );
-}
-
 export type ShownStatus =
   | { kind: "row"; status: SyncTaskStatus }
   | { kind: "derived"; status: SyncTaskStatus | null }
   | { kind: "unknown" };
 
 export function shownStatus(
-  task: Pick<StatusChoiceTask, "completedAt" | "status" | "listMovePending">,
+  task: Pick<StatusChoiceTask, "completedAt" | "status" | "shownStatusPending">,
   effective: EffectiveStatusCatalog
 ): ShownStatus {
-  if (task.listMovePending) return { kind: "unknown" };
+  if (task.shownStatusPending) return { kind: "unknown" };
   const completed = task.completedAt !== null;
   if (task.status) {
     const own = effective.statuses.find(({ id }) => id === task.status!.id);
     if (!own) return { kind: "unknown" };
     if ((own.category === "complete") === completed) return { kind: "row", status: own };
     if (!completed) return { kind: "unknown" };
+    // A completed capture still showing the non-Complete status it chose: the server stores that
+    // choice, and shows the Complete default for a selection whose category no longer matches.
+    return { kind: "derived", status: lifecycleDefault(effective, true) };
   }
   if (!effective.assignByDefault) return { kind: "derived", status: null };
-  return {
-    kind: "derived",
-    status:
-      effective.statuses.find(
-        ({ category, isDefault }) => isDefault && (category === "complete") === completed
-      ) ?? null
-  };
+  return { kind: "derived", status: lifecycleDefault(effective, completed) };
+}
+
+/** The workflow's default for a completed or open task; every workflow has one of each. */
+function lifecycleDefault(
+  effective: EffectiveStatusCatalog,
+  completed: boolean
+): SyncTaskStatus | null {
+  return (
+    effective.statuses.find(
+      ({ category, isDefault }) => isDefault && (category === "complete") === completed
+    ) ?? null
+  );
 }

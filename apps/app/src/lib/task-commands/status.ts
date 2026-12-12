@@ -1,7 +1,7 @@
 import type { PlannerTask } from "../planner";
 import type { PlannerReplicaMutationInput } from "../planner-replica";
 import { taskRecordKey } from "../planner-sync-protocol";
-import { queuedListMovePending, resolveStatusChoice } from "../planner-sync-protocol/status";
+import { queuedShownStatusChange, resolveStatusChoice } from "../planner-sync-protocol/status";
 import { commandRoute, TaskCommandNeedsConnectionError, type TaskCommandContext } from "./context";
 import type { TaskCommandRoute } from "./routing";
 
@@ -71,7 +71,7 @@ export async function chooseTaskStatus(
     const task = await write.get(input.taskId);
     if (!task) throw new Error("The task was not found.");
     const choice = resolveStatusChoice(
-      { ...task, listMovePending: listMovePending(context, task.id) },
+      { ...task, shownStatusPending: shownStatusPending(context, task.id) },
       input.statusId,
       catalogs
     );
@@ -93,12 +93,12 @@ export async function chooseTaskStatus(
 }
 
 /**
- * Whether the outbox holds a List move for a task the server already has, after which only the
- * server's row can say which status the task shows (`shownStatus`).
+ * Whether the outbox holds a change after which only the server's row can say which status the
+ * task shows (`queuedShownStatusChange`): a queued List move or completion change.
  */
-function listMovePending(context: TaskCommandContext, taskId: string): boolean {
+function shownStatusPending(context: TaskCommandContext, taskId: string): boolean {
   const { queuedChanges, pendingCreates } = context.replica.getSnapshot();
-  return queuedListMovePending(taskId, queuedChanges, pendingCreates);
+  return queuedShownStatusChange(taskId, queuedChanges, pendingCreates);
 }
 
 /**

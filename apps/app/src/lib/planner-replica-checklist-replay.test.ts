@@ -77,21 +77,32 @@ async function scriptedReplica(replies: Reply[]) {
     if (features !== null) headers["x-uredan-sync-features"] = features;
     return new Response(JSON.stringify(reply.body), { status: 200, headers });
   });
-  const replica = createPlannerReplica({
-    ...options(`checklist-replay-${crypto.randomUUID()}`, {
-      indexedDB: new IDBFactory(),
-      IDBKeyRange,
-      initialTasks: seed(),
-      cursor: "10",
-      fetch: fetcher as typeof fetch,
-      sessionVerificationFetch: networkSessionVerification("owner-one")
-    }),
-    syncLeadership: false
-  });
+  const indexedDB = new IDBFactory();
+  const databaseName = `checklist-replay-${crypto.randomUUID()}`;
+  const open = () =>
+    createPlannerReplica({
+      ...options(databaseName, {
+        indexedDB,
+        IDBKeyRange,
+        initialTasks: seed(),
+        cursor: "10",
+        fetch: fetcher as typeof fetch,
+        sessionVerificationFetch: networkSessionVerification("owner-one")
+      }),
+      syncLeadership: false
+    });
+  const replica = open();
   await replica.initialize();
   // The first sync of a session learns the advertisement.
   await replica.sync();
-  return { replica, uploads, replies };
+  /** Closes the replica and opens the same database again, to read what was stored. */
+  const reopen = async () => {
+    replica.close();
+    const reopened = open();
+    await reopened.initialize();
+    return reopened;
+  };
+  return { replica, uploads, replies, reopen };
 }
 
 const split = {
@@ -458,6 +469,301 @@ describe("Track D records in queue recovery and settlement", () => {
       for (const index of [2, 3]) {
         expect(replica.getTask(id(index))).toMatchObject({ plannedDate: DAY });
         expect(replica.getTask(id(index))?.parentTaskId ?? null).toBeNull();
+      }
+    } finally {
+      replica.close();
+    }
+  });
+});
+
+describe("Track D records on a capture deleted before it syncs", () => {
+  // Deleting a capture that never synced discards every record addressed to it. A split's copy
+  // and new checklist children exist only through those records, so they go with it, and nothing
+  // stays pending. A change still queued elsewhere for one of those rows keeps the capture.
+  const ALL_KINDS = `${ADVERTISED}, mutation:checklist-add, mutation:checklist-reorder, mutation:checklist-remove, mutation:checklist-restore`;
+  const CAPTURE = id(70);
+
+  async function captured(...records: unknown[]) {
+    const opened = await scriptedReplica([
+      { body: response({ cursor: "10" }), features: ALL_KINDS }
+    ]);
+    await opened.replica.create({
+      id: CAPTURE,
+      title: "Capture",
+      plannedMinutes: 60,
+      plannedDate: DAY,
+      backlogWeekStart: null
+    });
+    for (const record of records) {
+      await opened.replica.write(async (write) => {
+        await (write.append as Append)(record as Parameters<Append>[0]);
+      });
+    }
+    return opened;
+  }
+
+  const onCapture = { schemaVersion: 1, taskId: CAPTURE, baseRevision: null } as const;
+  // A capture's row has revision "0" until the server settles it.
+  const captureGroup = {
+    ...group,
+    sources: [source(2, 60), { ...source(70, 61), baseRevision: "0", title: "Capture" }],
+    affectedTaskIds: [id(2), CAPTURE]
+  };
+  const captureSplit = {
+    ...split,
+    ...onCapture,
+    createdTaskId: id(71),
+    expectedPlannedMinutes: 60,
+    created: { ...split.created, title: "Capture" },
+    affectedTaskIds: [id(71)]
+  };
+  const add = {
+    ...onCapture,
+    kind: "checklist-add",
+    items: [
+      { itemId: id(80), taskId: id(72), title: "Pack" },
+      { itemId: id(81), taskId: id(73), title: "Book" }
+    ],
+    afterId: null,
+    beforeId: null,
+    childListId: null,
+    affectedTaskIds: [id(72), id(73)]
+  };
+  const reorder = {
+    ...onCapture,
+    kind: "checklist-reorder",
+    childTaskId: id(73),
+    afterId: null,
+    beforeId: id(80),
+    previousAfterId: id(80),
+    previousBeforeId: null,
+    affectedTaskIds: []
+  };
+  const remove = {
+    ...onCapture,
+    kind: "checklist-remove",
+    childTaskId: id(72),
+    affectedTaskIds: [id(72)]
+  };
+  const restore = {
+    ...onCapture,
+    kind: "checklist-restore",
+    childTaskId: id(72),
+    itemId: id(80),
+    itemVersion: 1,
+    title: "Pack",
+    completed: false,
+    afterId: null,
+    beforeId: id(81),
+    affectedTaskIds: [id(72)]
+  };
+
+  async function expectDiscarded(
+    { replica, reopen }: Awaited<ReturnType<typeof captured>>,
+    rows: string[]
+  ) {
+    await expect(replica.discardPendingCreate(CAPTURE)).resolves.toMatchObject({
+      id: CAPTURE,
+      title: "Capture"
+    });
+    expect(replica.getSnapshot()).toMatchObject({
+      pendingCount: 0,
+      pendingTaskIds: [],
+      pendingCreates: []
+    });
+    for (const rowId of [CAPTURE, ...rows]) expect(replica.getTask(rowId)).toBeUndefined();
+    // Server rows are untouched.
+    expect(replica.getTask(id(1))?.plannedMinutes).toBe(60);
+    // The rows and records are gone from storage too, not only from memory.
+    const stored = await reopen();
+    try {
+      expect(stored.getSnapshot()).toMatchObject({ pendingCount: 0, pendingTaskIds: [] });
+      for (const rowId of [CAPTURE, ...rows]) expect(stored.getTask(rowId)).toBeUndefined();
+      expect(stored.getTask(id(1))?.plannedMinutes).toBe(60);
+    } finally {
+      stored.close();
+    }
+  }
+
+  it("removes the copy of a split capture", async () => {
+    const opened = await captured(captureSplit);
+    const { replica } = opened;
+    try {
+      expect(replica.getTask(id(71))).toMatchObject({ title: "Capture", plannedMinutes: 20 });
+      await expectDiscarded(opened, [id(71)]);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("removes the children a checklist add created on the capture", async () => {
+    const opened = await captured(add);
+    const { replica } = opened;
+    try {
+      expect(replica.getTask(id(72))?.parentTaskId).toBe(CAPTURE);
+      await expectDiscarded(opened, [id(72), id(73)]);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("removes them after a reorder on the capture", async () => {
+    const opened = await captured(add, reorder);
+    const { replica } = opened;
+    try {
+      await expectDiscarded(opened, [id(72), id(73)]);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("removes them after a remove on the capture", async () => {
+    const opened = await captured(add, remove);
+    const { replica } = opened;
+    try {
+      await expectDiscarded(opened, [id(72), id(73)]);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("removes them after a remove and restore on the capture", async () => {
+    const opened = await captured(add, remove, restore);
+    const { replica } = opened;
+    try {
+      expect(replica.getTask(id(72))?.parentTaskId).toBe(CAPTURE);
+      await expectDiscarded(opened, [id(72), id(73)]);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("keeps a capture that a queued group uses as a source", async () => {
+    const { replica } = await captured(captureGroup);
+    try {
+      await expect(replica.discardPendingCreate(CAPTURE)).rejects.toBeInstanceOf(
+        PlannerQueueRecoveryError
+      );
+      expect(replica.getSnapshot().pendingCount).toBe(2);
+      expect(replica.getTask(CAPTURE)?.parentTaskId).toBe(id(50));
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("keeps a split capture while a change to its copy is queued", async () => {
+    const { replica } = await captured(captureSplit);
+    try {
+      await replica.patch(id(71), { title: "Second half" });
+      await expect(replica.discardPendingCreate(CAPTURE)).rejects.toBeInstanceOf(
+        PlannerQueueRecoveryError
+      );
+      expect(replica.getSnapshot().pendingCount).toBe(3);
+      expect(replica.getTask(CAPTURE)?.plannedMinutes).toBe(40);
+      expect(replica.getTask(id(71))).toMatchObject({ title: "Second half", plannedMinutes: 20 });
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("sets aside a group whose source is a capture, leaving the capture queued", async () => {
+    const { replica } = await captured(captureGroup);
+    try {
+      const groupIds = replica
+        .getSnapshot()
+        .queuedChanges.filter((item) => item.taskId === id(50))
+        .map(({ mutationId }) => mutationId);
+      await replica.setAsideQueuedTask(id(50), groupIds);
+      expect(replica.getSnapshot()).toMatchObject({
+        pendingCount: 1,
+        pendingTaskIds: [CAPTURE],
+        conflicts: [{ status: "paused" }]
+      });
+      expect(replica.getTask(id(50))).toBeUndefined();
+      for (const rowId of [CAPTURE, id(2)]) {
+        expect(replica.getTask(rowId)).toMatchObject({ plannedDate: DAY });
+        expect(replica.getTask(rowId)?.parentTaskId ?? null).toBeNull();
+      }
+    } finally {
+      replica.close();
+    }
+  });
+
+  const queuedFor = (replica: Awaited<ReturnType<typeof captured>>["replica"], taskId: string) =>
+    replica
+      .getSnapshot()
+      .queuedChanges.filter((item) => item.taskId === taskId)
+      .map(({ mutationId }) => mutationId);
+  const SET_ASIDE_REFUSAL =
+    "A change set aside in Review uses this capture or a task made from it.";
+
+  it("keeps a capture that a set-aside group uses, so the group restores whole", async () => {
+    const { replica } = await captured(captureGroup);
+    try {
+      await replica.setAsideQueuedTask(id(50), queuedFor(replica, id(50)));
+      await expect(replica.discardPendingCreate(CAPTURE)).rejects.toThrow(SET_ASIDE_REFUSAL);
+      expect(replica.getSnapshot().pendingCreates).toMatchObject([{ taskId: CAPTURE }]);
+
+      await replica.restoreQueuedTask(id(50));
+      expect(replica.getSnapshot()).toMatchObject({ pendingCount: 2, conflicts: [] });
+      expect(replica.getTask(CAPTURE)?.parentTaskId).toBe(id(50));
+      expect(replica.getTask(id(50))?.checklistItems?.map(({ taskId }) => taskId)).toEqual([
+        id(2),
+        CAPTURE
+      ]);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("keeps a split capture while a set-aside change to its copy waits", async () => {
+    const { replica } = await captured(captureSplit);
+    try {
+      await replica.patch(id(71), { title: "Second half" });
+      await replica.setAsideQueuedTask(id(71), queuedFor(replica, id(71)));
+      await expect(replica.discardPendingCreate(CAPTURE)).rejects.toThrow(SET_ASIDE_REFUSAL);
+      expect(replica.getSnapshot().pendingCount).toBe(2);
+      expect(replica.getTask(id(71))).toMatchObject({ plannedMinutes: 20 });
+
+      await replica.restoreQueuedTask(id(71));
+      expect(replica.getTask(id(71))).toMatchObject({ title: "Second half", plannedMinutes: 20 });
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("rebuilds a server row the capture's changes wrote, keeping its other queued changes", async () => {
+    // A restore on the capture that relinks a task the server holds writes that task's row too.
+    const relink = {
+      ...onCapture,
+      kind: "checklist-restore",
+      childTaskId: id(3),
+      itemId: id(82),
+      itemVersion: 1,
+      title: "Task 3",
+      completed: false,
+      afterId: null,
+      beforeId: null,
+      affectedTaskIds: [id(3)]
+    };
+    const opened = await captured(relink);
+    const { replica } = opened;
+    try {
+      await replica.patch(id(3), { title: "Renamed" });
+      expect(replica.getTask(id(3))?.parentTaskId).toBe(CAPTURE);
+
+      await replica.discardPendingCreate(CAPTURE);
+      const rebuilt = (task: ReturnType<typeof replica.getTask>) => {
+        expect(task).toMatchObject({ title: "Renamed", plannedDate: DAY });
+        expect(task?.parentTaskId ?? null).toBeNull();
+      };
+      rebuilt(replica.getTask(id(3)));
+      expect(replica.getSnapshot()).toMatchObject({ pendingCount: 1, pendingTaskIds: [id(3)] });
+      const stored = await opened.reopen();
+      try {
+        rebuilt(stored.getTask(id(3)));
+      } finally {
+        stored.close();
       }
     } finally {
       replica.close();
