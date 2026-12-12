@@ -19,7 +19,12 @@ import {
   taskRecordKey,
   type SyncTask
 } from "../planner-sync-protocol";
-import { commandRoute, TaskCommandNeedsConnectionError, type TaskCommandReplica } from "./context";
+import {
+  commandRoute,
+  TaskCommandNeedsConnectionError,
+  type TaskCommandContext,
+  type TaskCommandReplica
+} from "./context";
 
 /**
  * Checklist item commands (ADR 0034, 2026-11-08 amendment; ADR 0055): add, reorder, remove, and
@@ -95,6 +100,21 @@ export function checklistItemsSaveLocally(
 type Planned = { mutation: Record<string, unknown> & { kind: ChecklistItemKind } };
 
 /**
+ * Whether a command saves on this device. Only an advertised kind does ("outbox"). Otherwise,
+ * online, the caller keeps its online command exactly as before, including how that command
+ * waits for the task's queued changes; offline it needs a connection.
+ */
+function savesLocally(
+  context: TaskCommandContext,
+  kind: string,
+  records: readonly string[]
+): boolean {
+  if (commandRoute(context, kind, records) === "outbox") return true;
+  if (context.online) return false;
+  throw new TaskCommandNeedsConnectionError(kind);
+}
+
+/**
  * Runs one item command. The parent comes from this write's own read, so the rules see the
  * replica's state including earlier queued changes. A parent the replica does not hold is never
  * written: online the caller takes the online command, offline it needs a connection.
@@ -106,9 +126,7 @@ async function run<Extra extends object>(
   plan: (parent: SyncTask) => Planned & Extra
 ): Promise<{ route: "online" } | ({ route: "outbox"; parent: PlannerTask } & Extra)> {
   const records = [taskRecordKey(input.parentId), ...input.records];
-  const route = commandRoute(context, kind, records);
-  if (route === "online") return { route };
-  if (route === "needs-connection") throw new TaskCommandNeedsConnectionError(kind);
+  if (!savesLocally(context, kind, records)) return { route: "online" };
   const { result, tasks } = await context.replica.write(async (write) => {
     const parent = await write.get(input.parentId);
     if (!parent) return null;

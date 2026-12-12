@@ -238,6 +238,20 @@ describe("checklist item commands", () => {
     }
   });
 
+  it("keeps the online command for an unadvertised kind while the parent has queued changes", async () => {
+    const { replica, context, createId } = await harness("v1");
+    try {
+      await replica.patch(parentId, { title: "Trip abroad" });
+      expect(replica.getSnapshot().pendingCount).toBe(1);
+      await expect(
+        addChecklistItemsCommand(context, { parentId, titles: ["Charge"], createId })
+      ).resolves.toEqual({ route: "online" });
+      expect(replica.getSnapshot().pendingCount).toBe(1);
+    } finally {
+      replica.close();
+    }
+  });
+
   it("needs a connection offline when the kinds are not advertised", async () => {
     const { replica, context } = await harness("v1", false);
     try {
