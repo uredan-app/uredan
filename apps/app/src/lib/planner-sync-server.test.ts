@@ -818,14 +818,15 @@ describe("planner sync with a client newer than the server", () => {
       clientId: "33333333-3333-4333-8333-333333333333",
       baseRevision: null
     };
-    // A revision-3 entity create this release cannot read, and a later edit of it.
+    // A revision-3 entity create this release cannot read, and a later edit of it: kinds no
+    // build registers, since this release registers the List kinds (Track B step B1).
     const listCreate = {
       ...entityBase,
       mutationId: "a0000000-0000-4000-8000-000000000001",
       clientSequence: "1",
       entityKind: "list",
       entityId: listId,
-      kind: "list-create",
+      kind: "list-future-create",
       values: { name: "Errands" }
     };
     const listRename = {
@@ -835,7 +836,7 @@ describe("planner sync with a client newer than the server", () => {
       entityKind: "list",
       entityId: listId,
       baseRevision: "4",
-      kind: "list-update",
+      kind: "list-future-update",
       values: { name: "Weekend errands" },
       expected: { name: "Errands" }
     };
@@ -845,7 +846,7 @@ describe("planner sync with a client newer than the server", () => {
       clientSequence: "3",
       entityKind: "label",
       entityId: labelId,
-      kind: "label-create",
+      kind: "label-future-create",
       values: { name: "Calls" }
     };
     const taskBase = {
@@ -1026,7 +1027,7 @@ describe("planner sync with a client newer than the server", () => {
       clientSequence: "1",
       entityKind: "list",
       entityId: listId,
-      kind: "list-create",
+      kind: "list-future-create",
       values: { name: "Errands" }
     };
     const labelCreate = {
@@ -1035,7 +1036,7 @@ describe("planner sync with a client newer than the server", () => {
       clientSequence: "2",
       entityKind: "label",
       entityId: labelId,
-      kind: "label-create",
+      kind: "label-future-create",
       values: { name: "Calls", listId: readyListId }
     };
     const taskBase = {

@@ -746,10 +746,11 @@ describe("entity history across replaced histories and other builds (ADR 0055)",
         )
       })
     }));
-    // A newer build (Track B) on the same database queued two List mutations.
+    // A newer build on the same database queued two List mutations of kinds this build does not
+    // register.
     for (const [mutationId, sequence, kind] of [
-      [createMutationId, "1", "list-create"],
-      [rejectedMutationId, "2", "list-update"]
+      [createMutationId, "1", "list-future-create"],
+      [rejectedMutationId, "2", "list-future-update"]
     ] as const) {
       await database.outbox.put({
         ownerId,

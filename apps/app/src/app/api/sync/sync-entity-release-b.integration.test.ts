@@ -678,7 +678,8 @@ describePostgres("Release B entity changes and snapshots", () => {
       entityKind: "list",
       entityId: randomUUID(),
       baseRevision: null,
-      kind: "list-create",
+      // A List kind no build registers; this build registers the B1 List kinds.
+      kind: "list-future-create",
       values: { name: "Offline" }
     };
     // A kind a later build adds, queued before a rollback to this build.
@@ -700,7 +701,7 @@ describePostgres("Release B entity changes and snapshots", () => {
         [ownerId]
       );
 
-    // Switched off, then switched on but with no mutation kind registered:
+    // Switched off, then switched on but with that mutation kind not registered:
     // the queued intent stays unsettled either way.
     for (const kinds of ["", "list"]) {
       vi.stubEnv("UREDAN_SYNC_ENTITY_KINDS", kinds);
@@ -743,9 +744,9 @@ describePostgres("Release B entity changes and snapshots", () => {
       }
     ]);
 
-    // The entity receipt path Track B's kinds will use: an entity mutation
-    // settled without deferral is receipted under its entity ID, and a replay
-    // returns that outcome without loading a task.
+    // The entity receipt path Track B's kinds use: an entity mutation settled
+    // without deferral is receipted under its entity ID, and a replay returns
+    // that outcome without loading a task.
     const persistence = createPostgresSyncPersistence(harness.database);
     const settledEntityMutation = { ...entityMutation, clientSequence: "4" };
     const entityOutcome = await persistence.settleInvalidMutation({
@@ -762,7 +763,7 @@ describePostgres("Release B entity changes and snapshots", () => {
       taskId: entityMutation.entityId,
       entityKind: "list",
       mutationKind: "patch",
-      protocolKind: "list-create",
+      protocolKind: "list-future-create",
       status: "rejected",
       reason: "invalid"
     });

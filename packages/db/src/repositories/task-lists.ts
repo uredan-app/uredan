@@ -41,6 +41,7 @@ import {
   type ListHierarchyNode
 } from "../list-hierarchy";
 import { allocateOwnerRevision, recordOwnerEntityWrite } from "../task-sync";
+import { alreadyAtIndex, anchoredIndex, anchoredSortKeys } from "./anchored-order";
 import { bumpOwnedTaskVersion } from "./advanced-task-helpers";
 import {
   activeTaskCondition,
@@ -81,9 +82,66 @@ export class TaskListNotEmptyError extends TaskListConflictError {
   }
 }
 
+/**
+ * A caller-generated List ID that already exists (ADR 0055, "Create"). The message never says
+ * whose List holds the ID.
+ */
+export class TaskListAlreadyExistsError extends TaskListConflictError {
+  constructor() {
+    super("A List with this identity already exists.");
+    this.name = "TaskListAlreadyExistsError";
+  }
+}
+
+/**
+ * A field-level compare-and-set failure (ADR 0055, "Field updates"): each named field holds
+ * neither the expected base value nor the attempted value.
+ */
+export class TaskListFieldConflictError extends TaskListConflictError {
+  readonly fields: readonly string[];
+
+  constructor(fields: readonly string[]) {
+    super("The List changed while it was being saved. Refresh and try again.");
+    this.name = "TaskListFieldConflictError";
+    this.fields = fields;
+  }
+}
+
+/**
+ * A parent List that a create or move names is unusable: `missing` when it does not exist for
+ * the owner, `archived` when it was archived, and `hierarchy` when the result would be a cycle
+ * or deeper than four levels (ADR 0046).
+ */
+export class TaskListParentError extends TaskListConflictError {
+  readonly reason: "missing" | "archived" | "hierarchy";
+
+  constructor(reason: "missing" | "archived" | "hierarchy", message: string) {
+    super(message);
+    this.name = "TaskListParentError";
+    this.reason = reason;
+  }
+}
+
 export interface RemoveTaskListResult {
   unassignedTaskCount: number;
 }
+
+/** The List fields a field-level update (ADR 0055) may change; a parent change is a move. */
+export type TaskListFieldValues = {
+  name?: string;
+  icon?: string | null;
+  colorToken?: string | null;
+};
+
+const taskListFieldValuesSchema = z
+  .object({
+    name: renameTaskListInputSchema.shape.name.optional(),
+    icon: renameTaskListInputSchema.shape.icon,
+    colorToken: renameTaskListInputSchema.shape.colorToken
+  })
+  .strict();
+
+const TASK_LIST_FIELDS = ["name", "icon", "colorToken"] as const;
 
 function expectedListVersionCondition(expectedVersion?: number) {
   return expectedVersion === undefined ? undefined : eq(taskLists.version, expectedVersion);
@@ -1057,8 +1115,224 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
         );
         return { unassignedTaskCount: memberships.length };
       });
+    },
+
+    /**
+     * Creates a List with a caller-generated ID (ADR 0055, `lists.create_v5`) at the end of its
+     * parent's active children. An ID that already exists, for any owner, is
+     * `TaskListAlreadyExistsError`; a missing or archived parent and a too-deep nesting are
+     * `TaskListParentError`.
+     */
+    async createWithId(
+      ownerId: string,
+      input: {
+        id: string;
+        name: string;
+        icon?: string | null;
+        colorToken?: string | null;
+        parentListId?: string | null;
+      },
+      now = new Date()
+    ): Promise<TaskList> {
+      const parsed = createTaskListInputSchema.parse({
+        id: input.id,
+        name: input.name,
+        icon: input.icon ?? null,
+        colorToken: input.colorToken ?? null,
+        parentListId: input.parentListId ?? null
+      });
+      const id = parsed.id!;
+      return runTaskTransaction(database, async (taskDatabase) => {
+        await lockTaskOwner(taskDatabase, ownerId);
+        // The ID is a global key: one held by another owner is reported the same way.
+        const [existing] = await taskDatabase
+          .select({ id: taskLists.id })
+          .from(taskLists)
+          .where(eq(taskLists.id, id))
+          .limit(1);
+        if (existing) throw new TaskListAlreadyExistsError();
+        const parentListId = parsed.parentListId ?? null;
+        const active = await taskDatabase
+          .select()
+          .from(taskLists)
+          .where(and(eq(taskLists.ownerId, ownerId), isNull(taskLists.archivedAt)))
+          .for("update");
+        await requireUsableParent(taskDatabase, ownerId, parentListId, active, null);
+        const [created] = await taskDatabase
+          .insert(taskLists)
+          .values({
+            id,
+            ownerId,
+            name: parsed.name,
+            icon: parsed.icon,
+            colorToken: parsed.colorToken,
+            parentListId,
+            sortKey: await nextListSortKey(taskDatabase, ownerId, parentListId),
+            version: 1,
+            createdAt: now,
+            updatedAt: now
+          })
+          .onConflictDoNothing()
+          .returning();
+        if (!created) throw new TaskListAlreadyExistsError();
+        await recordOwnerEntityWrite(taskDatabase, ownerId, [
+          { entityKind: "list", entityId: created.id, changeKind: "upsert" }
+        ]);
+        return created;
+      });
+    },
+
+    /**
+     * Sets a List's name, icon, or colour with field-level compare-and-set (ADR 0055,
+     * `lists.update_v5`). A field that already has the attempted value is left alone; one that
+     * has neither the expected nor the attempted value fails the whole update with
+     * `TaskListFieldConflictError`. Fields without an expected value are written as given. An
+     * update that changes nothing keeps the version.
+     */
+    async updateFields(
+      ownerId: string,
+      listId: string,
+      input: { values: TaskListFieldValues; expected?: TaskListFieldValues },
+      now = new Date()
+    ): Promise<TaskList> {
+      const values = taskListFieldValuesSchema.parse(input.values);
+      const expected = taskListFieldValuesSchema.parse(input.expected ?? {});
+      return runTaskTransaction(database, async (taskDatabase) => {
+        await lockTaskOwner(taskDatabase, ownerId);
+        const current = await requireList(taskDatabase, ownerId, listId, { forUpdate: true });
+        const changes: Partial<Pick<TaskList, (typeof TASK_LIST_FIELDS)[number]>> = {};
+        const conflicts: string[] = [];
+        for (const field of TASK_LIST_FIELDS) {
+          if (!(field in values)) continue;
+          const attempted = values[field] as TaskList[typeof field];
+          if (current[field] === attempted) continue;
+          if (field in expected && expected[field] !== current[field]) {
+            conflicts.push(field);
+            continue;
+          }
+          (changes as Record<string, unknown>)[field] = attempted;
+        }
+        if (conflicts.length > 0) throw new TaskListFieldConflictError(conflicts);
+        if (Object.keys(changes).length === 0) return current;
+        const [updated] = await taskDatabase
+          .update(taskLists)
+          .set({ ...changes, version: sql`${taskLists.version} + 1`, updatedAt: now })
+          .where(and(eq(taskLists.id, listId), eq(taskLists.ownerId, ownerId)))
+          .returning();
+        if (!updated) throw new TaskListConflictError();
+        await recordOwnerEntityWrite(taskDatabase, ownerId, [
+          { entityKind: "list", entityId: updated.id, changeKind: "upsert" }
+        ]);
+        return updated;
+      });
+    },
+
+    /**
+     * Moves one List among its siblings, and to another parent when `parentListId` differs
+     * (ADR 0055, `lists.move`). The List goes between the current positions of its anchors,
+     * with the LF-39 fallbacks; its key is the anchors' midpoint, and the destination's active
+     * children are renumbered in the same revision when no midpoint fits. The latest accepted
+     * move wins, so there is no expected position. A move that changes nothing keeps every
+     * version.
+     */
+    async move(
+      ownerId: string,
+      listId: string,
+      input: { parentListId: string | null; afterId: string | null; beforeId: string | null },
+      now = new Date()
+    ): Promise<TaskList> {
+      return runTaskTransaction(database, async (taskDatabase) => {
+        await lockTaskOwner(taskDatabase, ownerId);
+        const current = await requireList(taskDatabase, ownerId, listId, { forUpdate: true });
+        const active = await taskDatabase
+          .select()
+          .from(taskLists)
+          .where(and(eq(taskLists.ownerId, ownerId), isNull(taskLists.archivedAt)))
+          .for("update");
+        // An archived List can still be moved; its own node keeps the cycle check exact.
+        const nodes = active.some((list) => list.id === listId) ? active : [...active, current];
+        await requireUsableParent(taskDatabase, ownerId, input.parentListId, nodes, listId);
+        const siblings = active
+          .filter(
+            (list) => list.id !== listId && (list.parentListId ?? null) === input.parentListId
+          )
+          .sort((left, right) => (listSortsBefore(left, right) ? -1 : 1));
+        const index = anchoredIndex(siblings, input);
+        if (
+          (current.parentListId ?? null) === input.parentListId &&
+          alreadyAtIndex(siblings, index, current.sortKey)
+        ) {
+          return current;
+        }
+        const keys = anchoredSortKeys(siblings, listId, index);
+        const changedIds: string[] = [];
+        let moved: TaskList | null = null;
+        for (const [id, sortKey] of keys) {
+          const isMoved = id === listId;
+          const sibling = isMoved ? current : siblings.find((list) => list.id === id)!;
+          if (!isMoved && sibling.sortKey === sortKey) continue;
+          const [updated] = await taskDatabase
+            .update(taskLists)
+            .set({
+              ...(isMoved ? { parentListId: input.parentListId } : {}),
+              sortKey,
+              version: sql`${taskLists.version} + 1`,
+              updatedAt: now
+            })
+            .where(and(eq(taskLists.id, id), eq(taskLists.ownerId, ownerId)))
+            .returning();
+          if (!updated) throw new TaskListConflictError();
+          if (isMoved) moved = updated;
+          changedIds.push(id);
+        }
+        // The move and any renumbered siblings share one revision (ADR 0055 D2).
+        await recordOwnerEntityWrite(
+          taskDatabase,
+          ownerId,
+          changedIds.map((id) => ({ entityKind: "list", entityId: id, changeKind: "upsert" }))
+        );
+        if (!moved) throw new TaskListConflictError();
+        return moved;
+      });
     }
   };
+
+  /**
+   * The parent a v5 create or move names, checked against the owner's active Lists: absent is
+   * `missing`, archived is `archived`, and a cycle or a nesting deeper than four levels is
+   * `hierarchy`. `movingListId` is the List being moved, or null for a create.
+   */
+  async function requireUsableParent(
+    taskDatabase: TaskRepositoryDatabase<TQueryResult>,
+    ownerId: string,
+    parentListId: string | null,
+    active: readonly TaskList[],
+    movingListId: string | null
+  ): Promise<void> {
+    if (parentListId === null) return;
+    if (!active.some((list) => list.id === parentListId && list.archivedAt === null)) {
+      const [stored] = await taskDatabase
+        .select({ archivedAt: taskLists.archivedAt })
+        .from(taskLists)
+        .where(and(eq(taskLists.id, parentListId), eq(taskLists.ownerId, ownerId)))
+        .limit(1);
+      throw stored
+        ? new TaskListParentError("archived", "The parent List is archived.")
+        : new TaskListParentError("missing", "The parent List was not found.");
+    }
+    try {
+      if (movingListId !== null) {
+        assertListParentMove(hierarchyNodes(active), movingListId, parentListId);
+      } else if (listDepth(hierarchyNodes(active), parentListId) + 1 > MAX_LIST_NESTING_DEPTH) {
+        throw new ListHierarchyError("A List can be nested at most four levels deep.");
+      }
+    } catch (error) {
+      if (error instanceof ListHierarchyError) {
+        throw new TaskListParentError("hierarchy", error.message);
+      }
+      throw error;
+    }
+  }
 }
 
 export type TaskListRepository = ReturnType<typeof createTaskListRepository>;
