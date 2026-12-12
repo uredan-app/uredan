@@ -1356,7 +1356,10 @@ server holds them with no receipt, as for every closed gate.
   that has not changed since the entity log began. Conflicts carry no server task, because the
   List's current state reaches the client as entity changes.
   - A taken ID is `already-exists`, and so is a removed List's ID: IDs are final, so
-    `lists.create_v5` refuses it for MCP too, under the owner lock.
+    `lists.create_v5` refuses it for MCP too, under the owner lock. The refusal reads the
+    removal's `delete` row in `owner_entity_changes`. A List removed before migration 0062
+    created that log has no row, so its ID is not refused. No queued List change can name such
+    an ID, because the List kinds came later.
   - A field that holds neither its expected nor its attempted value is `changed-field` on that
     field, and nothing of the update is written. A value the List already holds is applied
     without a new revision.
