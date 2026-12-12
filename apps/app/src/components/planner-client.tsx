@@ -4129,6 +4129,7 @@ export function PlannerClient({
             }
           },
           setStatus: setTaskStatus,
+          statusChoiceNeedsConnection: statusChoiceNeedsConnectionFor,
           toggleLabel: toggleTaskLabel,
           toggleComplete: async (child, completed) => {
             if (child.completed === completed) return;
@@ -6093,7 +6094,7 @@ export function PlannerClient({
       labelsLoading: quickAddLabelsLoading,
       labelsOffline: quickAddOffline && !usesReplica,
       listLabelsOffline: mode === "live" && quickAddOffline,
-      statusOffline: statusChoiceNeedsConnectionFor(task),
+      statusChoiceNeedsConnection: statusChoiceNeedsConnectionFor,
       instructionsId,
       onToggle: (selectedTask, origin) =>
         void toggleTask(selectedTask, { celebrationOrigin: origin }),

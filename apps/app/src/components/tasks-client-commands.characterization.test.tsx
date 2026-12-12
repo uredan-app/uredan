@@ -20,6 +20,8 @@ import {
   ContextMenuCheckboxItem,
   TaskListContextMenuSubmenu,
   TaskListDropdownMenuSubmenu,
+  TaskStatusContextMenu,
+  TaskStatusDropdownMenu,
   type QuickAddPanelProps,
   type QuickAddValue,
   type TaskActionsDropdownMenuProps,
@@ -4234,6 +4236,52 @@ describe("Tasks Status picker offline", () => {
     return inspector.statusChoiceNeedsConnection!(inspector.task);
   }
 
+  /** The check the card's checklist controls receive for their checklist tasks. */
+  function checklistNeedsConnection(taskId: string): boolean {
+    const control = card(taskId).checklistExpandedContent as unknown as
+      | {
+          props: {
+            task: PlannerTask;
+            checklistTaskPersistence?: {
+              statusChoiceNeedsConnection?: (task: PlannerTask) => boolean;
+            };
+          };
+        }
+      | null
+      | undefined;
+    const check = control?.props.checklistTaskPersistence?.statusChoiceNeedsConnection;
+    expect(check, "the checklist controls' Status check").toBeDefined();
+    return check!(control!.props.task);
+  }
+
+  function findStatusMenu(node: ReactNode, type: unknown): { disabled?: boolean } | undefined {
+    for (const child of Children.toArray(node)) {
+      if (!isValidElement<{ disabled?: boolean; children?: ReactNode }>(child)) continue;
+      if (child.type === type) return child.props;
+      const nested = findStatusMenu(child.props.children, type);
+      if (nested) return nested;
+    }
+    return undefined;
+  }
+
+  /** Whether the task's More actions menu, shown on narrow screens, disables its Status entry. */
+  function actionsStatusDisabled(taskId: string): boolean {
+    const status = findStatusMenu(menu(card(taskId).task.title).children, TaskStatusDropdownMenu);
+    expect(status, "the More actions Status entry").toBeDefined();
+    return status!.disabled === true;
+  }
+
+  /** Whether the task's context menu disables its Status entry. */
+  async function contextStatusDisabled(taskId: string): Promise<boolean> {
+    const title = card(taskId).task.title;
+    await act(async () => {
+      injected.contextMenus.get(title)!.open();
+    });
+    const status = findStatusMenu(injected.contextMenus.get(title)!.content, TaskStatusContextMenu);
+    expect(status, "the context menu's Status entry").toBeDefined();
+    return status!.disabled === true;
+  }
+
   /**
    * The server starts advertising the Status kinds: the next sync learns the advertisement and
    * the one after it receives the global workflow, as `status-catalog` snapshots arrive.
@@ -4287,7 +4335,12 @@ describe("Tasks Status picker offline", () => {
   // A Braindump task showing To do, from the global workflow.
   const seed = () => [
     fixtureSourceTask(),
-    fixtureOtherTask({ listId: null, status: todo, statusOptions: DEFAULT_PLANNER_TASK_STATUSES })
+    fixtureOtherTask({
+      listId: null,
+      status: todo,
+      statusOptions: DEFAULT_PLANNER_TASK_STATUSES,
+      checklistProgress: { completed: 0, total: 1 }
+    })
   ];
 
   it("needs a connection offline while the server does not advertise set-status", async () => {
@@ -4295,6 +4348,9 @@ describe("Tasks Status picker offline", () => {
     expect(picker(fixtureIds.other).offline).toBe(false);
     await goOffline();
     await until(() => expect(picker(fixtureIds.other).offline).toBe(true));
+    expect(checklistNeedsConnection(fixtureIds.other)).toBe(true);
+    expect(actionsStatusDisabled(fixtureIds.other)).toBe(true);
+    expect(await contextStatusDisabled(fixtureIds.other)).toBe(true);
   });
 
   it("stays available offline while set-status is advertised, until the status is unknown", async () => {
@@ -4304,6 +4360,9 @@ describe("Tasks Status picker offline", () => {
     await goOffline();
     // The picker stays available offline, and the choice is queued on this device.
     await until(() => expect(picker(fixtureIds.other).offline).toBe(false));
+    expect(checklistNeedsConnection(fixtureIds.other)).toBe(false);
+    expect(actionsStatusDisabled(fixtureIds.other)).toBe(false);
+    expect(await contextStatusDisabled(fixtureIds.other)).toBe(false);
     await act(async () => {
       card(fixtureIds.other).onEdit?.(card(fixtureIds.other).task, {
         metaKey: false,

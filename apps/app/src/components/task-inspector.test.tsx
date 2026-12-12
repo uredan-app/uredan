@@ -874,6 +874,21 @@ describe("TaskInspector AI suggestions", () => {
   });
 });
 
+/**
+ * Whether the Status trigger says a choice needs a connection: it stays available, described by
+ * the reason, and its choices are disabled.
+ */
+function needsConnection(html: string): boolean {
+  const trigger = html.match(/<button[^>]*data-task-status-trigger[^>]*>/)?.[0];
+  expect(trigger, "the Status trigger").toBeDefined();
+  expect(trigger).not.toMatch(/ disabled=""/);
+  const described = trigger!.match(/aria-describedby="([^"]+)"/)?.[1];
+  if (!described) return false;
+  expect(html).toContain(`id="${described}"`);
+  expect(html).toContain("Connect to the internet to change status.");
+  return true;
+}
+
 describe("TaskInspector Status picker offline", () => {
   const statuses: NonNullable<PlannerTask["statusOptions"]> = [
     {
@@ -895,8 +910,8 @@ describe("TaskInspector Status picker offline", () => {
   ];
   const withStatus: PlannerTask = { ...task, status: statuses[0], statusOptions: statuses };
 
-  /** Whether the details' Status trigger is disabled, for a live page online or offline. */
-  function statusDisabled(
+  /** Whether the details' Status picker needs a connection, for a live page online or offline. */
+  function statusNeedsConnection(
     online: boolean,
     statusChoiceNeedsConnection?: (task: PlannerTask) => boolean
   ): boolean {
@@ -914,20 +929,18 @@ describe("TaskInspector Status picker offline", () => {
     const html = renderToStaticMarkup(
       statusChoiceNeedsConnection ? cloneElement(element, { statusChoiceNeedsConnection }) : element
     );
-    const trigger = html.match(/<button[^>]*data-task-status-trigger[^>]*>/)?.[0];
-    expect(trigger, "the Status trigger").toBeDefined();
-    return / disabled=""/.test(trigger!);
+    return needsConnection(html);
   }
 
   it("needs a connection whenever the page is offline without the page's check", () => {
-    expect(statusDisabled(true)).toBe(false);
-    expect(statusDisabled(false)).toBe(true);
+    expect(statusNeedsConnection(true)).toBe(false);
+    expect(statusNeedsConnection(false)).toBe(true);
   });
 
   it("follows the page's check for the inspected task", () => {
     const check = vi.fn((_task: PlannerTask) => false);
-    expect(statusDisabled(false, check)).toBe(false);
+    expect(statusNeedsConnection(false, check)).toBe(false);
     expect(check).toHaveBeenCalledWith(withStatus);
-    expect(statusDisabled(true, () => true)).toBe(true);
+    expect(statusNeedsConnection(true, () => true)).toBe(true);
   });
 });

@@ -3498,6 +3498,29 @@ describe("Planner Status picker offline", () => {
     });
   }
 
+  /** The check the card's checklist controls receive for their checklist tasks. */
+  function checklistNeedsConnection(taskId: string): boolean {
+    const control = card(taskId).renderChecklistControl?.(false) as unknown as
+      | {
+          props: {
+            checklistTaskPersistence?: {
+              statusChoiceNeedsConnection?: (task: PlannerTask) => boolean;
+            };
+          };
+        }
+      | null
+      | undefined;
+    const check = control?.props.checklistTaskPersistence?.statusChoiceNeedsConnection;
+    expect(check, "the checklist controls' Status check").toBeDefined();
+    return check!(card(taskId).task);
+  }
+
+  /** The card's check for its own task, which its picker and context menu use. */
+  function cardNeedsConnection(taskId: string): boolean {
+    const props = card(taskId);
+    return props.statusChoiceNeedsConnection(props.task);
+  }
+
   /** The inspector's check, which the page passes for the task and its checklist children. */
   function inspectorNeedsConnection(): boolean {
     const inspector = injected.inspector as unknown as {
@@ -3562,11 +3585,17 @@ describe("Planner Status picker offline", () => {
     // A Braindump task showing To do, from the global workflow.
     await mount([
       fixtureSourceTask(),
-      fixtureOtherTask({ listId: null, status: todo, statusOptions: DEFAULT_PLANNER_TASK_STATUSES })
+      fixtureOtherTask({
+        listId: null,
+        status: todo,
+        statusOptions: DEFAULT_PLANNER_TASK_STATUSES,
+        checklistProgress: { completed: 0, total: 1 }
+      })
     ]);
-    expect(card(fixtureIds.other).statusOffline).toBe(false);
+    expect(cardNeedsConnection(fixtureIds.other)).toBe(false);
     await goOffline();
-    await until(() => expect(card(fixtureIds.other).statusOffline).toBe(true));
+    await until(() => expect(cardNeedsConnection(fixtureIds.other)).toBe(true));
+    expect(checklistNeedsConnection(fixtureIds.other)).toBe(true);
 
     online = true;
     await act(async () => {
@@ -3576,7 +3605,8 @@ describe("Planner Status picker offline", () => {
     await advertiseStatuses();
     await goOffline();
     // The picker stays available offline, and the choice is queued on this device.
-    await until(() => expect(card(fixtureIds.other).statusOffline).toBe(false));
+    await until(() => expect(cardNeedsConnection(fixtureIds.other)).toBe(false));
+    expect(checklistNeedsConnection(fixtureIds.other)).toBe(false);
     await act(async () => {
       card(fixtureIds.other).onEdit(card(fixtureIds.other).task);
     });

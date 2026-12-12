@@ -1749,6 +1749,7 @@ export function TasksClient({
           setScheduledTime: (child, plannedStartMinutes) =>
             setInspectedTaskScheduledTime(child, plannedStartMinutes),
           setStatus: (child, status) => setInspectedTaskStatus(child, status, false),
+          statusChoiceNeedsConnection: statusChoiceNeedsConnectionFor,
           toggleLabel: (child, label, selected) =>
             toggleTaskCardLabel(
               child,
@@ -7501,7 +7502,9 @@ export function TasksClient({
         <TaskStatusContextMenu
           value={contextStatusValue}
           options={contextStatusOptions}
-          disabled={contextMutationDisabled || (mode === "live" && !offlineQuickAdd.online)}
+          // A bulk choice runs the Status command for each task, so it needs a connection if any
+          // does.
+          disabled={contextMutationDisabled || contextTasks.some(statusChoiceNeedsConnectionFor)}
           onSelect={(status) =>
             multipleTasksSelected
               ? setStatusForSelectedTasks(status)
@@ -7661,7 +7664,7 @@ export function TasksClient({
         <TaskStatusDropdownMenu
           value={effectivePlannerTaskStatus(task) ?? null}
           options={task.statusOptions ?? []}
-          disabled={contextMutationDisabled || (mode === "live" && !offlineQuickAdd.online)}
+          disabled={contextMutationDisabled || statusChoiceNeedsConnectionFor(task)}
           onSelect={(status) => setInspectedTaskStatus(task, status, viewScoped)}
         />
         <TaskPlanDropdownMenuSubmenu

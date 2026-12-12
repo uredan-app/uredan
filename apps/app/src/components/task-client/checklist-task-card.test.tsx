@@ -60,8 +60,8 @@ function persistence(
   };
 }
 
-/** Whether the checklist task's Status trigger is disabled on an offline page. */
-function statusDisabled(saving: ChecklistTaskPersistence): boolean {
+/** Whether the checklist task's Status picker needs a connection on an offline page. */
+function statusNeedsConnection(saving: ChecklistTaskPersistence): boolean {
   const html = renderToStaticMarkup(
     <ChecklistTaskCard
       task={child}
@@ -79,20 +79,33 @@ function statusDisabled(saving: ChecklistTaskPersistence): boolean {
       onTaskChange={vi.fn()}
     />
   );
+  return needsConnection(html);
+}
+
+/**
+ * Whether the Status trigger says a choice needs a connection: it stays available, described by
+ * the reason, and its choices are disabled.
+ */
+function needsConnection(html: string): boolean {
   const trigger = html.match(/<button[^>]*data-task-status-trigger[^>]*>/)?.[0];
   expect(trigger, "the Status trigger").toBeDefined();
-  return / disabled=""/.test(trigger!);
+  expect(trigger).not.toMatch(/ disabled=""/);
+  const described = trigger!.match(/aria-describedby="([^"]+)"/)?.[1];
+  if (!described) return false;
+  expect(html).toContain(`id="${described}"`);
+  expect(html).toContain("Connect to the internet to change status.");
+  return true;
 }
 
 describe("ChecklistTaskCard Status picker offline", () => {
   it("needs a connection offline without the page's check", () => {
-    expect(statusDisabled(persistence())).toBe(true);
+    expect(statusNeedsConnection(persistence())).toBe(true);
   });
 
   it("follows the page's check for the checklist task", () => {
     const check = vi.fn((_task: PlannerTask) => false);
-    expect(statusDisabled(persistence(check))).toBe(false);
+    expect(statusNeedsConnection(persistence(check))).toBe(false);
     expect(check).toHaveBeenCalledWith(child);
-    expect(statusDisabled(persistence(() => true))).toBe(true);
+    expect(statusNeedsConnection(persistence(() => true))).toBe(true);
   });
 });

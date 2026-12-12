@@ -1094,9 +1094,11 @@ lists them. Each turns on in its own change.
   when every choice would: no cached workflow for the task's List yet, or `shownStatus` unknown.
   A choice that depends on the status chosen, such as reopening a recurring occurrence, still
   says so when it is made. Each page reads the cached workflows with `useCachedStatusWorkflows`,
-  again whenever a sync starts or ends, and passes the check to every Status picker it renders:
-  Planner and Tasks cards, the Planner card's context menu, task details, and checklist tasks in
-  details.
+  again whenever a sync starts or ends, keeping the previous value when the workflows did not
+  change, and passes the check to every Status entry point it renders: the Planner and Tasks
+  cards' pickers, their More actions and context menus, task details, and checklist tasks in
+  details and in the cards' checklists. A context menu acting on a selection needs a connection
+  if any selected task does, because a bulk choice runs the Status command for each task.
 
   The server calls `statuses.assign_v4` (ADR 0032, 2026-11-08 amendment):
   - a rename or colour change since the client read the catalog still applies;
