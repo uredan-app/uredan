@@ -9,7 +9,7 @@ import {
   SYNC_ENTITY_KIND_PATTERN,
   type SchemaMode
 } from "./primitives";
-import { syncTaskSchemaFor } from "./task";
+import { syncStatusColorTokenSchema, syncTaskSchemaFor } from "./task";
 
 /**
  * Entity kinds of the multi-entity replica (ADR 0055, Release B). The server
@@ -22,7 +22,8 @@ export const SYNC_ENTITY_KINDS = [
   "saved-view",
   "planner-preferences",
   "trashed-task",
-  "attachment"
+  "attachment",
+  "status-catalog"
 ] as const;
 export type SyncEntityKind = (typeof SYNC_ENTITY_KINDS)[number];
 
@@ -128,13 +129,50 @@ function syncAttachmentEntitySchemaFor(mode: SchemaMode) {
   });
 }
 
+/**
+ * Read only (ADR 0032, 2026-11-08 amendment): the global catalog (`listId` null) or one List's.
+ * `statuses` are the catalog's own definitions in order, in the shape a task's `status` has. An
+ * inheriting List catalog (`inherited`) shows the global catalog's definitions, while its own
+ * `enabled` and `assignByDefault` still apply; a List without a catalog inherits with both off.
+ */
+function syncStatusCatalogEntitySchemaFor(mode: SchemaMode) {
+  return objectSchema(mode, {
+    id: z.uuid(),
+    listId: z.uuid().nullable(),
+    inherited: z.boolean(),
+    enabled: z.boolean(),
+    assignByDefault: z.boolean(),
+    version: z.number().int().nonnegative(),
+    statuses: z
+      .array(
+        objectSchema(mode, {
+          id: z.uuid(),
+          name: z.string().trim().min(1).max(100),
+          colorToken: degradable(
+            mode,
+            syncStatusColorTokenSchema,
+            "stone",
+            "entity.status-catalog.colorToken"
+          ),
+          category: z.enum(["not_started", "in_progress", "complete"]),
+          isDefault: z.boolean(),
+          position: z.number().int().min(0).max(19)
+        })
+      )
+      .max(20),
+    createdAt: instantSchema,
+    updatedAt: instantSchema
+  });
+}
+
 const ENTITY_SCHEMA_FACTORIES = {
   list: syncListEntitySchemaFor,
   label: syncLabelEntitySchemaFor,
   "saved-view": syncSavedViewEntitySchemaFor,
   "planner-preferences": syncPlannerPreferencesEntitySchemaFor,
   "trashed-task": syncTrashedTaskEntitySchemaFor,
-  attachment: syncAttachmentEntitySchemaFor
+  attachment: syncAttachmentEntitySchemaFor,
+  "status-catalog": syncStatusCatalogEntitySchemaFor
 } satisfies Record<SyncEntityKind, (mode: SchemaMode) => z.ZodType>;
 
 export type SyncEntityPayloads = {
@@ -156,15 +194,23 @@ function entityUpsertSchemaFor<Kind extends SyncEntityKind>(mode: SchemaMode, ki
 /**
  * Entity changes of one pull page. An unknown entity kind or change kind is
  * structural in a tolerant parse: a client applies only what it listed.
+ *
+ * Both levels discriminate before any entity schema runs. A plain union would
+ * try each kind's schema in turn, and the presentation fallbacks of the kinds
+ * it tried first would record degradations on another kind's entity, which
+ * the replica reports as an available update.
  */
 export function syncEntityChangeSchemaFor(mode: SchemaMode) {
-  return z.union([
-    entityUpsertSchemaFor(mode, "list"),
-    entityUpsertSchemaFor(mode, "label"),
-    entityUpsertSchemaFor(mode, "saved-view"),
-    entityUpsertSchemaFor(mode, "planner-preferences"),
-    entityUpsertSchemaFor(mode, "trashed-task"),
-    entityUpsertSchemaFor(mode, "attachment"),
+  return z.discriminatedUnion("kind", [
+    z.discriminatedUnion("entityKind", [
+      entityUpsertSchemaFor(mode, "list"),
+      entityUpsertSchemaFor(mode, "label"),
+      entityUpsertSchemaFor(mode, "saved-view"),
+      entityUpsertSchemaFor(mode, "planner-preferences"),
+      entityUpsertSchemaFor(mode, "trashed-task"),
+      entityUpsertSchemaFor(mode, "attachment"),
+      entityUpsertSchemaFor(mode, "status-catalog")
+    ]),
     objectSchema(mode, {
       kind: z.literal("entity-delete"),
       revision: revisionSchema,
@@ -204,14 +250,16 @@ function entitySnapshotPageSchemaFor<Kind extends SyncEntityKind>(mode: SchemaMo
   });
 }
 
+/** Discriminated by `entityKind`, for the reason `syncEntityChangeSchemaFor` gives. */
 export function syncEntitySnapshotPageSchemaFor(mode: SchemaMode) {
-  return z.union([
+  return z.discriminatedUnion("entityKind", [
     entitySnapshotPageSchemaFor(mode, "list"),
     entitySnapshotPageSchemaFor(mode, "label"),
     entitySnapshotPageSchemaFor(mode, "saved-view"),
     entitySnapshotPageSchemaFor(mode, "planner-preferences"),
     entitySnapshotPageSchemaFor(mode, "trashed-task"),
-    entitySnapshotPageSchemaFor(mode, "attachment")
+    entitySnapshotPageSchemaFor(mode, "attachment"),
+    entitySnapshotPageSchemaFor(mode, "status-catalog")
   ]);
 }
 
