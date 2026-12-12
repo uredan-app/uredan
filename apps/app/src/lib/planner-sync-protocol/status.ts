@@ -107,12 +107,10 @@ export type StatusChoiceTask = {
   recurrenceStatus: string | null;
   status?: SyncTaskStatus | null;
   /**
-   * The outbox holds a List move (`assign-list`) for a task the server already has. The server
-   * keeps one selection per task and effective catalog, so what the task shows after the move
-   * depends on the target's workflow and on any selection the task kept there, which only the
-   * server's row brings. An unsynced capture has no selection anywhere, so it never sets this.
+   * The outbox holds a change after which only the server's row can say which status the task
+   * shows (`queuedShownStatusChange`), so `shownStatus` treats it as unknown.
    */
-  listMovePending?: boolean;
+  shownStatusPending?: boolean;
 };
 
 /**
@@ -178,19 +176,33 @@ export function resolveStatusChoice(
 }
 
 /**
- * Whether the outbox holds a List move (`assign-list`) for a task the server already has, after
- * which only the server's row can say which status the task shows (`listMovePending`). A task
- * whose create is still queued is a capture: no selection exists for it anywhere.
+ * Whether the outbox holds a change after which only the server's row can say which status the
+ * task shows (`shownStatusPending`). The server keeps one selection per task and effective
+ * catalog, plus the task's last non-Complete choice, and the replica holds neither:
+ *
+ * - for a task the server already has, a queued List move (`assign-list`) or completion change
+ *   (`set-completion`). After a move, the task shows any selection it kept in the target's
+ *   workflow; after completing or reopening, a selection whose category matches again, or the
+ *   last non-Complete choice;
+ * - for a capture (its create still queued), a List move queued after a status choice. The
+ *   replica's move clears the status, while the server keeps that choice in a shared workflow.
+ *   Every other capture state is known: its row starts with no status, and each status it shows
+ *   came from a queued choice the server will store.
  */
-export function queuedListMovePending(
+export function queuedShownStatusChange(
   taskId: string,
   queued: ReadonlyArray<{ mutation: { kind: string; taskId?: string } }>,
   pendingCreates: ReadonlyArray<{ taskId: string }>
 ): boolean {
-  return (
-    queued.some(({ mutation }) => mutation.kind === "assign-list" && mutation.taskId === taskId) &&
-    !pendingCreates.some((create) => create.taskId === taskId)
-  );
+  const capture = pendingCreates.some((create) => create.taskId === taskId);
+  let chosen = false;
+  for (const { mutation } of queued) {
+    if (mutation.taskId !== taskId) continue;
+    if (mutation.kind === "set-status") chosen = true;
+    if (mutation.kind === "assign-list" && (!capture || chosen)) return true;
+    if (mutation.kind === "set-completion" && !capture) return true;
+  }
+  return false;
 }
 
 /**
@@ -199,18 +211,14 @@ export function queuedListMovePending(
  *
  * - `row`: the row's own status, which the workflow has and whose category matches the task's
  *   completion;
- * - `derived`: what the server shows instead, when the replica can tell. A row with no status
- *   yet, as after an offline capture, shows the default for the task's completion when the
- *   workflow assigns by default, and nothing otherwise. A completed row that still shows a
- *   non-Complete status, as after a queued completion, shows the Complete default: the server
- *   keeps that selection, and shows the Complete default for a selection whose category no
- *   longer matches, whatever the assignment setting;
+ * - `derived`: what the server shows instead for a capture, whose state the replica knows. With
+ *   no status yet, the default for its completion when the workflow assigns by default, and
+ *   nothing otherwise. Completed while still showing a non-Complete status it chose, the
+ *   Complete default, whatever the assignment setting, because the server stores that choice;
  * - `unknown`: the server's answer depends on a selection the replica does not hold. That is
- *   the case after a queued List move (`listMovePending`), for a status the workflow does not
- *   have, and for a Complete status on an open task, where the server shows the task's last
- *   non-Complete choice. It is also the case for a completed row showing the non-Complete
- *   default while the workflow assigns nothing by default: that status may have been a default
- *   the server never stored, and then it shows nothing.
+ *   the case after a queued List move or completion change (`shownStatusPending`), for a status
+ *   the workflow does not have, and for a Complete status on an open task, where the server
+ *   shows the task's last non-Complete choice.
  */
 export type ShownStatus =
   | { kind: "row"; status: SyncTaskStatus }
@@ -218,18 +226,18 @@ export type ShownStatus =
   | { kind: "unknown" };
 
 export function shownStatus(
-  task: Pick<StatusChoiceTask, "completedAt" | "status" | "listMovePending">,
+  task: Pick<StatusChoiceTask, "completedAt" | "status" | "shownStatusPending">,
   effective: EffectiveStatusCatalog
 ): ShownStatus {
-  if (task.listMovePending) return { kind: "unknown" };
+  if (task.shownStatusPending) return { kind: "unknown" };
   const completed = task.completedAt !== null;
   if (task.status) {
     const own = effective.statuses.find(({ id }) => id === task.status!.id);
     if (!own) return { kind: "unknown" };
     if ((own.category === "complete") === completed) return { kind: "row", status: own };
     if (!completed) return { kind: "unknown" };
-    // Completed with a non-Complete status: a stored selection shows the Complete default.
-    if (!effective.assignByDefault && own.isDefault) return { kind: "unknown" };
+    // A completed capture still showing the non-Complete status it chose: the server stores that
+    // choice, and shows the Complete default for a selection whose category no longer matches.
     return { kind: "derived", status: lifecycleDefault(effective, true) };
   }
   if (!effective.assignByDefault) return { kind: "derived", status: null };
