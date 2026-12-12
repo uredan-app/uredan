@@ -30,7 +30,14 @@ import { addChecklistItemsCommand } from "./task-commands/checklist";
 
 const parentId = "00000000-0000-4000-8000-000000000001";
 const listA = "a0000000-0000-4000-8000-00000000000a";
-const advertised = "v1, mutation:checklist-add";
+// The item kinds queue only together, so the server advertises all four.
+const advertised = [
+  "v1",
+  "mutation:checklist-add",
+  "mutation:checklist-reorder",
+  "mutation:checklist-remove",
+  "mutation:checklist-restore"
+].join(", ");
 
 function item(index: number, title: string) {
   const suffix = String(index).padStart(12, "0");
@@ -63,7 +70,7 @@ afterEach(async () => {
 });
 
 /**
- * A replica holding `seed` whose server advertises `checklist-add`. Every later upload settles as
+ * A replica holding `seed` whose server advertises the item kinds. Every later upload settles as
  * a `changed-field` conflict on the checklist, carrying `serverTask`.
  */
 async function conflictingReplica(seed: SyncTask) {
@@ -220,6 +227,74 @@ describe("conflict Retry for checklist-add (ADR 0034, 2026-11-08 amendment)", ()
       expect.objectContaining({ kind: "checklist-add", baseRevision: "4" })
     ]);
     expect(shown(replica).map(({ title }) => title)).toEqual(["Third", "Middle"]);
+    replica.close();
+  });
+
+  it("keeps the start when the item it was added before is gone", async () => {
+    const first = item(1, "First");
+    const { replica, conflictOn } = await conflictingReplica(
+      task({ id: parentId, checklistItems: [first] })
+    );
+    // At the start, before First.
+    const change = await add(replica, ["Opening"], 0);
+    expect(change).toMatchObject({ afterId: null, beforeId: first.id });
+
+    const third = item(3, "Third");
+    const conflict = await conflictOn(
+      task({ id: parentId, checklistItems: [third], revision: "4" })
+    );
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(true);
+
+    expect(queued(replica)).toEqual([
+      expect.objectContaining({ kind: "checklist-add", afterId: null, beforeId: first.id })
+    ]);
+    expect(shown(replica).map(({ title }) => title)).toEqual(["Opening", "Third"]);
+    replica.close();
+  });
+
+  it("sends every item of the add, including one the checklist already holds", async () => {
+    const { replica, conflictOn } = await conflictingReplica(task({ id: parentId }));
+    const change = await add(replica, ["Pack", "Print"]);
+
+    // The server holds Pack, with the add's own IDs, but not Print.
+    const [pack] = change.items;
+    const conflict = await conflictOn(
+      task({
+        id: parentId,
+        checklistItems: [
+          { id: pack!.itemId, taskId: pack!.taskId, title: "Pack", completed: false, version: 1 }
+        ],
+        revision: "4"
+      })
+    );
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(true);
+
+    // The server skips an item it holds, so Retry never narrows the change itself.
+    expect(queued(replica)).toEqual([
+      expect.objectContaining({
+        kind: "checklist-add",
+        items: change.items,
+        affectedTaskIds: change.affectedTaskIds
+      })
+    ]);
+    expect(shown(replica).map(({ title }) => title)).toEqual(["Pack", "Print"]);
+    replica.close();
+  });
+
+  it("keeps the conflict for Discard when the add would pass the 100-item limit", async () => {
+    const { replica, conflictOn } = await conflictingReplica(task({ id: parentId }));
+    await add(replica, ["Pack", "Print"]);
+
+    // Another device filled the checklist to 99 items, so both additions no longer fit.
+    const full = Array.from({ length: 99 }, (_, index) => item(index + 1, `Item ${index + 1}`));
+    const conflict = await conflictOn(task({ id: parentId, checklistItems: full, revision: "4" }));
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(false);
+
+    expect(replica.getSnapshot().conflicts).toEqual([
+      expect.objectContaining({ mutationId: conflict.mutationId })
+    ]);
+    expect(queued(replica)).toEqual([]);
+    expect(shown(replica)).toHaveLength(99);
     replica.close();
   });
 

@@ -934,16 +934,24 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
     title: "Charger"
   };
 
-  /** A conflicted add of Charger between Passport and Tickets, against `server`'s parent. */
-  function addConflict(server: Parameters<typeof syncTask>[0]): PlannerReplicaConflict {
+  /**
+   * A conflicted add of Charger, by default between Passport and Tickets, against `server`'s
+   * parent.
+   */
+  function addConflict(
+    server: Parameters<typeof syncTask>[0],
+    anchors: { afterId: string | null; beforeId: string | null } = {
+      afterId: first.id,
+      beforeId: second.id
+    }
+  ): PlannerReplicaConflict {
     return {
       ...conflict,
       mutation: {
         ...conflict.mutation,
         kind: "checklist-add",
         items: [added],
-        afterId: first.id,
-        beforeId: second.id,
+        ...anchors,
         childListId: null,
         affectedTaskIds: [added.taskId]
       } as unknown as PlannerReplicaConflict["mutation"],
@@ -1026,5 +1034,28 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
     const shown = await review(addConflict(server));
     expect(shown.text).toContain(`${summary} ${retained}`);
     expect(shown.retry).toBe(retry);
+  });
+
+  it("does not say the end when an item added first lost the item after it", async () => {
+    // Added before Passport, at the start; Retry keeps it at the start.
+    const shown = await review(
+      addConflict({ checklistItems: [item(3, "Cash")] }, { afterId: null, beforeId: first.id })
+    );
+    expect(shown.text).toContain(`The checklist changed on another device. ${retained}`);
+    expect(shown.text).not.toContain("at the end");
+    expect(shown.retry).toBe(true);
+  });
+
+  it("keeps an add that would pass the 100-item limit for Discard", async () => {
+    const full = Array.from({ length: 100 }, (_, index) => ({
+      id: `88888888-8888-4888-8888-${String(index).padStart(12, "0")}`,
+      taskId: `99999999-9999-4999-8999-${String(index).padStart(12, "0")}`,
+      title: `Item ${index}`,
+      completed: false,
+      version: 1
+    }));
+    const shown = await review(addConflict({ checklistItems: full }));
+    expect(shown.text).toContain(`A task can contain at most 100 checklist items. ${retained}`);
+    expect(shown.retry).toBe(false);
   });
 });
