@@ -153,7 +153,15 @@ Online step counts are unchanged.
   - "Group as checklist couldn't be applied: a selected task changed", with
     **Group again**, which re-runs it with current tasks, and **Discard**;
   - "Split couldn't be applied: the estimate changed";
-  - "Restore couldn't relink: the item was deleted".
+  - "Restore couldn't relink: the item was deleted";
+  - for added items, "The checklist changed on another device.", with **Try my
+    change again**, which adds the same items between the same neighbours under
+    the parent as it is now, where a first sync of the change would place them.
+    When both neighbours are gone, Review says Retry adds them at the end. When
+    the parent now breaks a rule, such as becoming recurring, Review shows that
+    rule's message and offers only **Discard**, because Retry never adds fewer
+    items than the owner did. When the checklist already has them, Retry clears
+    the change.
 
   Server state is shown on the cards after the pull.
 
@@ -193,7 +201,10 @@ Online step counts are unchanged.
   `affectedTaskIds` ordering; refusing to write to a task that is not in the
   replica; deleting an unsynced capture after each kind, and its refusal, with
   the refusal shown in Quick Add's alert; every kind of the family has a
-  projection, a command, and, before it is turned on, a Retry rebuilder.
+  projection, a command, and, before it is turned on, a Retry rebuilder; each
+  rebuilder queues the change again over the server's parent, keeps it for
+  Discard when a rule now refuses it, and Review offers Retry exactly when it
+  queues or clears the change.
 - **Page clients:** Planner and Tasks split through task details, advertised
   online and offline (saved on this device), and unadvertised online (the
   server route) and offline (refused, nothing changed). Planner and Tasks group

@@ -1854,6 +1854,22 @@ until each kind's own turn-on change. The gate rules are in
 - The read-only `status-catalog` entity kind (Track C, ADR 0032) is off until
   `UREDAN_SYNC_ENTITY_KINDS` lists it. Turn it on before `set-status`, whose
   picker reads the cached catalog.
+- Track D's kinds (ADR 0034, 2026-11-08 amendment) are registered behind
+  `UREDAN_SYNC_MUTATION_KINDS` alone, all off: `checklist-add`,
+  `checklist-reorder`, `checklist-remove`, `checklist-restore`,
+  `split-duration`, and `group-as-checklist`. A kind's command saves on the
+  device as soon as that kind is listed, so online its changes show at once and
+  then sync. A checklist's item controls work offline only once all four
+  `checklist-` kinds are listed; until then they stay disabled offline, as
+  today.
+- `checklist-add` is ready to list. Review's Retry rebuilds a conflicted add
+  over the parent as it is now, and never adds fewer items: a rule the parent
+  now breaks leaves the add for Discard. A resent add settles from its receipt
+  without adding the items twice. To verify after listing it, add two items to a
+  task's checklist online in Planner or Tasks. Both show at once, `/api/sync`
+  uploads one `checklist-add`, and a reload shows them from the server. To roll
+  back, remove it as described below. Adds already queued in browsers then wait
+  until it is listed again.
 
 **Turning a kind off.** Removing a kind is the rollback lever:
 
