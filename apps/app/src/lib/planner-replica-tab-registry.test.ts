@@ -2,10 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { bootstrap } from "./planner-replica-test-support";
 import { PlannerTabReplicaRegistry } from "./planner-replica/tab-registry";
-import type { PlannerReplica, PlannerReplicaSyncOptions } from "./planner-replica";
+import type { PlannerPageReplicaOptions, PlannerReplica } from "./planner-replica";
 
 type FakeReplica = {
-  options: PlannerReplicaSyncOptions;
+  options: PlannerPageReplicaOptions;
   isClosed: boolean;
   isPurged: boolean;
   close: ReturnType<typeof vi.fn<() => void>>;
@@ -15,7 +15,7 @@ type FakeReplica = {
 
 function fakeFactory() {
   const created: FakeReplica[] = [];
-  const create = vi.fn((options: PlannerReplicaSyncOptions) => {
+  const create = vi.fn((options: PlannerPageReplicaOptions) => {
     const replica: FakeReplica = {
       options,
       isClosed: false,
@@ -117,7 +117,7 @@ describe("one replica per tab (LF-30)", () => {
     const tracker = { start: vi.fn() };
     const release = registry.retain(replica, {
       bootstrap: bootstrap(),
-      syncActivity: tracker as unknown as PlannerReplicaSyncOptions["syncActivity"]
+      syncActivity: tracker as unknown as PlannerPageReplicaOptions["syncActivity"]
     });
     registry.retain(replica, { bootstrap: bootstrap() })();
     expect(created[0]!.adoptBootstrap).toHaveBeenCalledOnce();
