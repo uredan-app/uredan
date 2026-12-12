@@ -95,6 +95,58 @@ export function statusChoiceNeedsConnection(
 }
 
 /**
+ * The task as its Status controls show it. The server attaches a task's Status options, so a task
+ * captured on this device has none until its create syncs, and shows no picker. While a choice
+ * for it saves on this device (`set-status` is advertised), its options come from the cached
+ * workflow for its List instead, with the Status the server will show (`shownStatus`), so a
+ * capture can take a Status at once, online or offline.
+ *
+ * Every other task comes back unchanged: one the server already has (its row carries the
+ * options when its workflow is on), and a capture whose List has Statuses off or no cached
+ * workflow yet. A capture whose shown Status only the server can say keeps its row's Status;
+ * `statusChoiceNeedsConnection` then says a choice needs a connection offline.
+ */
+export function statusPickerTask<
+  Task extends Pick<
+    PlannerTask,
+    "id" | "listId" | "completed" | "completedAt" | "status" | "statusOptions"
+  >
+>(
+  context: { replica: Pick<TaskCommandReplica, "getSnapshot">; online: boolean },
+  task: Task,
+  catalogs: readonly StatusCatalogRecord[] | null
+): Task {
+  if (task.statusOptions || !catalogs) return task;
+  const snapshot = context.replica.getSnapshot();
+  if (!snapshot.pendingCreates.some((create) => create.taskId === task.id)) return task;
+  const route = taskCommandRoute(
+    "set-status",
+    { features: snapshot.syncFeatures, online: context.online },
+    [taskRecordKey(task.id)]
+  );
+  if (route !== "outbox") return task;
+  const effective = effectiveStatusCatalog(catalogs, task.listId ?? null);
+  if (!effective?.enabled) return task;
+  const shown = shownStatus(
+    {
+      completedAt: task.completed ? (task.completedAt ?? "") : null,
+      status: task.status ?? null,
+      shownStatusPending: queuedShownStatusChange(
+        task.id,
+        snapshot.queuedChanges,
+        snapshot.pendingCreates
+      )
+    },
+    effective
+  );
+  return {
+    ...task,
+    status: shown.kind === "unknown" ? task.status : (shown.status ?? undefined),
+    statusOptions: effective.statuses.map((status) => ({ ...status }))
+  };
+}
+
+/**
  * Choose a task's Status (`set-status`). While the server advertises the kind, the choice is
  * resolved against the cached workflow and queued in one replica write; otherwise the caller's
  * online path runs, or the command needs a connection (`commandRoute`).

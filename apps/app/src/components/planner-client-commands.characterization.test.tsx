@@ -4038,4 +4038,42 @@ describe("Planner Status picker offline", () => {
     ]);
     await until(() => expect(inspectorNeedsConnection()).toBe(true));
   });
+
+  it("gives a capture its picker from the cached workflow while set-status is advertised", async () => {
+    await mount([fixtureSourceTask()]);
+    await advertiseStatuses();
+    await goOffline();
+    await act(async () => {
+      injected.quickAddShell!.onActivate(null);
+    });
+    await until(() => expect(injected.quickAdd).not.toBeNull());
+    await act(async () => {
+      await submitOutcome(() =>
+        Promise.resolve(injected.quickAdd!.onSubmit(quickAddValue(), quickAddKeys, [], null))
+      );
+    });
+    const captured = () =>
+      [...injected.cards.values()].find(({ task }) => task.title === "Call the printer");
+    await until(() => expect(captured()).toBeDefined());
+
+    // The row has no options until its create syncs; the card's controls get the global
+    // workflow, showing its open default because Braindump assigns by default.
+    const props = captured()!;
+    expect(props.task.statusOptions).toBeUndefined();
+    const shown = props.statusPickerTask(props.task);
+    expect(shown.statusOptions?.map(({ id }) => id)).toEqual(
+      DEFAULT_PLANNER_TASK_STATUSES.map(({ id }) => id)
+    );
+    expect(shown.status?.id).toBe(todo!.id);
+    expect(props.statusChoiceNeedsConnection(props.task)).toBe(false);
+
+    await act(async () => {
+      await props.onSetStatus(props.task, doing!);
+    });
+    await settled({ queued: true });
+    expect(queuedMutations(replica()).at(-1)?.kind).toBe("set-status");
+    await until(() =>
+      expect(captured()!.statusPickerTask(captured()!.task).status?.id).toBe(doing!.id)
+    );
+  });
 });

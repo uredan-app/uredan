@@ -119,21 +119,46 @@ Online step counts are unchanged.
   loading, or pending picker is still disabled and gives no connection reason.
   Menus' Status submenus stay disabled offline, as their other unavailable
   entries are. Rejected: a tooltip on the disabled trigger, which a disabled
-  button cannot be focused to read and touch cannot show; and visible text on
-  the card, which the card has no room for and which would repeat the offline
-  banner. Regression: the `TaskStatusPicker` Offline, OfflineField, and
+  button cannot be focused to read and touch cannot show; Base UI's
+  `focusableWhenDisabled`, which 1.8.0 offers on `Button` but not on
+  `PopoverTrigger`, and which, through a `Button` render, would still keep the
+  disabled trigger from opening, so the workflow and its note stay hidden; and
+  visible text on the card, which the card has no room for and which would
+  repeat the offline banner. The note inside the popover is the popover's
+  description (`PopoverDescription`), so opening it announces the reason
+  (2026-12-12, after #846's review). Regression: the `TaskStatusPicker` Offline, OfflineField, and
   ReadOnlyOffline stories' interaction tests.
   Rejected: enabling the picker whenever `set-status` is advertised, which
   offers choices that then fail; and disabling single options, which the
-  picker has no state for and which would hide the workflow's choices. Tasks
-  captured offline still show no picker until they sync; giving them the
-  cached workflow's options is the next change. Regression: the
+  picker has no state for and which would hide the workflow's choices.
+  Regression: the
   `statusChoiceNeedsConnection` cases, which also check the command agrees;
   both pages' "Status picker offline" characterization cases, which cover the
   Tasks menus and both pages' card checklists; the real Planner card's picker,
   More actions, and context menu (`planner-task-item-status.test.tsx`); the
   `useCachedStatusWorkflows` cases; and the task details and checklist task
   picker tests.
+- **A capture's picker (2026-12-12).** The server attaches a task's Status
+  options, so a task captured on this device showed no Status control until
+  its create synced, although its choices were already queued like any other.
+  While `set-status` is advertised, a capture's Status controls now take their
+  options from the cached workflow for its List, with the Status the server
+  will show: the open or Complete default where the workflow assigns by
+  default, the Status it chose, or **Add status**. This applies to every
+  Status entry point, and the card shows the same Status. A capture whose List
+  has Statuses off or no cached workflow yet still shows no control, as
+  before; one whose shown Status only the server can say keeps its row's
+  Status and says a choice needs a connection offline. Online, a capture gets
+  its control at once instead of after the next sync. Before `set-status` is
+  advertised nothing changes. Rejected: writing the options into the capture's
+  replica row, which would outlive a workflow edit or List move made before
+  the create syncs; and keeping the control hidden until sync, which leaves a
+  queued-capable choice unreachable for as long as the device is offline.
+  Regression: the `statusPickerTask` cases, which also check every option
+  shown is one the Status command takes; both pages' capture characterization
+  cases (picker, choice queued, and on Tasks its More actions and context
+  menus); the real Planner card's capture cases; and the task details and
+  checklist task capture cases.
 - **Completion coupling.** Choosing a Complete status completes the card at
   once, with the existing completion treatment. Reduced motion suppresses the
   celebration as today. Choosing a non-complete status on a completed task

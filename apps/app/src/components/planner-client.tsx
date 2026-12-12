@@ -361,6 +361,7 @@ import { TaskCommandNeedsConnectionError } from "@/lib/task-commands";
 import {
   chooseTaskStatus,
   statusChoiceNeedsConnection,
+  statusPickerTask,
   taskStatusRoute
 } from "@/lib/task-commands/status";
 import { taskClientConflict } from "./task-client/task-client-conflict";
@@ -1335,6 +1336,15 @@ export function PlannerClient({
           statusWorkflows
         )
       : quickAddOffline;
+  }
+  /** The task as its Status controls show it: a capture's options come from the cache. */
+  function statusPickerTaskFor(task: PlannerTask): PlannerTask {
+    if (mode !== "live" || !usesReplica || !replicaSnapshot) return task;
+    return statusPickerTask(
+      { replica: quickAddReplica, online: offlineQuickAdd.online },
+      task,
+      statusWorkflows
+    );
   }
   // One native drag controller serves whichever provider rail is active.
   const azureRailActive = activeWorkRailMode === "azure_devops";
@@ -4146,6 +4156,7 @@ export function PlannerClient({
           },
           setStatus: setTaskStatus,
           statusChoiceNeedsConnection: statusChoiceNeedsConnectionFor,
+          statusPickerTask: statusPickerTaskFor,
           toggleLabel: toggleTaskLabel,
           toggleComplete: async (child, completed) => {
             if (child.completed === completed) return;
@@ -6111,6 +6122,7 @@ export function PlannerClient({
       labelsOffline: quickAddOffline && !usesReplica,
       listLabelsOffline: mode === "live" && quickAddOffline,
       statusChoiceNeedsConnection: statusChoiceNeedsConnectionFor,
+      statusPickerTask: statusPickerTaskFor,
       instructionsId,
       onToggle: (selectedTask, origin) =>
         void toggleTask(selectedTask, { celebrationOrigin: origin }),
@@ -7995,6 +8007,7 @@ export function PlannerClient({
               onSetDue={setTaskDue}
               onSetStatus={setTaskStatus}
               statusChoiceNeedsConnection={statusChoiceNeedsConnectionFor}
+              statusPickerTask={statusPickerTaskFor}
               onAssignList={assignTaskOrganization}
               labelOptions={allTaskLabels}
               onSetLabels={setInspectorTaskLabels}

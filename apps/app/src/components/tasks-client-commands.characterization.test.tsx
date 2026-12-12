@@ -4677,9 +4677,11 @@ describe("Tasks Status picker offline", () => {
     return check!(control!.props.task);
   }
 
-  function findStatusMenu(node: ReactNode, type: unknown): { disabled?: boolean } | undefined {
+  type StatusMenuProps = { disabled?: boolean; options?: readonly unknown[] };
+
+  function findStatusMenu(node: ReactNode, type: unknown): StatusMenuProps | undefined {
     for (const child of Children.toArray(node)) {
-      if (!isValidElement<{ disabled?: boolean; children?: ReactNode }>(child)) continue;
+      if (!isValidElement<StatusMenuProps & { children?: ReactNode }>(child)) continue;
       if (child.type === type) return child.props;
       const nested = findStatusMenu(child.props.children, type);
       if (nested) return nested;
@@ -4813,5 +4815,61 @@ describe("Tasks Status picker offline", () => {
       "set-completion"
     ]);
     await until(() => expect(inspectorNeedsConnection()).toBe(true));
+  });
+
+  it("gives a capture its picker from the cached workflow while set-status is advertised", async () => {
+    await mount(seed());
+    await advertiseStatuses();
+    await goOffline();
+    await act(async () => {
+      injected.quickAddShell!.onActivate(null);
+    });
+    await until(() => expect(injected.quickAdd).not.toBeNull());
+    await act(async () => {
+      await submitOutcome(() =>
+        Promise.resolve(injected.quickAdd!.onSubmit(quickAddValue(), quickAddKeys, [], null))
+      );
+    });
+    const captured = () =>
+      [...injected.cards.values()].find(({ task }) => task.title === "Call the printer");
+    await until(() => expect(captured()).toBeDefined());
+
+    // The row has no options until its create syncs; the card's picker gets the global
+    // workflow, showing its open default because Braindump assigns by default.
+    const control = () =>
+      captured()!.statusControl as
+        | ReactElement<
+            PickerProps & {
+              value: PlannerTask["status"] | null;
+              options: NonNullable<PlannerTask["statusOptions"]>;
+            }
+          >
+        | undefined;
+    await until(() => expect(control()).toBeTruthy());
+    expect(control()!.props.options.map(({ id }) => id)).toEqual(
+      DEFAULT_PLANNER_TASK_STATUSES.map(({ id }) => id)
+    );
+    expect(control()!.props.value?.id).toBe(todo!.id);
+    expect(control()!.props.offline).toBe(false);
+
+    await act(async () => {
+      await control()!.props.onSelect(doing!);
+    });
+    await settled({ queued: true });
+    expect(queuedMutations(replica()).at(-1)?.kind).toBe("set-status");
+    await until(() => expect(control()!.props.value?.id).toBe(doing!.id));
+
+    // Its More actions and context menus offer the same workflow. Opening the context menu
+    // selects the task, which hides the card's own controls, so it comes last.
+    const title = captured()!.task.title;
+    expect(findStatusMenu(menu(title).children, TaskStatusDropdownMenu)?.options).toHaveLength(
+      DEFAULT_PLANNER_TASK_STATUSES.length
+    );
+    await act(async () => {
+      injected.contextMenus.get(title)!.open();
+    });
+    expect(
+      findStatusMenu(injected.contextMenus.get(title)!.content, TaskStatusContextMenu)?.options
+    ).toHaveLength(DEFAULT_PLANNER_TASK_STATUSES.length);
   });
 });
