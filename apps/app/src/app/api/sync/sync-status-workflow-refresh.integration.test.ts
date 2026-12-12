@@ -4,9 +4,12 @@ import {
   createProfileRepository,
   createTaskListRepository,
   createTaskRepository,
-  createTaskStatusRepository
+  createTaskStatusRepository,
+  tasks,
+  taskStatusSelections
 } from "@uredan/db";
 import { createPostgresTestHarness, type PostgresTestHarness } from "@uredan/db/testing";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TEST_NOW_HEADER } from "@/lib/clock";
@@ -34,13 +37,23 @@ const clientId = "30000000-0000-4000-8000-0000000000c6";
 const now = new Date("2026-12-12T10:00:00.000Z");
 const scopeToken = createPlannerSyncScopeToken(ownerId, sessionId, rateLimitSecret);
 
+type SyncTaskStatusBody = {
+  id: string;
+  name: string;
+  colorToken: string;
+  category: "not_started" | "in_progress" | "complete";
+  isDefault: boolean;
+  position: number;
+};
 type SyncTaskBody = {
   id: string;
   title: string;
   revision: string;
+  version: number;
   listId: string | null;
-  status?: { id: string; name: string } | null;
-  statusOptions?: Array<{ id: string; name: string }>;
+  completedAt: string | null;
+  status?: SyncTaskStatusBody | null;
+  statusOptions?: SyncTaskStatusBody[];
 };
 type SyncBody = {
   results: Array<{ mutationId: string; status: string }>;
@@ -107,10 +120,13 @@ type Position = { cursor: string | null; anchor: string | null };
 async function pull(from: Position, mutations: unknown[] = []) {
   let page = await sync({ ...from, mutations });
   const results = [...page.body.results];
+  // Every task change, so a delete would show up too.
   const rows = new Map<string, SyncTaskBody>();
   const collect = (body: SyncBody) => {
-    for (const change of body.changes)
+    for (const change of body.changes) {
       if (change.kind === "upsert") rows.set(change.task.id, change.task);
+      else rows.set(change.taskId, { id: change.taskId } as SyncTaskBody);
+    }
   };
   collect(page.body);
   while (page.body.continuation) {
@@ -130,7 +146,7 @@ describePostgres("a workflow write and the task rows the next pull sends", () =>
     vi.stubEnv("UREDAN_TEST_AUTH_SECRET", authSecret);
     vi.stubEnv("RATE_LIMIT_SECRET", rateLimitSecret);
     vi.stubEnv("UREDAN_SYNC_ENTITY_KINDS", "");
-    vi.stubEnv("UREDAN_SYNC_MUTATION_KINDS", "");
+    vi.stubEnv("UREDAN_SYNC_MUTATION_KINDS", "set-status");
     harness = await createPostgresTestHarness();
     await harness.assertMigrationsApplied();
   }, 30_000);
@@ -201,11 +217,56 @@ describePostgres("a workflow write and the task rows the next pull sends", () =>
         backlogWeekStart: null,
         sortKey: 1024
       });
+    // Braindump holds a task with no choice, one with a stored choice, a completed one, one
+    // reopened after a Complete choice, which shows its earlier choice, and one in Trash.
     const idea = await create("Sketch the idea");
+    const chosen = await create("Book the venue");
+    const shipped = await create("Send the invoice");
+    const reopened = await create("Renew the passport");
+    const finished = await create("File the receipts");
+    const returned = await create("Pick up the keys");
+    const trashed = await create("Cancel the trial");
     const parcel = await create("Return the parcel");
     const plant = await create("Water the plant");
     const release = await create("Write the release notes");
+    const doing = global.statuses.find(({ name }) => name === "Doing")!;
+    const done = global.statuses.find(({ name }) => name === "Done")!;
+    await statuses.assign(ownerId, chosen.id, doing.id, chosen.version);
+    // A non-Complete choice written without its last non-Complete choice, as an import may: the
+    // stored Doing still decides what the task shows.
+    await harness.database
+      .update(taskStatusSelections)
+      .set({ lastNonCompleteStatusId: null })
+      .where(eq(taskStatusSelections.taskId, chosen.id));
+    const reopenedDoing = await statuses.assign(ownerId, reopened.id, doing.id, reopened.version);
+    await statuses.assign(ownerId, reopened.id, done.id, reopenedDoing.taskVersion);
+    // Done chosen directly, with no earlier non-Complete choice, then completed.
+    await statuses.assign(ownerId, finished.id, done.id, finished.version);
     const snapshot = await pull({ cursor: null, anchor: null });
+    const setup = [
+      { taskId: shipped.id, kind: "set-completion", completed: true },
+      { taskId: reopened.id, kind: "set-completion", completed: false },
+      { taskId: finished.id, kind: "set-completion", completed: true },
+      { taskId: trashed.id, kind: "delete" }
+    ];
+    for (const change of setup) {
+      sequence += 1;
+      const applied = await sync({
+        cursor: null,
+        anchor: null,
+        mutations: [
+          {
+            schemaVersion: 1,
+            mutationId: randomUUID(),
+            clientId,
+            clientSequence: String(sequence),
+            baseRevision: snapshot.rows.get(change.taskId)!.revision,
+            ...change
+          }
+        ]
+      });
+      expect(applied.body.results).toEqual([expect.objectContaining({ status: "applied" })]);
+    }
     for (const [task, list] of [
       [parcel, errands],
       [plant, off],
@@ -227,17 +288,60 @@ describePostgres("a workflow write and the task rows the next pull sends", () =>
             kind: "assign-list",
             listId: list.id,
             previousListId: null,
-            expectedListVersion: (await lists.getById(ownerId, list.id)).version
+            expectedListVersion: (await lists.getById(ownerId, list.id))!.version
           }
         ]
       });
       expect(moved.body.results).toEqual([expect.objectContaining({ status: "applied" })]);
     }
+    // A Braindump task whose only choice belongs to Launch's workflow, from a stay there.
+    const move = async (taskId: string, listId: string | null) => {
+      const current = (await pull({ cursor: null, anchor: null })).rows.get(taskId)!;
+      sequence += 1;
+      const moved = await sync({
+        cursor: null,
+        anchor: null,
+        mutations: [
+          {
+            schemaVersion: 1,
+            mutationId: randomUUID(),
+            clientId,
+            clientSequence: String(sequence),
+            taskId,
+            baseRevision: current.revision,
+            kind: "assign-list",
+            listId,
+            previousListId: current.listId,
+            ...(listId === null
+              ? {}
+              : { expectedListVersion: (await lists.getById(ownerId, listId))!.version })
+          }
+        ]
+      });
+      expect(moved.body.results).toEqual([expect.objectContaining({ status: "applied" })]);
+      return (await pull({ cursor: null, anchor: null })).rows.get(taskId)!;
+    };
+    const inLaunch = await move(returned.id, launch.id);
+    const launchDoing = (await statuses.listCatalog(ownerId, launch.id)).statuses.find(
+      ({ name }) => name === "Doing"
+    )!;
+    await statuses.assign(ownerId, returned.id, launchDoing.id, inLaunch.version);
+    await move(returned.id, null);
     let position = (await pull({ cursor: null, anchor: null })).position;
     const before = await pull({ cursor: null, anchor: null });
+    const trashedRevision = async () =>
+      (await harness.database.select().from(tasks).where(eq(tasks.id, trashed.id)))[0]!.revision;
+    const trashedBefore = await trashedRevision();
     expect(before.rows.get(idea.id)?.status?.name).toBe("New");
+    expect(before.rows.get(shipped.id)?.status?.name).toBe("Done");
+    expect(before.rows.get(reopened.id)?.status?.name).toBe("Doing");
+    expect(before.rows.get(finished.id)?.status?.name).toBe("Done");
+    expect(before.rows.get(returned.id)?.status?.name).toBe("New");
 
-    // Braindump's settings: automatic assignment off. Only Braindump uses them.
+    // Braindump's settings: automatic assignment off. Only Braindump uses them, and only the
+    // tasks showing a default change, including the one whose choice is in Launch's workflow.
+    // The stored Doing, the reopened task's earlier Doing, and the directly chosen Done stay,
+    // and Trash sends nothing.
     global = await statuses.setListSettings(
       ownerId,
       null,
@@ -245,11 +349,58 @@ describePostgres("a workflow write and the task rows the next pull sends", () =>
       global.version
     );
     let next = await pull(position);
-    expect([...next.rows.keys()]).toEqual([idea.id]);
+    expect([...next.rows.keys()].sort()).toEqual([idea.id, shipped.id, returned.id].sort());
     expect(next.rows.get(idea.id)?.status ?? null).toBeNull();
+    expect(next.rows.get(shipped.id)?.status ?? null).toBeNull();
+    const refreshedIdea = next.rows.get(idea.id)!;
     position = next.position;
 
-    // The global workflow renames New: Braindump and Errands embed it as an option.
+    // A Status choice made from the refreshed row expects what the server shows: none.
+    const todo = global.statuses.find(({ name }) => name === "To Do")!;
+    sequence += 1;
+    const choiceId = randomUUID();
+    next = await pull(position, [
+      {
+        schemaVersion: 1,
+        mutationId: choiceId,
+        clientId,
+        clientSequence: String(sequence),
+        taskId: idea.id,
+        baseRevision: refreshedIdea.revision,
+        kind: "set-status",
+        catalogId: global.id,
+        statusId: todo.id,
+        previousStatusId: refreshedIdea.status?.id ?? null,
+        expectedCategory: todo.category,
+        status: refreshedIdea.statusOptions!.find(({ id }) => id === todo.id)!
+      }
+    ]);
+    expect(next.results).toEqual([
+      expect.objectContaining({ mutationId: choiceId, status: "applied" })
+    ]);
+    expect(next.rows.get(idea.id)?.status?.id).toBe(todo.id);
+    position = next.position;
+
+    // Replacing the workflow with the same statuses changes no row.
+    global = await statuses.replaceCatalog(
+      ownerId,
+      null,
+      global.version,
+      global.statuses.map(({ id, name, colorToken, category, isDefault }) => ({
+        id,
+        name,
+        colorToken,
+        category,
+        isDefault
+      }))
+    );
+    next = await pull(position);
+    expect([...next.rows.keys()]).toEqual([]);
+    position = next.position;
+
+    // The global workflow renames New: every Braindump task outside Trash, the completed one
+    // included, and Errands embed it as an option; Off has Statuses off, and Launch has its own
+    // workflow.
     global = await statuses.replaceCatalog(
       ownerId,
       null,
@@ -263,7 +414,11 @@ describePostgres("a workflow write and the task rows the next pull sends", () =>
       }))
     );
     next = await pull(position);
-    expect([...next.rows.keys()].sort()).toEqual([idea.id, parcel.id].sort());
+    expect([...next.rows.keys()].sort()).toEqual(
+      [idea.id, chosen.id, shipped.id, reopened.id, finished.id, returned.id, parcel.id].sort()
+    );
+    // The task in Trash keeps its revision: its row is not refreshed at all.
+    expect(await trashedRevision()).toBe(trashedBefore);
     for (const row of next.rows.values()) {
       expect(row.statusOptions?.map(({ name }) => name)).toContain("Inbox");
     }

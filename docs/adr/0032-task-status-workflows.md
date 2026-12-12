@@ -215,3 +215,21 @@ below is recorded as rejected.
 - **S2 Offline status catalog.** Accepted: a read-only `status-catalog` entity
   kind, so tasks created offline get a picker. Rejected alternative: offer
   Status offline only on tasks that already carry `statusOptions`.
+
+### Implementation notes
+
+- **Task rows after a workflow write (2026-12-12).** A synchronized task embeds
+  its effective `status` and `statusOptions`, which a catalog, mode, or
+  settings write changes without touching the task. So `replaceCatalog`,
+  `setListMode`, and `setListSettings` also move each affected active task to
+  the write's revision and record a task change, in one revision group with
+  the `status-catalog` change. Affected tasks are those whose workflow has
+  Statuses on before or after the write. An automatic-assignment change touches
+  only the tasks with no applicable stored choice, and a replacement that
+  changes no definition touches none. The task `version` is not bumped: the
+  owner edited nothing on the task, so an online edit already in flight still
+  applies, and queued sync changes stay valid because conflicts compare the
+  values a change expects, not the revision. Without this, a stale row would
+  make a `set-status` choice of the status it showed a lost no-op, so it gates
+  turning `set-status` on. The cost is one change row per affected task per
+  workflow write, measured by the opt-in sync-cost benchmark.

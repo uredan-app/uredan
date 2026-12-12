@@ -201,9 +201,18 @@ async function createDefaultGlobalCatalog<TQueryResult extends PgQueryResultHKT>
 /**
  * The tasks whose rows a workflow write changes: Braindump tasks, and tasks in the given Lists.
  * Only scopes with Statuses on before or after the write belong here, because a task whose
- * workflow is off shows no status and carries no options.
+ * workflow is off shows no status and carries no options. `defaultShownIn` narrows them to the
+ * tasks that show that catalog's default, or nothing, because no stored choice applies: the only
+ * rows an automatic-assignment change alters.
  */
-type StatusRowScope = { braindump: boolean; listIds: readonly string[] };
+type StatusRowScope = {
+  braindump: boolean;
+  listIds: readonly string[];
+  defaultShownIn?: string;
+};
+
+/** Task changes per insert, well under PostgreSQL's limit of 65,535 bound parameters. */
+const STATUS_ROW_CHANGE_CHUNK = 5_000;
 
 /**
  * A task row a pull sends embeds the status the task shows and its workflow's options
@@ -241,34 +250,81 @@ async function refreshStatusRows<TQueryResult extends PgQueryResultHKT>(
     )`);
   }
   if (conditions.length === 0) return undefined;
+  // `getForTasks` shows a stored choice, or the task's last non-Complete one while a Complete
+  // choice is stored on an open task; only without one does the setting decide.
+  const showsDefault =
+    scope.defaultShownIn === undefined
+      ? undefined
+      : sql`not exists (
+          select 1
+          from ${taskStatusSelections}
+          inner join ${taskStatusDefinitions}
+            on ${taskStatusDefinitions.id} = ${taskStatusSelections.statusId}
+            and ${taskStatusDefinitions.ownerId} = ${taskStatusSelections.ownerId}
+          where ${taskStatusSelections.ownerId} = ${ownerId}
+            and ${taskStatusSelections.taskId} = ${tasks.id}
+            and ${taskStatusSelections.catalogId} = ${scope.defaultShownIn}
+            and (
+              ${tasks.completedAt} is not null
+              or ${taskStatusDefinitions.category} <> 'complete'
+              or ${taskStatusSelections.lastNonCompleteStatusId} is not null
+            )
+        )`;
   const revision = await allocateOwnerTaskRevision(database, ownerId);
   const changedAt = new Date();
+  // One set-based update, then the change rows in bulk.
   const refreshed = await database
     .update(tasks)
     .set({ revision })
-    .where(and(activeTaskCondition(ownerId), or(...conditions)))
+    .where(and(activeTaskCondition(ownerId), or(...conditions), showsDefault))
     .returning({ id: tasks.id });
   if (refreshed.length === 0) return undefined;
-  await recordOwnerTaskChanges(
-    database,
-    ownerId,
-    revision,
-    refreshed.map(({ id }) => ({ taskId: id, changeKind: "upsert" as const, changedAt }))
-  );
+  for (let offset = 0; offset < refreshed.length; offset += STATUS_ROW_CHANGE_CHUNK) {
+    await recordOwnerTaskChanges(
+      database,
+      ownerId,
+      revision,
+      refreshed
+        .slice(offset, offset + STATUS_ROW_CHANGE_CHUNK)
+        .map(({ id }) => ({ taskId: id, changeKind: "upsert" as const, changedAt }))
+    );
+  }
   return revision;
 }
 
 /**
- * Whether new Statuses settings change what the scope's tasks show: turning Statuses on or off,
- * or changing automatic assignment, which a write stores as off whenever Statuses are off.
+ * Which of a scope's tasks new Statuses settings change: all of them when Statuses turn on or
+ * off; only those showing the default, or nothing, when automatic assignment changes, which a
+ * write stores as off whenever Statuses are off; none otherwise.
  */
-function statusSettingsChangeRows(
+function statusSettingsRowChange(
   before: Pick<TaskStatusCatalog, "enabled" | "assignByDefault">,
   after: Pick<TaskStatusCatalog, "enabled" | "assignByDefault">
+): "all" | "default-shown" | "none" {
+  if ((before.enabled ?? false) !== (after.enabled ?? false)) return "all";
+  if ((before.assignByDefault ?? false) !== (after.assignByDefault ?? false)) {
+    return "default-shown";
+  }
+  return "none";
+}
+
+/** Whether a replacement leaves every definition as it was, in the same order. */
+function sameDefinitions(
+  current: readonly TaskStatusDefinition[],
+  next: ReadonlyArray<z.infer<typeof statusDraftSchema>>
 ): boolean {
   return (
-    (before.enabled ?? false) !== (after.enabled ?? false) ||
-    (before.assignByDefault ?? false) !== (after.assignByDefault ?? false)
+    current.length === next.length &&
+    current.every((definition, index) => {
+      const draft = next[index]!;
+      return (
+        definition.id === draft.id &&
+        definition.name === draft.name &&
+        definition.colorToken === draft.colorToken &&
+        definition.category === draft.category &&
+        definition.isDefault === draft.isDefault
+      );
+    })
   );
 }
 
@@ -656,17 +712,20 @@ export function createTaskStatusRepository<
           )
           .returning();
         if (!updated) throw new AdvancedEntityConflictError("The status catalog changed.");
-        // Every task in this workflow's scope embeds its statuses as options.
-        const revision = await refreshStatusRows(
-          transaction,
-          ownerId,
-          listId === null
-            ? {
-                braindump: updated.enabled ?? false,
-                listIds: await enabledInheritingListIds(transaction, ownerId)
-              }
-            : { braindump: false, listIds: updated.enabled ? [listId] : [] }
-        );
+        // Every task in this workflow's scope embeds its statuses as options, unless the
+        // replacement changed none of them.
+        const revision = sameDefinitions(current, statuses)
+          ? undefined
+          : await refreshStatusRows(
+              transaction,
+              ownerId,
+              listId === null
+                ? {
+                    braindump: updated.enabled ?? false,
+                    listIds: await enabledInheritingListIds(transaction, ownerId)
+                  }
+                : { braindump: false, listIds: updated.enabled ? [listId] : [] }
+            );
         await recordOwnerEntityWrite(
           transaction,
           ownerId,
@@ -836,9 +895,11 @@ export function createTaskStatusRepository<
             .returning();
           if (!updated) throw new AdvancedEntityConflictError("The status catalog changed.");
           // Only Braindump uses the global settings; an inheriting List keeps its own.
+          const change = statusSettingsRowChange(catalog, updated);
           const revision = await refreshStatusRows(transaction, ownerId, {
-            braindump: statusSettingsChangeRows(catalog, updated),
-            listIds: []
+            braindump: change !== "none",
+            listIds: [],
+            ...(change === "default-shown" ? { defaultShownIn: updated.id } : {})
           });
           await recordOwnerEntityWrite(
             transaction,
@@ -909,9 +970,13 @@ export function createTaskStatusRepository<
           if (!updated) throw new AdvancedEntityConflictError("The status catalog changed.");
           catalog = updated;
         }
+        const change = statusSettingsRowChange(before, catalog);
         const revision = await refreshStatusRows(transaction, ownerId, {
           braindump: false,
-          listIds: statusSettingsChangeRows(before, catalog) ? [listId] : []
+          listIds: change === "none" ? [] : [listId],
+          ...(change === "default-shown"
+            ? { defaultShownIn: catalog.inherited ? global.id : catalog.id }
+            : {})
         });
         await recordOwnerEntityWrite(
           transaction,
