@@ -145,6 +145,18 @@ async function payloadsFor<Kind extends SyncEntityKind>(
       }
       break;
     }
+    case "attachment":
+      for (const row of rows as unknown as EntityRow<"attachment">[]) {
+        payloads.set(row.id, {
+          id: row.id,
+          taskId: row.taskId,
+          filename: row.filename,
+          contentType: row.contentType,
+          sizeBytes: row.sizeBytes,
+          createdAt: row.createdAt.toISOString()
+        } as SyncEntityPayloads[Kind]);
+      }
+      break;
   }
   return payloads;
 }

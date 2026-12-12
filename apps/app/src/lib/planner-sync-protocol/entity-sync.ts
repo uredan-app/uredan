@@ -21,7 +21,8 @@ export const SYNC_ENTITY_KINDS = [
   "label",
   "saved-view",
   "planner-preferences",
-  "trashed-task"
+  "trashed-task",
+  "attachment"
 ] as const;
 export type SyncEntityKind = (typeof SYNC_ENTITY_KINDS)[number];
 
@@ -107,12 +108,33 @@ function syncTrashedTaskEntitySchemaFor(mode: SchemaMode) {
   });
 }
 
+/**
+ * Read only (ADR 0056): an uploaded attachment's descriptor. The storage pathname stays on the
+ * server. A file still waiting on this device is not an entity row: its queued `attachment-add`
+ * record carries its descriptor until the add is acknowledged.
+ */
+function syncAttachmentEntitySchemaFor(mode: SchemaMode) {
+  return objectSchema(mode, {
+    id: z.uuid(),
+    taskId: z.uuid(),
+    filename: z.string().min(1).max(240),
+    contentType: z.string().min(1).max(200),
+    sizeBytes: z
+      .number()
+      .int()
+      .min(1)
+      .max(25 * 1024 * 1024),
+    createdAt: instantSchema
+  });
+}
+
 const ENTITY_SCHEMA_FACTORIES = {
   list: syncListEntitySchemaFor,
   label: syncLabelEntitySchemaFor,
   "saved-view": syncSavedViewEntitySchemaFor,
   "planner-preferences": syncPlannerPreferencesEntitySchemaFor,
-  "trashed-task": syncTrashedTaskEntitySchemaFor
+  "trashed-task": syncTrashedTaskEntitySchemaFor,
+  attachment: syncAttachmentEntitySchemaFor
 } satisfies Record<SyncEntityKind, (mode: SchemaMode) => z.ZodType>;
 
 export type SyncEntityPayloads = {
@@ -142,6 +164,7 @@ export function syncEntityChangeSchemaFor(mode: SchemaMode) {
     entityUpsertSchemaFor(mode, "saved-view"),
     entityUpsertSchemaFor(mode, "planner-preferences"),
     entityUpsertSchemaFor(mode, "trashed-task"),
+    entityUpsertSchemaFor(mode, "attachment"),
     objectSchema(mode, {
       kind: z.literal("entity-delete"),
       revision: revisionSchema,
@@ -187,7 +210,8 @@ export function syncEntitySnapshotPageSchemaFor(mode: SchemaMode) {
     entitySnapshotPageSchemaFor(mode, "label"),
     entitySnapshotPageSchemaFor(mode, "saved-view"),
     entitySnapshotPageSchemaFor(mode, "planner-preferences"),
-    entitySnapshotPageSchemaFor(mode, "trashed-task")
+    entitySnapshotPageSchemaFor(mode, "trashed-task"),
+    entitySnapshotPageSchemaFor(mode, "attachment")
   ]);
 }
 
