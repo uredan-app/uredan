@@ -304,10 +304,16 @@ export const OfflineSavesOnDevice: Story = {
     await userEvent.click(await menu.findByRole("menuitem", { name: "Move down" }));
     await expect(args.onMove).toHaveBeenCalledWith(linkedItems[0], 1);
 
+    await userEvent.click(canvas.getByRole("button", { name: "More actions for Share the notes" }));
+    await userEvent.click(await menu.findByRole("menuitem", { name: "Delete" }));
+    await expect(args.onDelete).toHaveBeenCalledWith(linkedItems[1]);
     await userEvent.click(canvas.getByRole("button", { name: "Undo" }));
     await expect(args.onUndo).toHaveBeenCalled();
     await expect(
       canvas.queryByText("Connect to the internet to change checklist items.")
+    ).toBeNull();
+    await expect(
+      canvas.queryByText("Connect to the internet to change items created before task cards.")
     ).toBeNull();
     await waitFor(() =>
       expect(
@@ -337,6 +343,124 @@ export const OfflineSavesOnDeviceWithLegacyItems: Story = {
     await expect(
       canvas.getByText("Connect to the internet to change items created before task cards.")
     ).toBeVisible();
+  }
+};
+
+/** Linked and legacy rows: a linked item moves past a legacy row; the legacy row never moves. */
+const mixedItems = [linkedItems[0]!, { ...items[1]!, taskId: null }];
+
+export const OfflineSavesOnDeviceKeyboardReorder: Story = {
+  args: { offline: true, savesOffline: true, items: mixedItems },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    // The menu follows the same rule as the handle.
+    const menu = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "More actions for Confirm the agenda" })
+    );
+    await expect(await menu.findByRole("menuitem", { name: "Move down" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(menu.queryByRole("menu")).toBeNull());
+    // The legacy row's handle and actions are unavailable, so it never moves on its own.
+    await expect(canvas.getByRole("button", { name: "Reorder Share the notes" })).toBeDisabled();
+    await expect(
+      canvas.getByRole("button", { name: "More actions for Share the notes" })
+    ).toBeDisabled();
+    await waitFor(() =>
+      expect(
+        canvasElement.ownerDocument.querySelectorAll('[data-base-ui-focus-guard=""]')
+      ).toHaveLength(0)
+    );
+
+    // The linked item moves past the legacy row by keyboard.
+    canvas.getByRole("button", { name: "Reorder Confirm the agenda" }).focus();
+    await userEvent.keyboard(" ");
+    await userEvent.keyboard("{ArrowDown}");
+    await userEvent.keyboard(" ");
+    await waitFor(() => expect(args.onMove).toHaveBeenCalledWith(linkedItems[0], 1));
+    await expect(
+      await canvas.findByText("Confirm the agenda moved to position 2.")
+    ).toBeInTheDocument();
+  }
+};
+
+export const OfflineSavesOnDeviceTaskCards: Story = {
+  args: { offline: true, savesOffline: true, items: linkedItems },
+  render: (args) => (
+    <TaskChecklist
+      {...args}
+      renderItem={(item, { reorderControl, actionsControl }) => (
+        <TaskCard
+          task={{
+            id: item.taskId!,
+            title: item.title,
+            plannedMinutes: null,
+            priority: "none",
+            completed: item.completed,
+            rolloverCount: 0,
+            labels: []
+          }}
+          className="border-border shadow-none"
+          onEdit={() => args.onOpenTask?.(item)}
+          onToggle={() => args.onToggle(item, !item.completed)}
+          planningControl={
+            <div className="flex items-center gap-0.5">
+              {reorderControl}
+              {actionsControl}
+            </div>
+          }
+        />
+      )}
+    />
+  ),
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getAllByRole("article")).toHaveLength(2);
+    await expect(canvas.getByRole("button", { name: "Reorder Share the notes" })).toBeEnabled();
+    await userEvent.click(canvas.getByRole("button", { name: "More actions for Share the notes" }));
+    const menu = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await menu.findByRole("menuitem", { name: "Delete" }));
+    await expect(args.onDelete).toHaveBeenCalledWith(linkedItems[1]);
+    await expect(
+      canvas.queryByText("Connect to the internet to change checklist items.")
+    ).toBeNull();
+    await waitFor(() =>
+      expect(
+        canvasElement.ownerDocument.querySelectorAll('[data-base-ui-focus-guard=""]')
+      ).toHaveLength(0)
+    );
+  }
+};
+
+export const OfflineSavesOnDeviceNarrow: Story = {
+  args: { offline: true, savesOffline: true, onUpgradeLegacy: fn(), items: mixedItems },
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("textbox", { name: "Add a task to checklist" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Reorder Confirm the agenda" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Reorder Share the notes" })).toBeDisabled();
+    await expect(
+      canvas.getByText("Connect to the internet to change items created before task cards.")
+    ).toBeVisible();
+  }
+};
+
+export const OfflineUndoNeedsConnection: Story = {
+  args: {
+    offline: true,
+    savesOffline: true,
+    items: linkedItems,
+    undoLabel: "Book the room",
+    undoNeedsConnection: true
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("button", { name: "Undo" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Reorder Confirm the agenda" })).toBeEnabled();
   }
 };
 

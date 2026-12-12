@@ -63,11 +63,17 @@ export type TaskChecklistProps = {
   /**
    * While offline, whether adding, reordering, deleting, and restoring linked task items save on
    * this device and sync later. Items created before task cards, their Upgrade, and Convert still
-   * need a connection. Without it, every structural change needs a connection.
+   * need a connection. Such an item never moves on its own, but a linked item may move past it.
+   * Without it, every structural change needs a connection.
    */
   savesOffline?: boolean;
   error?: string | null;
   undoLabel?: string | null;
+  /**
+   * Whether the pending Undo restores through the online route, as for an item deleted before
+   * the checklist saved on this device, so it needs a connection even with `savesOffline`.
+   */
+  undoNeedsConnection?: boolean;
   onAdd: (titles: string[]) => void | Promise<void>;
   onToggle: (item: TaskChecklistItem, completed: boolean) => void | Promise<void>;
   onRename: (item: TaskChecklistItem, title: string) => void | Promise<void>;
@@ -104,6 +110,8 @@ type ChecklistRowProps = {
   itemCount: number;
   disabled: boolean;
   structureDisabled: boolean;
+  /** Whether another item may be dropped at this row; a row that cannot move may still be. */
+  dropDisabled: boolean;
   onToggle: TaskChecklistProps["onToggle"];
   onRename: TaskChecklistProps["onRename"];
   onDelete: TaskChecklistProps["onDelete"];
@@ -121,6 +129,7 @@ function ChecklistRow({
   itemCount,
   disabled,
   structureDisabled,
+  dropDisabled,
   onToggle,
   onRename,
   onDelete,
@@ -141,7 +150,7 @@ function ChecklistRow({
     type: "task-checklist-item",
     accept: "task-checklist-item",
     plugins: [SortableKeyboardPlugin],
-    disabled: structureDisabled
+    disabled: { draggable: structureDisabled, droppable: dropDisabled }
   });
 
   useEffect(() => {
@@ -344,6 +353,7 @@ function TaskChecklist({
   savesOffline = false,
   error,
   undoLabel,
+  undoNeedsConnection = false,
   onAdd,
   onToggle,
   onRename,
@@ -643,6 +653,7 @@ function TaskChecklist({
                 itemCount={items.length}
                 disabled={disabled || (offline && !item.taskId)}
                 structureDisabled={item.taskId ? structureDisabled : connectionDisabled}
+                dropDisabled={structureDisabled}
                 instructionsId={instructionsId}
                 onToggle={onToggle}
                 onRename={onRename}
@@ -686,7 +697,7 @@ function TaskChecklist({
             type="button"
             variant="ghost"
             size="xs"
-            disabled={structureDisabled}
+            disabled={undoNeedsConnection ? connectionDisabled : structureDisabled}
             onClick={() => {
               void Promise.resolve(onUndo()).catch(() => undefined);
             }}
