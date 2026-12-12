@@ -119,7 +119,9 @@ Online step counts are unchanged.
   task kept there. A move between Lists that inherit the global workflow keeps
   the same Status, and a move into a List with its own workflow shows that
   workflow's earlier selection, else its default when it assigns one, else none.
-  The replica cannot know which before sync. Rejected: keeping the old Status
+  The replica cannot know which before sync. Until that move syncs, a Status
+  choice for the task takes the online path, and needs a connection offline, so
+  no choice is skipped or sent against a guess. Rejected: keeping the old Status
   until sync, which the online move already clears and which is wrong whenever
   the target shows another workflow or has Statuses off; and computing the
   target's Status on the card, which needs that List's cached workflow and the
@@ -127,6 +129,24 @@ Online step counts are unchanged.
   both pages' "clears the old List's status after an offline move"
   characterization cases, `planner-replica-list-move-status.test.ts`, and
   `sync-list-move-status.integration.test.ts`.
+- **Completing or reopening offline.** Completing or reopening a task from its
+  checkbox works offline as today, and the card keeps its Status until the next
+  sync brings the one the server shows (2026-12-12). The server keeps each
+  Status the owner chose and the task's last non-Complete choice: a completed
+  task shows the Complete Status it was given, else the Complete default, and a
+  reopened one shows its last non-Complete choice. The replica holds neither, so
+  until the completion change syncs, a Status choice for that task takes the
+  online path, and needs a connection offline, like a choice after an offline
+  List move. A task captured offline is the exception: every Status it shows
+  came from a choice the replica queued, so its choices still save offline.
+  Rejected: deriving the Status per case, which misses stored choices the
+  replica cannot see, such as a non-default Complete Status chosen before a
+  reopen, or a default that a workflow assigning nothing never stored; and
+  keeping the choice local until sync, which would show a Status the server may
+  not. Cost: changing a Status right after completing a task offline needs a
+  connection until that completion syncs. Regression: the `chooseTaskStatus`
+  queued-completion, queued-reopen and capture cases, each with automatic
+  assignment on and off.
 - **Error and rollback.** A local write failure rolls back only the Status and
   completion fields, or only the List-label partition. ADR 0032's field-scoped
   failure reopens an actionable error, as today.

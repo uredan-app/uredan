@@ -60,7 +60,6 @@ import {
   recoverPlannerReplicaSession,
   type PlannerReplica,
   type PlannerReplicaConflict,
-  type PlannerReplicaPatch,
   type PlannerReplicaSnapshot
 } from "@/lib/planner-replica";
 import {
@@ -1119,15 +1118,6 @@ export function toOptimisticTaskUpdate(values: UpdateTaskInput): Partial<Planner
   }
 
   return update;
-}
-
-export function toReplicaTaskPatch(values: UpdateTaskInput): PlannerReplicaPatch {
-  return {
-    ...(values.title !== undefined ? { title: values.title } : {}),
-    ...("notes" in values ? { notes: values.notes ?? null } : {}),
-    ...("plannedMinutes" in values ? { plannedMinutes: values.plannedMinutes ?? null } : {}),
-    ...(values.priority !== undefined ? { priority: values.priority } : {})
-  };
 }
 
 export function isStoredTask(value: unknown): value is PlannerTask {

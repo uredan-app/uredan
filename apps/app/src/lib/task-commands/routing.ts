@@ -12,10 +12,10 @@ import {
  * - `outbox`: a local replica write that syncs later. Every revision-2 kind
  *   (`BASELINE_SYNC_MUTATION_KINDS`) qualifies; a later kind only while the server advertises it
  *   and its gate is open under that advertisement.
- * - `online`: today's online path, for a kind the server does not advertise.
- * - `needs-connection`: the existing "needs a connection" state. It is the route offline, and
- *   also online while changes of a record the command touches are still queued: a closed kind
- *   never takes the online path ahead of them, so a record's changes keep their order.
+ * - `online`: today's online path, for any other kind while the browser is online, whatever is
+ *   queued. The online command keeps its own behaviour, including how it treats the task's
+ *   queued changes, so a kind that is not advertised changes nothing in production.
+ * - `needs-connection`: the existing "needs a connection" state, offline.
  *
  * A kind whose gate is closed is therefore never queued; one queued while it was open stays in
  * the outbox, and the server holds it until the gate opens again.
@@ -25,19 +25,20 @@ export type TaskCommandRoute = "outbox" | "online" | "needs-connection";
 export type TaskCommandRouteState = {
   features: SyncFeatures | null | undefined;
   online: boolean;
-  /** The records queued changes write, as `syncQueuedRecordKeys` derives them. */
-  queuedRecordKeys: ReadonlySet<string>;
 };
 
 export function taskCommandRoute(
   kind: string,
   state: TaskCommandRouteState,
-  /** Every record the command writes or references, such as `task:<id>` and `list:<id>`. */
-  records: readonly string[],
+  /**
+   * Every record the command writes or references, such as `task:<id>` and `list:<id>`. The
+   * route does not depend on them: the outbox keeps each record's changes in order, and an
+   * online command treats queued changes as it always has.
+   */
+  _records: readonly string[],
   gates: SyncMutationGates = SYNC_MUTATION_GATES
 ): TaskCommandRoute {
   if (syncMutationKindQueueable(kind, state.features, gates)) return "outbox";
-  if (records.some((key) => state.queuedRecordKeys.has(key))) return "needs-connection";
   return state.online ? "online" : "needs-connection";
 }
 

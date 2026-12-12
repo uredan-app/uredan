@@ -326,7 +326,6 @@ import {
   visiblePlannerTaskPlacement,
   placeTaskInGroup,
   toOptimisticTaskUpdate,
-  toReplicaTaskPatch,
   isStoredTask,
   readJson,
   fetchPlannerRange,

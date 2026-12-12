@@ -341,9 +341,14 @@ import {
   assignTaskListLabelsOnline,
   labelChangeScope,
   orderedLabels,
-  setTaskGlobalLabels
+  setTaskDueDate,
+  setTaskGlobalLabels,
+  setTaskPlannedStart,
+  updateTaskFields
 } from "@/lib/task-commands/fields";
 import { placeTask, placeTasks, placementInsertionIndex } from "@/lib/task-commands/placement";
+import { TaskCommandNeedsConnectionError } from "@/lib/task-commands";
+import { chooseTaskStatus, taskStatusRoute } from "@/lib/task-commands/status";
 import { taskClientConflict } from "./task-client/task-client-conflict";
 import { useTaskClientNotifications } from "./task-client/use-task-client-notifications";
 import {
@@ -450,7 +455,6 @@ import {
   visiblePlannerTaskPlacement,
   placeTaskInGroup,
   toOptimisticTaskUpdate,
-  toReplicaTaskPatch,
   readJson,
   fetchPlannerRange,
   fetchCompletedBraindumpTasks,
@@ -3832,7 +3836,10 @@ export function PlannerClient({
         const persistedTaskId = resolveTaskId(taskId);
         const persistedTask = currentTask({ ...selectedTask, id: persistedTaskId });
         if (usesReplica && replicaHasTask(persistedTaskId)) {
-          await currentReplica().patch(persistedTaskId, toReplicaTaskPatch(values));
+          await updateTaskFields(
+            { replica: currentReplica() },
+            { taskId: persistedTaskId, values }
+          );
           return undefined;
         }
         if (mutations?.onUpdateTask) return mutations.onUpdateTask(persistedTaskId, values);
@@ -4250,10 +4257,10 @@ export function PlannerClient({
       const saved = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(selectedTask.id);
         if (usesReplica) {
-          return currentReplica().patch(persistedTaskId, {
-            dueDate,
-            dueTime: normalizedDueTime
-          });
+          return setTaskDueDate(
+            { replica: currentReplica() },
+            { taskId: persistedTaskId, dueDate, dueTime }
+          );
         }
         const persistedTask = selectedTask.parentTaskId
           ? { ...selectedTask, id: persistedTaskId }
@@ -4308,7 +4315,18 @@ export function PlannerClient({
     status: NonNullable<PlannerTask["status"]>
   ): Promise<void> {
     if (!ensureWritable()) return;
-    if (mode === "live" && quickAddOffline) {
+    // ADR 0032 (2026-11-08 amendment): while the server advertises `set-status`, the choice is
+    // queued in the replica and works offline; otherwise it keeps the online path.
+    const statusContext =
+      mode === "live" && usesReplica && replicaRef.current
+        ? { replica: replicaRef.current, online: offlineQuickAdd.online }
+        : null;
+    if (
+      mode === "live" &&
+      (statusContext
+        ? taskStatusRoute(statusContext, task.id) === "needs-connection"
+        : quickAddOffline)
+    ) {
       throw new Error("Connect to the internet to change status.");
     }
     const selectedTask = currentTask(task);
@@ -4340,6 +4358,13 @@ export function PlannerClient({
             version: (selectedTask.version ?? 0) + 1
           };
         }
+        if (statusContext) {
+          const choice = await chooseTaskStatus(statusContext, {
+            taskId: selectedTask.id,
+            statusId: status.id
+          });
+          if (choice.route === "outbox") return choice.task ?? currentTask(selectedTask);
+        }
         const canonical = usesReplica ? await synchronizeCanonicalTask(selectedTask) : selectedTask;
         return assignCanonicalTaskStatus(canonical, status);
       });
@@ -4354,6 +4379,9 @@ export function PlannerClient({
     } catch (error) {
       failMutation(mutationId);
       reconcileTaskSystemConflict(error, { contextual: true });
+      if (error instanceof TaskCommandNeedsConnectionError) {
+        throw new Error("Connect to the internet to change status.");
+      }
       throw error instanceof Error ? error : new Error("Status was not changed.");
     }
   }
@@ -4410,7 +4438,6 @@ export function PlannerClient({
               taskId: persistedTaskId,
               listId: label.listId,
               expectedTaskVersion: selectedTask.version ?? 0,
-              previousLabelIds: currentLabelIds.filter(inLabelList),
               labelIds: nextLabelIds.filter(inLabelList)
             }
           );
@@ -4547,9 +4574,6 @@ export function PlannerClient({
           taskId: persistedTaskId,
           listId: effectiveScopeListId,
           expectedTaskVersion: selectedTask.version ?? 0,
-          previousLabelIds: (selectedTask.labelIds ?? []).filter(
-            (labelId) => allTaskLabelsById.get(labelId)?.listId === effectiveScopeListId
-          ),
           labelIds: nextLabels
             .filter((label) => label.listId === effectiveScopeListId)
             .map(({ id }) => id)
@@ -6348,7 +6372,10 @@ export function PlannerClient({
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
         if (usesReplica) {
-          return currentReplica().patch(taskId, { plannedStartMinutes });
+          return setTaskPlannedStart(
+            { replica: currentReplica() },
+            { taskId, plannedStartMinutes }
+          );
         }
         if (selectedTask.parentTaskId) {
           return mode === "mock"
