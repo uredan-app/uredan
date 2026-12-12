@@ -23,6 +23,7 @@ import {
   entityRecordKey,
   SYNC_MUTATION_GATES,
   syncMutationKindQueueable,
+  syncMutationKindsQueueable,
   taskRecordKey,
   type SyncMutation,
   type SyncTask
@@ -96,12 +97,20 @@ export function checklistItemsSaveLocally(
 ): boolean {
   // Each kind's route is "outbox" exactly when it is queueable; the queued records only decide
   // between the other two routes, so they are not read here.
-  const features = context.replica.getSnapshot().syncFeatures;
-  return (
-    context.replica.getTask(parentId) !== undefined &&
-    CHECKLIST_ITEM_KINDS.every((kind) =>
-      syncMutationKindQueueable(kind, features, SYNC_MUTATION_GATES)
-    )
+  return context.replica.getTask(parentId) !== undefined && itemKindsQueueable(context);
+}
+
+/**
+ * Whether the server advertises all four item kinds, which a client queues only together: the
+ * checklist panel reads its items and children from the replica while they save there, else from
+ * the server, so an add queued while the panel reads the server would be fetched before it
+ * syncs. With a subset, every item command keeps its online path.
+ */
+function itemKindsQueueable(context: TaskCommandContext): boolean {
+  return syncMutationKindsQueueable(
+    CHECKLIST_ITEM_KINDS,
+    context.replica.getSnapshot().syncFeatures,
+    SYNC_MUTATION_GATES
   );
 }
 
@@ -134,6 +143,10 @@ async function run<Extra extends object>(
   plan: (parent: SyncTask) => Planned & Extra
 ): Promise<{ route: "online" } | ({ route: "outbox"; parent: PlannerTask } & Extra)> {
   const records = [taskRecordKey(input.parentId), ...input.records];
+  if (!itemKindsQueueable(context)) {
+    if (context.online) return { route: "online" };
+    throw new TaskCommandNeedsConnectionError(kind);
+  }
   if (!savesLocally(context, kind, records)) return { route: "online" };
   const { result, tasks } = await context.replica.write(async (write) => {
     const parent = await write.get(input.parentId);
