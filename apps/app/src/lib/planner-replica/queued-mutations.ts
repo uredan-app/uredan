@@ -64,7 +64,8 @@ export const SYNC_ENTITY_KIND_LABELS: Readonly<Record<SyncEntityKind, string>> =
   label: "Label",
   "saved-view": "Saved view",
   "planner-preferences": "Planner preferences",
-  "trashed-task": "Task in Trash"
+  "trashed-task": "Task in Trash",
+  attachment: "Attachment"
 };
 
 /** The kind label of a mutation's entity, or a generic one for a kind this build does not know. */
