@@ -434,5 +434,101 @@ describePostgres("List sync kinds (ADR 0055, Track B step B1) with disposable Po
         serverTask: null
       }
     ]);
+
+    // An entity ID is final: re-creating the removed List is `already-exists`, and the stale
+    // rename stays a `deleted` conflict instead of applying to a new List.
+    const recreate = await createList(listId, { name: "Errands again" });
+    expect((await sync("0", [recreate])).body.results).toEqual([
+      {
+        mutationId: recreate.mutationId,
+        status: "conflict",
+        reason: "already-exists",
+        fields: [],
+        serverTask: null
+      }
+    ]);
+    expect(await storedList(listId)).toBeNull();
+    const staleRename = await listMutation("list-update", listId, {
+      values: { name: "Too late" },
+      expected: { name: "Errands" }
+    });
+    expect((await sync("0", [staleRename])).body.results[0]).toMatchObject({
+      status: "conflict",
+      reason: "deleted"
+    });
+  });
+
+  it("treats another owner's List as missing, as parent, anchor, or target, and leaves it unchanged", async () => {
+    switchOn();
+    const otherOwnerId = "10000000-0000-4000-8000-0000000000b2";
+    await harness.seedAuthUsers([otherOwnerId]);
+    await createProfileRepository(harness.database).ensure({
+      userId: otherOwnerId,
+      timezone: "UTC",
+      now
+    });
+    const lists = createTaskListRepository(harness.database);
+    const [theirs, theirsToo] = [randomUUID(), randomUUID()];
+    await lists.createWithId(otherOwnerId, { id: theirs, name: "Theirs" });
+    await lists.createWithId(otherOwnerId, { id: theirsToo, name: "Theirs too" });
+    const theirRows = () =>
+      harness.queryRows(
+        `select id::text, name, parent_list_id::text, sort_key, version, archived_at
+           from task_lists where owner_id = $1 order by id`,
+        [otherOwnerId]
+      );
+    const before = await theirRows();
+    const [first, second] = [randomUUID(), randomUUID()];
+    expect(
+      (await sync("0", [await createList(first), await createList(second)])).body.results
+    ).toMatchObject([{ status: "applied" }, { status: "applied" }]);
+
+    // As a parent: refused as invalid, like a missing parent.
+    const nested = await createList(randomUUID(), { parentListId: theirs });
+    const move = await listMutation("list-move", first, {
+      parentListId: theirs,
+      previousParentListId: null,
+      afterId: null,
+      beforeId: null,
+      sortKey: 0,
+      previousSortKey: 1024
+    });
+    expect((await sync("0", [nested, move])).body.results).toEqual([
+      { mutationId: nested.mutationId, status: "rejected", reason: "invalid" },
+      { mutationId: move.mutationId, status: "rejected", reason: "invalid" }
+    ]);
+
+    // As anchors: absent among this owner's Lists, so the List goes to the end.
+    const anchored = await listMutation("list-move", first, {
+      parentListId: null,
+      previousParentListId: null,
+      afterId: theirs,
+      beforeId: theirsToo,
+      sortKey: 1536,
+      previousSortKey: 1024
+    });
+    expect((await sync("0", [anchored])).body.results[0]).toMatchObject({ status: "applied" });
+    expect((await storedList(first))!.sortKey).toBeGreaterThan((await storedList(second))!.sortKey);
+
+    // As the target of an update, a move, or an archive.
+    const targets = [
+      await listMutation("list-update", theirs, {
+        values: { name: "Mine now" },
+        expected: { name: "Theirs" }
+      }),
+      await listMutation("list-move", theirs, {
+        parentListId: null,
+        previousParentListId: null,
+        afterId: first,
+        beforeId: null,
+        sortKey: 4096,
+        previousSortKey: 1024
+      }),
+      await listMutation("list-set-archived", theirs, { archived: true, previousArchived: false })
+    ];
+    expect((await sync("0", targets)).body.results).toEqual(
+      targets.map(({ mutationId }) => ({ mutationId, status: "rejected", reason: "not-found" }))
+    );
+    expect(await theirRows()).toEqual(before);
   });
 });

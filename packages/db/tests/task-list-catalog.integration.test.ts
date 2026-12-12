@@ -96,6 +96,66 @@ describePostgres("List catalog writes (ADR 0055) with disposable PostgreSQL", ()
     expect(await entityChanges(otherOwnerId)).toEqual([]);
   });
 
+  it("refuses a removed List's ID, because an entity ID is final", async () => {
+    const lists = createTaskListRepository(harness.database);
+    await lists.createWithId(ownerId, { id: id(1), name: "Work" });
+    await lists.remove(ownerId, id(1), {});
+    const changesBefore = await entityChanges();
+    expect(changesBefore.at(-1)).toMatchObject({ entityId: id(1), changeKind: "delete" });
+
+    await expect(
+      lists.createWithId(ownerId, { id: id(1), name: "Work again" })
+    ).rejects.toBeInstanceOf(TaskListAlreadyExistsError);
+    expect(await lists.getById(ownerId, id(1))).toBeNull();
+    expect(await entityChanges()).toEqual(changesBefore);
+  });
+
+  it("treats another owner's List as missing: as parent, anchor, or target, it stays unchanged", async () => {
+    const lists = createTaskListRepository(harness.database);
+    const theirs = async () =>
+      harness.queryRows(
+        `select id::text, name, parent_list_id::text, sort_key, version, archived_at
+           from task_lists where owner_id = $1 order by id`,
+        [otherOwnerId]
+      );
+    // The other owner's root Lists sit at 1024 and 2048, between this owner's own root keys.
+    await lists.createWithId(otherOwnerId, { id: id(21), name: "Theirs" });
+    await lists.createWithId(otherOwnerId, { id: id(22), name: "Theirs too" });
+    for (const [index, name] of ["A", "B", "C"].entries()) {
+      await lists.createWithId(ownerId, { id: id(index + 1), name });
+    }
+    const theirsBefore = await theirs();
+    const theirChangesBefore = await entityChanges(otherOwnerId);
+
+    // As a parent, for a create and for a move.
+    await expect(
+      lists.createWithId(ownerId, { id: id(10), name: "Under theirs", parentListId: id(21) })
+    ).rejects.toMatchObject({ reason: "missing" });
+    expect(await lists.getById(ownerId, id(10))).toBeNull();
+    await expect(
+      lists.move(ownerId, id(1), { parentListId: id(21), afterId: null, beforeId: null })
+    ).rejects.toMatchObject({ reason: "missing" });
+
+    // As anchors: both are absent among this owner's Lists, so the move falls back to the end
+    // instead of landing between the other owner's keys.
+    await lists.move(ownerId, id(1), { parentListId: null, afterId: id(21), beforeId: id(22) });
+    expect(order(await lists.list(ownerId))).toEqual(["B", "C", "A"]);
+
+    // As the target of an update, a move, an archive, or a restore.
+    await expect(
+      lists.updateFields(ownerId, id(21), { values: { name: "Mine now" } })
+    ).rejects.toBeInstanceOf(TaskListNotFoundError);
+    await expect(
+      lists.move(ownerId, id(21), { parentListId: null, afterId: id(1), beforeId: null })
+    ).rejects.toBeInstanceOf(TaskListNotFoundError);
+    await expect(lists.archive(ownerId, id(21))).rejects.toBeInstanceOf(TaskListNotFoundError);
+    await expect(lists.restore(ownerId, id(22))).rejects.toBeInstanceOf(TaskListNotFoundError);
+
+    expect(await theirs()).toEqual(theirsBefore);
+    expect(await entityChanges(otherOwnerId)).toEqual(theirChangesBefore);
+    expect((await entityChanges()).map(({ entityId }) => entityId)).not.toContain(id(21));
+  });
+
   it("names a missing parent, an archived parent, and nesting past four levels apart", async () => {
     const lists = createTaskListRepository(harness.database);
     const missing = lists.createWithId(ownerId, { id: id(1), name: "Orphan", parentListId: id(9) });

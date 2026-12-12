@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { getDb } from "../client";
 import {
+  ownerEntityChanges,
   taskDue,
   taskLabels,
   taskListCustomIcons,
@@ -1133,9 +1134,9 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
 
     /**
      * Creates a List with a caller-generated ID (ADR 0055, `lists.create_v5`) at the end of its
-     * parent's active children. An ID that already exists, for any owner, is
-     * `TaskListAlreadyExistsError`; a missing or archived parent and a too-deep nesting are
-     * `TaskListParentError`.
+     * parent's active children. An entity ID is final: an ID held by any owner, or one this
+     * owner's List held before it was removed, is `TaskListAlreadyExistsError`. A missing or
+     * archived parent and a too-deep nesting are `TaskListParentError`.
      */
     async createWithId(
       ownerId: string,
@@ -1158,13 +1159,29 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
       const id = parsed.id!;
       return runTaskTransaction(database, async (taskDatabase) => {
         await lockTaskOwner(taskDatabase, ownerId);
-        // The ID is a global key: one held by another owner is reported the same way.
+        // This owner's List with the ID, live or removed, is checked before the parent. A
+        // removal stays in the entity change log, which retention never prunes, so a removed
+        // ID never returns and a stale offline edit to it stays a `deleted` conflict. Another
+        // owner's List with the ID fails the insert below.
         const [existing] = await taskDatabase
           .select({ id: taskLists.id })
           .from(taskLists)
-          .where(eq(taskLists.id, id))
+          .where(and(eq(taskLists.id, id), eq(taskLists.ownerId, ownerId)))
           .limit(1);
         if (existing) throw new TaskListAlreadyExistsError();
+        const [removed] = await taskDatabase
+          .select({ revision: ownerEntityChanges.revision })
+          .from(ownerEntityChanges)
+          .where(
+            and(
+              eq(ownerEntityChanges.ownerId, ownerId),
+              eq(ownerEntityChanges.entityKind, "list"),
+              eq(ownerEntityChanges.entityId, id),
+              eq(ownerEntityChanges.changeKind, "delete")
+            )
+          )
+          .limit(1);
+        if (removed) throw new TaskListAlreadyExistsError();
         const parentListId = parsed.parentListId ?? null;
         const active = await taskDatabase
           .select()

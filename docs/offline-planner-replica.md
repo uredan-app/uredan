@@ -1355,7 +1355,8 @@ server holds them with no receipt, as for every closed gate.
 - **Outcomes.** An applied result carries the List's latest entity revision, or null for a List
   that has not changed since the entity log began. Conflicts carry no server task, because the
   List's current state reaches the client as entity changes.
-  - A taken ID is `already-exists`.
+  - A taken ID is `already-exists`, and so is a removed List's ID: IDs are final, so
+    `lists.create_v5` refuses it for MCP too, under the owner lock.
   - A field that holds neither its expected nor its attempted value is `changed-field` on that
     field, and nothing of the update is written. A value the List already holds is applied
     without a new revision.
