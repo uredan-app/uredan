@@ -1072,5 +1072,54 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
       expect(current.revision).toBe(added.revision);
       expect(childOrder(current)).toEqual(items.map(({ taskId }) => taskId));
     });
+
+    // Retry sends the whole add again under a new mutation ID, so no receipt settles it: the
+    // server itself skips the items the parent already holds and adds only the rest.
+    it("adds only the missing items of an add re-sent under a new mutation ID", async () => {
+      const parentTaskId = await createTask("Trip", { plannedDate: day });
+      const [passport, tickets] = ["Passport", "Tickets"].map((title) => ({
+        itemId: randomUUID(),
+        taskId: randomUUID(),
+        title
+      }));
+      const persistence = createPostgresSyncPersistence(harness.database);
+      const send = async (items: { itemId: string; taskId: string; title: string }[]) => {
+        const raw = {
+          schemaVersion: 1,
+          mutationId: randomUUID(),
+          clientId: randomUUID(),
+          clientSequence: "1",
+          taskId: parentTaskId,
+          baseRevision: required(await pullAll(), parentTaskId).revision,
+          kind: "checklist-add",
+          items,
+          afterId: null,
+          beforeId: null,
+          childListId: null,
+          affectedTaskIds: items.map(({ taskId }) => taskId)
+        };
+        return persistence.applyMutation({
+          ownerId,
+          mutation: syncMutationSchema.parse(raw),
+          rawMutation: raw,
+          canWrite: true,
+          now
+        });
+      };
+
+      expect(await send([passport!])).toMatchObject({ status: "applied" });
+      // Every item is held already: it applies and changes nothing.
+      const held = required(await pullAll(), parentTaskId);
+      expect(await send([passport!])).toMatchObject({ status: "applied" });
+      expect(required(await pullAll(), parentTaskId).revision).toBe(held.revision);
+      expect(childOrder(required(await pullAll(), parentTaskId))).toEqual([passport!.taskId]);
+
+      // One item is held: only the other is added, once.
+      expect(await send([passport!, tickets!])).toMatchObject({ status: "applied" });
+      expect(childOrder(required(await pullAll(), parentTaskId))).toEqual([
+        passport!.taskId,
+        tickets!.taskId
+      ]);
+    });
   });
 });
