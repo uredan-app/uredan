@@ -1273,70 +1273,87 @@ describe("Tasks Quick Add", () => {
 
     expect(trace({ outcome, alerts: alerts(), attachmentUploads: injected.attachmentUploads }))
       .toMatchInlineSnapshot(`
-      {
-        "alerts": [
-          "The task was created, but one or more attachments could not be uploaded. Add the failed files again from task details.Try again",
-        ],
-        "attachmentUploads": [],
-        "cards": [],
-        "notifications": [],
-        "outcome": {
-          "result": "created",
-        },
-        "queued": [
-          {
-            "baseRevision": null,
-            "clientId": "<new:2>",
-            "clientSequence": "1",
-            "kind": "create",
-            "schemaVersion": 1,
-            "task": {
-              "backlogWeekStart": null,
-              "dueDate": null,
-              "dueTime": null,
+        {
+          "alerts": [
+            "The task was created, but one or more attachments could not be uploaded. Add the failed files again from task details.",
+          ],
+          "attachmentUploads": [],
+          "cards": [
+            {
               "id": "<new:1>",
-              "notes": null,
-              "plannedDate": null,
-              "plannedMinutes": null,
-              "plannedStartMinutes": null,
-              "positionKey": "0000000000000000000000001024000000000000",
-              "priority": "none",
+              "labelIds": [
+                "<globalLabel>",
+              ],
+              "listId": "<list>",
               "title": "Call the printer",
             },
-            "taskId": "<new:1>",
+            {
+              "id": "<source>",
+              "labelIds": [
+                "<globalLabel>",
+              ],
+              "listId": "<list>",
+              "title": "Draft the brief",
+            },
+          ],
+          "notifications": [],
+          "outcome": {
+            "result": "created",
           },
-          {
-            "baseRevision": "0",
-            "clientId": "<new:2>",
-            "clientSequence": "2",
-            "expectedListVersion": 3,
-            "kind": "assign-list",
-            "listId": "<list>",
-            "previousListId": null,
-            "schemaVersion": 1,
-            "taskId": "<new:1>",
-          },
-          {
-            "baseRevision": "0",
-            "clientId": "<new:2>",
-            "clientSequence": "3",
-            "kind": "set-labels",
-            "labels": [
-              {
-                "id": "<globalLabel>",
-                "name": "Focus",
+          "queued": [
+            {
+              "baseRevision": null,
+              "clientId": "<new:2>",
+              "clientSequence": "1",
+              "kind": "create",
+              "schemaVersion": 1,
+              "task": {
+                "backlogWeekStart": null,
+                "dueDate": null,
+                "dueTime": null,
+                "id": "<new:1>",
+                "notes": null,
+                "plannedDate": null,
+                "plannedMinutes": null,
+                "plannedStartMinutes": null,
+                "positionKey": "0000000000000000000000001024000000000000",
+                "priority": "none",
+                "title": "Call the printer",
               },
-            ],
-            "previousLabelIds": [],
-            "schemaVersion": 1,
-            "taskId": "<new:1>",
-          },
-        ],
-        "requests": [],
-        "status": "",
-        "uploaded": [],
-      }
-    `);
+              "taskId": "<new:1>",
+            },
+            {
+              "baseRevision": "0",
+              "clientId": "<new:2>",
+              "clientSequence": "2",
+              "expectedListVersion": 3,
+              "kind": "assign-list",
+              "listId": "<list>",
+              "previousListId": null,
+              "schemaVersion": 1,
+              "taskId": "<new:1>",
+            },
+            {
+              "baseRevision": "0",
+              "clientId": "<new:2>",
+              "clientSequence": "3",
+              "kind": "set-labels",
+              "labels": [
+                {
+                  "id": "<globalLabel>",
+                  "name": "Focus",
+                },
+              ],
+              "previousLabelIds": [],
+              "schemaVersion": 1,
+              "taskId": "<new:1>",
+            },
+          ],
+          "requests": [],
+          "status": "",
+          "uploaded": [],
+        }
+      `);
   });
 
   it("offers to apply the List labels again when the server refuses them", async () => {
@@ -2014,15 +2031,18 @@ describe("Tasks List assignment", () => {
       [fixtureIds.source, fixtureIds.other],
       fixtureIds.otherList
     );
-    // Pre-existing: the failure also starts a background reload, and a successful reload clears
-    // the error line, so by the time the command settles here its message is already gone.
+    // The failure also starts a background reload, which keeps the message above the tasks.
     const alertsAfterCommand = alerts();
     await settled();
 
     expect(trace({ outcome, alertsAfterCommand, alerts: alerts() })).toMatchInlineSnapshot(`
       {
-        "alerts": [],
-        "alertsAfterCommand": [],
+        "alerts": [
+          "QuotaExceededError No visible task assignment was kept.",
+        ],
+        "alertsAfterCommand": [
+          "QuotaExceededError No visible task assignment was kept.",
+        ],
         "cards": [
           {
             "id": "<source>",
@@ -2302,7 +2322,9 @@ describe("Tasks List assignment, status and canonical tasks", () => {
     // The organization route runs before any replica write, so its failure writes nothing.
     expect(trace({ outcome, alerts: alerts(), writes })).toMatchInlineSnapshot(`
       {
-        "alerts": [],
+        "alerts": [
+          "This item changed elsewhere. The latest version is being loaded. Review it and try again.",
+        ],
         "cards": [
           {
             "id": "<source>",
@@ -3480,9 +3502,8 @@ describe("Tasks completion", () => {
   }
 
   /**
-   * Toggles the task's completion from its card, as its checkbox does. A failure sets the page's
-   * error line, but the refresh that follows it clears the line in the same update, so no failure
-   * shows one today; these cases pin what was written and requested instead.
+   * Toggles the task's completion from its card, as its checkbox does. A failure shows its
+   * message above the tasks, and the background reload that follows keeps it.
    */
   async function toggle(taskId: string) {
     await act(async () => {
@@ -3620,27 +3641,29 @@ describe("Tasks completion", () => {
 
     expect(trace({ completed: completedRows(), alerts: alerts(), writes: write.mock.calls.length }))
       .toMatchInlineSnapshot(`
-      {
-        "alerts": [],
-        "cards": [
-          {
-            "id": "<source>",
-            "labelIds": [
-              "<globalLabel>",
-            ],
-            "listId": "<list>",
-            "title": "Draft the brief",
-          },
-        ],
-        "completed": [],
-        "notifications": [],
-        "queued": [],
-        "requests": [],
-        "status": "",
-        "uploaded": [],
-        "writes": 1,
-      }
-    `);
+        {
+          "alerts": [
+            "QuotaExceededError",
+          ],
+          "cards": [
+            {
+              "id": "<source>",
+              "labelIds": [
+                "<globalLabel>",
+              ],
+              "listId": "<list>",
+              "title": "Draft the brief",
+            },
+          ],
+          "completed": [],
+          "notifications": [],
+          "queued": [],
+          "requests": [],
+          "status": "",
+          "uploaded": [],
+          "writes": 1,
+        }
+      `);
   });
 
   it("needs a connection to complete a task the device does not hold", async () => {
@@ -3652,7 +3675,9 @@ describe("Tasks completion", () => {
 
     expect(trace({ completed: completedRows(), alerts: alerts() })).toMatchInlineSnapshot(`
       {
-        "alerts": [],
+        "alerts": [
+          "Checklist tasks need a connection to change completion.",
+        ],
         "cards": [
           {
             "id": "<source>",
@@ -3933,5 +3958,172 @@ describe("Tasks status while the server advertises set-status", () => {
       status: { error: "Connect to the internet to change status." },
       queued: ["set-completion"]
     });
+  });
+});
+
+describe("Tasks command failures stay visible", () => {
+  type Outcome = { result: unknown } | { error: string };
+
+  async function settle(run: () => Promise<unknown>): Promise<Outcome> {
+    let outcome: Outcome = { result: undefined };
+    await act(async () => {
+      try {
+        outcome = { result: await run() };
+      } catch (error) {
+        outcome = { error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    return outcome;
+  }
+
+  /** How many times the page has listed its tasks from the server. */
+  function taskReloads(): number {
+    return requests.filter(
+      ({ method, path }) => method === "GET" && path === "/api/task-system/tasks"
+    ).length;
+  }
+
+  /** The page's command failure, above the results, and whether the results still show. */
+  function failureLine() {
+    return {
+      commandError:
+        container.querySelector('[data-slot="task-library-command-error"]')?.textContent ?? null,
+      results: injected.cards.size
+    };
+  }
+
+  async function toggle(taskId: string) {
+    await act(async () => {
+      await card(taskId).onToggle?.(card(taskId).task, { x: 0, y: 0 });
+    });
+  }
+
+  /** Fails the next completion on this device, as a full storage does. */
+  async function failedCompletion() {
+    await mount([fixtureSourceTask(), fixtureOtherTask()], { initialCompletion: "any" });
+    vi.spyOn(replica(), "write").mockRejectedValueOnce(new Error("QuotaExceededError"));
+    const reloads = taskReloads();
+    await toggle(fixtureIds.source);
+    await settled();
+    return reloads;
+  }
+
+  it("keeps a bulk label failure above the tasks after the reload answers", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()], { finePointer: true });
+    for (const taskId of [fixtureIds.source, fixtureIds.other]) {
+      await act(async () => {
+        card(taskId).onEdit?.(card(taskId).task, {
+          metaKey: true,
+          ctrlKey: false,
+          shiftKey: false,
+          preventDefault() {}
+        } as never);
+      });
+    }
+    vi.spyOn(replica(), "write").mockRejectedValue(new Error("QuotaExceededError"));
+    const addLabel = injected.selects.get("Add label to selected tasks");
+    expect(addLabel, "toolbar label select").toBeDefined();
+    const reloads = taskReloads();
+
+    const outcome = await settle(async () => addLabel!(fixtureIds.otherGlobalLabel));
+    await settled();
+
+    expect(taskReloads()).toBeGreaterThan(reloads);
+    expect(trace({ outcome, failure: failureLine() })).toMatchInlineSnapshot(`
+      {
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "failure": {
+          "commandError": "QuotaExceededError Some server changes may have completed; refreshing authoritative task labels.",
+          "results": 2,
+        },
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [],
+        "requests": [],
+        "status": "2 tasks selected.",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("keeps a completion failure above the tasks after the reload answers", async () => {
+    const reloads = await failedCompletion();
+
+    expect(taskReloads()).toBeGreaterThan(reloads);
+    expect(failureLine()).toEqual({ commandError: "QuotaExceededError", results: 2 });
+  });
+
+  it("clears the failure when the next command succeeds", async () => {
+    await failedCompletion();
+
+    await toggle(fixtureIds.source);
+    await settled();
+
+    expect(failureLine()).toEqual({ commandError: null, results: 2 });
+    expect(
+      replica()
+        .getSnapshot()
+        .tasks.find(({ id }) => id === fixtureIds.source)
+    ).toMatchObject({ completed: true });
+  });
+
+  it("clears the failure when the view changes", async () => {
+    await failedCompletion();
+    const navigation = container.querySelector('[data-slot="task-library-navigation"]')!;
+    const views = [...navigation.querySelectorAll("button")];
+    const important = views.find((button) => button.textContent?.startsWith("Important"));
+    expect(
+      important,
+      `Important in ${views.map((button) => button.textContent).join(" | ")}`
+    ).toBeDefined();
+
+    await act(async () => {
+      important!.click();
+    });
+    await settled();
+
+    expect(failureLine().commandError).toBeNull();
+  });
+
+  it("clears the failure when a search changes the results", async () => {
+    await failedCompletion();
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Filters"]')!.click();
+    });
+    // Opening the filters changes nothing yet, so the message stays.
+    expect(failureLine().commandError).toBe("QuotaExceededError");
+    const search = container.querySelector<HTMLInputElement>('input[placeholder^="Search tasks"]');
+    expect(search, "search field").not.toBeNull();
+
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        search,
+        "brief"
+      );
+      search!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      search!.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await settled();
+
+    expect(failureLine().commandError).toBeNull();
   });
 });
