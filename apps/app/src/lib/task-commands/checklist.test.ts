@@ -1,0 +1,278 @@
+import { IDBFactory } from "fake-indexeddb";
+import { afterEach, vi } from "vitest";
+
+import {
+  createPlannerReplica,
+  describe,
+  expect,
+  IDBKeyRange,
+  it,
+  options,
+  positionKeyFromLegacySortKey,
+  response,
+  task,
+  type PlannerSyncRequest,
+  type SyncTask
+} from "../planner-replica-test-support";
+import {
+  installTabCoordination,
+  networkSessionVerification,
+  resetTabCoordination,
+  TestLockManager
+} from "../planner-replica-tab-test-support";
+import {
+  addChecklistItemsCommand,
+  checklistItemsSaveLocally,
+  ChecklistRuleError,
+  removeChecklistItemCommand,
+  reorderChecklistItemCommand,
+  restoreChecklistItemCommand,
+  type ChecklistCommandContext
+} from "./checklist";
+import { TaskCommandNeedsConnectionError } from "./context";
+
+/**
+ * Checklist item commands (ADR 0034, 2026-11-08 amendment; ADR 0055) through the real replica:
+ * an advertised kind is one local write that queues one mutation; an unadvertised one sends the
+ * caller to the online command, or needs a connection offline.
+ */
+
+afterEach(() => {
+  resetTabCoordination();
+});
+
+const ALL_KINDS =
+  "v1, mutation:checklist-add, mutation:checklist-reorder, mutation:checklist-remove, mutation:checklist-restore";
+
+function id(index: number) {
+  return `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+}
+
+const parentId = id(10);
+
+function rows(): SyncTask[] {
+  const child = (index: number, title: string) =>
+    task({
+      id: id(index),
+      title,
+      plannedDate: null,
+      parentTaskId: parentId,
+      positionKey: positionKeyFromLegacySortKey(index * 1024),
+      revision: "3"
+    });
+  return [
+    task({
+      id: parentId,
+      title: "Trip",
+      revision: "4",
+      version: 4,
+      checklistItems: [
+        { id: id(20), taskId: id(30), title: "Pack", completed: false, version: 1 },
+        { id: id(21), taskId: id(31), title: "Book", completed: true, version: 1 }
+      ],
+      checklistProgress: { completed: 1, total: 2 }
+    }),
+    child(30, "Pack"),
+    child(31, "Book"),
+    task({ id: id(11), title: "Nested", parentTaskId: parentId, revision: "2" })
+  ];
+}
+
+async function harness(features: string | null, online = true) {
+  installTabCoordination(new TestLockManager());
+  const uploads: PlannerSyncRequest["mutations"][] = [];
+  const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    uploads.push((JSON.parse(String(init?.body)) as PlannerSyncRequest).mutations);
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (features !== null) headers["x-uredan-sync-features"] = features;
+    return new Response(JSON.stringify(response({ cursor: "10" })), { status: 200, headers });
+  });
+  const replica = createPlannerReplica({
+    ...options(`checklist-commands-${crypto.randomUUID()}`, {
+      indexedDB: new IDBFactory(),
+      IDBKeyRange,
+      initialTasks: rows(),
+      cursor: "10",
+      fetch: fetcher as typeof fetch,
+      sessionVerificationFetch: networkSessionVerification("owner-one")
+    }),
+    syncLeadership: false
+  });
+  await replica.initialize();
+  await replica.sync();
+  let next = 100;
+  const context: ChecklistCommandContext = { replica, online };
+  return { replica, context, uploads, createId: () => id(next++) };
+}
+
+describe("checklist item commands", () => {
+  it("adds items in one local write that queues one mutation", async () => {
+    const { replica, context, createId } = await harness(ALL_KINDS);
+    try {
+      expect(checklistItemsSaveLocally(context, parentId)).toBe(true);
+      const result = await addChecklistItemsCommand(context, {
+        parentId,
+        titles: ["  Charge  ", "Print"],
+        createId,
+        index: 1
+      });
+      expect(result.route).toBe("outbox");
+      if (result.route !== "outbox") return;
+      expect(result.parent.checklistItems?.map(({ title }) => title)).toEqual([
+        "Pack",
+        "Charge",
+        "Print",
+        "Book"
+      ]);
+      expect(result.parent.checklistProgress).toEqual({ completed: 1, total: 4 });
+      const queued = replica.getSnapshot().queuedChanges;
+      expect(queued).toHaveLength(1);
+      expect(queued[0]?.mutation).toMatchObject({
+        kind: "checklist-add",
+        taskId: parentId,
+        baseRevision: "4",
+        afterId: id(20),
+        beforeId: id(21),
+        childListId: null,
+        items: [
+          { itemId: id(100), taskId: id(101), title: "  Charge  " },
+          { itemId: id(102), taskId: id(103), title: "Print" }
+        ],
+        affectedTaskIds: [id(101), id(103)]
+      });
+      expect(replica.getTask(id(101))).toMatchObject({ title: "Charge", parentTaskId: parentId });
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("reorders by the item's index after the move", async () => {
+    const { replica, context } = await harness(ALL_KINDS);
+    try {
+      const result = await reorderChecklistItemCommand(context, {
+        parentId,
+        childTaskId: id(30),
+        targetIndex: 1
+      });
+      expect(
+        result.route === "outbox" && result.parent.checklistItems?.map(({ id }) => id)
+      ).toEqual([id(21), id(20)]);
+      expect(replica.getSnapshot().queuedChanges[0]?.mutation).toMatchObject({
+        kind: "checklist-reorder",
+        childTaskId: id(30),
+        afterId: id(21),
+        beforeId: null,
+        previousAfterId: null,
+        previousBeforeId: id(21)
+      });
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("removes a child and restores it with the Undo the removal returned", async () => {
+    const { replica, context } = await harness(ALL_KINDS);
+    try {
+      const removed = await removeChecklistItemCommand(context, {
+        parentId,
+        childTaskId: id(30)
+      });
+      if (removed.route !== "outbox") throw new Error("Expected a local removal.");
+      expect(removed.parent.checklistItems?.map(({ id }) => id)).toEqual([id(21)]);
+      expect(replica.getTask(id(30))).toBeUndefined();
+      expect(removed.undo).toEqual({
+        item: { id: id(20), taskId: id(30), title: "Pack", completed: false, version: 1 },
+        anchor: { afterItemId: null, beforeItemId: id(21) }
+      });
+
+      const restored = await restoreChecklistItemCommand(context, {
+        parentId,
+        undo: removed.undo
+      });
+      expect(restored.route === "outbox" && restored.parent.checklistItems).toEqual([
+        { id: id(20), taskId: id(30), title: "Pack", completed: false, version: 2 },
+        { id: id(21), taskId: id(31), title: "Book", completed: true, version: 1 }
+      ]);
+      expect(replica.getTask(id(30))?.parentTaskId).toBe(parentId);
+      expect(replica.getSnapshot().queuedChanges.map(({ mutation }) => mutation.kind)).toEqual([
+        "checklist-remove",
+        "checklist-restore"
+      ]);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("refuses with the server's rule message and writes nothing", async () => {
+    const { replica, context, createId } = await harness(ALL_KINDS);
+    try {
+      await expect(
+        addChecklistItemsCommand(context, { parentId: id(11), titles: ["Deeper"], createId })
+      ).rejects.toEqual(new ChecklistRuleError("nested-parent"));
+      await expect(
+        addChecklistItemsCommand(context, { parentId, titles: ["   "], createId })
+      ).rejects.toThrow("Enter a task title.");
+      await expect(
+        addChecklistItemsCommand(context, {
+          parentId,
+          titles: Array.from({ length: 99 }, (_, index) => `Item ${index}`),
+          createId
+        })
+      ).rejects.toThrow("A task can contain at most 100 checklist items.");
+      expect(replica.getSnapshot().pendingCount).toBe(0);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("sends the caller online when the kinds are not advertised", async () => {
+    const { replica, context, createId } = await harness("v1");
+    try {
+      expect(checklistItemsSaveLocally(context, parentId)).toBe(false);
+      await expect(
+        addChecklistItemsCommand(context, { parentId, titles: ["Charge"], createId })
+      ).resolves.toEqual({ route: "online" });
+      expect(replica.getSnapshot().pendingCount).toBe(0);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("needs a connection offline when the kinds are not advertised", async () => {
+    const { replica, context } = await harness("v1", false);
+    try {
+      await expect(
+        removeChecklistItemCommand(context, { parentId, childTaskId: id(30) })
+      ).rejects.toBeInstanceOf(TaskCommandNeedsConnectionError);
+      expect(replica.getTask(id(30))).toBeDefined();
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("never writes to a parent the replica does not hold", async () => {
+    const online = await harness(ALL_KINDS);
+    try {
+      expect(checklistItemsSaveLocally(online.context, id(99))).toBe(false);
+      await expect(
+        reorderChecklistItemCommand(online.context, {
+          parentId: id(99),
+          childTaskId: id(30),
+          targetIndex: 0
+        })
+      ).resolves.toEqual({ route: "online" });
+      expect(online.replica.getSnapshot().pendingCount).toBe(0);
+    } finally {
+      online.replica.close();
+    }
+    const offline = await harness(ALL_KINDS, false);
+    try {
+      await expect(
+        removeChecklistItemCommand(offline.context, { parentId: id(99), childTaskId: id(30) })
+      ).rejects.toBeInstanceOf(TaskCommandNeedsConnectionError);
+      expect(offline.replica.getSnapshot().pendingCount).toBe(0);
+    } finally {
+      offline.replica.close();
+    }
+  });
+});
