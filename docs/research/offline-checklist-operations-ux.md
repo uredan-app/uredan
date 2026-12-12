@@ -131,6 +131,15 @@ Online step counts are unchanged.
   `OfflineSavesOnDeviceKeyboardReorder`, `OfflineSavesOnDeviceTaskCards`,
   `OfflineSavesOnDeviceNarrow`, and `OfflineUndoNeedsConnection`.
 
+- **Split.** Task details keeps **Split task** enabled offline only while the
+  server advertises `split-duration` and the replica holds the task. The same
+  dialog then saves both tasks on this device: the source keeps the reviewed
+  estimate, and the copy appears directly after it with the source's details,
+  labels, and the fixed start after its remaining time. Otherwise the button
+  stays disabled offline, and online the split goes to the server as before.
+- **An unadvertised kind.** Online, every command keeps today's online path,
+  including how that path waits for the task's queued changes. Offline, the
+  control stays disabled.
 - **A task the replica does not hold.** While online, the command pulls first.
   While offline, it shows "needs a connection" and changes nothing.
 - **Conflict.** Review shows one item per operation:

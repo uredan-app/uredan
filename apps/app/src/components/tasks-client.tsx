@@ -291,6 +291,7 @@ import {
   type DuplicateMetadataFailure,
   type LocalTaskDetailsResult
 } from "@/lib/task-commands/capture";
+import { splitSavesLocally, splitTaskDurationCommand } from "@/lib/task-commands/checklist";
 import {
   addGlobalLabelToTasks,
   assignTaskList,
@@ -7014,31 +7015,51 @@ export function TasksClient({
     originalPlannedMinutes: number,
     createdPlannedMinutes: number
   ): Promise<void> {
-    if (mode === "live" && !offlineQuickAdd.online) {
+    // Saved on this device while the server advertises `split-duration` (ADR 0034, 2026-11-08
+    // amendment); otherwise the online split, which needs a connection.
+    let local: Awaited<ReturnType<typeof splitTaskDurationCommand>> = { route: "online" };
+    if (mode === "live") await quickAddReplica.initialize();
+    if (
+      mode === "live" &&
+      (offlineQuickAdd.online || splitSavesLocally({ replica: quickAddReplica }, task.id))
+    ) {
+      local = await splitTaskDurationCommand(
+        { replica: quickAddReplica, online: offlineQuickAdd.online },
+        {
+          taskId: task.id,
+          originalPlannedMinutes,
+          createdPlannedMinutes,
+          createId: createMutationId
+        }
+      );
+    }
+    if (mode === "live" && local.route === "online" && !offlineQuickAdd.online) {
       throw new Error("Task splitting is unavailable while offline.");
     }
     const result =
-      mode === "mock"
-        ? {
-            source: {
-              ...task,
-              plannedMinutes: originalPlannedMinutes,
-              version: (task.version ?? 0) + 1
-            },
-            created: {
-              ...task,
-              id: createMutationId(),
-              plannedMinutes: createdPlannedMinutes,
-              plannedStartMinutes:
-                task.plannedStartMinutes == null ||
-                task.plannedStartMinutes + originalPlannedMinutes >= 1440
-                  ? null
-                  : task.plannedStartMinutes + originalPlannedMinutes,
-              sortKey: task.sortKey + 0.5,
-              version: 1
+      local.route === "outbox"
+        ? local
+        : mode === "mock"
+          ? {
+              source: {
+                ...task,
+                plannedMinutes: originalPlannedMinutes,
+                version: (task.version ?? 0) + 1
+              },
+              created: {
+                ...task,
+                id: createMutationId(),
+                plannedMinutes: createdPlannedMinutes,
+                plannedStartMinutes:
+                  task.plannedStartMinutes == null ||
+                  task.plannedStartMinutes + originalPlannedMinutes >= 1440
+                    ? null
+                    : task.plannedStartMinutes + originalPlannedMinutes,
+                sortKey: task.sortKey + 0.5,
+                version: 1
+              }
             }
-          }
-        : await splitTaskDuration(task, originalPlannedMinutes, createdPlannedMinutes);
+          : await splitTaskDuration(task, originalPlannedMinutes, createdPlannedMinutes);
     setTasks((current) =>
       current.flatMap((candidate) =>
         candidate.id === task.id ? [result.source, result.created] : [candidate]
@@ -7050,6 +7071,8 @@ export function TasksClient({
       mockTasksRef.current = mockTasksRef.current.flatMap((candidate) =>
         candidate.id === task.id ? [result.source, result.created] : [candidate]
       );
+    } else if (local.route === "outbox") {
+      void offlineQuickAdd.drain();
     } else {
       setRefreshRevision((current) => current + 1);
     }
