@@ -291,6 +291,7 @@ import {
   type DuplicateMetadataFailure,
   type LocalTaskDetailsResult
 } from "@/lib/task-commands/capture";
+import { assignTaskList, assignTasksToList } from "@/lib/task-commands/fields";
 import {
   placeTask,
   placementInsertionIndex,
@@ -4327,21 +4328,16 @@ export function TasksClient({
           );
           assignedTasks.push(...payload.tasks.map(taskSystemTaskToPlannerTask));
         }
-        // Every replica task's assignment commits in one write: all of them, or none.
-        const local = await quickAddReplica.write(async (write) => {
-          const assignedIds: string[] = [];
-          for (const task of selectedTasks) {
-            if (!replicaTaskIds.has(task.id) || (task.listId ?? null) === listId) continue;
-            await write.assignList(task.id, listId, targetList?.version);
-            assignedIds.push(task.id);
-          }
-          return assignedIds;
-        });
-        for (const id of local.result) {
-          const assigned = local.tasks.get(id);
-          if (assigned)
-            assignedTasks.push({ ...assigned, status: undefined, statusOptions: undefined });
-        }
+        assignedTasks.push(
+          ...(await assignTasksToList(
+            { replica: quickAddReplica },
+            {
+              tasks: selectedTasks.filter((task) => replicaTaskIds.has(task.id)),
+              listId,
+              listVersion: targetList?.version
+            }
+          ))
+        );
       }
       for (const assignedTask of assignedTasks) mergeTaskLocally(assignedTask);
       clearTaskSelection();
@@ -6469,11 +6465,10 @@ export function TasksClient({
               statusOptions: listId ? DEFAULT_PLANNER_TASK_STATUSES : undefined,
               version: (task.version ?? 0) + 1
             }
-          : {
-              ...(await quickAddReplica.assignList(task.id, listId, targetList?.version)),
-              status: undefined,
-              statusOptions: undefined
-            };
+          : await assignTaskList(
+              { replica: quickAddReplica },
+              { taskId: task.id, listId, listVersion: targetList?.version }
+            );
       mergeTaskLocally(updated);
       setError(null);
       if (mode === "live") refreshListStatusesAfterSync([updated], listId);

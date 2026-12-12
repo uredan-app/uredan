@@ -1710,6 +1710,180 @@ describe("Planner placement", () => {
   });
 });
 
+describe("Planner List assignment", () => {
+  /** Assigns a task's List through its card and returns what the card's callback settled with. */
+  async function assignList(taskId: string, listId: string | null) {
+    let outcome: { result: "assigned" } | { error: string } = { result: "assigned" };
+    await act(async () => {
+      try {
+        await card(taskId).onAssignList(card(taskId).task, listId);
+      } catch (error) {
+        outcome = { error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    return outcome;
+  }
+
+  it("moves a task to another List and saves it there", async () => {
+    await mount([fixtureSourceTask()]);
+
+    const outcome = await assignList(fixtureIds.source, fixtureIds.otherList);
+    await settled();
+
+    expect(trace({ outcome })).toMatchInlineSnapshot(`
+      {
+        "announcement": "Moved Draft the brief to Home.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<otherList>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": "assigned",
+        },
+        "queued": [],
+        "requests": [],
+        "uploaded": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "expectedListVersion": 5,
+            "kind": "assign-list",
+            "listId": "<otherList>",
+            "previousListId": "<list>",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("moves a task out of its List on this device while offline", async () => {
+    await mount([fixtureSourceTask()]);
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+
+    const outcome = await assignList(fixtureIds.source, null);
+    await settled({ queued: true });
+
+    expect(trace({ outcome })).toMatchInlineSnapshot(`
+      {
+        "announcement": "Moved Draft the brief to Braindump.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": null,
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": "assigned",
+        },
+        "queued": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "kind": "assign-list",
+            "listId": null,
+            "previousListId": "<list>",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+        "requests": [],
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("refuses a List the device does not offer before writing anything", async () => {
+    await mount([fixtureSourceTask()]);
+
+    const outcome = await assignList(fixtureIds.source, fixtureIds.unknownList);
+    await untilNotified("planner-notice");
+    await settled();
+
+    expect(trace({ outcome })).toMatchInlineSnapshot(`
+      {
+        "announcement": "",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [
+          {
+            "id": "planner-notice",
+            "kind": "message",
+            "title": "That List is no longer available. Refresh and try again.",
+          },
+        ],
+        "outcome": {
+          "error": "The target List is unavailable.",
+        },
+        "queued": [],
+        "requests": [],
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("keeps the List and says so when the device cannot store the change", async () => {
+    await mount([fixtureSourceTask()]);
+    vi.spyOn(replica(), "assignList").mockRejectedValue(new Error("QuotaExceededError"));
+
+    const outcome = await assignList(fixtureIds.source, fixtureIds.otherList);
+    await settled();
+
+    expect(trace({ outcome })).toMatchInlineSnapshot(`
+      {
+        "announcement": "",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "error": "QuotaExceededError",
+        },
+        "queued": [],
+        "requests": [],
+        "uploaded": [],
+      }
+    `);
+  });
+});
+
 describe("Planner status", () => {
   const todo = {
     id: "00000000-0000-4000-8000-0000000000e1",
@@ -1747,10 +1921,7 @@ describe("Planner status", () => {
   }
 
   function seed() {
-    return [
-      fixtureSourceTask({ status: todo, statusOptions: statuses }),
-      fixtureOtherTask()
-    ];
+    return [fixtureSourceTask({ status: todo, statusOptions: statuses }), fixtureOtherTask()];
   }
 
   it("chooses a status online while the server does not advertise set-status", async () => {
