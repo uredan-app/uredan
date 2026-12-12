@@ -1709,3 +1709,150 @@ describe("Planner placement", () => {
     `);
   });
 });
+
+describe("Planner status", () => {
+  const todo = {
+    id: "00000000-0000-4000-8000-0000000000e1",
+    name: "To do",
+    colorToken: "stone" as const,
+    category: "not_started" as const,
+    isDefault: true,
+    position: 0
+  };
+  const doing = { ...todo, id: "00000000-0000-4000-8000-0000000000e2", name: "Doing" };
+  const statuses = [
+    todo,
+    { ...doing, category: "in_progress" as const, isDefault: false, position: 1 },
+    {
+      ...todo,
+      id: "00000000-0000-4000-8000-0000000000e3",
+      name: "Done",
+      category: "complete" as const,
+      position: 2
+    }
+  ];
+  const inProgress = statuses[1]!;
+
+  /** Chooses a status through the card and returns what its callback settled with. */
+  async function choose(taskId: string, status: (typeof statuses)[number]) {
+    let outcome: { result: "chosen" } | { error: string } = { result: "chosen" };
+    await act(async () => {
+      try {
+        await card(taskId).onSetStatus(card(taskId).task, status);
+      } catch (error) {
+        outcome = { error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    return outcome;
+  }
+
+  function seed() {
+    return [
+      fixtureSourceTask({ status: todo, statusOptions: statuses }),
+      fixtureOtherTask()
+    ];
+  }
+
+  it("chooses a status online while the server does not advertise set-status", async () => {
+    await mount(seed());
+    route = (method, path) => {
+      if (method !== "PUT" || path !== `/api/task-system/tasks/${fixtureIds.source}/status`) {
+        return undefined;
+      }
+      const updated = server.update(fixtureIds.source, () => ({ status: inProgress }));
+      return jsonResponse({
+        selection: {
+          taskId: fixtureIds.source,
+          taskVersion: updated.version,
+          catalog: { statuses },
+          status: inProgress
+        }
+      });
+    };
+
+    const outcome = await choose(fixtureIds.source, inProgress);
+    await settled();
+
+    expect(outcome).toEqual({ result: "chosen" });
+    expect(card(fixtureIds.source).task.status).toMatchObject({ id: inProgress.id });
+    expect(trace()).toMatchInlineSnapshot(`
+      {
+        "announcement": "Draft the brief moved to Doing.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "durationPending": false,
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "notifications": [],
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "expectedTaskVersion": 4,
+              "idempotencyKey": "<new:1>",
+              "statusId": "<new:2>",
+            },
+            "method": "PUT",
+            "path": "/api/task-system/tasks/<source>/status",
+          },
+        ],
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("needs a connection offline while the server does not advertise set-status", async () => {
+    await mount(seed());
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+
+    const outcome = await choose(fixtureIds.source, inProgress);
+    await settled({ queued: true });
+
+    expect(trace({ outcome })).toMatchInlineSnapshot(`
+      {
+        "announcement": "",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "durationPending": false,
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "error": "Connect to the internet to change status.",
+        },
+        "queued": [],
+        "requests": [],
+        "uploaded": [],
+      }
+    `);
+  });
+});
