@@ -286,6 +286,102 @@ describe("TaskInspector AI suggestions", () => {
     });
   }
 
+  // The same rule after adding: an image pasted as a link and added from version 3 is this
+  // view's own write; one whose add started from 4 followed an edit this view has not seen.
+  for (const { name, previousTaskVersion, taskVersion, adopted } of [
+    { name: "adopts", previousTaskVersion: 3, taskVersion: 4, adopted: 4 },
+    { name: "leaves to the next pull", previousTaskVersion: 4, taskVersion: 5, adopted: null }
+  ]) {
+    it(`${name} the task version an added image reports from ${previousTaskVersion}`, async () => {
+      const owner = "33333333-3333-4333-8333-333333333333";
+      // The server saves the attachment under the ID the inspector generated.
+      const added = (id: string) => ({
+        id,
+        taskId: task.id,
+        taskTitle: task.title,
+        taskCompleted: false,
+        taskTrashed: false,
+        filename: "garden.jpg",
+        contentType: "image/jpeg",
+        sizeBytes: 10,
+        createdAt: "2026-08-08T10:00:00.000Z",
+        contentUrl: `/api/task-attachments/${id}/content`
+      });
+      let addedId: string | null = null;
+      const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+        if (String(url).startsWith("/api/task-attachments?")) {
+          return Response.json({ attachments: [], nextCursor: null, total: 0 });
+        }
+        if (init?.method === "POST" && String(url) === "/api/task-attachments") {
+          addedId = (JSON.parse(String(init.body)) as { attachmentId: string }).attachmentId;
+          return Response.json(
+            { attachment: added(addedId), previousTaskVersion, taskVersion },
+            { status: 201 }
+          );
+        }
+        return Response.json({ error: "not_found" }, { status: 404 });
+      });
+      vi.stubGlobal("fetch", fetcher);
+      const onAdvancedMetadataChange = vi.fn();
+      const container = document.createElement("div");
+      document.body.append(container);
+      const root = createRoot(container);
+
+      try {
+        await act(async () =>
+          root.render(
+            cloneElement(
+              inspectorElement(
+                false,
+                task,
+                false,
+                vi.fn(async () => undefined),
+                true,
+                vi.fn(async () => undefined),
+                undefined,
+                onAdvancedMetadataChange,
+                "live"
+              ),
+              { ownerId: owner }
+            )
+          )
+        );
+        await act(async () => undefined);
+
+        // Paste an image link into the title, which the inspector adds as an attachment.
+        const title = container.querySelector<HTMLTextAreaElement>("textarea")!;
+        const paste = new Event("paste", { bubbles: true, cancelable: true });
+        Object.defineProperty(paste, "clipboardData", {
+          value: { files: [], getData: () => "https://images.example.test/garden.jpg" }
+        });
+        await act(async () => {
+          title.dispatchEvent(paste);
+        });
+        await act(async () => undefined);
+
+        expect(fetcher).toHaveBeenCalledWith(
+          "/api/task-attachments",
+          expect.objectContaining({ method: "POST" })
+        );
+        expect(onAdvancedMetadataChange).toHaveBeenLastCalledWith(task.id, {
+          ...(adopted === null ? {} : { version: adopted }),
+          attachmentPreview: { id: addedId, filename: "garden.jpg", contentType: "image/jpeg" }
+        });
+        if (adopted === null) {
+          expect(
+            onAdvancedMetadataChange.mock.calls.some(([, values]) =>
+              Object.hasOwn(values, "version")
+            )
+          ).toBe(false);
+        }
+      } finally {
+        await act(async () => root.unmount());
+        container.remove();
+        vi.unstubAllGlobals();
+      }
+    });
+  }
+
   it("exposes duration and label suggestions only when their callbacks are available", () => {
     const available = renderInspector(true);
     expect(available).toContain('data-test-duration-suggestion="available"');
