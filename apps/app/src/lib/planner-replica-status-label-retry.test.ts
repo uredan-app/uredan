@@ -299,6 +299,25 @@ describe("conflict Retry for set-status (ADR 0032, 2026-11-08 amendment)", () =>
     expect(queued(replica).map(({ kind }) => kind)).toEqual(["assign-list"]);
     replica.close();
   });
+
+  it("keeps the conflict while a completion is queued, which only the server's row resolves", async () => {
+    const seed = task({ status: todo, statusOptions: statuses });
+    const { replica, conflictOn } = await conflictingReplica(seed);
+    await chooseTaskStatus({ replica, online: true }, { taskId: seed.id, statusId: doing.id });
+    const conflict = await conflictOn(
+      ["status"],
+      task({ status: review, statusOptions: statuses, revision: "4" })
+    );
+    // Then the owner completes the task. The server shows a Complete status the task was given
+    // earlier, else the Complete default, which the replica cannot know before it syncs.
+    await replica.setCompletion(seed.id, true);
+
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(false);
+
+    expect(replica.getSnapshot().conflicts).toHaveLength(1);
+    expect(queued(replica).map(({ kind }) => kind)).toEqual(["set-completion"]);
+    replica.close();
+  });
 });
 
 describe("conflict Retry for set-list-labels (ADR 0026, 2026-11-08 amendment)", () => {
