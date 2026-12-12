@@ -484,7 +484,7 @@ describe("URL and mode formats", () => {
     inventory.production.UREDAN_SYNC_ENTITY_KINDS = "list,lists";
     inventory.preview.UREDAN_SYNC_ENTITY_KINDS = "label,label";
     const message = (target) =>
-      `UREDAN_SYNC_ENTITY_KINDS must be empty or a comma-separated list of distinct entity kinds (list, label, saved-view, planner-preferences, trashed-task, status-catalog) without spaces in ${target}.`;
+      `UREDAN_SYNC_ENTITY_KINDS must be empty or a comma-separated list of distinct entity kinds (list, label, saved-view, planner-preferences, trashed-task, attachment, status-catalog) without spaces in ${target}.`;
     expect(evaluateApp(inventory).violations).toEqual([message("production"), message("preview")]);
   });
 

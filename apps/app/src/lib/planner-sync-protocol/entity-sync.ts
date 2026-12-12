@@ -22,6 +22,7 @@ export const SYNC_ENTITY_KINDS = [
   "saved-view",
   "planner-preferences",
   "trashed-task",
+  "attachment",
   "status-catalog"
 ] as const;
 export type SyncEntityKind = (typeof SYNC_ENTITY_KINDS)[number];
@@ -109,6 +110,26 @@ function syncTrashedTaskEntitySchemaFor(mode: SchemaMode) {
 }
 
 /**
+ * Read only (ADR 0056): an uploaded attachment's descriptor. The storage pathname stays on the
+ * server. A file still waiting on this device is not an entity row: its queued `attachment-add`
+ * record carries its descriptor until the add is acknowledged.
+ */
+function syncAttachmentEntitySchemaFor(mode: SchemaMode) {
+  return objectSchema(mode, {
+    id: z.uuid(),
+    taskId: z.uuid(),
+    filename: z.string().min(1).max(240),
+    contentType: z.string().min(1).max(200),
+    sizeBytes: z
+      .number()
+      .int()
+      .min(1)
+      .max(25 * 1024 * 1024),
+    createdAt: instantSchema
+  });
+}
+
+/**
  * Read only (ADR 0032, 2026-11-08 amendment): the global catalog (`listId` null) or one List's.
  * `statuses` are the catalog's own definitions in order, in the shape a task's `status` has. An
  * inheriting List catalog (`inherited`) shows the global catalog's definitions, while its own
@@ -150,6 +171,7 @@ const ENTITY_SCHEMA_FACTORIES = {
   "saved-view": syncSavedViewEntitySchemaFor,
   "planner-preferences": syncPlannerPreferencesEntitySchemaFor,
   "trashed-task": syncTrashedTaskEntitySchemaFor,
+  attachment: syncAttachmentEntitySchemaFor,
   "status-catalog": syncStatusCatalogEntitySchemaFor
 } satisfies Record<SyncEntityKind, (mode: SchemaMode) => z.ZodType>;
 
@@ -186,6 +208,7 @@ export function syncEntityChangeSchemaFor(mode: SchemaMode) {
       entityUpsertSchemaFor(mode, "saved-view"),
       entityUpsertSchemaFor(mode, "planner-preferences"),
       entityUpsertSchemaFor(mode, "trashed-task"),
+      entityUpsertSchemaFor(mode, "attachment"),
       entityUpsertSchemaFor(mode, "status-catalog")
     ]),
     objectSchema(mode, {
@@ -235,6 +258,7 @@ export function syncEntitySnapshotPageSchemaFor(mode: SchemaMode) {
     entitySnapshotPageSchemaFor(mode, "saved-view"),
     entitySnapshotPageSchemaFor(mode, "planner-preferences"),
     entitySnapshotPageSchemaFor(mode, "trashed-task"),
+    entitySnapshotPageSchemaFor(mode, "attachment"),
     entitySnapshotPageSchemaFor(mode, "status-catalog")
   ]);
 }

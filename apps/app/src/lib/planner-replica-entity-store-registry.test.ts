@@ -85,7 +85,14 @@ function descriptor(owner: string, id: string): ReplicaAttachmentRecord {
     ownerId: owner,
     id,
     taskId: "task-one",
-    entity: { filename: "brief.pdf" },
+    entity: {
+      id,
+      taskId: "task-one",
+      filename: "brief.pdf",
+      contentType: "application/pdf",
+      sizeBytes: 9,
+      createdAt: "2026-07-28T12:00:00.000Z"
+    },
     revision: "5"
   };
 }
