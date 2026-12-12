@@ -649,6 +649,79 @@ reconnection even when no tab is open. It ships behind
 - **Diagnostics.** None yet: there is no client telemetry endpoint, so drain
   outcomes are not reported.
 
+#### Turning it on
+
+Background Sync has no environment variable or deployment setting. The
+constant is the switch, so turning it on is a code change and a production
+deploy, made only with the owner's approval. Collect this evidence first:
+
+1. **Automated, with the switch on.** On a branch that sets
+   `PLANNER_BACKGROUND_SYNC_ENABLED = true` in
+   `apps/app/src/lib/background-sync-config.ts`, run the root gates on Node 22.
+   This is ADR 0057's gate (rollout step 3): the fence, owner-switch, and lock
+   tests pass against the worker build. Check these in particular:
+   - `service-worker.test.ts` and `service-worker-build.test.ts`: the built
+     worker's guards and its size budget (400 KiB minified, 115 KiB gzipped);
+   - the drain suites `planner-replica-background-drain*.test.ts` and
+     `planner-replica-sync-budget.test.ts`;
+   - `background-sync.test.ts` and `use-planner-background-sync.test.tsx`.
+2. **Chromium end to end.** Mock auth has no live session, so a drain under
+   mock auth ends before any request. The switch-on PR adds a Playwright
+   Chromium check of what mock auth can show. A change queued offline
+   registers `uredan-outbox` when the page hides. A dispatched sync event then
+   resolves without a request.
+3. **Manual upload on a live session.** Use a local production build with the
+   switch on, against a separately provisioned synthetic database and Auth
+   project (see [deployment](./deployment.md)), in Chromium. Start recording
+   in DevTools under Application > Background services > Background sync;
+   recording continues after DevTools closes. Record the result of each case
+   in the switch-on PR:
+   - **Upload.** Turn the network off, edit a task, close every Uredan tab, and
+     turn the network on. The recording shows `uredan-outbox` dispatched and
+     completed. The change is on the server before Uredan opens again, as seen
+     from another device or an MCP client. The next tab opens with an empty
+     queue.
+   - **Session ended.** Queue a change and close the tabs. Before
+     reconnecting, delete only the session cookie (Application > Cookies) and
+     keep the site data. The session check fails, so the drain uploads nothing
+     and records nothing. The next page goes to sign-in as usual, and the
+     change is still queued.
+   - **Tab open.** Reconnect with a Uredan tab open. That tab uploads the
+     queue, and the drain does not.
+   - **Other browsers.** Safari and Firefox behave as before, including the
+     durability warning.
+
+**The switch-on PR** changes only the constant, the Playwright check, and the
+documents that say the switch is off: this file, the Background Sync section of
+`offline-planner-replica.md`, and the "ships switched off" amendment in
+`research/sync-freshness-and-background-drain-ux.md`. The worker grows from
+about 7 KB to about 369 KiB minified (see "Size with the switch on").
+
+**Watching it in production.** A drain's requests use the same routes and
+headers as a tab's, so no record identifies a drain. After the deploy, compare
+the existing sync records with the days before:
+
+- `planner_sync_failed`, `planner_sync_deferred` (429), and
+  `planner_sync_cursor_reset`;
+- 409s from `/api/sync/session`.
+
+Uploads may also arrive sooner after reconnects, with no page load before them.
+To count drains directly, first add a request marker or client diagnostics in
+their own PR, within the telemetry allowlist (ADR 0044).
+
+**Rollback.**
+
+1. Set the constant back to `false` and deploy.
+2. The new build's pages never register the tag, and its worker has no `sync`
+   handler.
+3. Each browser switches to the new worker the next time it loads a Uredan
+   page. Until then, its earlier worker can still run one drain for a tag
+   registered earlier, under the same guards.
+4. Queued changes stay in the outbox, and the next open tab uploads them.
+
+Nothing needs cleaning up: the tag is one-shot, and the drain stores nothing
+of its own.
+
 This avoids stale or cross-account response caches and preserves the server as
 the authority. IndexedDB ownership, conflicts, replay, entitlements, deletion,
 and sign-out recovery are defined in
