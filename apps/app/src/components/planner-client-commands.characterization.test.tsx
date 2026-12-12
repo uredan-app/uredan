@@ -3899,6 +3899,151 @@ describe("Planner Group as checklist", () => {
   });
 });
 
+describe("Planner Status picker offline", () => {
+  const [todo, doing] = DEFAULT_PLANNER_TASK_STATUSES;
+  const globalCatalog = "d0000000-0000-4000-8000-00000000000d";
+
+  async function goOffline() {
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+  }
+
+  /** The check the card's checklist controls receive for their checklist tasks. */
+  function checklistNeedsConnection(taskId: string): boolean {
+    const control = card(taskId).renderChecklistControl?.(false) as unknown as
+      | {
+          props: {
+            checklistTaskPersistence?: {
+              statusChoiceNeedsConnection?: (task: PlannerTask) => boolean;
+            };
+          };
+        }
+      | null
+      | undefined;
+    const check = control?.props.checklistTaskPersistence?.statusChoiceNeedsConnection;
+    expect(check, "the checklist controls' Status check").toBeDefined();
+    return check!(card(taskId).task);
+  }
+
+  /** The card's check for its own task, which its picker and context menu use. */
+  function cardNeedsConnection(taskId: string): boolean {
+    const props = card(taskId);
+    return props.statusChoiceNeedsConnection(props.task);
+  }
+
+  /** The inspector's check, which the page passes for the task and its checklist children. */
+  function inspectorNeedsConnection(): boolean {
+    const inspector = injected.inspector as unknown as {
+      task: PlannerTask;
+      statusChoiceNeedsConnection?: (task: PlannerTask) => boolean;
+    };
+    expect(inspector.statusChoiceNeedsConnection).toBeDefined();
+    return inspector.statusChoiceNeedsConnection!(inspector.task);
+  }
+
+  /**
+   * The server starts advertising the Status kinds: the next sync learns the advertisement and
+   * the one after it receives the global workflow, as `status-catalog` snapshots arrive.
+   */
+  async function advertiseStatuses() {
+    const answer = server.fetch.getMockImplementation() as typeof fetch;
+    let calls = 0;
+    server.fetch.mockImplementation(async (input, init) => {
+      calls += 1;
+      const body = (await (await answer(input, init)).json()) as { cursor: string };
+      const snapshot = {
+        entityKind: "status-catalog",
+        revision: body.cursor,
+        entities: [
+          {
+            entityId: globalCatalog,
+            revision: body.cursor,
+            entity: {
+              id: globalCatalog,
+              listId: null,
+              inherited: false,
+              enabled: true,
+              assignByDefault: true,
+              version: 1,
+              statuses: DEFAULT_PLANNER_TASK_STATUSES,
+              createdAt: instant,
+              updatedAt: instant
+            }
+          }
+        ],
+        next: null
+      };
+      return new Response(
+        JSON.stringify(calls === 2 ? { ...body, entitySnapshots: [snapshot] } : body),
+        {
+          headers: {
+            "content-type": "application/json",
+            "x-uredan-sync-features": "v1, entity:status-catalog, mutation:set-status"
+          }
+        }
+      );
+    });
+    for (let sync = 0; sync < 2; sync += 1) {
+      await act(async () => {
+        await replica().sync();
+      });
+    }
+    expect(await replica().readProjectedEntities("status-catalog")).toHaveLength(1);
+  }
+
+  it("needs a connection offline only while the server does not advertise set-status", async () => {
+    // A Braindump task showing To do, from the global workflow.
+    await mount([
+      fixtureSourceTask(),
+      fixtureOtherTask({
+        listId: null,
+        status: todo,
+        statusOptions: DEFAULT_PLANNER_TASK_STATUSES,
+        checklistProgress: { completed: 0, total: 1 }
+      })
+    ]);
+    expect(cardNeedsConnection(fixtureIds.other)).toBe(false);
+    await goOffline();
+    await until(() => expect(cardNeedsConnection(fixtureIds.other)).toBe(true));
+    expect(checklistNeedsConnection(fixtureIds.other)).toBe(true);
+
+    online = true;
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+    });
+    await settled();
+    await advertiseStatuses();
+    await goOffline();
+    // The picker stays available offline, and the choice is queued on this device.
+    await until(() => expect(cardNeedsConnection(fixtureIds.other)).toBe(false));
+    expect(checklistNeedsConnection(fixtureIds.other)).toBe(false);
+    await act(async () => {
+      card(fixtureIds.other).onEdit(card(fixtureIds.other).task);
+    });
+    await until(() => expect(injected.inspector?.task.id).toBe(fixtureIds.other));
+    expect(inspectorNeedsConnection()).toBe(false);
+    await act(async () => {
+      await card(fixtureIds.other).onSetStatus(card(fixtureIds.other).task, doing!);
+    });
+    await settled({ queued: true });
+    expect(queuedMutations(replica()).map(({ kind }) => kind)).toEqual(["set-status"]);
+
+    // Completing the task offline leaves its status unknown until that syncs, so the details'
+    // picker says it needs a connection before a choice is made.
+    await act(async () => {
+      card(fixtureIds.other).onToggle(card(fixtureIds.other).task, { x: 0, y: 0 });
+    });
+    await settled({ queued: true });
+    expect(queuedMutations(replica()).map(({ kind }) => kind)).toEqual([
+      "set-status",
+      "set-completion"
+    ]);
+    await until(() => expect(inspectorNeedsConnection()).toBe(true));
+  });
+});
+
 describe("Planner status while the server advertises set-status", () => {
   type Outcome = { result: unknown } | { error: string };
   const [created, , doing] = DEFAULT_PLANNER_TASK_STATUSES;

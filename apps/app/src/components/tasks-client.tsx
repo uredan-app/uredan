@@ -30,6 +30,7 @@ import { useWorkSourceRailFocus } from "@/hooks/use-work-source-rail-focus";
 import { linearAvailableWorkPanelProps } from "@/lib/linear-available-work-panel-props";
 import { azureDevOpsAvailableWorkPanelProps } from "@/lib/azure-devops-available-work-panel-props";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
+import { useCachedStatusWorkflows } from "@/hooks/use-cached-status-workflows";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { usePlannerTabReplica } from "@/hooks/use-planner-tab-replica";
 import { useTaskCreationDrafts } from "@/hooks/use-task-creation-drafts";
@@ -320,7 +321,11 @@ import {
   type PlannedDayOrder
 } from "@/lib/task-commands/placement";
 import { TaskCommandNeedsConnectionError } from "@/lib/task-commands";
-import { chooseTaskStatus, taskStatusRoute } from "@/lib/task-commands/status";
+import {
+  chooseTaskStatus,
+  statusChoiceNeedsConnection,
+  taskStatusRoute
+} from "@/lib/task-commands/status";
 import { afterReplicaSync, partialBulkChangeMessage } from "./task-client/task-client-sync";
 import {
   catalogRefreshFailureNotice,
@@ -1330,6 +1335,22 @@ export function TasksClient({
   });
   const quickAddOffline = mode === "live" && !offlineQuickAdd.online;
   const quickAddReadOnly = readOnly || (quickAddOffline && !offlineCaptureEnabled);
+  // The Status pickers' offline state comes from the check `setInspectedTaskStatus` makes, so a
+  // picker is never disabled only because the device is offline (ADR 0032, 2026-11-08 amendment).
+  const statusWorkflows = useCachedStatusWorkflows(
+    offlineCaptureEnabled ? quickAddReplica : null,
+    offlineCaptureEnabled ? localReplicaSnapshot : null
+  );
+  function statusChoiceNeedsConnectionFor(task: PlannerTask): boolean {
+    if (mode !== "live") return false;
+    return offlineCaptureEnabled
+      ? statusChoiceNeedsConnection(
+          { replica: quickAddReplica, online: offlineQuickAdd.online },
+          task,
+          statusWorkflows
+        )
+      : !offlineQuickAdd.online;
+  }
   const tomorrowPreferencesRef = useRef<TomorrowInsertionPreferences>(
     DEFAULT_TOMORROW_INSERTION_PREFERENCES
   );
@@ -1747,6 +1768,7 @@ export function TasksClient({
           setScheduledTime: (child, plannedStartMinutes) =>
             setInspectedTaskScheduledTime(child, plannedStartMinutes),
           setStatus: (child, status) => setInspectedTaskStatus(child, status, false),
+          statusChoiceNeedsConnection: statusChoiceNeedsConnectionFor,
           toggleLabel: (child, label, selected) =>
             toggleTaskCardLabel(
               child,
@@ -7544,7 +7566,9 @@ export function TasksClient({
         <TaskStatusContextMenu
           value={contextStatusValue}
           options={contextStatusOptions}
-          disabled={contextMutationDisabled || (mode === "live" && !offlineQuickAdd.online)}
+          // A bulk choice runs the Status command for each task, so it needs a connection if any
+          // does.
+          disabled={contextMutationDisabled || contextTasks.some(statusChoiceNeedsConnectionFor)}
           onSelect={(status) =>
             multipleTasksSelected
               ? setStatusForSelectedTasks(status)
@@ -7704,7 +7728,7 @@ export function TasksClient({
         <TaskStatusDropdownMenu
           value={effectivePlannerTaskStatus(task) ?? null}
           options={task.statusOptions ?? []}
-          disabled={contextMutationDisabled || (mode === "live" && !offlineQuickAdd.online)}
+          disabled={contextMutationDisabled || statusChoiceNeedsConnectionFor(task)}
           onSelect={(status) => setInspectedTaskStatus(task, status, viewScoped)}
         />
         <TaskPlanDropdownMenuSubmenu
@@ -7859,7 +7883,7 @@ export function TasksClient({
                     taskTitle={plannerTask.title}
                     value={effectivePlannerTaskStatus(plannerTask) ?? null}
                     options={plannerTask.statusOptions}
-                    offline={mode === "live" && !offlineQuickAdd.online}
+                    offline={statusChoiceNeedsConnectionFor(plannerTask)}
                     onSelect={(status) => setInspectedTaskStatus(plannerTask, status, false)}
                   />
                 )
@@ -10643,7 +10667,7 @@ export function TasksClient({
                                             taskTitle={task.title}
                                             value={effectivePlannerTaskStatus(task) ?? null}
                                             options={task.statusOptions}
-                                            offline={mode === "live" && !offlineQuickAdd.online}
+                                            offline={statusChoiceNeedsConnectionFor(task)}
                                             onSelect={(status) =>
                                               setInspectedTaskStatus(task, status)
                                             }
@@ -10863,6 +10887,7 @@ export function TasksClient({
               onSetScheduledTime={setInspectedTaskScheduledTime}
               onSetDue={setInspectedTaskDue}
               onSetStatus={setInspectedTaskStatus}
+              statusChoiceNeedsConnection={statusChoiceNeedsConnectionFor}
               onAssignList={assignInspectedTaskList}
               labelOptions={allActiveLabels}
               onSetLabels={setInspectedTaskLabels}

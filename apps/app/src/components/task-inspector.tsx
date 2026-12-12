@@ -143,6 +143,11 @@ type TaskInspectorProps = {
   onSetScheduledTime: (task: PlannerTask, plannedStartMinutes: number | null) => Promise<void>;
   onSetDue: (task: PlannerTask, dueDate: string | null, dueTime: string | null) => Promise<void>;
   onSetStatus: (task: PlannerTask, status: NonNullable<PlannerTask["status"]>) => Promise<void>;
+  /**
+   * Whether a Status choice for a task needs a connection now (`statusChoiceNeedsConnection`).
+   * Without it, the picker needs one whenever a live page is offline.
+   */
+  statusChoiceNeedsConnection?: (task: PlannerTask) => boolean;
   onAssignList: (task: PlannerTask, listId: string | null) => Promise<void>;
   /**
    * The tab's replica, where checklist changes and a split save while their kinds are advertised.
@@ -266,6 +271,7 @@ function TaskInspector({
   onSetScheduledTime,
   onSetDue,
   onSetStatus,
+  statusChoiceNeedsConnection,
   onAssignList,
   checklistReplica,
   onAdvancedMetadataChange,
@@ -1410,7 +1416,11 @@ function TaskInspector({
                 options={task.statusOptions}
                 trigger="field"
                 readOnly={readOnly}
-                offline={mode === "live" && !online}
+                offline={
+                  statusChoiceNeedsConnection
+                    ? statusChoiceNeedsConnection(task)
+                    : mode === "live" && !online
+                }
                 onSelect={(status) => onSetStatus(task, status)}
               />
             ) : (
@@ -1755,6 +1765,7 @@ function TaskInspector({
             move: onMove,
             setScheduledTime: onSetScheduledTime,
             setStatus: onSetStatus,
+            statusChoiceNeedsConnection,
             toggleLabel: async (child, label, selected) => {
               if (!onSetLabels) return;
               const currentIds = child.labelIds ?? [];
