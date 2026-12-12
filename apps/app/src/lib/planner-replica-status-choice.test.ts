@@ -13,6 +13,7 @@ import {
   vi
 } from "./planner-replica-test-support";
 import { PLANNER_SYNC_SCHEMA_VERSION } from "./planner-sync-protocol";
+import type { SyncTaskStatus } from "./planner-sync-protocol/status";
 import { TaskCommandNeedsConnectionError } from "./task-commands/context";
 import { chooseTaskStatus } from "./task-commands/status";
 
@@ -26,7 +27,13 @@ const errands = "e0000000-0000-4000-8000-00000000000e";
 const globalCatalog = "d0000000-0000-4000-8000-00000000000d";
 const errandsCatalog = "d0000000-0000-4000-8000-0000000000e1";
 
-function status(id: string, name: string, category: string, position: number, isDefault = false) {
+function status(
+  id: string,
+  name: string,
+  category: SyncTaskStatus["category"],
+  position: number,
+  isDefault = false
+): SyncTaskStatus {
   return { id, name, colorToken: "stone", category, isDefault, position };
 }
 
