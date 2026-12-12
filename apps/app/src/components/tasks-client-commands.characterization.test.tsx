@@ -2081,7 +2081,7 @@ describe("Tasks List assignment, status and canonical tasks", () => {
     return cardTask(taskId).status?.name ?? null;
   }
 
-  it("shows the old List's status after an offline move to another List", async () => {
+  it("clears the old List's status after an offline move to another List", async () => {
     // The page loads the source's status from its Work List workflow.
     route = (method, path) =>
       method === "POST" && path === "/api/task-system/statuses/tasks"
@@ -2104,9 +2104,9 @@ describe("Tasks List assignment, status and canonical tasks", () => {
       })
     ]);
     await until(() => expect(cardStatus(fixtureIds.source)).toBe("To Do"));
-    // Offline, no status refresh follows the move. The command's result drops the status, but
-    // the replica keeps it on the row (assign-list changes only the List), and the page's next
-    // replica projection puts it back on the card until a sync brings the server's row.
+    // Offline, no status refresh follows the move. The move clears the status on the replica row
+    // as well as in the command's result, since it belongs to Work's workflow, so the page's next
+    // replica projection shows none until a sync brings the server's row.
     online = false;
     await act(async () => {
       window.dispatchEvent(new Event("offline"));
@@ -2129,7 +2129,7 @@ describe("Tasks List assignment, status and canonical tasks", () => {
         "outcome": {
           "result": undefined,
         },
-        "status": "To Do",
+        "status": null,
       }
     `);
   });
