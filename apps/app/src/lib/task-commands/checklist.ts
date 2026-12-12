@@ -12,7 +12,13 @@ import {
 } from "../checklist-rules";
 import type { PlannerTask } from "../planner";
 import type { PlannerReplica } from "../planner-replica";
-import { entityRecordKey, taskRecordKey, type SyncTask } from "../planner-sync-protocol";
+import {
+  entityRecordKey,
+  SYNC_MUTATION_GATES,
+  syncMutationKindQueueable,
+  taskRecordKey,
+  type SyncTask
+} from "../planner-sync-protocol";
 import { commandRoute, TaskCommandNeedsConnectionError, type TaskCommandReplica } from "./context";
 
 /**
@@ -36,8 +42,9 @@ export const CHECKLIST_ITEM_KINDS = [
 
 export type ChecklistItemKind = (typeof CHECKLIST_ITEM_KINDS)[number];
 
-/** The replica a checklist command and its section read: commands plus the projected parent. */
-export type ChecklistCommandReplica = TaskCommandReplica & Pick<PlannerReplica, "getTask">;
+/** The replica a checklist command and its section use: commands, the projected parent, and its changes. */
+export type ChecklistCommandReplica = TaskCommandReplica &
+  Pick<PlannerReplica, "getTask" | "subscribe">;
 
 export type ChecklistCommandContext = {
   replica: ChecklistCommandReplica;
@@ -74,9 +81,14 @@ export function checklistItemsSaveLocally(
   context: ChecklistCommandContext,
   parentId: string
 ): boolean {
+  // Each kind's route is "outbox" exactly when it is queueable; the queued records only decide
+  // between the other two routes, so they are not read here.
+  const features = context.replica.getSnapshot().syncFeatures;
   return (
     context.replica.getTask(parentId) !== undefined &&
-    CHECKLIST_ITEM_KINDS.every((kind) => commandRoute(context, kind, []) === "outbox")
+    CHECKLIST_ITEM_KINDS.every((kind) =>
+      syncMutationKindQueueable(kind, features, SYNC_MUTATION_GATES)
+    )
   );
 }
 

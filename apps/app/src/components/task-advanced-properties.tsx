@@ -3,6 +3,17 @@
 import { plannerRecurrencePreviewTemplate, type PlannerTask } from "@/lib/planner";
 import { runOptimisticMutation } from "@/lib/optimistic-mutation";
 import { createPlannerMutationQueue, type TaskPreparationIntent } from "@/lib/planner-mutations";
+import { checklistAnchorIndex } from "@/lib/checklist-rules";
+import {
+  addChecklistItemsCommand,
+  checklistItemsSaveLocally,
+  removeChecklistItemCommand,
+  reorderChecklistItemCommand,
+  restoreChecklistItemCommand,
+  type ChecklistCommandReplica,
+  type ChecklistCommandResult,
+  type ChecklistLocalUndo
+} from "@/lib/task-commands/checklist";
 import { checklistItemsAsMarkdown } from "@/lib/task-copy";
 import { taskListIdentityProps } from "@/lib/task-list-presentation";
 import { taskSystemTaskToPlannerTask, type TaskSystemTaskPayload } from "@/lib/task-system-client";
@@ -24,7 +35,7 @@ import {
   type TaskReminderScheduleInput,
   type TaskReminderValue
 } from "@uredan/ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { readTaskPropertyJson } from "./task-client/task-client-request";
 import {
@@ -146,8 +157,20 @@ type TaskAdvancedPropertiesProps = {
   onSuggestLabels?: () => Promise<readonly string[]>;
   onTaskCreated?: (task: PlannerTask) => void | Promise<void>;
   onOpenTask?: (task: PlannerTask) => void | Promise<void>;
+  /**
+   * A task this section changed on this device: a child, or this task after a checklist change
+   * saved locally (only its checklist fields change). The replica already holds the change, so it
+   * is never server state.
+   */
   onChecklistTaskChange?: (task: PlannerTask) => void;
   checklistTaskPersistence?: ChecklistTaskPersistence;
+  /**
+   * The tab's replica. While the server advertises every checklist item kind and the replica
+   * holds this task, the checklist reads its items and children from the replica, online or
+   * offline, and add, reorder, delete, and Undo save there (ADR 0034, 2026-11-08 amendment;
+   * `task-commands/checklist.ts`). Otherwise it keeps the online checklist commands.
+   */
+  checklistReplica?: ChecklistCommandReplica;
   onTaskMetadataChange: (
     taskId: string,
     values: Partial<
@@ -409,6 +432,7 @@ function TaskAdvancedProperties({
   onOpenTask,
   onChecklistTaskChange,
   checklistTaskPersistence,
+  checklistReplica,
   onTaskMetadataChange
 }: TaskAdvancedPropertiesProps) {
   const initialTaskLabels = useMemo(() => {
@@ -436,6 +460,28 @@ function TaskAdvancedProperties({
   const [checklistTaskErrors, setChecklistTaskErrors] = useState<Record<string, string>>({});
   const [checklistTaskLoadRevision, setChecklistTaskLoadRevision] = useState(0);
   const [checklistUndo, setChecklistUndo] = useState<ChecklistPayload["undo"]>(null);
+  const [localChecklistUndo, setLocalChecklistUndo] = useState<ChecklistLocalUndo | null>(null);
+  const checklistCommandContext = useMemo(
+    () => (checklistReplica && mode === "live" ? { replica: checklistReplica, online } : null),
+    [checklistReplica, mode, online]
+  );
+  const subscribeToChecklistReplica = useCallback(
+    (listener: () => void) => checklistReplica?.subscribe(listener) ?? (() => undefined),
+    [checklistReplica]
+  );
+  const checklistSavesLocally = useSyncExternalStore(
+    subscribeToChecklistReplica,
+    () =>
+      checklistCommandContext !== null &&
+      checklistItemsSaveLocally(checklistCommandContext, task.id),
+    () => false
+  );
+  /** This task as the replica projects it, while its checklist saves there. */
+  const localChecklistParent = useSyncExternalStore(
+    subscribeToChecklistReplica,
+    () => (checklistSavesLocally ? checklistReplica?.getTask(task.id) : undefined),
+    () => undefined
+  );
   const [reminder, setReminder] = useState<ReminderPayload | null>(null);
   const [reminderUndo, setReminderUndo] = useState<ReminderPayload | null>(null);
   const [recurrence, setRecurrence] = useState<RecurrenceSeries | null>(null);
@@ -477,8 +523,16 @@ function TaskAdvancedProperties({
     );
     if (linkedItems.length === 0) return;
 
-    if (mode === "mock" || !online) {
-      const cachedTasks = new Map((task.checklistTasks ?? []).map((child) => [child.id, child]));
+    if (mode === "mock" || !online || checklistSavesLocally) {
+      // While the checklist saves on this device, a child may exist only there, so its card comes
+      // from the replica's projection rather than the server.
+      const cachedTasks = new Map(
+        (
+          (checklistSavesLocally ? localChecklistParent?.checklistTasks : undefined) ??
+          task.checklistTasks ??
+          []
+        ).map((child) => [child.id, child])
+      );
       setChecklistTasks((current) =>
         Object.fromEntries(
           linkedItems.map((item) => {
@@ -605,8 +659,10 @@ function TaskAdvancedProperties({
     return () => controller.abort();
   }, [
     checklist,
+    checklistSavesLocally,
     checklistTaskLoadRevision,
     display,
+    localChecklistParent,
     mode,
     online,
     task.id,
@@ -696,6 +752,16 @@ function TaskAdvancedProperties({
     );
     commitRecurrence(payload.series, payload.futureDates);
   }, [commitRecurrence, mode, task.id]);
+
+  // While the checklist saves on this device its items are the replica's, so a change saved
+  // here, in another tab, or by the next pull shows at once. The page already reads the replica,
+  // so nothing is reported to it as server state.
+  useEffect(() => {
+    if (!localChecklistParent) return;
+    const items = localChecklistParent.checklistItems ?? [];
+    checklistRef.current = items;
+    setChecklist(items);
+  }, [localChecklistParent]);
 
   const commitChecklist = useCallback(
     (items: TaskChecklistItem[], version: number) => {
@@ -860,6 +926,12 @@ function TaskAdvancedProperties({
       setLoading({ checklist: false, reminder: false, recurrence: false, labels: false });
       return;
     }
+    if (checklistSavesLocally && display === "checklist") {
+      // The replica holds the checklist, so the card needs no server-acknowledged task.
+      setSectionError("checklist");
+      setSectionLoading("checklist", false);
+      return;
+    }
     const controller = new AbortController();
     const request = <T,>(
       section: AdvancedSection,
@@ -888,14 +960,16 @@ function TaskAdvancedProperties({
 
     void ensureTaskPrepared("read")
       .then(() => {
-        const checklistRequest = () =>
-          request<ChecklistPayload>(
-            "checklist",
-            `/api/task-system/tasks/${encodeURIComponent(task.id)}/checklist-tasks`,
-            (payload) => {
-              commitChecklist(payload.items, payload.taskVersion);
-            }
-          );
+        const checklistRequest = (): Promise<void> =>
+          checklistSavesLocally
+            ? Promise.resolve(setSectionLoading("checklist", false))
+            : request<ChecklistPayload>(
+                "checklist",
+                `/api/task-system/tasks/${encodeURIComponent(task.id)}/checklist-tasks`,
+                (payload) => {
+                  commitChecklist(payload.items, payload.taskVersion);
+                }
+              );
         const reminderRequest = () =>
           request<{ reminder: ReminderPayload | null }>(
             "reminder",
@@ -941,7 +1015,8 @@ function TaskAdvancedProperties({
         if (controller.signal.aborted) return;
         const message = errorMessage(error, "The task is still being prepared.");
         setErrors({
-          checklist: message,
+          // A checklist the replica holds does not wait for the server.
+          checklist: checklistSavesLocally ? undefined : message,
           reminder: message,
           recurrence: message,
           labels: message
@@ -951,6 +1026,7 @@ function TaskAdvancedProperties({
 
     return () => controller.abort();
   }, [
+    checklistSavesLocally,
     commitChecklist,
     commitRecurrence,
     commitReminder,
@@ -986,9 +1062,65 @@ function TaskAdvancedProperties({
     return () => controller.abort();
   }, [display, mode, online]);
 
+  /**
+   * Saves an add, a reorder or delete of a linked item, or its Undo on this device while the
+   * server advertises the kind (`task-commands/checklist.ts`). False sends the command online;
+   * a kind that is neither advertised nor reachable throws "needs a connection".
+   */
+  async function applyChecklistLocally(command: Record<string, unknown>): Promise<boolean> {
+    const context = checklistCommandContext;
+    if (!context) return false;
+    const item =
+      typeof command.itemId === "string"
+        ? checklistRef.current.find(({ id }) => id === command.itemId)
+        : undefined;
+    let result: ChecklistCommandResult;
+    let undo: ChecklistLocalUndo | null = null;
+    if (command.kind === "add_many") {
+      result = await addChecklistItemsCommand(context, {
+        parentId: task.id,
+        titles: (command.items as Array<{ title: string }>).map(({ title }) => title),
+        createId: createUuid
+      });
+    } else if (command.kind === "reorder" && item?.taskId) {
+      result = await reorderChecklistItemCommand(context, {
+        parentId: task.id,
+        childTaskId: item.taskId,
+        targetIndex: command.targetIndex as number
+      });
+    } else if (command.kind === "delete" && item?.taskId) {
+      const removal = await removeChecklistItemCommand(context, {
+        parentId: task.id,
+        childTaskId: item.taskId
+      });
+      if (removal.route === "outbox") undo = removal.undo;
+      result = removal;
+    } else if (command.kind === "restore" && localChecklistUndo) {
+      result = await restoreChecklistItemCommand(context, {
+        parentId: task.id,
+        undo: localChecklistUndo
+      });
+    } else {
+      return false;
+    }
+    if (result.route !== "outbox") return false;
+    const items = result.parent.checklistItems ?? [];
+    checklistRef.current = items;
+    setChecklist(items);
+    setChecklistUndo(null);
+    setLocalChecklistUndo(undo);
+    onChecklistTaskChange?.({
+      ...taskRef.current,
+      checklistItems: items,
+      checklistProgress: result.parent.checklistProgress ?? null
+    });
+    return true;
+  }
+
   async function applyChecklist(command: Record<string, unknown>) {
     if (!beginSectionMutation("checklist")) return;
     try {
+      if (mode === "live" && (await applyChecklistLocally(command))) return;
       if (mode === "live" && online) await ensureTaskPrepared();
       if (mode === "mock") {
         const kind = command.kind;
@@ -1056,6 +1188,7 @@ function TaskAdvancedProperties({
       );
       commitChecklist(payload.items, payload.taskVersion);
       setChecklistUndo(payload.undo);
+      setLocalChecklistUndo(null);
     } catch (error) {
       await handleAdvancedFailure(
         "checklist",
@@ -1319,6 +1452,19 @@ function TaskAdvancedProperties({
   }
 
   function restoreChecklistItem() {
+    if (localChecklistUndo) {
+      // Saved on this device when the restore kind is advertised; otherwise the online restore
+      // puts the item back at the index its former neighbours give now.
+      return applyChecklist({
+        kind: "restore",
+        expectedItemCount: checklist.length,
+        idempotencyKey: createUuid(),
+        undo: {
+          item: localChecklistUndo.item,
+          index: checklistAnchorIndex(checklistRef.current, localChecklistUndo.anchor)
+        }
+      });
+    }
     if (!checklistUndo) return;
     return applyChecklist({
       kind: "restore",
@@ -2094,8 +2240,9 @@ function TaskAdvancedProperties({
       pending={pending === "checklist"}
       readOnly={readOnly}
       offline={!online}
+      savesOffline={checklistSavesLocally}
       error={errors.checklist}
-      undoLabel={checklistUndo?.item.title}
+      undoLabel={localChecklistUndo?.item.title ?? checklistUndo?.item.title}
       onAdd={addChecklistItems}
       onToggle={toggleChecklistItem}
       onRename={renameChecklistItem}

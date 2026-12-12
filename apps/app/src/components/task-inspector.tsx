@@ -23,6 +23,7 @@ import {
   type ClientTaskAttachment,
   type ClientTaskAttachmentItem
 } from "@/lib/task-attachments-client";
+import type { ChecklistCommandReplica } from "@/lib/task-commands/checklist";
 import { readTaskSystemJson, taskSystemConflictMessage } from "@/lib/task-system-request";
 import {
   Button,
@@ -143,6 +144,8 @@ type TaskInspectorProps = {
   onSetDue: (task: PlannerTask, dueDate: string | null, dueTime: string | null) => Promise<void>;
   onSetStatus: (task: PlannerTask, status: NonNullable<PlannerTask["status"]>) => Promise<void>;
   onAssignList: (task: PlannerTask, listId: string | null) => Promise<void>;
+  /** The tab's replica, where checklist changes save while their kinds are advertised. */
+  checklistReplica?: ChecklistCommandReplica;
   onAdvancedMetadataChange: (
     taskId: string,
     values: Partial<
@@ -261,6 +264,7 @@ function TaskInspector({
   onSetDue,
   onSetStatus,
   onAssignList,
+  checklistReplica,
   onAdvancedMetadataChange,
   onTaskCreated,
   onSplitDuration,
@@ -1727,6 +1731,7 @@ function TaskInspector({
           onTaskCreated={onTaskCreated}
           onOpenTask={onOpenTask}
           onTaskMetadataChange={onAdvancedMetadataChange}
+          checklistReplica={checklistReplica}
           checklistTaskPersistence={{
             update: (child, values) => onUpdate(child, values),
             setDue: (child, dueDate) =>

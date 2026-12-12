@@ -1702,6 +1702,7 @@ export function TasksClient({
         onTaskCreated={mergeChecklistCreatedTask}
         onOpenTask={openTaskInspector}
         onChecklistTaskChange={mergeTaskLocally}
+        checklistReplica={quickAddReplica}
         onTaskMetadataChange={updateTaskMetadata}
         checklistTaskPersistence={{
           update: (child, values) => updateInspectedTask(child, values, false),
@@ -10788,6 +10789,7 @@ export function TasksClient({
               labelOptions={allActiveLabels}
               onSetLabels={setInspectedTaskLabels}
               onAdvancedMetadataChange={updateTaskMetadata}
+              checklistReplica={quickAddReplica}
               onTaskCreated={mergeChecklistCreatedTask}
               onSplitDuration={splitInspectedTaskDuration}
               onOpenTask={openTaskInspector}
