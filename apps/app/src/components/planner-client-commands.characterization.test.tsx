@@ -13,6 +13,7 @@ import type {
   QuickAddPanelProps,
   QuickAddValue,
   TaskAttachmentDraft,
+  TaskGroupingDialogProps,
   TaskLabelOption
 } from "@uredan/ui";
 
@@ -60,6 +61,8 @@ const injected = vi.hoisted(() => ({
   cards: new Map<string, SortableTaskProps>(),
   quickAddShell: null as { onActivate: (trigger: HTMLButtonElement | null) => void } | null,
   quickAdd: null as QuickAddPanelProps | null,
+  grouping: null as TaskGroupingDialogProps | null,
+  finePointer: false,
   owner: "",
   acknowledged: ((_taskId: string) => false) as (taskId: string) => boolean,
   attachmentUploads: [] as RecordedAttachmentUpload[],
@@ -146,7 +149,16 @@ vi.mock("@uredan/ui", async (importOriginal) => ({
   DayTimeline: (props: NonNullable<typeof injected.timeline>) => {
     injected.timeline = props;
     return null;
+  },
+  // Its submit callback is the Planner's Group as checklist command.
+  TaskGroupingDialog: (props: TaskGroupingDialogProps) => {
+    injected.grouping = props;
+    return null;
   }
+}));
+// Off unless a case selects several tasks, which needs a desktop pointer.
+vi.mock("@/hooks/use-desktop-fine-pointer", () => ({
+  useDesktopFinePointer: () => injected.finePointer
 }));
 // Uploads are recorded with whether the server already had the task, and never sent.
 vi.mock("@/lib/task-attachments-client", async (importOriginal) => ({
@@ -173,7 +185,12 @@ vi.mock("./planner/planner-runtime", async (importOriginal) => {
     ...actual,
     SortableTask: (props: SortableTaskProps) => {
       injected.cards.set(props.task.id, props);
-      return <div data-characterized-task={props.task.id}>{props.task.title}</div>;
+      // A selection is ordered by these elements; only a case with layout gives them rects.
+      return (
+        <div data-characterized-task={props.task.id} data-task-selection-id={props.task.id}>
+          {props.task.title}
+        </div>
+      );
     }
   };
 });
@@ -280,11 +297,14 @@ async function mount(
   seed: SyncTask[],
   {
     syncFeatures,
+    finePointer = false,
     ...props
   }: {
     aiTaskSuggestionsEnabled?: boolean;
     /** The sync features the server advertises, such as a `mutation:` kind. */
     syncFeatures?: string;
+    /** A desktop pointer, which selecting several tasks needs. */
+    finePointer?: boolean;
   } = {}
 ) {
   injected.cards.clear();
@@ -294,6 +314,8 @@ async function mount(
   injected.attachmentUploads = [];
   injected.inspector = null;
   injected.timeline = null;
+  injected.grouping = null;
+  injected.finePointer = finePointer;
   server = new FakeTaskServer(seed, { features: syncFeatures });
   // A distinct owner per case keeps a replica left open by a failed case out of the next one.
   owner = `owner-${crypto.randomUUID()}`;
@@ -3478,6 +3500,392 @@ describe("Planner Split", () => {
         "notifications": [],
         "outcome": {
           "error": "Task splitting is unavailable while offline.",
+        },
+        "queued": [],
+        "requests": [],
+        "uploaded": [],
+      }
+    `);
+  });
+});
+
+describe("Planner Group as checklist", () => {
+  const advertised = "v1, mutation:group-as-checklist";
+  const sameDay = () => [fixtureSourceTask(), fixtureOtherTask({ plannedDate: "2026-07-28" })];
+
+  type Outcome = { result: unknown } | { error: string };
+
+  async function settle(run: () => Promise<unknown>): Promise<Outcome> {
+    let outcome: Outcome = { result: undefined };
+    await act(async () => {
+      try {
+        outcome = { result: await run() };
+      } catch (error) {
+        outcome = { error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    return outcome;
+  }
+
+  /**
+   * Command-clicks both tasks, opens Group as checklist from a card, and submits a title. The
+   * Planner orders a selection by its laid-out cards, so the cards get rects here.
+   */
+  async function group(title: string): Promise<Outcome> {
+    vi.spyOn(Element.prototype, "getClientRects").mockReturnValue([
+      new DOMRect(0, 0, 1, 1)
+    ] as unknown as DOMRectList);
+    for (const taskId of [fixtureIds.source, fixtureIds.other]) {
+      await act(async () => {
+        card(taskId).onEdit(card(taskId).task, {
+          metaKey: true,
+          ctrlKey: false,
+          shiftKey: false,
+          preventDefault() {}
+        } as never);
+      });
+    }
+    await act(async () => {
+      card(fixtureIds.source).onGroupSelection();
+    });
+    await until(() => expect(injected.grouping?.open).toBe(true));
+    const dialog = injected.grouping!;
+    return settle(async () => dialog.onSubmit(title));
+  }
+
+  async function goOffline() {
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+  }
+
+  /** What the grouping dialog shows once the command has ended. */
+  function dialog() {
+    return { open: injected.grouping?.open ?? false, error: injected.grouping?.error ?? null };
+  }
+
+  /** Answers the online group route with a failure, so a case shows the route was taken. */
+  function failOnlineGroup() {
+    route = (method, path) =>
+      method === "POST" && path === "/api/task-system/tasks/group-as-checklist-tasks-v3"
+        ? errorResponse(503)
+        : undefined;
+  }
+
+  it("groups on this device while the server advertises it, then uploads the group", async () => {
+    await mount(sameDay(), { syncFeatures: advertised, finePointer: true });
+
+    const outcome = await group("Brief prep");
+    await settled();
+
+    expect(trace({ outcome, dialog: dialog() })).toMatchInlineSnapshot(`
+      {
+        "announcement": "Created Brief prep with 2 checklist items.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<new:1>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Brief prep",
+          },
+        ],
+        "dialog": {
+          "error": null,
+          "open": false,
+        },
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [],
+        "requests": [],
+        "uploaded": [
+          {
+            "affectedTaskIds": [
+              "<source>",
+              "<other>",
+            ],
+            "baseRevision": null,
+            "clientId": "<new:2>",
+            "clientSequence": "1",
+            "kind": "group-as-checklist",
+            "parent": {
+              "backlogWeekStart": null,
+              "listId": null,
+              "organizationSortKey": 0,
+              "plannedDate": "2026-07-28",
+              "positionKey": "0000000000000000000000001024000000000000",
+            },
+            "schemaVersion": 1,
+            "sources": [
+              {
+                "backlogWeekStart": null,
+                "baseRevision": "2",
+                "completed": false,
+                "itemId": "<new:3>",
+                "listId": "<list>",
+                "plannedDate": "2026-07-28",
+                "taskId": "<source>",
+                "title": "Draft the brief",
+              },
+              {
+                "backlogWeekStart": null,
+                "baseRevision": "2",
+                "completed": false,
+                "itemId": "<new:4>",
+                "listId": null,
+                "plannedDate": "2026-07-28",
+                "taskId": "<other>",
+                "title": "Book the venue",
+              },
+            ],
+            "taskId": "<new:1>",
+            "title": "Brief prep",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("groups on this device while offline when the server advertises it", async () => {
+    await mount(sameDay(), { syncFeatures: advertised, finePointer: true });
+    await goOffline();
+
+    const groupingDisabled = card(fixtureIds.source).groupingDisabled;
+    const outcome = await group("Brief prep");
+    await settled({ queued: true });
+
+    expect(trace({ outcome, dialog: dialog(), groupingDisabled })).toMatchInlineSnapshot(`
+      {
+        "announcement": "Created Brief prep with 2 checklist items.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<new:1>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Brief prep",
+          },
+        ],
+        "dialog": {
+          "error": null,
+          "open": false,
+        },
+        "groupingDisabled": false,
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [
+          {
+            "affectedTaskIds": [
+              "<source>",
+              "<other>",
+            ],
+            "baseRevision": null,
+            "clientId": "<new:4>",
+            "clientSequence": "1",
+            "kind": "group-as-checklist",
+            "parent": {
+              "backlogWeekStart": null,
+              "listId": null,
+              "organizationSortKey": 0,
+              "plannedDate": "2026-07-28",
+              "positionKey": "0000000000000000000000001024000000000000",
+            },
+            "schemaVersion": 1,
+            "sources": [
+              {
+                "backlogWeekStart": null,
+                "baseRevision": "2",
+                "completed": false,
+                "itemId": "<new:2>",
+                "listId": "<list>",
+                "plannedDate": "2026-07-28",
+                "taskId": "<source>",
+                "title": "Draft the brief",
+              },
+              {
+                "backlogWeekStart": null,
+                "baseRevision": "2",
+                "completed": false,
+                "itemId": "<new:3>",
+                "listId": null,
+                "plannedDate": "2026-07-28",
+                "taskId": "<other>",
+                "title": "Book the venue",
+              },
+            ],
+            "taskId": "<new:1>",
+            "title": "Brief prep",
+          },
+        ],
+        "requests": [],
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("shows the rule a source breaks in the dialog and changes nothing", async () => {
+    await mount(
+      [
+        fixtureSourceTask({
+          checklistProgress: { completed: 0, total: 1 },
+          // A checklist item created before task cards, as the server lists it.
+          checklistItems: [
+            {
+              id: "00000000-0000-4000-8000-0000000000f1",
+              taskId: null,
+              title: "Outline",
+              completed: false,
+              version: 1
+            }
+          ]
+        }),
+        fixtureOtherTask({ plannedDate: "2026-07-28" })
+      ],
+      { syncFeatures: advertised, finePointer: true }
+    );
+
+    const outcome = await group("Brief prep");
+    await settled();
+
+    expect(trace({ outcome, dialog: dialog() })).toMatchInlineSnapshot(`
+      {
+        "announcement": "2 tasks selected.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "durationPending": false,
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "dialog": {
+          "error": "A task with checklist items cannot become a checklist task.",
+          "open": true,
+        },
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [],
+        "requests": [],
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("groups through the server route while the server does not advertise it", async () => {
+    await mount(sameDay(), { finePointer: true });
+    failOnlineGroup();
+
+    const outcome = await group("Brief prep");
+    await settled();
+
+    expect(trace({ outcome, dialog: dialog() })).toMatchInlineSnapshot(`
+      {
+        "announcement": "2 tasks selected.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "durationPending": false,
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "dialog": {
+          "error": "The tasks could not be grouped. Refresh and try again.",
+          "open": true,
+        },
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "expectedVersions": {
+                "00000000-0000-4000-8000-0000000000a1": 4,
+                "00000000-0000-4000-8000-0000000000a2": 2,
+              },
+              "idempotencyKey": "<new:1>",
+              "parentTaskId": "<new:2>",
+              "sourceTaskIds": [
+                "<source>",
+                "<other>",
+              ],
+              "title": "Brief prep",
+            },
+            "method": "POST",
+            "path": "/api/task-system/tasks/group-as-checklist-tasks-v3",
+          },
+        ],
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("refuses to group offline while the server does not advertise it, changing nothing", async () => {
+    await mount(sameDay(), { finePointer: true });
+    await goOffline();
+
+    const groupingDisabled = card(fixtureIds.source).groupingDisabled;
+    const outcome = await group("Brief prep");
+    await settled({ queued: true });
+
+    expect(trace({ outcome, dialog: dialog(), groupingDisabled })).toMatchInlineSnapshot(`
+      {
+        "announcement": "2 tasks selected.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "durationPending": false,
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "dialog": {
+          "error": "Grouping tasks is unavailable while offline.",
+          "open": true,
+        },
+        "groupingDisabled": true,
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
         },
         "queued": [],
         "requests": [],

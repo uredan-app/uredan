@@ -6,6 +6,9 @@ import {
   checklistPosition,
   checklistRestoreViolation,
   checklistRuleTask,
+  groupParentPosition,
+  groupSourceViolation,
+  planChecklistGroup,
   removeChecklistItem,
   splitCreatedPosition,
   splitCreatedStartMinutes,
@@ -426,4 +429,104 @@ export async function splitTaskDurationCommand(
     throw new TaskCommandNeedsConnectionError("split-duration");
   }
   return { route: "outbox", source, created };
+}
+
+// Group as checklist
+
+/**
+ * Whether grouping saves on this device: the server advertises `group-as-checklist`. The
+ * sources are read when the command runs; one the replica does not hold needs a connection.
+ */
+export function groupSavesLocally(context: {
+  replica: Pick<ChecklistCommandReplica, "getSnapshot">;
+}): boolean {
+  return syncMutationKindQueueable(
+    "group-as-checklist",
+    context.replica.getSnapshot().syncFeatures,
+    SYNC_MUTATION_GATES
+  );
+}
+
+type GroupAsChecklistInput = Omit<
+  Extract<SyncMutation, { kind: "group-as-checklist" }>,
+  "mutationId" | "clientId" | "clientSequence"
+>;
+
+/**
+ * Groups tasks, in visible order, as the checklist of a new parent (ADR 0034;
+ * `group-as-checklist`, which `tasks.group_as_checklist_v4` applies), all or nothing. The parent
+ * takes the sources' shared placement and the first source's place in it, else the top of the
+ * unplaced tasks; and their shared List and the first source's List sort key, else the top of
+ * the tasks in no List. Each source becomes an item and moves inside the parent.
+ */
+export async function groupAsChecklistCommand(
+  context: SplitCommandContext,
+  input: { sourceIds: readonly string[]; title: string; createId: () => string }
+): Promise<{ route: "online" } | { route: "outbox"; parent: PlannerTask; sources: PlannerTask[] }> {
+  const parentId = input.createId();
+  const itemIds = input.sourceIds.map(() => input.createId());
+  const records = [parentId, ...input.sourceIds].map(taskRecordKey);
+  if (!savesLocally(context, "group-as-checklist", records)) return { route: "online" };
+  const { result, tasks } = await context.replica.write(async (write) => {
+    const rows = await Promise.all(input.sourceIds.map((taskId) => write.get(taskId)));
+    if (rows.some((row) => row === null)) return null;
+    const sources = rows as SyncTask[];
+    for (const source of sources) refuse(groupSourceViolation(checklistRuleTask(source)));
+    const plan = planChecklistGroup(sources);
+    const unplacedOrder = plan.placement
+      ? []
+      : await rowsInOrder(
+          write,
+          context.replica.getGroupTasks({ plannedDate: null, backlogWeekStart: null }),
+          (row) => row.positionKey
+        );
+    const braindumpOrder = plan.sharesList
+      ? []
+      : await rowsInOrder(
+          write,
+          context.replica.getListTasks(null),
+          (row) => checklistPosition(row).organizationSortKey
+        );
+    const position = groupParentPosition(
+      checklistPosition(sources[0]!),
+      plan,
+      unplacedOrder.map(checklistPosition),
+      braindumpOrder.map(checklistPosition)
+    );
+    const mutation: GroupAsChecklistInput = {
+      schemaVersion: 1,
+      taskId: parentId,
+      baseRevision: null,
+      kind: "group-as-checklist",
+      title: input.title,
+      parent: {
+        listId: plan.listId,
+        plannedDate: plan.placement?.plannedDate ?? null,
+        backlogWeekStart: plan.placement?.backlogWeekStart ?? null,
+        positionKey: position.positionKey,
+        organizationSortKey: position.organizationSortKey
+      },
+      sources: sources.map((source, index) => ({
+        taskId: source.id,
+        baseRevision: source.revision,
+        itemId: itemIds[index]!,
+        title: source.title,
+        completed: source.completedAt !== null,
+        listId: source.listId,
+        plannedDate: source.plannedDate,
+        backlogWeekStart: source.backlogWeekStart
+      })),
+      affectedTaskIds: [...input.sourceIds]
+    };
+    // `PlannerReplicaMutationInput` omits identity from the whole union, so it names no kind.
+    await write.append(mutation as Parameters<typeof write.append>[0]);
+    return true;
+  });
+  const parent = tasks.get(parentId);
+  const sources = input.sourceIds.map((taskId) => tasks.get(taskId));
+  if (result === null || !parent || sources.some((source) => !source)) {
+    if (context.online) return { route: "online" };
+    throw new TaskCommandNeedsConnectionError("group-as-checklist");
+  }
+  return { route: "outbox", parent, sources: sources as PlannerTask[] };
 }

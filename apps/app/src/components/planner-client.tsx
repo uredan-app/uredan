@@ -348,7 +348,13 @@ import {
   setTaskPlannedStart,
   updateTaskFields
 } from "@/lib/task-commands/fields";
-import { splitSavesLocally, splitTaskDurationCommand } from "@/lib/task-commands/checklist";
+import {
+  ChecklistRuleError,
+  groupAsChecklistCommand,
+  groupSavesLocally,
+  splitSavesLocally,
+  splitTaskDurationCommand
+} from "@/lib/task-commands/checklist";
 import { placeTask, placeTasks, placementInsertionIndex } from "@/lib/task-commands/placement";
 import { TaskCommandNeedsConnectionError } from "@/lib/task-commands";
 import { chooseTaskStatus, taskStatusRoute } from "@/lib/task-commands/status";
@@ -1041,6 +1047,11 @@ export function PlannerClient({
   }, [alignPlannerGroup, resolveTodayEntryGroup, resolveWeekEntryGroup, setMobileView, today]);
 
   const replicaReadOnly = replicaSnapshot?.entitlement?.canWrite === false;
+  /** Whether grouping saves on this device; `replicaSnapshot` re-renders when that changes. */
+  const groupingSavesLocally =
+    usesReplica &&
+    replicaSnapshot !== null &&
+    groupSavesLocally({ replica: { getSnapshot: () => replicaSnapshot } });
   const readOnly =
     !entitlement.canWrite ||
     replicaReadOnly ||
@@ -2457,52 +2468,53 @@ export function PlannerClient({
 
   async function submitTaskGrouping(title: string) {
     if (groupingTasks.length < 2 || groupingSaving) return;
-    if (quickAddOffline) {
+    if (quickAddOffline && !groupingSavesLocally) {
       setGroupingError("Grouping tasks is unavailable while offline.");
       return;
     }
     setGroupingSaving(true);
     setGroupingError(null);
     try {
-      const { parent, parentListId, sourceTaskVersions } = await groupTasksAsChecklist(
-        title,
-        groupingTasks
-      );
+      // Saved on this device while the server advertises `group-as-checklist` (ADR 0034,
+      // 2026-11-08 amendment); otherwise the online group, which needs a connection.
+      const local = groupingSavesLocally
+        ? await groupAsChecklistCommand(
+            { replica: currentReplica(), online: offlineQuickAdd.online },
+            { sourceIds: groupingTasks.map(({ id }) => id), title, createId: createTaskId }
+          )
+        : { route: "online" as const };
+      let parent: PlannerTask;
+      let groupedSources: PlannerTask[];
+      if (local.route === "outbox") {
+        parent = local.parent;
+        groupedSources = local.sources;
+      } else {
+        const grouped = await groupTasksAsChecklist(title, groupingTasks);
+        parent = grouped.parent;
+        groupedSources = groupingTasks.map((source) => ({
+          ...source,
+          parentTaskId: parent.id,
+          listId: grouped.parentListId,
+          plannedDate: null,
+          backlogWeekStart: null,
+          plannedStartMinutes: null,
+          version: grouped.sourceTaskVersions[source.id] ?? source.version,
+          ...(source.listId === grouped.parentListId
+            ? {}
+            : { status: undefined, statusOptions: undefined })
+        }));
+      }
       setMutationState((current) => {
         let authoritative = current.authoritative;
-        for (const source of groupingTasks) {
-          authoritative = applyPlannerChange(authoritative, {
-            kind: "create",
-            task: {
-              ...source,
-              parentTaskId: parent.id,
-              listId: parentListId,
-              plannedDate: null,
-              backlogWeekStart: null,
-              plannedStartMinutes: null,
-              version: sourceTaskVersions[source.id] ?? source.version,
-              ...(source.listId === parentListId
-                ? {}
-                : { status: undefined, statusOptions: undefined })
-            }
-          });
+        for (const source of groupedSources) {
+          authoritative = applyPlannerChange(authoritative, { kind: "create", task: source });
         }
         authoritative = applyPlannerChange(authoritative, { kind: "create", task: parent });
         return { ...current, authoritative };
       });
-      await persistCanonicalTasks([
-        ...groupingTasks.map((source) => ({
-          ...source,
-          parentTaskId: parent.id,
-          listId: parentListId,
-          plannedDate: null,
-          backlogWeekStart: null,
-          plannedStartMinutes: null,
-          version: sourceTaskVersions[source.id] ?? source.version,
-          ...(source.listId === parentListId ? {} : { status: undefined, statusOptions: undefined })
-        })),
-        parent
-      ]).catch(() => undefined);
+      if (local.route !== "outbox") {
+        await persistCanonicalTasks([...groupedSources, parent]).catch(() => undefined);
+      }
       if (usesReplica) void syncReplica();
       clearTaskSelection();
       setGroupingDialogOpen(false);
@@ -2511,8 +2523,12 @@ export function PlannerClient({
         `Created ${parent.title} with ${groupingTasks.length} checklist items.`
       );
       openInspectTask(parent, taskGroup(parent));
-    } catch {
-      setGroupingError("The tasks could not be grouped. Refresh and try again.");
+    } catch (error) {
+      setGroupingError(
+        error instanceof ChecklistRuleError || error instanceof TaskCommandNeedsConnectionError
+          ? error.message
+          : "The tasks could not be grouped. Refresh and try again."
+      );
     } finally {
       setGroupingSaving(false);
     }
@@ -6084,7 +6100,8 @@ export function PlannerClient({
       onDuplicate: duplicateTask,
       duplicateDisabled: readOnly || (quickAddOffline && !usesReplica) || placementControlsDisabled,
       onGroupSelection: openGroupingDialog,
-      groupingDisabled: readOnly || quickAddOffline || placementControlsDisabled,
+      groupingDisabled:
+        readOnly || (quickAddOffline && !groupingSavesLocally) || placementControlsDisabled,
       onToggleSelectionCompletion: toggleSelectedTasksCompletion,
       onToggleFromMenu: async (selectedTask) => {
         await toggleTask(selectedTask);
