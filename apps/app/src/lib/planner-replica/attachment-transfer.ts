@@ -45,18 +45,21 @@ type TokenOutcome = { token: string } | { refusal: AttachmentTransferRefusal };
  * Uploads the files saved on this device (ADR 0056, "Transfer"). The sync engine runs it in the
  * sync leader once the outbox has settled; see `PlannerReplicaAttachmentTransfer`.
  *
- * - **Which files.** `stored` files whose task the server has acknowledged, because the token
- *   route checks that the task exists. `staged`, `uploaded`, and refused files are skipped.
+ * - **Which files.** `stored` files, except those whose task was created here and is not yet
+ *   acknowledged, because the token route checks that the task exists. A file whose task row is
+ *   gone (trashed or deleted and synced away) is sent, so the route's 404 can mark it for Review.
+ *   `staged`, `uploaded`, and refused files are skipped.
  * - **Each upload** requests a fresh token, uploads the local bytes, and then, in one
  *   transaction, moves the file to `uploaded` with the returned `pathname`. A file removed while it
  *   uploads stays removed.
  * - **Cancellation.** The run's `signal` goes to every request, and the run checks it before each
  *   step; its fenced reads and writes refuse to run once it aborts. A cancelled upload is not a
  *   failure and records nothing.
- * - **Retry.** A network failure, 5xx, or 429 waits in memory with ADR 0010's backoff, honouring
- *   `Retry-After`. While any file is waiting to retry, the run rejects, so the engine keeps
- *   reporting it; the report clears once those uploads succeed or the files are removed. A reload
- *   starts again from the beginning, because the bytes are still local.
+ * - **Retry.** A network failure, a 5xx, a 401, 408, 425, or 429, or a failed upload waits in
+ *   memory with ADR 0010's backoff, honouring `Retry-After` from the route or from Blob storage.
+ *   While any file is waiting to retry, the run rejects, so the engine keeps reporting it; the
+ *   report clears once those uploads succeed or the files are removed. A reload starts again
+ *   from the beginning, because the bytes are still local.
  * - **Refusal.** Any other 4xx from the token route is permanent: the file records why under
  *   `needsAttention` and is not tried again. That is reviewable state, not a transfer failure.
  */
@@ -125,7 +128,8 @@ export function createAttachmentTransfer(
     } catch (error) {
       if (signal.aborted) throw signal.reason;
       const attempts = (waits.get(key)?.attempts ?? 0) + 1;
-      const retryAfterMs = error instanceof TransientTransferFailure ? error.retryAfterMs : null;
+      const retryAfterMs =
+        error instanceof TransientTransferFailure ? error.retryAfterMs : uploadRetryAfterMs(error);
       waits.set(key, { attempts, notBefore: monotonicNow() + retryDelay(attempts, retryAfterMs) });
     }
   };
@@ -138,8 +142,11 @@ export function createAttachmentTransfer(
       const waiting = rows.filter((row) => row.state === "stored" && !row.needsAttention);
       const ready: ReplicaAttachmentBlobRecord[] = [];
       for (const row of waiting) {
+        // Only a task created here and not yet acknowledged waits. A task with no row was trashed
+        // or deleted, here or elsewhere, and synced away: the route answers for it, and a 404
+        // marks the file `not-found` for Review instead of leaving it waiting forever.
         const task = await tables.tasks.get([ownerId, row.taskId]);
-        if (task?.serverTask) ready.push(row);
+        if (!task || task.serverTask) ready.push(row);
       }
       return { waiting, ready };
     });
@@ -222,6 +229,15 @@ async function tokenRefusal(response: Response): Promise<AttachmentTransferRefus
     if (body?.code === "read_only") return "read-only";
   }
   return "refused";
+}
+
+/**
+ * The wait a failed `put` asked for: `@vercel/blob`'s rate-limit error carries `Retry-After` as
+ * `retryAfter`, in seconds.
+ */
+function uploadRetryAfterMs(error: unknown): number | null {
+  const seconds = (error as { retryAfter?: unknown } | null)?.retryAfter;
+  return typeof seconds === "number" && seconds > 0 ? seconds * 1_000 : null;
 }
 
 /** `Retry-After` as seconds or an HTTP date, in milliseconds from now. */

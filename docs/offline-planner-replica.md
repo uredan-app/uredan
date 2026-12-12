@@ -1144,9 +1144,12 @@ review and read rules of the entity-store section above.
 and nothing writes `attachmentBlobs`, so it changes no behaviour until the `attachment-add`
 command ships.
 
-- **Which files.** `stored` files whose task the server has acknowledged (its row has a
-  `serverTask`), because the token route checks that the task exists. `staged` files, `uploaded`
-  ones, and those marked `needsAttention` are skipped. Oldest first, at most two at once.
+- **Which files.** `stored` files, oldest first, at most two at once. A file waits while its task
+  was created here and is not yet acknowledged (its row has no `serverTask`), because the token
+  route checks that the task exists. A file whose task has no row, because it was trashed or
+  deleted here or elsewhere and synced away, is sent: the route's 404 marks it `not-found` for
+  Review instead of leaving it waiting forever. `staged` files, `uploaded` ones, and those marked
+  `needsAttention` are skipped.
 - **One upload.** A fresh token from `/api/task-attachments/upload`, with the same path and
   payload as the online upload (`taskAttachmentUploadPathname`), then `put` from
   `@vercel/blob/client`, in parts from 5 MB as online. One fenced transaction then moves the file
@@ -1156,8 +1159,9 @@ command ships.
   records nothing and starts no backoff.
 - **Retry.** A network failure, a 5xx, a 401, 408, 425, or 429, or a token response without a
   token waits in memory with ADR 0010's equal-jitter backoff from 1 s to 5 minutes, on the
-  monotonic clock, and honours `Retry-After` up to 10 minutes. A failed `put` is retried the
-  same way. While any file waits to retry, the run rejects with a count and no file names
+  monotonic clock, and honours `Retry-After`, as seconds or an HTTP date, up to 10 minutes. A
+  failed `put` is retried the same way, honouring the `retryAfter` of `@vercel/blob`'s
+  rate-limit error. ADR 0056 records 401, 408, 425, and 429 as the retried 4xx. While any file waits to retry, the run rejects with a count and no file names
   ("2 files could not upload yet. They retry automatically."), which the engine reports as
   `attachmentTransferError`. The report clears once those uploads succeed or the files are
   removed. A reload starts again from the beginning, because the bytes are still local.

@@ -31,6 +31,8 @@ import {
 
 const acknowledgedTask = "10000000-0000-4000-8000-000000000001";
 const unacknowledgedTask = "10000000-0000-4000-8000-000000000002";
+/** Trashed or deleted and synced away, here or on another device: no local row is left. */
+const removedTask = "10000000-0000-4000-8000-000000000003";
 const otherOwner = "owner-two";
 
 const databases: ReplicaDatabase[] = [];
@@ -509,5 +511,187 @@ describe("attachment upload transfer", () => {
     await expect(
       database.attachmentBlobs.get([ownerId, row.attachmentId])
     ).resolves.toBeUndefined();
+  });
+
+  it("never overwrites a file another writer finished while it uploads", async () => {
+    const database = await openDatabase();
+    const row = file();
+    await database.attachmentBlobs.put(row);
+    let finish!: () => void;
+    const put = vi.fn(async (pathname: string) => {
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      return { pathname: `${pathname}-x1` } as PutBlobResult;
+    });
+    const running = createAttachmentTransfer({ fetch: tokenRoute() as typeof fetch, put })(
+      contextFor(database)
+    );
+    await vi.waitFor(() => expect(put).toHaveBeenCalled());
+
+    const finished = { ...row, state: "uploaded" as const, pathname: "task-attachments/earlier" };
+    await database.attachmentBlobs.put(finished);
+    finish();
+
+    await expect(running).resolves.toBeUndefined();
+    await expect(database.attachmentBlobs.get([ownerId, row.attachmentId])).resolves.toEqual(
+      finished
+    );
+  });
+
+  it("never marks a file refused once another writer finished it", async () => {
+    const database = await openDatabase();
+    const row = file();
+    await database.attachmentBlobs.put(row);
+    const finished = { ...row, state: "uploaded" as const, pathname: "task-attachments/earlier" };
+    const fetcher = tokenRoute(async () => {
+      await database.attachmentBlobs.put(finished);
+      return refusal(404, "task_not_found");
+    });
+
+    await createAttachmentTransfer({ fetch: fetcher as typeof fetch, put: blobStorage() })(
+      contextFor(database)
+    );
+
+    await expect(database.attachmentBlobs.get([ownerId, row.attachmentId])).resolves.toEqual(
+      finished
+    );
+  });
+
+  it("sends a file whose task row is gone, so the route's 404 marks it for review", async () => {
+    const database = await openDatabase();
+    const row = file({ taskId: removedTask });
+    await database.attachmentBlobs.put(row);
+    const fetcher = tokenRoute(() => refusal(404, "task_not_found"));
+
+    // Marked, not waiting: the run reports nothing.
+    await expect(
+      createAttachmentTransfer({ fetch: fetcher as typeof fetch, put: blobStorage() })(
+        contextFor(database)
+      )
+    ).resolves.toBeUndefined();
+
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await expect(database.attachmentBlobs.get([ownerId, row.attachmentId])).resolves.toMatchObject({
+      state: "stored",
+      needsAttention: { reason: "not-found" }
+    });
+  });
+
+  it("stops reporting a retry once the file's task is gone and the route refuses it", async () => {
+    const database = await openDatabase();
+    const row = file();
+    await database.attachmentBlobs.put(row);
+    let clock = 0;
+    let removed = false;
+    const fetcher = tokenRoute(() =>
+      removed ? refusal(404, "task_not_found") : new Response(null, { status: 503 })
+    );
+    const transfer = createAttachmentTransfer({
+      fetch: fetcher as typeof fetch,
+      put: blobStorage(),
+      monotonicNow: () => clock,
+      random: () => 1
+    });
+    await expect(transfer(contextFor(database))).rejects.toThrow("could not upload yet");
+
+    // The task is deleted on another device, and the next sync removes its local row.
+    removed = true;
+    await database.tasks.delete([ownerId, acknowledgedTask]);
+    clock = 1_000;
+
+    await expect(transfer(contextFor(database))).resolves.toBeUndefined();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    await expect(database.attachmentBlobs.get([ownerId, row.attachmentId])).resolves.toMatchObject({
+      needsAttention: { reason: "not-found" }
+    });
+  });
+
+  it("honours Retry-After given as an HTTP date", async () => {
+    const database = await openDatabase();
+    await database.attachmentBlobs.put(file());
+    const wallClock = Date.parse("2026-12-12T12:00:00.000Z");
+    const now = vi.spyOn(Date, "now").mockReturnValue(wallClock);
+    let clock = 0;
+    const fetcher = tokenRoute(
+      () =>
+        new Response(null, {
+          status: 503,
+          headers: { "Retry-After": new Date(wallClock + 60_000).toUTCString() }
+        })
+    );
+    const transfer = createAttachmentTransfer({
+      fetch: fetcher as typeof fetch,
+      put: blobStorage(),
+      monotonicNow: () => clock,
+      random: () => 0
+    });
+
+    try {
+      await expect(transfer(contextFor(database))).rejects.toThrow("could not upload yet");
+      clock = 59_999;
+      await expect(transfer(contextFor(database))).rejects.toThrow("could not upload yet");
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      clock = 60_000;
+      await expect(transfer(contextFor(database))).rejects.toThrow("could not upload yet");
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("waits at most 10 minutes for a longer Retry-After", async () => {
+    const database = await openDatabase();
+    await database.attachmentBlobs.put(file());
+    let clock = 0;
+    const fetcher = tokenRoute(
+      () => new Response(null, { status: 429, headers: { "Retry-After": "3600" } })
+    );
+    const transfer = createAttachmentTransfer({
+      fetch: fetcher as typeof fetch,
+      put: blobStorage(),
+      monotonicNow: () => clock,
+      random: () => 0
+    });
+
+    await expect(transfer(contextFor(database))).rejects.toThrow("could not upload yet");
+    clock = 599_999;
+    await expect(transfer(contextFor(database))).rejects.toThrow("could not upload yet");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    clock = 600_000;
+    await expect(transfer(contextFor(database))).rejects.toThrow("could not upload yet");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("honours the wait Blob storage asks for when it rate-limits an upload", async () => {
+    const database = await openDatabase();
+    const row = file();
+    await database.attachmentBlobs.put(row);
+    let clock = 0;
+    let limited = true;
+    const put = vi.fn(async (pathname: string) => {
+      if (limited) {
+        // `@vercel/blob`'s rate-limit error carries Retry-After as `retryAfter`, in seconds.
+        throw Object.assign(new Error("Vercel Blob: Too many requests"), { retryAfter: 30 });
+      }
+      return { pathname: `${pathname}-x1` } as PutBlobResult;
+    });
+    const transfer = createAttachmentTransfer({
+      fetch: tokenRoute() as typeof fetch,
+      put,
+      monotonicNow: () => clock,
+      random: () => 0
+    });
+
+    await expect(transfer(contextFor(database))).rejects.toThrow("could not upload yet");
+    clock = 29_999;
+    limited = false;
+    await expect(transfer(contextFor(database))).rejects.toThrow("could not upload yet");
+    expect(put).toHaveBeenCalledTimes(1);
+    clock = 30_000;
+    await expect(transfer(contextFor(database))).resolves.toBeUndefined();
+    await expect(database.attachmentBlobs.get([ownerId, row.attachmentId])).resolves.toMatchObject({
+      state: "uploaded"
+    });
   });
 });
