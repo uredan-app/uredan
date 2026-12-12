@@ -260,6 +260,19 @@ const cases: Case[] = [
     }),
     capability: "applyChecklistTasksV3",
     fields: ["checklist"]
+  },
+  {
+    name: "add-attachment",
+    mutation: mutation("add-attachment", {
+      attachmentId: itemIdA,
+      filename: "receipt.png",
+      contentType: "image/png",
+      sizeBytes: 2048,
+      sha256: "0123456789abcdef".repeat(4),
+      pathname: `task-attachments/owner/${taskId}/${itemIdA}/receipt-x7Q2.png`
+    }),
+    capability: "addAttachmentV2",
+    fields: ["attachments"]
   }
 ];
 
@@ -273,7 +286,10 @@ const SELF_MAPPING_KINDS = new Set([
   "checklist-reorder",
   "checklist-restore",
   "split-duration",
-  "group-as-checklist"
+  "group-as-checklist",
+  // Track E: a removal reads its attachment first. `planner-sync-server/attachments.test.ts`
+  // covers its mapping.
+  "remove-attachment"
 ]);
 
 describe("canonical error mapping per handler", () => {

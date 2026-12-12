@@ -1854,6 +1854,9 @@ until each kind's own turn-on change. The gate rules are in
 - The read-only `status-catalog` entity kind (Track C, ADR 0032) is off until
   `UREDAN_SYNC_ENTITY_KINDS` lists it. Turn it on before `set-status`, whose
   picker reads the cached catalog.
+- `add-attachment` and `remove-attachment` (Track E, ADR 0056) are registered
+  behind `UREDAN_SYNC_MUTATION_KINDS` alone, each off until its own turn-on
+  change. The `attachment` entity kind does not open them.
 
 **Turning a kind off.** Removing a kind is the rollback lever:
 

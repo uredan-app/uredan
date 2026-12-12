@@ -1011,7 +1011,7 @@ their features ship. An older tab closes on `versionchange`, as for schema 6.
     `REPLICA_ENTITY_STORES`. So a cursor reset or projection re-pull never marks a waiting file
     provisional, and entity transactions never lock the file store.
   - A sign-out that is blocked by queued work keeps the files too: every waiting file keeps
-    its queued `attachment-add` record until the add settles.
+    its queued `add-attachment` record until the add settles.
 - **Tests.**
   - `planner-replica-entity-store-registry.test.ts` derives the owner-scoped stores from the
     declared schema. It fails if purge or the session-ending fence leaves any of them holding
@@ -1041,13 +1041,13 @@ Added on 2026-12-12 for Track E ([ADR 0056](./adr/0056-offline-task-attachments.
   snapshot completes, so the Files view and the inspector keep their online reads.
 - **Files waiting to upload are not entity rows.** An entity store holds only the server's rows:
   a history reset marks them provisional, and a complete snapshot removes the ones it does not
-  contain. So a waiting file's descriptor is its queued `attachment-add` record, which carries
+  contain. So a waiting file's descriptor is its queued `add-attachment` record, which carries
   `attachmentId`, the task, `filename`, `contentType`, `sizeBytes`, and `sha256`.
-  - `attachment-add` is task-addressed (ADR 0056, "Upload queue"), so `projectEntities`, which
+  - `add-attachment` is task-addressed (ADR 0056, "Upload queue"), so `projectEntities`, which
     folds entity-addressed mutations, does not fold it. The surfaces that read descriptors
-    offline fold queued `attachment-add` and `attachment-remove` records over the stored rows
+    offline fold queued `add-attachment` and `remove-attachment` records over the stored rows
     themselves.
-  - The startup sweep deletes only `staged` files that no `attachment-add` record refers to, in
+  - The startup sweep deletes only `staged` files that no `add-attachment` record refers to, in
     either the outbox or `conflicts`. It never looks for a descriptor row, which a waiting file
     does not have.
   - A rejected, conflicting, or set-aside add moves from the outbox to `conflicts`. Its
@@ -1153,7 +1153,7 @@ review and read rules of the entity-store section above.
 
 `createAttachmentTransfer()` in `planner-replica/attachment-transfer.ts` builds the
 `PlannerReplicaAttachmentTransfer` the sync engine runs in the leader. Nothing registers it yet,
-and nothing writes `attachmentBlobs`, so it changes no behaviour until the `attachment-add`
+and nothing writes `attachmentBlobs`, so it changes no behaviour until the `add-attachment`
 command ships.
 
 - **Which files.** `stored` files, oldest first, at most two at once. A file waits while its task
@@ -1185,7 +1185,7 @@ command ships.
 - **The engine's report** (`replica.attachmentTransferError`) also clears when a run is
   cancelled because this tab stopped leading, when this tab stops leading between runs, when the
   transfer is removed, and on close and purge.
-- **Not yet.** Releasing the held `attachment-add` record, and holding it until its file
+- **Not yet.** Releasing the held `add-attachment` record, and holding it until its file
   uploads, ship with that mutation kind. Turning `needsAttention` into a Review item ships with
   the Review actions. Registering the transfer ships with the app wiring.
 - **Tests.** `planner-replica-attachment-upload.test.ts` drives the transfer against a real
@@ -1231,3 +1231,38 @@ before `set-status`, whose picker reads the cached catalog.
   empty string for the global catalog, for the `[ownerId+listId]` index.
 - **Tolerant parse.** An unknown colour token degrades to `stone`. An unknown category makes
   the response incompatible, because a category decides completion and is never guessed.
+
+## The add-attachment and remove-attachment kinds (ADR 0056, "Upload queue")
+
+`planner-sync-protocol/attachments.ts` and `planner-sync-server/attachments.ts` register both
+kinds, default-off: each opens only while `UREDAN_SYNC_MUTATION_KINDS` lists it. The `attachment`
+entity kind does not open them. No client queues either kind yet, so nothing changes until the
+attachment commands ship.
+
+- **Payloads.** `add-attachment` carries `attachmentId`, `filename`, `contentType`, `sizeBytes`
+  (at most 25 MB), `sha256` (lowercase hex of the bytes saved on the device), and `pathname`.
+  `pathname` is null while the file waits to upload; the device holds the record back until the
+  upload records it, and the server refuses a null `pathname` as `invalid`. The server does not
+  check `sha256`, because storage does not report one; it is for the device.
+  `remove-attachment` carries only `attachmentId`.
+- **Ordering.** Both address the task, and each gate also holds `attachment:<attachmentId>`, so a
+  removal waits behind a held add of the same file, and neither overtakes its task's create.
+- **Server.** Both call the application's `attachments.add` and `attachments.remove` through the
+  canonical sync application, whose attachments port is `createSyncAttachmentPort`
+  (`planner-sync-server/attachment-port.ts`). It differs from the browser port because its writes
+  commit with the sync transaction:
+  - The add checks the uploaded object under the owner lock, with a 5-second deadline
+    (`SYNC_ATTACHMENT_VERIFY_TIMEOUT_MS`). A missing object, or one whose path, size, or type does
+    not match its upload, is `invalid`. A storage request that fails or times out fails the whole
+    request without a receipt, so the device retries it later.
+  - Sync never deletes a stored object itself. A removal queues its file in
+    `task_attachment_cleanup` in the same transaction, and the cleanup job deletes it after
+    commit. A refused upload keeps its object, like any upload that was never finalized, and the
+    device keeps its own copy for Review.
+- **Results.** An applied change reports its task's revision, which the device adopts as its
+  base. The task's revision moves only when its preview changed. The attachment itself arrives
+  with the `attachment` entity kind. A task already at 20 files, or an attachment ID used before
+  with other values, is a `changed-field` conflict on `attachments` that carries the task.
+  Removing a file that is already gone applies, because removal is idempotent; removing another
+  task's file is `invalid`, because its gate held only its own task.
+- **Receipts.** Both record the legacy receipt kind `patch`. Logs name no file, type, or path.

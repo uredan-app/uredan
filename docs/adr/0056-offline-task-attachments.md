@@ -113,6 +113,14 @@ A descriptor has one local state that the server never sees:
   `/api/sync`, so it gets a receipt, a revision, ordering behind the task's
   create, and the existing conflict review. The server calls `attachments.add`,
   which still verifies the object at the expected owner and task path.
+
+  (Clarified on 2026-12-12 while registering the kinds: they are named
+  `add-attachment` and `remove-attachment`, and this ADR's `attachment-add` and
+  `attachment-remove` mean them. ADR 0055 names an entity mutation kind
+  `<entity kind>-<operation>`, and `attachment` is an entity kind, so the
+  original names would read as entity-addressed. Both kinds address the task.
+  No decision changes.)
+
 - **Gating.** An `attachment-add` record is held back until its blob has
   uploaded. Other mutations, including later ones for the same task, are not
   blocked by a waiting upload; only mutations that reference the attachment

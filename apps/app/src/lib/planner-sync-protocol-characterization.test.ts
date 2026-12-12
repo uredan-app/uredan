@@ -429,7 +429,9 @@ describe("planner sync protocol characterization", () => {
       "checklist-remove",
       "checklist-restore",
       "split-duration",
-      "group-as-checklist"
+      "group-as-checklist",
+      "add-attachment",
+      "remove-attachment"
     ]);
   });
 

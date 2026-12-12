@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { attachmentMutationSchemas, attachmentRecordKeys } from "./attachments";
 import { captureMutationSchemas } from "./capture";
 import { checklistMutationSchemas, checklistRecordKeys } from "./checklists";
 import type { SyncEntityKind, SyncEntityMutation, SyncEntityMutationKind } from "./entity-sync";
@@ -34,7 +35,8 @@ export const SYNC_MUTATION_SCHEMA_FAMILIES = {
   trash: trashMutationSchemas,
   status: statusMutationSchemas,
   listLabels: listLabelMutationSchemas,
-  checklists: checklistMutationSchemas
+  checklists: checklistMutationSchemas,
+  attachments: attachmentMutationSchemas
 } as const;
 
 export const strictSyncMutationSchema = z.discriminatedUnion("kind", [
@@ -46,7 +48,8 @@ export const strictSyncMutationSchema = z.discriminatedUnion("kind", [
   ...trashMutationSchemas,
   ...statusMutationSchemas,
   ...listLabelMutationSchemas,
-  ...checklistMutationSchemas
+  ...checklistMutationSchemas,
+  ...attachmentMutationSchemas
 ]);
 
 export const syncMutationSchema = z.preprocess(
@@ -71,7 +74,9 @@ export const SYNC_MUTATION_KINDS = [
   "checklist-remove",
   "checklist-restore",
   "split-duration",
-  "group-as-checklist"
+  "group-as-checklist",
+  "add-attachment",
+  "remove-attachment"
 ] as const satisfies readonly z.infer<typeof strictSyncMutationSchema>["kind"][];
 
 /**
@@ -92,6 +97,10 @@ export const BASELINE_SYNC_MUTATION_KINDS = Object.freeze([
 
 const CHECKLIST_SYNC_MUTATION_GATE = switchedSyncMutationGate({
   recordKeys: checklistRecordKeys
+});
+
+const ATTACHMENT_SYNC_MUTATION_GATE = switchedSyncMutationGate({
+  recordKeys: attachmentRecordKeys
 });
 
 /**
@@ -172,7 +181,11 @@ const TASK_SYNC_MUTATION_GATES = {
   "checklist-remove": CHECKLIST_SYNC_MUTATION_GATE,
   "checklist-restore": CHECKLIST_SYNC_MUTATION_GATE,
   "split-duration": CHECKLIST_SYNC_MUTATION_GATE,
-  "group-as-checklist": CHECKLIST_SYNC_MUTATION_GATE
+  "group-as-checklist": CHECKLIST_SYNC_MUTATION_GATE,
+  // Track E (ADR 0056, "Upload queue"): each switched on on its own, and each holds its
+  // attachment as well as the task it addresses.
+  "add-attachment": ATTACHMENT_SYNC_MUTATION_GATE,
+  "remove-attachment": ATTACHMENT_SYNC_MUTATION_GATE
 } satisfies Record<(typeof SYNC_MUTATION_KINDS)[number], SyncMutationGate>;
 
 /**

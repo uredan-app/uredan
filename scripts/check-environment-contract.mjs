@@ -58,7 +58,9 @@ export const SYNC_MUTATION_SWITCH_KINDS = Object.freeze([
   "checklist-remove",
   "checklist-restore",
   "split-duration",
-  "group-as-checklist"
+  "group-as-checklist",
+  "add-attachment",
+  "remove-attachment"
 ]);
 
 function variable(name, descriptor = {}) {
