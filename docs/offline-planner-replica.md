@@ -976,6 +976,40 @@ amendment). Track E's attachment store takes schema 7 the same way.
     Track C registers that kind.
   - An older tab closes on `versionchange`, as for schema 5.
 
+## Schema 7: attachment descriptors and waiting files
+
+Added on 2026-12-12 for Track E of the
+[offline coverage plan](./local-first-offline-coverage-plan.md)
+([ADR 0056](./adr/0056-offline-task-attachments.md)). Both stores start empty, with no upgrade
+step. Nothing from another store or owner is copied into them, and nothing writes them until
+their features ship. An older tab closes on `versionchange`, as for schema 6.
+
+- **`attachments`** (`[ownerId+id], ownerId, [ownerId+taskId]`) holds attachment descriptors.
+  - It is an entity store, registered in `REPLICA_ENTITY_STORES` like `statusCatalogs`.
+  - Only snapshots and changes of the `attachment` kind will fill it, once that kind is
+    registered and advertised.
+  - A history reset marks its rows provisional.
+- **`attachmentBlobs`** (`[ownerId+attachmentId], ownerId`) holds the files this device keeps
+  until they upload: the `Blob`, its size, SHA-256, state (`staged`, `stored`, `uploaded`), and
+  the uploaded `pathname`.
+  - Its rows are the owner's own unsynced data, not a copy of server history. It is
+    registered in a second list, `REPLICA_OWNER_DATA_STORES`.
+- **Two lists, one registry.** `REPLICA_OWNER_STORES` is both lists together.
+  - Sign-out, the session fence, the purge report, and the orphan sweep at session activation
+    iterate `REPLICA_OWNER_STORES`. So they clear waiting files in the same transaction as
+    tasks and the outbox.
+  - History resets and the transactions that apply, reset, or read entity state iterate only
+    `REPLICA_ENTITY_STORES`. So a cursor reset or projection re-pull never marks a waiting file
+    provisional, and entity transactions never lock the file store.
+  - A sign-out that is blocked by queued work keeps the files too: every waiting file keeps
+    its queued `attachment-add` record until the add settles.
+- **Tests.**
+  - `planner-replica-entity-store-registry.test.ts` derives the owner-scoped stores from the
+    declared schema. It fails if purge or the session-ending fence leaves any of them holding
+    the signed-out owner's rows, or touches another owner's.
+  - It also checks, with real file bytes, sign-out, the blocked sign-out, the sweep, and that
+    resets skip waiting files.
+
 ## Status and List-label mutation kinds
 
 Added on 2026-12-08 for Track C of the [offline coverage plan](./local-first-offline-coverage-plan.md).
