@@ -1,9 +1,20 @@
 import type { PlannerTask } from "../planner";
 import type { PlannerReplicaMutationInput } from "../planner-replica";
 import { taskRecordKey } from "../planner-sync-protocol";
-import { queuedShownStatusChange, resolveStatusChoice } from "../planner-sync-protocol/status";
-import { commandRoute, TaskCommandNeedsConnectionError, type TaskCommandContext } from "./context";
-import type { TaskCommandRoute } from "./routing";
+import {
+  effectiveStatusCatalog,
+  queuedShownStatusChange,
+  resolveStatusChoice,
+  shownStatus,
+  type StatusCatalogRecord
+} from "../planner-sync-protocol/status";
+import {
+  commandRoute,
+  TaskCommandNeedsConnectionError,
+  type TaskCommandContext,
+  type TaskCommandReplica
+} from "./context";
+import { taskCommandRoute, type TaskCommandRoute } from "./routing";
 
 export {
   effectiveStatusCatalog,
@@ -40,6 +51,47 @@ export type ChooseTaskStatusResult =
  */
 export function taskStatusRoute(context: TaskCommandContext, taskId: string): TaskCommandRoute {
   return commandRoute(context, "set-status", [taskRecordKey(taskId)]);
+}
+
+/**
+ * Whether choosing a Status for `task` needs a connection now, so its picker can say so before
+ * it opens. It follows `chooseTaskStatus` for every case the task alone decides:
+ *
+ * - while `set-status` is not advertised, the device's connection decides, as before;
+ * - online, a choice the outbox cannot take keeps the online path, so it never does;
+ * - offline, it does when the cache holds no workflow for the task's List yet (`catalogs` is
+ *   null until the replica can answer for `status-catalog`), or when only the server's row can
+ *   say which status the task shows (`shownStatus` is unknown), such as after a queued List
+ *   move or completion change.
+ *
+ * A case that depends on the status chosen, such as reopening a completed recurring occurrence,
+ * still needs a connection only when that status is chosen. Read-only and a workflow with
+ * Statuses off are the pickers' own states.
+ */
+export function statusChoiceNeedsConnection(
+  context: { replica: Pick<TaskCommandReplica, "getSnapshot">; online: boolean },
+  task: Pick<PlannerTask, "id" | "listId" | "completed" | "completedAt" | "status">,
+  catalogs: readonly StatusCatalogRecord[] | null
+): boolean {
+  const snapshot = context.replica.getSnapshot();
+  const route = taskCommandRoute(
+    "set-status",
+    { features: snapshot.syncFeatures, online: context.online },
+    [taskRecordKey(task.id)]
+  );
+  if (route !== "outbox") return route === "needs-connection";
+  if (context.online) return false;
+  const effective = catalogs ? effectiveStatusCatalog(catalogs, task.listId ?? null) : null;
+  if (!effective) return true;
+  const shown = shownStatus(
+    {
+      completedAt: task.completed ? (task.completedAt ?? "") : null,
+      status: task.status ?? null,
+      shownStatusPending: shownStatusPending(context, task.id)
+    },
+    effective
+  );
+  return shown.kind === "unknown";
 }
 
 /**
@@ -96,7 +148,10 @@ export async function chooseTaskStatus(
  * Whether the outbox holds a change after which only the server's row can say which status the
  * task shows (`queuedShownStatusChange`): a queued List move or completion change.
  */
-function shownStatusPending(context: TaskCommandContext, taskId: string): boolean {
+function shownStatusPending(
+  context: { replica: Pick<TaskCommandReplica, "getSnapshot"> },
+  taskId: string
+): boolean {
   const { queuedChanges, pendingCreates } = context.replica.getSnapshot();
   return queuedShownStatusChange(taskId, queuedChanges, pendingCreates);
 }
