@@ -71,9 +71,9 @@ describe("task field commands", () => {
     );
 
     expect(assigned).toMatchObject({ id: FIRST, listId: HOME });
-    // The replica row keeps the old List's status; the command's result drops it, with the
-    // keys present, so merging the result over a row clears the row's old status too.
-    expect(statusOf(replica, FIRST)).toBe(TO_DO.name);
+    // The replica row and the command's result both drop the old List's status. The result keeps
+    // the keys present, so merging it over a page's row clears that row's old status too.
+    expect(statusOf(replica, FIRST)).toBeNull();
     expect(assigned).toHaveProperty("status", undefined);
     expect(assigned).toHaveProperty("statusOptions", undefined);
     expect(listOf(replica, FIRST)).toBe(HOME);
@@ -102,7 +102,7 @@ describe("task field commands", () => {
     expect(assigned.map(({ id, listId }) => ({ id, listId }))).toEqual([
       { id: SECOND, listId: WORK }
     ]);
-    expect(statusOf(replica, SECOND)).toBe(TO_DO.name);
+    expect(statusOf(replica, SECOND)).toBeNull();
     expect(assigned[0]).toHaveProperty("status", undefined);
     expect(assigned[0]).toHaveProperty("statusOptions", undefined);
     expect(queued(replica)).toEqual([
