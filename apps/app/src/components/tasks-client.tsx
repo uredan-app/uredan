@@ -299,6 +299,7 @@ import {
   catalogGlobalLabels,
   labelChangeScope,
   orderedLabels,
+  setTaskCompletion,
   setTaskDueDate,
   setTaskGlobalLabels,
   setTaskPlannedStart,
@@ -6674,7 +6675,10 @@ export function TasksClient({
           throw new Error("Checklist tasks need a connection to change completion.");
         }
         if (action === "complete" && replicaHoldsTask) {
-          savedTask = await quickAddReplica.setCompletion(task.id, Boolean(values.completed));
+          savedTask = await setTaskCompletion(
+            { replica: quickAddReplica },
+            { taskId: task.id, completed: Boolean(values.completed) }
+          );
           void offlineQuickAdd.drain();
         } else if (action === "trash") {
           await quickAddReplica.delete(task.id);

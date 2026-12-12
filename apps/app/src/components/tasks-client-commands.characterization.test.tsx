@@ -88,6 +88,7 @@ const injected = vi.hoisted(() => ({
     onUpdate: (task: PlannerTask, values: UpdateTaskInput) => Promise<void>;
     onSetDue: (task: PlannerTask, dueDate: string | null, dueTime: string | null) => Promise<void>;
     onSetScheduledTime: (task: PlannerTask, plannedStartMinutes: number | null) => Promise<void>;
+    onSetStatus: (task: PlannerTask, status: NonNullable<PlannerTask["status"]>) => Promise<void>;
   } | null,
   owner: "",
   acknowledged: ((_taskId: string) => false) as (taskId: string) => boolean,
@@ -3448,6 +3449,393 @@ describe("Tasks status", () => {
           },
         ],
         "status": "Draft the final brief moved to Doing.",
+        "uploaded": [],
+      }
+    `);
+  });
+});
+
+describe("Tasks completion", () => {
+  type Outcome = { result: unknown } | { error: string };
+
+  async function settle(run: () => Promise<unknown>): Promise<Outcome> {
+    let outcome: Outcome = { result: undefined };
+    await act(async () => {
+      try {
+        outcome = { result: await run() };
+      } catch (error) {
+        outcome = { error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    return outcome;
+  }
+
+  async function goOffline() {
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+  }
+
+  /**
+   * Toggles the task's completion from its card, as its checkbox does. A failure sets the page's
+   * error line, but the refresh that follows it clears the line in the same update, so no failure
+   * shows one today; these cases pin what was written and requested instead.
+   */
+  async function toggle(taskId: string) {
+    await act(async () => {
+      await card(taskId).onToggle?.(card(taskId).task, { x: 0, y: 0 });
+    });
+  }
+
+  /** The tasks the replica shows completed. */
+  function completedRows(): string[] {
+    return replica()
+      .getSnapshot()
+      .tasks.filter((task) => task.completed)
+      .map(({ id }) => id);
+  }
+
+  function completedSource(overrides: Partial<SyncTask> = {}): SyncTask {
+    return fixtureSourceTask({
+      completedAt: "2026-07-28T07:45:00.000Z",
+      ...overrides
+    });
+  }
+
+  /** A task the Task Library lists that the replica never holds, such as an older checklist row. */
+  const canonical = () =>
+    fixtureOtherTask({
+      id: fixtureIds.serverTask,
+      title: "Archive the old brief",
+      plannedDate: "2026-07-28",
+      version: 6
+    });
+
+  /** Mounts with `canonical` listed by the server's pages, and waits until its card shows. */
+  async function mountWithCanonical() {
+    await mount([fixtureSourceTask()], { pageOnly: [canonical()] });
+    // The first replica projection lists only replica tasks; the next server page, here on
+    // focus, lists the task the replica does not hold again.
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await until(() => expect(visibleCards()).toContain(fixtureIds.serverTask));
+    await settled();
+    requests.length = 0;
+  }
+
+  it("marks a task complete from its card and saves it", async () => {
+    await mount([fixtureSourceTask()], { initialCompletion: "any" });
+
+    await toggle(fixtureIds.source);
+    await settled();
+
+    expect(trace({ completed: completedRows(), alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "completed": [
+          "<source>",
+        ],
+        "notifications": [],
+        "queued": [],
+        "requests": [],
+        "status": "Draft the brief marked complete.",
+        "uploaded": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "completed": true,
+            "kind": "set-completion",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("reopens a completed task on this device while offline", async () => {
+    await mount([completedSource()], { initialCompletion: "any" });
+    await goOffline();
+
+    await toggle(fixtureIds.source);
+    await settled({ queued: true });
+
+    expect(trace({ completed: completedRows(), alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "completed": [],
+        "notifications": [],
+        "queued": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "completed": false,
+            "kind": "set-completion",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+        "requests": [],
+        "status": "Draft the brief marked incomplete.",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("keeps the task open and says so when the device cannot store the change", async () => {
+    await mount([fixtureSourceTask()], { initialCompletion: "any" });
+    await goOffline();
+    const write = vi
+      .spyOn(replica(), "setCompletion")
+      .mockRejectedValue(new Error("QuotaExceededError"));
+
+    await toggle(fixtureIds.source);
+    await settled({ queued: true });
+
+    expect(trace({ completed: completedRows(), alerts: alerts(), writes: write.mock.calls.length }))
+      .toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "completed": [],
+        "notifications": [],
+        "queued": [],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+        "writes": 1,
+      }
+    `);
+  });
+
+  it("needs a connection to complete a task the device does not hold", async () => {
+    await mountWithCanonical();
+    await goOffline();
+
+    await toggle(fixtureIds.serverTask);
+    await settled({ queued: true });
+
+    expect(trace({ completed: completedRows(), alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<serverTask>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Archive the old brief",
+          },
+        ],
+        "completed": [],
+        "notifications": [],
+        "queued": [],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("completes a task the device does not hold through the server", async () => {
+    route = (method, path) =>
+      method === "PATCH" && path === `/api/task-system/tasks/${fixtureIds.serverTask}`
+        ? jsonResponse({
+            task: { ...canonical(), completed: true, completedAt: instant, version: 7 }
+          })
+        : undefined;
+    await mountWithCanonical();
+
+    await toggle(fixtureIds.serverTask);
+    await settled();
+
+    expect(trace({ completed: completedRows(), alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<serverTask>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Archive the old brief",
+          },
+        ],
+        "completed": [],
+        "notifications": [],
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "action": "complete",
+              "completed": true,
+              "expectedVersion": 6,
+              "mutationId": "<new:1>",
+            },
+            "method": "PATCH",
+            "path": "/api/task-system/tasks/<serverTask>",
+          },
+        ],
+        "status": "Archive the old brief marked complete.",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("completes a recurring task only online, but reopens one on this device", async () => {
+    await mount(
+      [
+        fixtureSourceTask({ recurrenceStatus: "active" }),
+        fixtureOtherTask({
+          recurrenceStatus: "active",
+          completedAt: "2026-07-28T07:45:00.000Z"
+        })
+      ],
+      { initialCompletion: "any" }
+    );
+    await goOffline();
+
+    // Completing one needs a connection: nothing is written or requested for it.
+    await toggle(fixtureIds.source);
+    await settled({ queued: true });
+    // Reopening one the device holds is a local write.
+    await toggle(fixtureIds.other);
+    await settled({ queued: true });
+
+    expect(trace({ completed: completedRows(), alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "completed": [],
+        "notifications": [],
+        "queued": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "completed": false,
+            "kind": "set-completion",
+            "schemaVersion": 1,
+            "taskId": "<other>",
+          },
+        ],
+        "requests": [],
+        "status": "Book the venue marked incomplete.",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("still needs a connection to choose a status after completing a task offline", async () => {
+    await mount([fixtureSourceTask()], { initialCompletion: "any" });
+    await act(async () => {
+      card(fixtureIds.source).onEdit?.(card(fixtureIds.source).task, {
+        metaKey: false,
+        ctrlKey: false,
+        shiftKey: false,
+        preventDefault() {}
+      } as never);
+    });
+    await until(() => expect(injected.inspector?.task.id).toBe(fixtureIds.source));
+    await goOffline();
+
+    await toggle(fixtureIds.source);
+    await settled({ queued: true });
+    // The queued completion leaves the task's status unknown until it syncs.
+    const status = await settle(() =>
+      injected.inspector!.onSetStatus(injected.inspector!.task, DEFAULT_PLANNER_TASK_STATUSES[1]!)
+    );
+    await settled({ queued: true });
+
+    expect(trace({ completed: completedRows(), alerts: alerts(), outcome: { status } }))
+      .toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [],
+        "completed": [
+          "<source>",
+        ],
+        "notifications": [],
+        "outcome": {
+          "status": {
+            "error": "Connect to the internet to change status.",
+          },
+        },
+        "queued": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "completed": true,
+            "kind": "set-completion",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+        "requests": [],
+        "status": "Draft the brief marked complete.",
         "uploaded": [],
       }
     `);

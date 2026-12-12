@@ -63,7 +63,6 @@ import {
   mergeReportedTaskValues
 } from "@/lib/planner-mutations";
 import { completedTaskIds, restackCompletedPlanTiming } from "@/lib/completed-plan-order";
-import { instantForLocalDateMinutes } from "@/lib/zoned-date";
 import { selectRolloverCoachingTask, useRolloverCoaching } from "@/lib/rollover-coaching";
 import {
   recoverPlannerReplicaSession,
@@ -339,8 +338,11 @@ import {
 import {
   assignTaskList,
   assignTaskListLabelsOnline,
+  completedTimelineCorrection,
+  correctCompletedTaskTimeline,
   labelChangeScope,
   orderedLabels,
+  setTaskCompletion,
   setTaskDueDate,
   setTaskGlobalLabels,
   setTaskPlannedStart,
@@ -4148,7 +4150,10 @@ export function PlannerClient({
       const savedTasks = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(selectedTask.id);
         if (usesReplica && !selectedTask.recurrenceStatus) {
-          await currentReplica().setCompletion(persistedTaskId, completed);
+          await setTaskCompletion(
+            { replica: currentReplica() },
+            { taskId: persistedTaskId, completed }
+          );
           return [];
         }
         const persistedTask = currentTask({ ...selectedTask, id: persistedTaskId });
@@ -6476,12 +6481,16 @@ export function PlannerClient({
   ) {
     if (!ensureWritable()) return;
     const selectedTask = (groupsRef.current[date] ?? []).find((task) => task.id === taskId);
-    if (!selectedTask?.completed || !selectedTask.plannedDate) return;
-    const completedAt = instantForLocalDateMinutes(
-      selectedTask.plannedDate,
-      plannedStartMinutes + plannedMinutes,
-      user.timeZone
-    ).toISOString();
+    const correction = selectedTask
+      ? completedTimelineCorrection(
+          selectedTask,
+          plannedStartMinutes,
+          plannedMinutes,
+          user.timeZone
+        )
+      : null;
+    if (!selectedTask || !correction) return;
+    const { completedAt } = correction;
     const keys = [taskQueueKey(taskId)];
     const mutationId = beginMutation(
       {
@@ -6495,11 +6504,10 @@ export function PlannerClient({
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
         if (usesReplica) {
-          return currentReplica().correctCompletedTimeline(taskId, {
-            plannedStartMinutes,
-            plannedMinutes,
-            completedAt
-          });
+          return correctCompletedTaskTimeline(
+            { replica: currentReplica() },
+            { taskId, correction }
+          );
         }
         if (!usesLiveMutationTransport) {
           return {
