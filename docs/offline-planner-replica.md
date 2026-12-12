@@ -1274,6 +1274,27 @@ before `set-status`, whose picker reads the cached catalog.
   nothing, including `getForTasks` and `readForTasks`. A status assignment is a task change, not
   a catalog change. `task-change-log-contract.test.ts` guards both catalog tables.
 
+- **Task rows.** A task row embeds the status the task shows and its workflow's options
+  (`getForTasks`), which a workflow write changes without touching the task (2026-12-12). So
+  `replaceCatalog`, `setListMode`, and `setListSettings` also move each affected active task to
+  one new revision and record its `upsert` (`refreshStatusRows`), and record their catalog
+  `upsert` at that revision, one revision group. The affected tasks are those whose workflow has
+  Statuses on before or after the write: for the global workflow, Braindump tasks and tasks in
+  enabled inheriting Lists; for a List, its tasks. A settings write refreshes them all when it
+  turns Statuses on or off. When it changes automatic assignment, it refreshes only the tasks that
+  show the default, or nothing, because no stored choice in that catalog applies: no choice, or an
+  open task whose stored Complete choice has no earlier non-Complete one. A replacement that
+  changes no definition, and any other settings write, refreshes nothing. Tasks in Trash are never
+  refreshed. The update is one set-based statement, and the change rows go in bulk inserts of up
+  to 5,000. The lazy default catalog needs no refresh, because it starts with Statuses off. The
+  task's `version` stays, so an online edit already in flight still applies, and a queued change's
+  base revision stays valid, because conflicts compare the values a change expects. Before this,
+  the replica kept the old status and options until the task itself changed, and the Status
+  command trusted that row (`shownStatus`, `row`): the status it showed was skipped as unchanged
+  and lost, and any other choice conflicted falsely. It was a turn-on blocker for `set-status`.
+  `sync-status-workflow-refresh.integration.test.ts` covers each writer, the scopes, and a queued
+  change from before the writes.
+
 - **Replica.** Rows go to `statusCatalogs` (schema 6) with `listId` set to the List, or an
   empty string for the global catalog, for the `[ownerId+listId]` index.
 - **Tolerant parse.** An unknown colour token degrades to `stone`. An unknown category makes
