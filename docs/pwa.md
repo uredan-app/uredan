@@ -586,6 +586,12 @@ The worker is a build output (ADR 0057, "Bundling"):
   drain only when the tag fires. A service worker cannot load it from a
   separate file instead: it refuses dynamic `import()`, and `importScripts()`
   fails for a script it did not fetch during installation.
+- **Code the drain does not need.** Code that no drain path reaches stays out of
+  the worker before the budget is raised again. Review's Retry rebuilders are
+  one example: the drain builds its replica with `retryConflict: null`, and
+  `service-worker.test.ts` asserts `conflict-retry.ts` is not bundled. On
+  2026-12-12 that took the worker from 409,544 to 404,006 bytes minified, and
+  from 117,405 to 115,787 bytes gzipped.
 
 ### Background Sync
 
