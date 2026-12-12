@@ -6,8 +6,13 @@ import type {
 } from "../planner-sync-protocol";
 import type { SyncEntityMutationKind } from "../planner-sync-protocol/entity-sync";
 import { rebuildListLabelAssignment } from "../planner-sync-protocol/list-labels";
-import { effectiveStatusCatalog, planStatusRetry } from "../planner-sync-protocol/status";
+import {
+  effectiveStatusCatalog,
+  planStatusRetry,
+  queuedListMovePending
+} from "../planner-sync-protocol/status";
 import type { ProjectedEntityRecord } from "./entity-projection";
+import type { PlannerReplicaSnapshot } from "./storage";
 import type {
   PlannerReplicaMutationInput,
   PlannerReplicaWrite,
@@ -22,6 +27,7 @@ export type ConflictRetryReplica = {
   write<T>(
     command: (write: PlannerReplicaWrite) => Promise<T> | T
   ): Promise<PlannerReplicaWriteResult<T>>;
+  getSnapshot(): Pick<PlannerReplicaSnapshot, "queuedChanges" | "pendingCreates">;
 };
 
 /**
@@ -75,7 +81,14 @@ export const CONFLICT_RETRY_REBUILDERS: {
     const { result } = await replica.write(async (write): Promise<ConflictRetryOutcome> => {
       const task = await write.get(mutation.taskId);
       if (!task) return "unavailable";
-      const plan = planStatusRetry(task, mutation, effectiveStatusCatalog(catalogs, task.listId));
+      // After a queued List move, only the server's row can say which status the task shows.
+      const { queuedChanges, pendingCreates } = replica.getSnapshot();
+      const listMovePending = queuedListMovePending(task.id, queuedChanges, pendingCreates);
+      const plan = planStatusRetry(
+        { ...task, listMovePending },
+        mutation,
+        effectiveStatusCatalog(catalogs, task.listId)
+      );
       if (plan.kind === "unchanged") return "unchanged";
       if (plan.kind !== "queue") return "unavailable";
       // A non-Complete status on a completed recurring occurrence reopens it. Sync refuses that

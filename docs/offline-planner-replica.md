@@ -1136,7 +1136,9 @@ lists them. Each turns on in its own change.
   - `set-list-labels` queues the same labels for the same List, from the task's current
     assignments from that List (`rebuildListLabelAssignment`).
   - A change it cannot rebuild keeps its conflict, and `resolveConflict` returns false. That
-    covers a missing cached catalog, a task that left the List, and a refused status.
+    covers a missing cached catalog, a task that left the List, a refused status, and a status
+    the server's answer alone can settle (`shownStatus` unknown), such as after a queued List
+    move of the task.
   - Review (`planner-sync-conflict-dialog.tsx`) offers Retry only where the rebuild succeeds. For
     a Status change it runs the same `planStatusRetry` against the workflow the server task
     carries, which the same sync also caches. A List-label change that used a removed label

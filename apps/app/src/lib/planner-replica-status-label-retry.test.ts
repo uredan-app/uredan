@@ -30,6 +30,7 @@ import { chooseTaskStatus } from "./task-commands/status";
 const listA = "a0000000-0000-4000-8000-00000000000a";
 const listB = "b0000000-0000-4000-8000-00000000000b";
 const globalCatalog = "d0000000-0000-4000-8000-00000000000d";
+const listACatalog = "d0000000-0000-4000-8000-0000000000a1";
 const globalLabel = "c0000000-0000-4000-8000-000000000001";
 const label1 = "c0000000-0000-4000-8000-000000000011";
 const label2 = "c0000000-0000-4000-8000-000000000012";
@@ -108,6 +109,22 @@ const snapshots = {
             assignByDefault: true,
             version: 1,
             statuses,
+            createdAt: instant,
+            updatedAt: instant
+          }
+        },
+        {
+          // List A inherits the global workflow, with Statuses on.
+          entityId: listACatalog,
+          revision: "2",
+          entity: {
+            id: listACatalog,
+            listId: listA,
+            inherited: true,
+            enabled: true,
+            assignByDefault: false,
+            version: 1,
+            statuses: [],
             createdAt: instant,
             updatedAt: instant
           }
@@ -261,6 +278,25 @@ describe("conflict Retry for set-status (ADR 0032, 2026-11-08 amendment)", () =>
       })
     ]);
     expect(replica.getSnapshot().conflicts).toEqual([]);
+    replica.close();
+  });
+
+  it("keeps the conflict while a List move is queued, which only the server's row resolves", async () => {
+    const seed = task({ status: todo, statusOptions: statuses });
+    const { replica, conflictOn } = await conflictingReplica(seed);
+    await chooseTaskStatus({ replica, online: true }, { taskId: seed.id, statusId: doing.id });
+    const conflict = await conflictOn(
+      ["status"],
+      task({ status: review, statusOptions: statuses, revision: "4" })
+    );
+    // Then the owner moves the task to List A, which inherits the global workflow. The server
+    // keeps the task's selection there, which the replica cannot know before the move syncs.
+    await replica.assignList(seed.id, listA, 1);
+
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(false);
+
+    expect(replica.getSnapshot().conflicts).toHaveLength(1);
+    expect(queued(replica).map(({ kind }) => kind)).toEqual(["assign-list"]);
     replica.close();
   });
 });
