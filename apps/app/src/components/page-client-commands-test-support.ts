@@ -436,3 +436,37 @@ export class FakeTaskServer {
     );
   }) as typeof fetch & ReturnType<typeof vi.fn>;
 }
+
+/**
+ * Answers the List-label assignment route as the server does: the task's labels from `listId`
+ * become `labelIds`, and the answer carries the task's List labels with its new version.
+ * Returns undefined for any other request.
+ */
+export function assignListLabelsResponse(
+  server: FakeTaskServer,
+  method: string,
+  path: string,
+  body: unknown,
+  options: { fail?: boolean } = {}
+): Response | undefined {
+  const match = /^\/api\/task-system\/tasks\/([^/]+)\/list-labels$/.exec(path);
+  if (method !== "PUT" || !match) return undefined;
+  if (options.fail) return errorResponse(503);
+  const { listId, labelIds } = body as { listId: string; labelIds: string[] };
+  const listLabels = fixtureListLabels.filter((label) => label.listId === listId);
+  const updated = server.update(match[1]!, (current) => ({
+    labels: [
+      ...current.labels.filter(({ id }) => !listLabels.some((label) => label.id === id)),
+      ...listLabels
+        .filter((label) => labelIds.includes(label.id))
+        .map(({ id, name }) => ({ id, name }))
+    ]
+  }));
+  return jsonResponse({
+    taskId: match[1],
+    taskVersion: updated.version,
+    labels: listLabels
+      .filter((label) => updated.labels.some(({ id }) => id === label.id))
+      .map((label) => ({ ...label, normalizedName: label.name.toLocaleLowerCase() }))
+  });
+}

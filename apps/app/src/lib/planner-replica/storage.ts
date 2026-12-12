@@ -285,14 +285,26 @@ export type ReplicaAttachmentBlobRecord = {
   attachmentId: string;
   taskId: string;
   blob: Blob;
+  /** The sanitized file name; the upload path and the token route's payload need it. */
+  filename: string;
+  contentType: string;
   sizeBytes: number;
   /** Lowercase hex SHA-256 of the file's bytes. */
   sha256: string;
   state: "staged" | "stored" | "uploaded";
   /** The Blob storage path the upload returned; set with state `uploaded`. */
   pathname?: string;
+  /**
+   * Set when the token route refused the upload with a permanent 4xx (ADR 0056, "Retry"): the
+   * file stays `stored` and the transfer no longer tries it, so Review can explain it and offer
+   * Save file. A transient failure is never written here; its backoff lives in the transfer.
+   */
+  needsAttention?: { reason: AttachmentTransferRefusal; at: string };
   createdAt: string;
 };
+
+/** Why the token route refused an upload: deleted task, read-only access, or anything else. */
+export type AttachmentTransferRefusal = "not-found" | "read-only" | "refused";
 
 /**
  * Every entity store (ADR 0055). Each must key its rows' owner by `ownerId`, as an index or as

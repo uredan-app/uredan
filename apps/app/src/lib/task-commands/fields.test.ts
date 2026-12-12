@@ -1,23 +1,41 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { DEFAULT_PLANNER_TASK_STATUSES } from "@/lib/planner";
 import { createPlannerReplica, type PlannerReplica } from "@/lib/planner-replica";
 import { options, seededPlannerTask, task } from "@/lib/planner-replica-test-support";
 
-import { assignTaskList, assignTasksToList } from "./fields";
+import {
+  addGlobalLabelToTasks,
+  assignTaskList,
+  assignTaskListLabelsOnline,
+  assignTasksToList,
+  catalogGlobalLabels,
+  labelChangeScope,
+  orderedLabels,
+  setTaskGlobalLabels
+} from "./fields";
 
 const FIRST = "00000000-0000-4000-8000-000000000001";
 const SECOND = "00000000-0000-4000-8000-000000000002";
 const MISSING = "00000000-0000-4000-8000-000000000009";
 const WORK = "00000000-0000-4000-8000-0000000000b1";
 const HOME = "00000000-0000-4000-8000-0000000000b2";
+/** The status FIRST holds in its Work List's workflow. */
+const TO_DO = DEFAULT_PLANNER_TASK_STATUSES[1]!;
 
 async function openReplica(): Promise<PlannerReplica> {
   const replica = createPlannerReplica(
     options(`fields-${crypto.randomUUID()}`, {
       online: () => false,
       initialTasks: [
-        task({ id: FIRST, title: "First", listId: WORK }),
-        task({ id: SECOND, title: "Second" })
+        task({
+          id: FIRST,
+          title: "First",
+          listId: WORK,
+          status: TO_DO,
+          statusOptions: DEFAULT_PLANNER_TASK_STATUSES
+        }),
+        task({ id: SECOND, title: "Second", status: TO_DO })
       ]
     })
   );
@@ -27,6 +45,10 @@ async function openReplica(): Promise<PlannerReplica> {
 
 function listOf(replica: PlannerReplica, taskId: string): string | null {
   return replica.getSnapshot().tasks.find(({ id }) => id === taskId)?.listId ?? null;
+}
+
+function statusOf(replica: PlannerReplica, taskId: string): string | null {
+  return replica.getSnapshot().tasks.find(({ id }) => id === taskId)?.status?.name ?? null;
 }
 
 function queued(replica: PlannerReplica) {
@@ -49,8 +71,11 @@ describe("task field commands", () => {
     );
 
     expect(assigned).toMatchObject({ id: FIRST, listId: HOME });
-    expect(assigned.status).toBeUndefined();
-    expect(assigned.statusOptions).toBeUndefined();
+    // The replica row keeps the old List's status; the command's result drops it, with the
+    // keys present, so merging the result over a row clears the row's old status too.
+    expect(statusOf(replica, FIRST)).toBe(TO_DO.name);
+    expect(assigned).toHaveProperty("status", undefined);
+    expect(assigned).toHaveProperty("statusOptions", undefined);
     expect(listOf(replica, FIRST)).toBe(HOME);
     expect(queued(replica)).toEqual([
       {
@@ -74,9 +99,12 @@ describe("task field commands", () => {
       { tasks: [second, first], listId: WORK, listVersion: 3 }
     );
 
-    expect(assigned.map(({ id, listId, status }) => ({ id, listId, status }))).toEqual([
-      { id: SECOND, listId: WORK, status: undefined }
+    expect(assigned.map(({ id, listId }) => ({ id, listId }))).toEqual([
+      { id: SECOND, listId: WORK }
     ]);
+    expect(statusOf(replica, SECOND)).toBe(TO_DO.name);
+    expect(assigned[0]).toHaveProperty("status", undefined);
+    expect(assigned[0]).toHaveProperty("statusOptions", undefined);
     expect(queued(replica)).toEqual([
       {
         kind: "assign-list",
@@ -99,5 +127,116 @@ describe("task field commands", () => {
 
     expect(listOf(replica, SECOND)).toBeNull();
     expect(queued(replica)).toEqual([]);
+  });
+});
+
+const FOCUS = { id: "00000000-0000-4000-8000-0000000000c1", name: "Focus", listId: null };
+const ERRAND = { id: "00000000-0000-4000-8000-0000000000c2", name: "Errand" };
+const CLIENT = { id: "00000000-0000-4000-8000-0000000000d1", name: "Client", listId: WORK };
+const catalog = new Map([FOCUS, ERRAND, CLIENT].map((label) => [label.id, label] as const));
+
+function queuedLabels(replica: PlannerReplica) {
+  return replica.getSnapshot().queuedChanges.map(({ mutation }) => {
+    const { kind, taskId, labels } = mutation as Record<string, unknown>;
+    return { kind, taskId, labels };
+  });
+}
+
+describe("task label commands", () => {
+  it("sets only global labels locally, leaving List labels to the server", async () => {
+    const replica = await openReplica();
+
+    await setTaskGlobalLabels({ replica }, { taskId: FIRST, labels: [FOCUS, CLIENT, ERRAND] });
+
+    expect(queuedLabels(replica)).toEqual([
+      {
+        kind: "set-labels",
+        taskId: FIRST,
+        labels: [
+          { id: FOCUS.id, name: "Focus" },
+          { id: ERRAND.id, name: "Errand" }
+        ]
+      }
+    ]);
+  });
+
+  it("classifies a task's labels from the catalog, or not at all", () => {
+    expect(catalogGlobalLabels([FOCUS.id, CLIENT.id], catalog)).toEqual([
+      { id: FOCUS.id, name: "Focus" }
+    ]);
+    expect(catalogGlobalLabels([FOCUS.id, MISSING], catalog)).toBeNull();
+  });
+
+  it("adds a label to several tasks in one write and skips a task that has it", async () => {
+    const replica = await openReplica();
+    const write = vi.spyOn(replica, "write");
+
+    const labeled = await addGlobalLabelToTasks(
+      { replica },
+      {
+        tasks: [
+          { taskId: FIRST, globalLabels: [FOCUS] },
+          { taskId: SECOND, globalLabels: [] }
+        ],
+        label: FOCUS
+      }
+    );
+
+    expect(write).toHaveBeenCalledTimes(1);
+    expect([...labeled.keys()]).toEqual([SECOND]);
+    expect(queuedLabels(replica)).toEqual([
+      { kind: "set-labels", taskId: SECOND, labels: [{ id: FOCUS.id, name: "Focus" }] }
+    ]);
+  });
+
+  it("names the List of a label editor's change", () => {
+    expect(labelChangeScope([FOCUS.id], [FOCUS, CLIENT], catalog, undefined)).toBe(WORK);
+    expect(labelChangeScope([FOCUS.id, CLIENT.id], [CLIENT], catalog, undefined)).toBeNull();
+    expect(labelChangeScope([FOCUS.id, CLIENT.id], [FOCUS], catalog, undefined)).toBe(WORK);
+    expect(labelChangeScope([FOCUS.id], [FOCUS], catalog, undefined)).toBeNull();
+    expect(labelChangeScope([FOCUS.id], [FOCUS, ERRAND], catalog, HOME)).toBe(HOME);
+  });
+
+  it("replaces a task's List labels through the server and reads its answer", async () => {
+    const request = vi.fn<typeof fetch>(
+      async () => new Response(JSON.stringify({ taskId: FIRST, taskVersion: 7, labels: [CLIENT] }))
+    );
+    let reads = 0;
+    const readJson = <T>(response: Response) => {
+      reads += 1;
+      return response.json() as Promise<T>;
+    };
+
+    const payload = await assignTaskListLabelsOnline(
+      { request, createId: () => "key-1", readJson },
+      {
+        taskId: FIRST,
+        listId: WORK,
+        expectedTaskVersion: 6,
+        previousLabelIds: [],
+        labelIds: [CLIENT.id]
+      }
+    );
+
+    expect(payload).toEqual({ taskId: FIRST, taskVersion: 7, labels: [CLIENT] });
+    expect(reads).toBe(1);
+    const [path, init] = request.mock.calls[0]!;
+    expect(path).toBe(`/api/task-system/tasks/${FIRST}/list-labels`);
+    expect(init?.method).toBe("PUT");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      idempotencyKey: "key-1",
+      expectedTaskVersion: 6,
+      listId: WORK,
+      labelIds: [CLIENT.id]
+    });
+  });
+
+  it("orders labels by id, preferring the latest source", () => {
+    const answered = { ...CLIENT, name: "Client (server)" };
+
+    expect(orderedLabels([CLIENT.id, FOCUS.id, MISSING], [FOCUS, CLIENT], [answered])).toEqual([
+      answered,
+      FOCUS
+    ]);
   });
 });
