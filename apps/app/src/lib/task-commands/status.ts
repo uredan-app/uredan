@@ -1,12 +1,9 @@
 import type { PlannerTask } from "../planner";
 import type { PlannerReplicaMutationInput } from "../planner-replica";
-import {
-  PLANNER_SYNC_SCHEMA_VERSION,
-  taskRecordKey,
-  type SyncMutation
-} from "../planner-sync-protocol";
+import { taskRecordKey } from "../planner-sync-protocol";
 import {
   effectiveStatusCatalog,
+  resolveStatusChoice,
   type StatusCatalogRecord,
   type SyncTaskStatus
 } from "../planner-sync-protocol/status";
@@ -91,40 +88,19 @@ export async function chooseTaskStatus(
   const { result, tasks } = await context.replica.write(async (write) => {
     const task = await write.get(input.taskId);
     if (!task) throw new Error("The task was not found.");
-    const effective = effectiveStatusCatalog(catalogs, task.listId);
-    if (!effective) return "online" as const;
-    if (!effective.enabled) {
-      throw new TaskStatusChoiceError("Statuses are not enabled for this task's List.");
+    const choice = resolveStatusChoice(task, input.statusId, catalogs);
+    switch (choice.kind) {
+      case "refused":
+        throw new TaskStatusChoiceError(choice.message);
+      case "unresolved":
+      case "online-only":
+        return "online" as const;
+      case "unchanged":
+        return null;
+      case "queue":
+        await write.append(choice.mutation as PlannerReplicaMutationInput);
+        return task.id;
     }
-    const status = effective.statuses.find(({ id }) => id === input.statusId);
-    if (!status) throw new TaskStatusChoiceError("The status was not found.");
-    if (task.status?.id === status.id) return null;
-
-    const completed = task.completedAt !== null;
-    const completing = status.category === "complete";
-    if (task.recurrenceStatus !== null && completing !== completed) {
-      if (completing) {
-        throw new TaskStatusChoiceError("Complete this recurring task with its Complete action.");
-      }
-      return "online" as const;
-    }
-
-    const mutation: Omit<
-      Extract<SyncMutation, { kind: "set-status" }>,
-      "mutationId" | "clientId" | "clientSequence"
-    > = {
-      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
-      taskId: task.id,
-      baseRevision: task.revision,
-      kind: "set-status",
-      catalogId: effective.catalogId,
-      statusId: status.id,
-      previousStatusId: task.status?.id ?? null,
-      expectedCategory: status.category,
-      status
-    };
-    await write.append(mutation as PlannerReplicaMutationInput);
-    return task.id;
   });
   if (result === "online") return onlineOrNeedsConnection(context, input.taskId);
   return { route: "outbox", task: result === null ? null : (tasks.get(result) ?? null) };
