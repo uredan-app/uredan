@@ -81,6 +81,7 @@ import { plannerDateAvailableWorkDestination, useAvailableWork } from "@/hooks/u
 import { useTaskSourceUnlinkRevalidation } from "@/hooks/use-task-source-unlink-revalidation";
 import { useLinearAvailableWork } from "@/hooks/use-linear-available-work";
 import { useAzureDevOpsAvailableWork } from "@/hooks/use-azure-devops-available-work";
+import { useCachedStatusWorkflows } from "@/hooks/use-cached-status-workflows";
 import { useLinearWorkDrag } from "@/hooks/use-linear-work-drag";
 import { linearPlannerDropDestination } from "@/lib/linear-work-drop-destination";
 import { useLinearCaptureFeedback } from "@/hooks/use-linear-capture-feedback";
@@ -350,7 +351,11 @@ import {
 } from "@/lib/task-commands/fields";
 import { placeTask, placeTasks, placementInsertionIndex } from "@/lib/task-commands/placement";
 import { TaskCommandNeedsConnectionError } from "@/lib/task-commands";
-import { chooseTaskStatus, taskStatusRoute } from "@/lib/task-commands/status";
+import {
+  chooseTaskStatus,
+  statusChoiceNeedsConnection,
+  taskStatusRoute
+} from "@/lib/task-commands/status";
 import { taskClientConflict } from "./task-client/task-client-conflict";
 import { useTaskClientNotifications } from "./task-client/use-task-client-notifications";
 import {
@@ -1303,6 +1308,22 @@ export function PlannerClient({
     onSyncedTask: mergeSyncedOfflineTask
   });
   const quickAddOffline = (mode === "live" || offlineCaptureEnabled) && !offlineQuickAdd.online;
+  // The Status pickers' offline state comes from the check `setTaskStatus` makes, so a picker is
+  // never disabled only because the device is offline (ADR 0032, 2026-11-08 amendment).
+  const statusWorkflows = useCachedStatusWorkflows(
+    mode === "live" && usesReplica ? quickAddReplica : null,
+    replicaSnapshot ?? null
+  );
+  function statusChoiceNeedsConnectionFor(task: PlannerTask): boolean {
+    if (mode !== "live") return false;
+    return usesReplica && replicaSnapshot
+      ? statusChoiceNeedsConnection(
+          { replica: quickAddReplica, online: offlineQuickAdd.online },
+          task,
+          statusWorkflows
+        )
+      : quickAddOffline;
+  }
   // One native drag controller serves whichever provider rail is active.
   const azureRailActive = activeWorkRailMode === "azure_devops";
   const dragSource = azureRailActive ? azureDevOpsAvailableWork : linearAvailableWork;
@@ -6049,6 +6070,7 @@ export function PlannerClient({
       labelsLoading: quickAddLabelsLoading,
       labelsOffline: quickAddOffline && !usesReplica,
       listLabelsOffline: mode === "live" && quickAddOffline,
+      statusOffline: statusChoiceNeedsConnectionFor(task),
       instructionsId,
       onToggle: (selectedTask, origin) =>
         void toggleTask(selectedTask, { celebrationOrigin: origin }),
@@ -7931,6 +7953,7 @@ export function PlannerClient({
               }}
               onSetDue={setTaskDue}
               onSetStatus={setTaskStatus}
+              statusChoiceNeedsConnection={statusChoiceNeedsConnectionFor}
               onAssignList={assignTaskOrganization}
               labelOptions={allTaskLabels}
               onSetLabels={setInspectorTaskLabels}

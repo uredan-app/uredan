@@ -97,6 +97,25 @@ Online step counts are unchanged.
   with Status disabled shows no Status, as today.
 - **Before advertisement.** The current online behavior and disabled offline
   state remain.
+- **Picker state (2026-12-12).** Each Status picker asks the same question the
+  Status command does before it opens, so it is disabled offline only when
+  every choice would need a connection, with the existing "Connect to the
+  internet to change status." note: before `set-status` is advertised, before
+  the workflow for the task's List is cached, or while only the server can say
+  which Status the task shows (after a queued List move or completion change,
+  for a Status its workflow no longer has, or for an open task holding a
+  Complete Status). A choice that depends on the Status chosen, reopening a
+  recurring occurrence, still reports that it needs a connection when chosen.
+  This applies to Planner and Tasks cards, the Planner card's context menu,
+  task details, and checklist tasks in details. Online nothing changes.
+  Rejected: enabling the picker whenever `set-status` is advertised, which
+  offers choices that then fail; and disabling single options, which the
+  picker has no state for and which would hide the workflow's choices. Tasks
+  captured offline still show no picker until they sync; giving them the
+  cached workflow's options is the next change. Regression: the
+  `statusChoiceNeedsConnection` cases, which also check the command agrees;
+  both pages' "Status picker offline" characterization cases; and the task
+  details and checklist task picker tests.
 - **Completion coupling.** Choosing a Complete status completes the card at
   once, with the existing completion treatment. Reduced motion suppresses the
   celebration as today. Choosing a non-complete status on a completed task

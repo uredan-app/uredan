@@ -823,3 +823,61 @@ describe("TaskInspector AI suggestions", () => {
     expect(html).toContain('tabindex="-1"');
   });
 });
+
+describe("TaskInspector Status picker offline", () => {
+  const statuses: NonNullable<PlannerTask["statusOptions"]> = [
+    {
+      id: "22222222-2222-4222-8222-222222222221",
+      name: "To do",
+      colorToken: "stone",
+      category: "not_started",
+      isDefault: true,
+      position: 0
+    },
+    {
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "Done",
+      colorToken: "green",
+      category: "complete",
+      isDefault: true,
+      position: 1
+    }
+  ];
+  const withStatus: PlannerTask = { ...task, status: statuses[0], statusOptions: statuses };
+
+  /** Whether the details' Status trigger is disabled, for a live page online or offline. */
+  function statusDisabled(
+    online: boolean,
+    statusChoiceNeedsConnection?: (task: PlannerTask) => boolean
+  ): boolean {
+    const element = inspectorElement(
+      false,
+      withStatus,
+      false,
+      undefined,
+      online,
+      undefined,
+      undefined,
+      undefined,
+      "live"
+    );
+    const html = renderToStaticMarkup(
+      statusChoiceNeedsConnection ? cloneElement(element, { statusChoiceNeedsConnection }) : element
+    );
+    const trigger = html.match(/<button[^>]*data-task-status-trigger[^>]*>/)?.[0];
+    expect(trigger, "the Status trigger").toBeDefined();
+    return / disabled=""/.test(trigger!);
+  }
+
+  it("needs a connection whenever the page is offline without the page's check", () => {
+    expect(statusDisabled(true)).toBe(false);
+    expect(statusDisabled(false)).toBe(true);
+  });
+
+  it("follows the page's check for the inspected task", () => {
+    const check = vi.fn((_task: PlannerTask) => false);
+    expect(statusDisabled(false, check)).toBe(false);
+    expect(check).toHaveBeenCalledWith(withStatus);
+    expect(statusDisabled(true, () => true)).toBe(true);
+  });
+});

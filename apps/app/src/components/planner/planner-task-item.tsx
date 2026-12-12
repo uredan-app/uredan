@@ -670,6 +670,8 @@ export type SortableTaskProps = {
   labelsLoading: boolean;
   labelsOffline: boolean;
   listLabelsOffline: boolean;
+  /** A Status choice for this task needs a connection now (`statusChoiceNeedsConnection`). */
+  statusOffline: boolean;
   instructionsId: string;
   onToggle: (task: PlannerTask, origin: TaskCompletionOrigin) => void;
   onEdit: (task: PlannerTask, event?: ReactMouseEvent<HTMLElement>) => void;
@@ -739,6 +741,7 @@ export function SortableTask({
   labelsLoading,
   labelsOffline,
   listLabelsOffline,
+  statusOffline,
   instructionsId,
   onToggle,
   onEdit,
@@ -943,7 +946,7 @@ export function SortableTask({
                   value={projectedTask.status ?? null}
                   options={task.statusOptions}
                   readOnly={inlinePropertiesDisabled}
-                  offline={listLabelsOffline}
+                  offline={statusOffline}
                   onSelect={(status) => onSetStatus(task, status)}
                 />
               )
@@ -1149,7 +1152,7 @@ export function SortableTask({
                 <TaskStatusDropdownMenu
                   value={projectedTask.status ?? null}
                   options={task.statusOptions ?? []}
-                  disabled={inlinePropertiesDisabled || listLabelsOffline}
+                  disabled={inlinePropertiesDisabled || statusOffline}
                   onSelect={(status) => onSetStatus(task, status)}
                 />
                 <TaskPlanDropdownMenuSubmenu

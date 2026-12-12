@@ -1088,6 +1088,16 @@ lists them. Each turns on in its own change.
   A List the `status-catalog` cache holds no row for also resolves nothing and takes the online
   path.
 
+  The pickers ask `statusChoiceNeedsConnection` before they open (C3d, 2026-12-12), so they
+  are not disabled only because the device is offline. While `set-status` is not advertised the
+  connection decides, as before. While it is, a picker needs a connection only offline, and only
+  when every choice would: no cached workflow for the task's List yet, or `shownStatus` unknown.
+  A choice that depends on the status chosen, such as reopening a recurring occurrence, still
+  says so when it is made. Each page reads the cached workflows with `useCachedStatusWorkflows`,
+  again whenever a sync starts or ends, and passes the check to every Status picker it renders:
+  Planner and Tasks cards, the Planner card's context menu, task details, and checklist tasks in
+  details.
+
   The server calls `statuses.assign_v4` (ADR 0032, 2026-11-08 amendment):
   - a rename or colour change since the client read the catalog still applies;
   - a different catalog, a disabled scope, a removed definition, a changed category, or a
