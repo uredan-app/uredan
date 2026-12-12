@@ -178,21 +178,6 @@ export function resolveStatusChoice(
 }
 
 /**
- * What the server shows for a task in `effective`, its current workflow, as far as the replica
- * can know it (`getForTasks`):
- *
- * - `row`: the row's own status, which the workflow has and whose category matches the task's
- *   completion;
- * - `derived`: the workflow's default for the task's completion when it assigns by default, and
- *   nothing otherwise. That holds when the row shows no status yet, as after an offline capture,
- *   and when a queued completion left the row a non-Complete status: the server keeps that
- *   selection but shows the Complete default;
- * - `unknown`: the server's answer depends on a selection the replica does not hold. That is
- *   the case after a queued List move (`listMovePending`), for a status the workflow does not
- *   have, and for a Complete status on an open task, where the server shows the task's last
- *   non-Complete choice.
- */
-/**
  * Whether the outbox holds a List move (`assign-list`) for a task the server already has, after
  * which only the server's row can say which status the task shows (`listMovePending`). A task
  * whose create is still queued is a capture: no selection exists for it anywhere.
@@ -208,6 +193,25 @@ export function queuedListMovePending(
   );
 }
 
+/**
+ * What the server shows for a task in `effective`, its current workflow, as far as the replica
+ * can know it (`getForTasks`):
+ *
+ * - `row`: the row's own status, which the workflow has and whose category matches the task's
+ *   completion;
+ * - `derived`: what the server shows instead, when the replica can tell. A row with no status
+ *   yet, as after an offline capture, shows the default for the task's completion when the
+ *   workflow assigns by default, and nothing otherwise. A completed row that still shows a
+ *   non-Complete status, as after a queued completion, shows the Complete default: the server
+ *   keeps that selection, and shows the Complete default for a selection whose category no
+ *   longer matches, whatever the assignment setting;
+ * - `unknown`: the server's answer depends on a selection the replica does not hold. That is
+ *   the case after a queued List move (`listMovePending`), for a status the workflow does not
+ *   have, and for a Complete status on an open task, where the server shows the task's last
+ *   non-Complete choice. It is also the case for a completed row showing the non-Complete
+ *   default while the workflow assigns nothing by default: that status may have been a default
+ *   the server never stored, and then it shows nothing.
+ */
 export type ShownStatus =
   | { kind: "row"; status: SyncTaskStatus }
   | { kind: "derived"; status: SyncTaskStatus | null }
@@ -224,13 +228,22 @@ export function shownStatus(
     if (!own) return { kind: "unknown" };
     if ((own.category === "complete") === completed) return { kind: "row", status: own };
     if (!completed) return { kind: "unknown" };
+    // Completed with a non-Complete status: a stored selection shows the Complete default.
+    if (!effective.assignByDefault && own.isDefault) return { kind: "unknown" };
+    return { kind: "derived", status: lifecycleDefault(effective, true) };
   }
   if (!effective.assignByDefault) return { kind: "derived", status: null };
-  return {
-    kind: "derived",
-    status:
-      effective.statuses.find(
-        ({ category, isDefault }) => isDefault && (category === "complete") === completed
-      ) ?? null
-  };
+  return { kind: "derived", status: lifecycleDefault(effective, completed) };
+}
+
+/** The workflow's default for a completed or open task; every workflow has one of each. */
+function lifecycleDefault(
+  effective: EffectiveStatusCatalog,
+  completed: boolean
+): SyncTaskStatus | null {
+  return (
+    effective.statuses.find(
+      ({ category, isDefault }) => isDefault && (category === "complete") === completed
+    ) ?? null
+  );
 }

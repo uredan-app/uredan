@@ -1074,11 +1074,14 @@ lists them. Each turns on in its own change.
   `previousStatusId` from `shownStatus`, which mirrors `getForTasks` as far as the replica can:
   - the row's own status, while the workflow has it and its category matches completion;
   - otherwise the workflow's default for the task's completion when it assigns by default, or
-    none. That holds for an unsynced capture, even one placed in a List, and for a completed row
-    that still shows a non-Complete status. Choosing that derived status is still queued, since
-    the server stores a status it showed only as a default;
+    none, for an unsynced capture, even one placed in a List. A completed row that still shows a
+    non-Complete status expects the Complete default, whatever the assignment setting, since the
+    server shows it for a stored selection whose category no longer matches. Choosing a derived
+    status is still queued, since the server stores a status it showed only as a default;
   - unknown after a queued List move of a task the server already has, for a row status the
-    workflow does not have, and for a Complete status on an open task. The server's answer then
+    workflow does not have, for a Complete status on an open task, and for a completed row
+    showing the open default while the workflow assigns nothing by default (a status the server
+    may have shown without storing). The server's answer then
     depends on a selection only it holds (one per task and effective catalog, and the last
     non-Complete choice), so the choice takes the online path, and needs a connection offline.
 

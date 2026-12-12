@@ -317,6 +317,26 @@ describe("chooseTaskStatus", () => {
     }
   });
 
+  it("expects the Complete default after a queued completion with automatic assignment off", async () => {
+    // Errands assigns nothing by default, but Doing is not a default, so the server stored it,
+    // and a stored selection whose category no longer matches shows the Complete default.
+    const stored = { task: { listId: ERRANDS, completedAt: instant, status: doing } };
+    for (const choice of [done, todo]) {
+      const { context, appended } = harness(stored);
+      await chooseTaskStatus(context, { taskId: TASK, statusId: choice.id });
+      expect(appended).toEqual([
+        expect.objectContaining({ statusId: choice.id, previousStatusId: done.id })
+      ]);
+    }
+    // To do is the open default: the server may have shown it without storing it, and then it
+    // shows nothing once the task is completed. Only the server's row can tell.
+    const maybeDefault = harness({ task: { listId: ERRANDS, completedAt: instant, status: todo } });
+    expect(
+      await chooseTaskStatus(maybeDefault.context, { taskId: TASK, statusId: done.id })
+    ).toEqual({ route: "online" });
+    expect(maybeDefault.appended).toEqual([]);
+  });
+
   it("takes the online path where the server's status depends on a selection it alone holds", async () => {
     // A queued reopen left Done on an open task: the server shows the last non-Complete choice.
     const reopened = { harness: harness({ task: { completedAt: null, status: done } }), to: doing };
