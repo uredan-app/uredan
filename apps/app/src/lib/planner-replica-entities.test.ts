@@ -952,3 +952,121 @@ describe("entity changes and the update notice", () => {
     replica.close();
   });
 });
+
+describe("the status-catalog kind in the replica (ADR 0032, 2026-11-08 amendment)", () => {
+  const globalCatalog = "d0000000-0000-4000-8000-00000000000d";
+  const listCatalog = "e0000000-0000-4000-8000-00000000000e";
+  const definition = (id: string, name: string, category: string, position: number) => ({
+    id,
+    name,
+    colorToken: "stone",
+    category,
+    isDefault: position < 2,
+    position
+  });
+  function catalog(id: string, listId: string | null, version: number, inherited = false) {
+    return {
+      id,
+      listId,
+      inherited,
+      enabled: true,
+      assignByDefault: false,
+      version,
+      statuses: inherited
+        ? []
+        : [
+            definition("f0000000-0000-4000-8000-000000000001", "New", "not_started", 0),
+            definition("f0000000-0000-4000-8000-000000000002", "Done", "complete", 1)
+          ],
+      createdAt: instant,
+      updatedAt: instant
+    };
+  }
+
+  it("stores the global and List catalogs by List, and applies their changes and deletes", async () => {
+    let call = 0;
+    const { replica, database, transport } = await replicaWith(() => {
+      call += 1;
+      const advertised = features(["status-catalog"]);
+      if (call === 1) return { body: body(), features: advertised };
+      if (call === 2) {
+        return {
+          features: advertised,
+          body: body({
+            entitySnapshots: [
+              {
+                entityKind: "status-catalog",
+                revision: "5",
+                entities: [
+                  {
+                    entityId: globalCatalog,
+                    revision: "2",
+                    entity: catalog(globalCatalog, null, 1)
+                  },
+                  { entityId: listCatalog, revision: "4", entity: catalog(listCatalog, listA, 1) }
+                ],
+                next: null
+              }
+            ]
+          })
+        };
+      }
+      if (call === 3) {
+        return {
+          features: advertised,
+          body: body({
+            cursor: "8",
+            changes: [
+              {
+                kind: "entity-upsert",
+                revision: "7",
+                entityKind: "status-catalog",
+                entityId: listCatalog,
+                entity: catalog(listCatalog, listA, 2, true)
+              }
+            ]
+          })
+        };
+      }
+      return {
+        features: advertised,
+        body: body({
+          cursor: "9",
+          changes: [
+            {
+              kind: "entity-delete",
+              revision: "9",
+              entityKind: "status-catalog",
+              entityId: listCatalog
+            }
+          ]
+        })
+      };
+    });
+
+    await replica.sync();
+    expect(transport.requests[0]!.headers["x-uredan-sync-entities"]).toContain("status-catalog");
+    await replica.sync();
+    const byList = async (listId: string) =>
+      (
+        await database.statusCatalogs.where("[ownerId+listId]").equals([ownerId, listId]).toArray()
+      ).map(({ id, revision, entity }) => [id, revision, entity.version, entity.inherited]);
+    expect(await byList("")).toEqual([[globalCatalog, "2", 1, false]]);
+    expect(await byList(listA)).toEqual([[listCatalog, "4", 1, false]]);
+
+    // The List switches to inheriting the global workflow.
+    await replica.sync();
+    expect(await byList(listA)).toEqual([[listCatalog, "7", 2, true]]);
+    expect((await replica.readEntities("status-catalog")).map(({ id }) => id).sort()).toEqual([
+      globalCatalog,
+      listCatalog
+    ]);
+
+    await replica.sync();
+    expect(await byList(listA)).toEqual([]);
+    expect((await replica.readEntities("status-catalog")).map(({ id }) => id)).toEqual([
+      globalCatalog
+    ]);
+    replica.close();
+  });
+});

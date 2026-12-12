@@ -9,7 +9,7 @@ import {
   SYNC_ENTITY_KIND_PATTERN,
   type SchemaMode
 } from "./primitives";
-import { syncTaskSchemaFor } from "./task";
+import { syncStatusColorTokenSchema, syncTaskSchemaFor } from "./task";
 
 /**
  * Entity kinds of the multi-entity replica (ADR 0055, Release B). The server
@@ -21,7 +21,8 @@ export const SYNC_ENTITY_KINDS = [
   "label",
   "saved-view",
   "planner-preferences",
-  "trashed-task"
+  "trashed-task",
+  "status-catalog"
 ] as const;
 export type SyncEntityKind = (typeof SYNC_ENTITY_KINDS)[number];
 
@@ -107,12 +108,49 @@ function syncTrashedTaskEntitySchemaFor(mode: SchemaMode) {
   });
 }
 
+/**
+ * Read only (ADR 0032, 2026-11-08 amendment): the global catalog (`listId` null) or one List's.
+ * `statuses` are the catalog's own definitions in order, in the shape a task's `status` has. An
+ * inheriting List catalog (`inherited`) shows the global catalog's definitions, while its own
+ * `enabled` and `assignByDefault` still apply; a List without a catalog inherits with both off.
+ */
+function syncStatusCatalogEntitySchemaFor(mode: SchemaMode) {
+  return objectSchema(mode, {
+    id: z.uuid(),
+    listId: z.uuid().nullable(),
+    inherited: z.boolean(),
+    enabled: z.boolean(),
+    assignByDefault: z.boolean(),
+    version: z.number().int().nonnegative(),
+    statuses: z
+      .array(
+        objectSchema(mode, {
+          id: z.uuid(),
+          name: z.string().trim().min(1).max(100),
+          colorToken: degradable(
+            mode,
+            syncStatusColorTokenSchema,
+            "stone",
+            "entity.status-catalog.colorToken"
+          ),
+          category: z.enum(["not_started", "in_progress", "complete"]),
+          isDefault: z.boolean(),
+          position: z.number().int().min(0).max(19)
+        })
+      )
+      .max(20),
+    createdAt: instantSchema,
+    updatedAt: instantSchema
+  });
+}
+
 const ENTITY_SCHEMA_FACTORIES = {
   list: syncListEntitySchemaFor,
   label: syncLabelEntitySchemaFor,
   "saved-view": syncSavedViewEntitySchemaFor,
   "planner-preferences": syncPlannerPreferencesEntitySchemaFor,
-  "trashed-task": syncTrashedTaskEntitySchemaFor
+  "trashed-task": syncTrashedTaskEntitySchemaFor,
+  "status-catalog": syncStatusCatalogEntitySchemaFor
 } satisfies Record<SyncEntityKind, (mode: SchemaMode) => z.ZodType>;
 
 export type SyncEntityPayloads = {
@@ -147,7 +185,8 @@ export function syncEntityChangeSchemaFor(mode: SchemaMode) {
       entityUpsertSchemaFor(mode, "label"),
       entityUpsertSchemaFor(mode, "saved-view"),
       entityUpsertSchemaFor(mode, "planner-preferences"),
-      entityUpsertSchemaFor(mode, "trashed-task")
+      entityUpsertSchemaFor(mode, "trashed-task"),
+      entityUpsertSchemaFor(mode, "status-catalog")
     ]),
     objectSchema(mode, {
       kind: z.literal("entity-delete"),
@@ -195,7 +234,8 @@ export function syncEntitySnapshotPageSchemaFor(mode: SchemaMode) {
     entitySnapshotPageSchemaFor(mode, "label"),
     entitySnapshotPageSchemaFor(mode, "saved-view"),
     entitySnapshotPageSchemaFor(mode, "planner-preferences"),
-    entitySnapshotPageSchemaFor(mode, "trashed-task")
+    entitySnapshotPageSchemaFor(mode, "trashed-task"),
+    entitySnapshotPageSchemaFor(mode, "status-catalog")
   ]);
 }
 
