@@ -1076,9 +1076,12 @@ lists them. Each turns on in its own change.
   - choosing the status the owner already chose, while the task shows it, writes nothing. A
     status the task shows only as a default is stored, as in v3;
   - a non-complete status on a completed recurring occurrence is refused as `changed-field` on
-    `completedAt`, before the capability runs. Reopening would trash the generated next
-    occurrence and rewrite the series, records the mutation cannot name, so a closed gate could
-    not hold their later changes. Reopen goes through `set-completion`, which owns recurrence.
+    `completion`, the field every completion conflict uses, before the capability runs.
+    Reopening would trash the generated next occurrence and rewrite the series, records the
+    mutation cannot name, so a closed gate could not hold their later changes. Reopen goes
+    through `set-completion`, which owns recurrence. The refusal never pre-empts the no-op: a
+    completed task shows a complete-category status or none, so a non-complete choice is never
+    the one it shows, and re-choosing the shown status applies as a no-op.
 - **`set-list-labels`** (`planner-sync-protocol/list-labels.ts`) replaces only the labels from
   the task's current List, given `listId`, the chosen `labels`, and `previousLabelIds`. The server
   calls `list_labels.assign_v2` (ADR 0026, 2026-11-08 amendment):

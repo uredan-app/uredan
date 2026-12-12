@@ -48,8 +48,11 @@ export const statusMutationHandlers: SyncMutationHandlers<"set-status"> = {
       // A non-complete status on a completed recurring occurrence would reopen it, which trashes
       // the generated next occurrence and rewrites the series. The mutation cannot name those
       // records, so a closed gate could not hold their later changes behind it. Sync refuses
-      // that path: the conflict on `completedAt` (not `status`) tells Review to reopen through
-      // `set-completion`, which owns recurrence.
+      // that path: the conflict on `completion` (not `status`), the field every completion
+      // conflict uses, tells Review to reopen through `set-completion`, which owns recurrence.
+      //
+      // The refusal never pre-empts v4's no-op: a completed task shows a complete-category status
+      // or none (`projectTaskStatuses`), so a non-complete choice is never the status it shows.
       if (
         current.completedAt !== null &&
         mutation.expectedCategory !== "complete" &&
@@ -61,7 +64,7 @@ export const statusMutationHandlers: SyncMutationHandlers<"set-status"> = {
         const serverTask = await currentSyncTask();
         if (!serverTask) return storeResult(rejectedResult(mutation.mutationId, "not-found"));
         return storeResult(
-          metadataConflictResult(mutation.mutationId, "changed-field", ["completedAt"], serverTask)
+          metadataConflictResult(mutation.mutationId, "changed-field", ["completion"], serverTask)
         );
       }
       try {
