@@ -54,11 +54,13 @@ export type EffectiveStatusCatalog = {
  * server's `readEffectiveCatalog`:
  *
  * - a task without a List uses the global catalog;
- * - a List with no row of its own, or an inheriting row, shows the global catalog's statuses and
- *   ID with the List row's own `enabled` and `assignByDefault` (both off without a row);
+ * - an inheriting List row shows the global catalog's statuses and ID with the List row's own
+ *   `enabled` and `assignByDefault`;
  * - otherwise the List's own row is the workflow.
  *
- * Null when the cache holds no global catalog yet: nothing can be resolved.
+ * Null when the cache holds no global catalog yet, or no row for the List: nothing can be
+ * resolved, so a choice takes the online path while online. The server gives a List without a
+ * row Statuses off, but a missing cached row may only be one this device has not pulled yet.
  */
 export function effectiveStatusCatalog(
   catalogs: readonly StatusCatalogRecord[],
@@ -68,15 +70,16 @@ export function effectiveStatusCatalog(
   if (!global) return null;
   const row =
     listId === null ? global : catalogs.find(({ entity }) => entity.listId === listId)?.entity;
-  if (listId !== null && (!row || row.inherited)) {
+  if (!row) return null;
+  if (listId !== null && row.inherited) {
     return {
       catalogId: global.id,
-      enabled: row?.enabled ?? false,
-      assignByDefault: row?.assignByDefault ?? false,
+      enabled: row.enabled,
+      assignByDefault: row.assignByDefault,
       statuses: sortedStatuses(global.statuses)
     };
   }
-  const catalog = row ?? global;
+  const catalog = row;
   return {
     catalogId: catalog.id,
     enabled: catalog.enabled,
@@ -111,10 +114,10 @@ export type StatusChoiceTask = {
  * would refuse:
  *
  * - `queue`: the `set-status` to queue, naming the resolved catalog (the global one for an
- *   inheriting List), the status the task shows as the previous one, and the definition as the
- *   workflow has it now;
+ *   inheriting List), the status the task shows in that workflow as the previous one
+ *   (`shownStatus`), and the definition as the workflow has it now;
  * - `unchanged`: the task already shows that status;
- * - `unresolved`: no global workflow is cached, so nothing can be resolved;
+ * - `unresolved`: the cache holds no workflow for the task yet, so nothing can be resolved;
  * - `online-only`: a non-Complete status on a completed recurring occurrence would reopen it,
  *   trashing the generated next occurrence and rewriting the series, which sync refuses;
  * - `refused`: the server would refuse it, with the message the online path shows.
@@ -138,7 +141,8 @@ export function resolveStatusChoice(
   }
   const status = effective.statuses.find(({ id }) => id === statusId);
   if (!status) return { kind: "refused", message: "The status was not found." };
-  if (task.status?.id === status.id) return { kind: "unchanged" };
+  const shown = shownStatus(task, effective);
+  if (shown?.id === status.id) return { kind: "unchanged" };
   const completing = status.category === "complete";
   if (task.recurrenceStatus !== null && completing !== (task.completedAt !== null)) {
     // Completing a recurring occurrence generates the next one through its Complete action.
@@ -155,9 +159,31 @@ export function resolveStatusChoice(
       kind: "set-status",
       catalogId: effective.catalogId,
       statusId: status.id,
-      previousStatusId: task.status?.id ?? null,
+      previousStatusId: shown?.id ?? null,
       expectedCategory: status.category,
       status
     }
   };
+}
+
+/**
+ * The status the server shows for the task in `effective`, its current workflow: the task's own
+ * status while that workflow has it. Otherwise the status belongs to another workflow, as after
+ * a List move this device has not synced yet, or the task has none yet, as after an offline
+ * capture. The server then shows the workflow's default for the task's completion when the
+ * workflow assigns by default, and nothing otherwise (`getForTasks`).
+ */
+export function shownStatus(
+  task: Pick<StatusChoiceTask, "completedAt" | "status">,
+  effective: EffectiveStatusCatalog
+): SyncTaskStatus | null {
+  const own = task.status && effective.statuses.find(({ id }) => id === task.status!.id);
+  if (own) return own;
+  if (!effective.assignByDefault) return null;
+  const completed = task.completedAt !== null;
+  return (
+    effective.statuses.find(
+      ({ category, isDefault }) => isDefault && (category === "complete") === completed
+    ) ?? null
+  );
 }

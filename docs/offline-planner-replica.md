@@ -925,8 +925,10 @@ changes.
   every record the command writes or references. A later kind joins the outbox only while the
   advertisement opens its gate. Otherwise the command takes the online path, or shows the "needs
   a connection" state offline.
-  - While queued changes of any of those records wait, a closed kind also shows "needs a
-    connection" online, instead of overtaking them.
+  - Online, a kind outside the outbox takes the online path whatever is queued (#833 review). The
+    page's online command keeps its own behaviour toward the task's queued changes, so a kind that
+    is not advertised changes nothing in production. The outbox keeps each record's queued
+    changes in order.
 - **Outbox guard.** `ReplicaWriteTransaction.append` refuses a closed kind with
   `PlannerReplicaClosedKindError`. It reads the advertisement inside the write transaction, so a
   command that skips `commandRoute`, or races a new advertisement, cannot queue it.
@@ -1067,8 +1069,13 @@ Both kinds declare the `mutation-switch` gate, so they stay off until `UREDAN_SY
 lists them. Each turns on in its own change.
 
 - **`set-status`** (`planner-sync-protocol/status.ts`) carries the effective `catalogId`, the
-  chosen `statusId` with its `expectedCategory`, the `previousStatusId` the owner saw (or null),
-  and the chosen definition as a `status` snapshot. The server calls `statuses.assign_v4`
+  chosen `statusId` with its `expectedCategory`, the `previousStatusId` the task shows in that
+  workflow (or null), and the chosen definition as a `status` snapshot. The client takes
+  `previousStatusId` from `shownStatus`, as the server shows it: the task's own status while the
+  workflow has it, otherwise the workflow's default for the task's completion when it assigns by
+  default, otherwise none. That covers a List move or a capture that has not synced yet. A List
+  the `status-catalog` cache holds no row for resolves nothing, so the choice takes the online
+  path. The server calls `statuses.assign_v4`
   (ADR 0032, 2026-11-08 amendment):
   - a rename or colour change since the client read the catalog still applies;
   - a different catalog, a disabled scope, a removed definition, a changed category, or a
