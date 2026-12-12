@@ -451,3 +451,10 @@ export type PlannerSyncResponse = z.infer<typeof plannerSyncResponseSchema>;
 export type PlannerSyncEntityResponse = z.infer<typeof plannerSyncEntityResponseSchema>;
 export type SyncContinuation = z.infer<typeof syncContinuationSchema>;
 export type SyncRevision = z.infer<typeof revisionSchema>;
+export {
+  listCreateMutationSchema,
+  listMoveMutationSchema,
+  listSetArchivedMutationSchema,
+  listUpdateMutationSchema,
+  type ListMutation
+} from "./planner-sync-protocol/entities";

@@ -1052,3 +1052,56 @@ review and read rules of the entity-store section above.
   `replica.readProjectedEntities(kind)` only: `TaskCommandReplica` exposes nothing else.
   `replica.readEntities(kind)` returns the stored rows, ungated and without queued changes, for
   tests and diagnostics.
+
+## List mutation kinds (Track B, B1)
+
+Added on 2026-12-12 for Track B of the
+[offline coverage plan](./local-first-offline-coverage-plan.md) (ADR 0055). The four kinds are
+registered in the `lists` family of `SYNC_ENTITY_MUTATION_FAMILIES`, each with an `entity` gate
+on `list`. They stay off until `UREDAN_SYNC_ENTITY_KINDS` lists `list` and
+`UREDAN_SYNC_MUTATION_KINDS` lists the kind; each turns on in its own change. Until then the
+server holds them with no receipt, as for every closed gate.
+
+- **Capabilities.** Each kind calls one canonical capability that MCP also exposes
+  (`planner-sync-server/entities.ts`):
+  - `list-create` calls `lists.create_v5` with the browser's List ID, name, icon, colour, and
+    parent. The server puts the List at the end of its parent's children. The browser's
+    provisional `sortKey` only places it in this device's projection until then.
+  - `list-update` calls `lists.update_v5` with `values` and their `expected` base values.
+  - `list-move` calls `lists.move` with the destination parent and the `afterId` and `beforeId`
+    anchors. The server places the List between its anchors' current positions with the LF-39
+    fallbacks, and renumbers the destination's siblings in the same revision when no midpoint
+    fits. The browser's provisional and previous keys never reach the server.
+  - `list-set-archived` calls `lists.archive_v4` or `lists.restore_v4` with the List's current
+    version, read under the owner lock, so the later accepted archive or restore wins.
+- **Outcomes.** An applied result carries the List's latest entity revision, or null for a List
+  that has not changed since the entity log began. Conflicts carry no server task, because the
+  List's current state reaches the client as entity changes.
+  - A taken ID is `already-exists`.
+  - A field that holds neither its expected nor its attempted value is `changed-field` on that
+    field, and nothing of the update is written. A value the List already holds is applied
+    without a new revision.
+  - An archived parent is `changed-field` on `parentListId`.
+  - A missing or foreign parent, a cycle, or a fifth level is `rejected/invalid`.
+  - A List that never existed for the owner is `rejected/not-found`. A removed one is a
+    `deleted` conflict before the handler runs.
+  - Archiving an archived List, or restoring an active one, is applied as a no-op.
+- **Replica.** `LIST_MUTATION_FOLDS` (`planner-replica/list-folds.ts`) shows a queued change over
+  the stored List until the server's change replaces it. A fold never invents a List that an edit
+  addresses: with no stored row, the edit shows nothing and the server settles it.
+  - A create appears at its provisional key, pending, without a revision.
+  - An update shows the attempted values.
+  - A move shows the destination parent and the provisional key.
+  - Archive and restore set or clear `archivedAt`.
+- **Not yet.** No surface queues these kinds yet. The Tasks sidebar reads Lists through
+  `readProjectedEntities("list")` and queues them through `task-commands/catalog.ts` in the
+  next step.
+- **Evidence.** `planner-sync-server/entities.test.ts` pins each kind's capability input and
+  error mapping, and `planner-replica-list-folds.test.ts` pins the folds.
+  `sync-list-mutations.integration.test.ts` runs the four kinds through `/api/sync` against
+  PostgreSQL. It covers:
+  - every gate combination held without a receipt, then applied once both switches list the kind;
+  - the server's keys, replay as `duplicate`, and a taken ID;
+  - field conflicts and the no-op update;
+  - anchored moves, and an archived, missing, or cyclic parent;
+  - archive and restore no-ops, and a removed List winning.

@@ -1848,6 +1848,9 @@ until each kind's own turn-on change. The gate rules are in
 - Kinds registered behind `UREDAN_SYNC_MUTATION_KINDS` alone, all off:
   `set-status` and `set-list-labels` (Track C). `SYNC_MUTATION_SWITCH_KINDS`
   in `scripts/check-environment-contract.mjs` lists every switchable kind.
+- Kinds gated by an entity kind, all off: `list-create`, `list-update`,
+  `list-move`, and `list-set-archived` (Track B). Each also needs `list` in
+  `UREDAN_SYNC_ENTITY_KINDS`.
 
 **Turning a kind off.** Removing a kind is the rollback lever:
 
