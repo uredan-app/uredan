@@ -720,16 +720,16 @@ describe("Background Sync in the worker (ADR 0057 B)", () => {
 
   it("keeps the worker with the drain within its size budget", () => {
     // Dexie, zod, and the replica's sync engine. zod's locales are left out, since the worker
-    // shows no validation messages. Measured on 2026-12-12 with Track B's List kinds (#827) at
-    // 410,057 bytes minified and 117,452 bytes gzipped.
+    // shows no validation messages. Measured on 2026-12-12 with Track B's List kinds (#827),
+    // after Review's Retry rebuilders left the drain (#850), at 406,491 bytes minified and
+    // 116,401 bytes gzipped.
     //
     // The drain reuses the replica's sync engine, so it bundles every sync kind's schemas and
     // folds by design, and planned kinds grow it. The budget catches unexpected growth, such as
-    // zod's locales or a new dependency, not planned kinds. When a change exceeds it, first keep
-    // entity folds the drain does not need out of its bundle, and raise the budget only with a
-    // measured reason.
-    expect(Buffer.byteLength(backgroundSyncWorkerSource)).toBeLessThan(448 * 1024);
-    expect(gzipSync(backgroundSyncWorkerSource).length).toBeLessThan(128 * 1024);
+    // zod's locales or a new dependency. When a change exceeds it, first keep entity folds the
+    // drain does not need out of its bundle, and raise the budget only with a measured reason.
+    expect(Buffer.byteLength(backgroundSyncWorkerSource)).toBeLessThan(400 * 1024);
+    expect(gzipSync(backgroundSyncWorkerSource).length).toBeLessThan(115 * 1024);
     expect(backgroundSyncWorkerSource).not.toContain("Ungültige Eingabe");
   });
 
