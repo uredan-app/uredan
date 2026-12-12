@@ -4146,11 +4146,15 @@ describe("Tasks Split", () => {
   it("splits through the server route while the server does not advertise it and the replica cannot open", async () => {
     await mount([fixtureSourceTask()]);
     failOnlineSplit();
-    vi.spyOn(replica(), "initialize").mockRejectedValue(new Error("The replica could not open."));
+    const initialize = vi
+      .spyOn(replica(), "initialize")
+      .mockRejectedValue(new Error("The replica could not open."));
 
     const outcome = await split(30, 15);
     await settled();
 
+    // The split never opens the replica: its check reads the snapshot synchronously.
+    expect(initialize).not.toHaveBeenCalled();
     // The POST is sent; its 503 answer, not the replica, is the outcome's error.
     expect(trace({ outcome })).toMatchInlineSnapshot(`
       {
