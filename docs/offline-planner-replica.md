@@ -1180,3 +1180,42 @@ command ships.
   replica database with the token route and Blob storage faked.
   `planner-replica-attachment-transfer.test.ts` covers the engine and its report, and
   `api/task-attachments/upload/route.test.ts` covers the route's statuses.
+
+## The status-catalog entity kind
+
+Added on 2026-12-12 for Track C (C2b) of the
+[offline coverage plan](./local-first-offline-coverage-plan.md), under the
+[ADR 0032 amendment](./adr/0032-task-status-workflows.md#2026-11-08-amendment-offline-status-assignment).
+It is read only and stays off until `UREDAN_SYNC_ENTITY_KINDS` lists `status-catalog`. Turn it on
+before `set-status`, whose picker reads the cached catalog.
+
+- **Entity.** One per `task_status_catalogs` row, addressed by the catalog ID: the owner's
+  global catalog (`listId` null) and each List's own row. The payload
+  (`planner-sync-protocol/entity-sync.ts`) carries `inherited`, `enabled`, `assignByDefault`,
+  `version`, and `statuses`, the row's own definitions in order, in the shape of a task's
+  `status`.
+- **Effective catalog.** The client resolves it as `statuses.ts` does on the server:
+  - a task without a List uses the global catalog;
+  - a List with no row, or an `inherited` row, shows the global catalog's definitions and
+    `catalogId`, with the List row's `enabled` and `assignByDefault` (both off without a row);
+  - otherwise the List row is the catalog.
+
+  An inheriting row keeps any definitions it had before; they apply again only if the List
+  returns to its own workflow.
+
+- **Writers.** Each records one `upsert` in its own transaction, under the owner lock:
+  - the lazy creation of the default global catalog;
+  - `replaceCatalog` (definitions);
+  - `setListMode`;
+  - `setListSettings`, for the global catalog and for a List (creating the List's row on first
+    use).
+
+  Deleting a List removes its own catalog row through the foreign-key cascade, so the List
+  delete in `task-lists.ts` records that row's `delete` in its own revision. Reads record
+  nothing, including `getForTasks` and `readForTasks`. A status assignment is a task change, not
+  a catalog change. `task-change-log-contract.test.ts` guards both catalog tables.
+
+- **Replica.** Rows go to `statusCatalogs` (schema 6) with `listId` set to the List, or an
+  empty string for the global catalog, for the `[ownerId+listId]` index.
+- **Tolerant parse.** An unknown colour token degrades to `stone`. An unknown category makes
+  the response incompatible, because a category decides completion and is never guessed.

@@ -61,7 +61,23 @@ async function openReplica() {
 }
 
 function catalog(owner: string, id: string, listId = ""): ReplicaStatusCatalogRecord {
-  return { ownerId: owner, id, listId, entity: { name: "Workflow" }, revision: "3" };
+  return {
+    ownerId: owner,
+    id,
+    listId,
+    entity: {
+      id,
+      listId: listId || null,
+      inherited: false,
+      enabled: true,
+      assignByDefault: false,
+      version: 1,
+      statuses: [],
+      createdAt: "2026-12-12T10:00:00.000Z",
+      updatedAt: "2026-12-12T10:00:00.000Z"
+    },
+    revision: "3"
+  };
 }
 
 function descriptor(owner: string, id: string): ReplicaAttachmentRecord {
