@@ -65,7 +65,8 @@ describe("a replica List move and the task's status", () => {
 
     const moved = replica.getSnapshot().tasks[0]!;
     expect(moved.listId).toBe(HOME);
-    // Doing belongs to Work's workflow, which the server never shows in Home.
+    // What Home shows for the task is the server's to say: its workflow, its Statuses setting,
+    // and any selection the task kept there.
     expect(moved.status).toBeUndefined();
     expect(moved.statusOptions).toBeUndefined();
 

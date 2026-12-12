@@ -103,6 +103,8 @@ describe("task field commands", () => {
       { id: SECOND, listId: WORK }
     ]);
     expect(statusOf(replica, SECOND)).toBeNull();
+    // The task already in the List is skipped, so it keeps its status.
+    expect(statusOf(replica, FIRST)).toBe(TO_DO.name);
     expect(assigned[0]).toHaveProperty("status", undefined);
     expect(assigned[0]).toHaveProperty("statusOptions", undefined);
     expect(queued(replica)).toEqual([

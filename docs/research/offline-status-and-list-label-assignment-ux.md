@@ -113,13 +113,20 @@ Online step counts are unchanged.
 - **Moving between Lists.** The old List's labels disappear from the card at
   once and reappear on return, from local presentation data, before any pull.
   The old List's Status leaves the card at once too, offline as online, and the
-  new List's Status arrives with the next sync (2026-12-12). Rejected: keeping
-  the old Status until sync, which the online move already clears, which the
-  server never shows in the new List, and against which a Status choice would
-  conflict; and deriving the new List's default on the card, which needs that
-  List's cached workflow and would show a guess the next pull may replace.
-  Regression: both pages' "clears the old List's status after an offline move"
-  characterization cases and `planner-replica-list-move-status.test.ts`.
+  Status the task shows in the new List arrives with the next sync (2026-12-12).
+  The server keeps one selection per task and effective workflow, so that Status
+  depends on the target's workflow, its Statuses setting, and any selection the
+  task kept there. A move between Lists that inherit the global workflow keeps
+  the same Status, and a move into a List with its own workflow shows that
+  workflow's earlier selection or its default. The replica cannot know which
+  before sync. Rejected: keeping the old Status until sync, which the online
+  move already clears and which is wrong whenever the target shows another
+  workflow or has Statuses off; and computing the target's Status on the card,
+  which needs that List's cached workflow and the task's earlier selection
+  there, which the replica does not hold. Regression: both pages' "clears the
+  old List's status after an offline move" characterization cases,
+  `planner-replica-list-move-status.test.ts`, and
+  `sync-list-move-status.integration.test.ts`.
 - **Error and rollback.** A local write failure rolls back only the Status and
   completion fields, or only the List-label partition. ADR 0032's field-scoped
   failure reopens an actionable error, as today.
