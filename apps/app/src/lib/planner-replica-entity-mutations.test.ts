@@ -751,6 +751,39 @@ describe("set-aside entity creates and their dependents (ADR 0055)", () => {
     replica.close();
   });
 
+  it("deletes a capture with its own change that a discarded List create set aside", async () => {
+    vi.stubGlobal("navigator", { locks: new TestLockManager(), onLine: true });
+    const { replica, database } = await replicaWith();
+    await replica.create({
+      id: taskId,
+      title: "Capture",
+      plannedDate: "2026-07-28",
+      backlogWeekStart: null
+    });
+    await database.conflicts.put(listCreateConflict("paused"));
+    await replica.assignList(taskId, listA, 1);
+    await replica.initialize();
+    expect(await replica.resolveConflict(createMutationId, "discard")).toBe(true);
+    // The capture's create stays queued while its List change waits in Set aside, which
+    // Restore could never send without the discarded List.
+    expect(replica.getSnapshot().queuedChanges).toMatchObject([{ mutation: { kind: "create" } }]);
+    expect(replica.getSnapshot().conflicts).toMatchObject([
+      { taskId, status: "paused", mutation: { kind: "assign-list" } }
+    ]);
+
+    await expect(replica.discardPendingCreate(taskId)).resolves.toMatchObject({ id: taskId });
+    expect(replica.getSnapshot()).toMatchObject({
+      queuedChanges: [],
+      conflicts: [],
+      pendingCreates: []
+    });
+    expect(replica.getSnapshot().tasks.some(({ id }) => id === taskId)).toBe(false);
+    expect(await database.conflicts.count()).toBe(0);
+    expect(await database.outbox.count()).toBe(0);
+    expect(await database.tasks.where("ownerId").equals(ownerId).count()).toBe(0);
+    replica.close();
+  });
+
   it("restores a set-aside entity create to the queue without writing a task row", async () => {
     vi.stubGlobal("navigator", { locks: new TestLockManager(), onLine: true });
     const { replica, database } = await replicaWith();
