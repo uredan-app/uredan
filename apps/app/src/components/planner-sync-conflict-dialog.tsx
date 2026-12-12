@@ -99,10 +99,71 @@ function quotedNames(names: readonly string[]): string {
     : `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]}`;
 }
 
+/**
+ * Review for Status and List-label changes (ADR 0032 and ADR 0026, 2026-11-08 amendments): why
+ * the server refused the change, and whether Retry can rebuild it (`CONFLICT_RETRY_REBUILDERS`).
+ * The server task carries its current workflow, so each reason is told from the conflict alone.
+ * Null leaves the conflict to the general wording and Retry rule.
+ */
+function statusOrListLabelReview(
+  conflict: PlannerReplicaConflict
+): { summary: string; retry: boolean } | null {
+  const mutation = conflict.mutation;
+  const server = conflict.serverTask;
+  if (conflict.status !== "conflict" || server === null) return null;
+  const retained = "Your attempted change is retained below.";
+  if (mutation.kind === "set-status") {
+    // Sync refuses reopening a completed recurring occurrence through a status; Retry reopens it
+    // through its Reopen action first.
+    if (conflict.fields.includes("completion")) {
+      return {
+        summary: `This recurring task was completed on another device. Retry reopens it, then sets the status. ${retained}`,
+        retry: true
+      };
+    }
+    const definition = server.statusOptions?.find(({ id }) => id === mutation.statusId);
+    if (conflict.localTask !== null && conflict.localTask.listId !== server.listId) {
+      return {
+        summary: `The task moved to another List. ${retained}`,
+        retry: definition !== undefined
+      };
+    }
+    if (!definition) return { summary: `This status no longer exists. ${retained}`, retry: false };
+    if (
+      definition.category === "complete" &&
+      server.recurrenceStatus !== null &&
+      server.completedAt === null
+    ) {
+      return {
+        summary: `Complete this recurring task with its Complete action. ${retained}`,
+        retry: false
+      };
+    }
+    if (definition.category !== mutation.expectedCategory) {
+      return { summary: `This status now means something else. ${retained}`, retry: true };
+    }
+    return { summary: `Status changed on another device. ${retained}`, retry: true };
+  }
+  if (mutation.kind === "set-list-labels") {
+    if (conflict.fields.includes("listId") || server.listId !== mutation.listId) {
+      return { summary: `The task moved to another List. ${retained}`, retry: false };
+    }
+    if (conflict.reason === "deleted") {
+      return {
+        summary: `This change used a label that was removed on another device. ${retained}`,
+        retry: false
+      };
+    }
+  }
+  return null;
+}
+
 function conflictSummary(
   conflict: PlannerReplicaConflict,
   catalog: ConflictReferenceCatalog | null
 ): string {
+  const review = statusOrListLabelReview(conflict);
+  if (review) return review.summary;
   const archived = archivedReference(conflict, catalog);
   if (archived?.field === "listId") {
     return `This change used the List ${quotedNames(archived.names)}, which was archived on another device. Restore the List to try the change again. Your attempted change is retained below.`;
@@ -247,6 +308,8 @@ function canRetry(
     conflict.reason === "changed-field" &&
     // A retry would send the archived List or label again and conflict again.
     archivedReference(conflict, catalog) === null &&
+    // A Status or List-label change Retry cannot rebuild stays for Discard.
+    (statusOrListLabelReview(conflict)?.retry ?? true) &&
     conflict.serverTask !== null &&
     conflict.mutation.kind !== "create" &&
     conflict.mutation.kind !== "delete"

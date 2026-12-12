@@ -631,3 +631,207 @@ describe("PlannerSyncConflictDialog", () => {
     });
   });
 });
+
+describe("PlannerSyncConflictDialog Status and List-label changes", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  const listA = "55555555-5555-4555-8555-555555555551";
+  const listB = "55555555-5555-4555-8555-555555555552";
+  const definition = (id: string, name: string, category: string, position: number) => ({
+    id: `00000000-0000-4000-8000-00000000000${id}`,
+    name,
+    colorToken: "stone" as const,
+    category: category as "not_started" | "in_progress" | "complete",
+    isDefault: position === 0,
+    position
+  });
+  const todo = definition("1", "To do", "not_started", 0);
+  const doing = definition("2", "Doing", "in_progress", 1);
+  const done = definition("3", "Done", "complete", 2);
+
+  function statusConflict(
+    overrides: Partial<PlannerReplicaConflict>,
+    chosen: ReturnType<typeof definition> = doing
+  ): PlannerReplicaConflict {
+    return {
+      ...conflict,
+      mutation: {
+        ...conflict.mutation,
+        kind: "set-status",
+        catalogId: "66666666-6666-4666-8666-666666666666",
+        statusId: chosen.id,
+        previousStatusId: todo.id,
+        expectedCategory: chosen.category,
+        status: chosen
+      } as unknown as PlannerReplicaConflict["mutation"],
+      fields: ["status"],
+      localTask: syncTask({ id: conflict.taskId, listId: listA, status: chosen }),
+      serverTask: syncTask({
+        id: conflict.taskId,
+        listId: listA,
+        status: todo,
+        statusOptions: [todo, doing, done],
+        revision: "5"
+      }),
+      ...overrides
+    };
+  }
+
+  function listLabelConflict(overrides: Partial<PlannerReplicaConflict>): PlannerReplicaConflict {
+    return {
+      ...conflict,
+      mutation: {
+        ...conflict.mutation,
+        kind: "set-list-labels",
+        listId: listA,
+        labels: [{ id: "77777777-7777-4777-8777-777777777771", name: "Client" }],
+        previousLabelIds: []
+      } as unknown as PlannerReplicaConflict["mutation"],
+      fields: ["listLabels"],
+      serverTask: syncTask({ id: conflict.taskId, listId: listA, revision: "5" }),
+      ...overrides
+    };
+  }
+
+  /** The Review text and whether Retry is offered, for one conflict on its own. */
+  async function review(item: PlannerReplicaConflict) {
+    await act(async () =>
+      root.render(
+        <PlannerSyncConflictDialog
+          open
+          conflicts={[item]}
+          onOpenChange={vi.fn()}
+          onDiscard={vi.fn()}
+          onRetry={vi.fn()}
+          canRetryReadOnly
+        />
+      )
+    );
+    const buttons = [...document.querySelectorAll("button")].map(({ textContent }) => textContent);
+    return {
+      text: document.body.textContent ?? "",
+      retry: buttons.includes("Try my change again")
+    };
+  }
+
+  const retained = "Your attempted change is retained below.";
+  const server = (values: Parameters<typeof syncTask>[0]) =>
+    syncTask({ id: conflict.taskId, revision: "5", ...values });
+
+  it.each([
+    ["the status changed elsewhere", {}, undefined, "Status changed on another device.", true],
+    [
+      "the status was removed",
+      { serverTask: server({ listId: listA, status: todo, statusOptions: [todo, done] }) },
+      undefined,
+      "This status no longer exists.",
+      false
+    ],
+    [
+      "the status changed category",
+      {
+        serverTask: server({
+          listId: listA,
+          status: todo,
+          statusOptions: [todo, { ...doing, category: "not_started" as const }, done]
+        })
+      },
+      undefined,
+      "This status now means something else.",
+      true
+    ],
+    [
+      "the task moved to a List whose workflow lacks the status",
+      { serverTask: server({ listId: listB, status: todo, statusOptions: [todo, done] }) },
+      undefined,
+      "The task moved to another List.",
+      false
+    ],
+    [
+      "the task moved to a List whose workflow has the status",
+      { serverTask: server({ listId: listB, status: todo, statusOptions: [todo, doing, done] }) },
+      undefined,
+      "The task moved to another List.",
+      true
+    ],
+    [
+      "a completed recurring occurrence refused the reopen",
+      {
+        fields: ["completion"],
+        serverTask: server({
+          listId: listA,
+          status: done,
+          statusOptions: [todo, doing, done],
+          recurrenceStatus: "active",
+          completedAt: "2026-08-27T12:00:00.000Z"
+        })
+      },
+      undefined,
+      "This recurring task was completed on another device. Retry reopens it, then sets the status.",
+      true
+    ],
+    [
+      "a Complete status reached an open recurring occurrence",
+      {
+        serverTask: server({
+          listId: listA,
+          status: todo,
+          statusOptions: [todo, doing, done],
+          recurrenceStatus: "active"
+        })
+      },
+      done,
+      "Complete this recurring task with its Complete action.",
+      false
+    ]
+  ] as const)(
+    "explains a Status change when %s",
+    async (_case, overrides, chosen, summary, retry) => {
+      const shown = await review(
+        statusConflict(overrides as Partial<PlannerReplicaConflict>, chosen)
+      );
+      expect(shown.text).toContain(`${summary} ${retained}`);
+      expect(shown.text).toContain(`Set status to “${(chosen ?? doing).name}”`);
+      expect(shown.retry).toBe(retry);
+    }
+  );
+
+  it.each([
+    [
+      "the task moved to another List",
+      { fields: ["listId"], serverTask: server({ listId: listB }) },
+      "The task moved to another List.",
+      false
+    ],
+    [
+      "a chosen label was removed",
+      { reason: "deleted" },
+      "This change used a label that was removed on another device.",
+      false
+    ],
+    [
+      "the List assignments changed elsewhere",
+      {},
+      "The same task field changed elsewhere before this device synchronized.",
+      true
+    ]
+  ] as const)("explains a List-label change when %s", async (_case, overrides, summary, retry) => {
+    const shown = await review(listLabelConflict(overrides as Partial<PlannerReplicaConflict>));
+    expect(shown.text).toContain(summary);
+    expect(shown.text).toContain("Change List labels");
+    expect(shown.text).not.toContain("This task was removed on another device.");
+    expect(shown.retry).toBe(retry);
+  });
+});
