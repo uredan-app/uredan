@@ -10,8 +10,11 @@ import {
   assignTaskListLabelsOnline,
   assignTasksToList,
   catalogGlobalLabels,
+  completedTimelineCorrection,
+  correctCompletedTaskTimeline,
   labelChangeScope,
   orderedLabels,
+  setTaskCompletion,
   setTaskDueDate,
   setTaskGlobalLabels,
   setTaskPlannedStart,
@@ -336,6 +339,112 @@ describe("task field patches", () => {
     expect(queuedFields(replica)).toEqual([
       { kind: "patch", taskId: FIRST, values: { plannedStartMinutes: 540 } },
       { kind: "patch", taskId: FIRST, values: { plannedStartMinutes: null } }
+    ]);
+  });
+});
+
+describe("task completion", () => {
+  function queuedMutations(replica: PlannerReplica) {
+    return replica
+      .getSnapshot()
+      .queuedChanges.map(({ mutation }) => mutation as Record<string, unknown>);
+  }
+
+  it("marks a task complete, then incomplete, as one queued set-completion each", async () => {
+    const replica = await openReplica();
+
+    const completed = await setTaskCompletion({ replica }, { taskId: FIRST, completed: true });
+    const reopened = await setTaskCompletion({ replica }, { taskId: FIRST, completed: false });
+
+    expect(completed).toMatchObject({ id: FIRST, completed: true });
+    expect(reopened).toMatchObject({ id: FIRST, completed: false });
+    // Status choice and conflict Retry (Track C) read exactly this kind and shape.
+    expect(
+      queuedMutations(replica).map(({ kind, taskId, completed: value }) => ({
+        kind,
+        taskId,
+        completed: value
+      }))
+    ).toEqual([
+      { kind: "set-completion", taskId: FIRST, completed: true },
+      { kind: "set-completion", taskId: FIRST, completed: false }
+    ]);
+  });
+
+  it("refuses a task the replica does not hold, writing nothing", async () => {
+    const replica = await openReplica();
+
+    await expect(
+      setTaskCompletion({ replica }, { taskId: MISSING, completed: true })
+    ).rejects.toThrow();
+    expect(queuedMutations(replica)).toEqual([]);
+  });
+
+  it("finds a completed task's corrected timing in the owner's timezone", () => {
+    const completedTask = { completed: true, plannedDate: "2026-07-27" };
+
+    // 10:00 for 30 minutes ends at 10:30: 08:30 UTC in Zagreb, 14:30 UTC in New York.
+    expect(completedTimelineCorrection(completedTask, 600, 30, "Europe/Zagreb")).toEqual({
+      plannedStartMinutes: 600,
+      plannedMinutes: 30,
+      completedAt: "2026-07-27T08:30:00.000Z"
+    });
+    expect(completedTimelineCorrection(completedTask, 600, 30, "America/New_York")).toEqual({
+      plannedStartMinutes: 600,
+      plannedMinutes: 30,
+      completedAt: "2026-07-27T14:30:00.000Z"
+    });
+    // An open task, or one with no day, has no completed timing to correct.
+    expect(
+      completedTimelineCorrection({ ...completedTask, completed: false }, 600, 30, "Europe/Zagreb")
+    ).toBeNull();
+    expect(
+      completedTimelineCorrection({ ...completedTask, plannedDate: null }, 600, 30, "Europe/Zagreb")
+    ).toBeNull();
+  });
+
+  it("saves a corrected timing as one queued correction that keeps the previous timing", async () => {
+    const replica = createPlannerReplica(
+      options(`fields-${crypto.randomUUID()}`, {
+        online: () => false,
+        initialTasks: [
+          task({
+            id: FIRST,
+            title: "First",
+            plannedDate: "2026-07-27",
+            plannedStartMinutes: 540,
+            plannedMinutes: 45,
+            completedAt: "2026-07-27T07:45:00.000Z"
+          })
+        ]
+      })
+    );
+    await replica.initialize();
+    const correction = completedTimelineCorrection(
+      { completed: true, plannedDate: "2026-07-27" },
+      600,
+      30,
+      "Europe/Zagreb"
+    )!;
+
+    const saved = await correctCompletedTaskTimeline({ replica }, { taskId: FIRST, correction });
+
+    expect(saved).toMatchObject({
+      plannedStartMinutes: 600,
+      plannedMinutes: 30,
+      completedAt: "2026-07-27T08:30:00.000Z"
+    });
+    expect(queuedMutations(replica)).toEqual([
+      expect.objectContaining({
+        kind: "correct-completed-timeline",
+        taskId: FIRST,
+        plannedStartMinutes: 600,
+        plannedMinutes: 30,
+        completedAt: "2026-07-27T08:30:00.000Z",
+        previousPlannedStartMinutes: 540,
+        previousPlannedMinutes: 45,
+        previousCompletedAt: "2026-07-27T07:45:00.000Z"
+      })
     ]);
   });
 });
