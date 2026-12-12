@@ -248,6 +248,45 @@ export type ReplicaEntityStageRecord = {
 export type ReplicaStatusCatalogRecord = ReplicaEntityRecord<"status-catalog"> & { listId: string };
 
 /**
+ * An attachment descriptor row (ADR 0056): one `attachment` entity, with its task for the task
+ * index. Schema 7 adds the store empty; the `attachment` kind fills it from snapshots and changes
+ * once it is registered, and types `entity` with its payload.
+ */
+export type ReplicaAttachmentRecord = {
+  ownerId: string;
+  id: string;
+  taskId: string;
+  entity: unknown;
+  revision: string;
+  provisional?: true;
+};
+
+/**
+ * A file kept on this device until it uploads (ADR 0056, "Local file storage"). Schema 7 adds the
+ * store empty, and nothing writes it until the upload queue ships.
+ * - `staged`: the file is written, but no descriptor or `attachment-add` record refers to it
+ *   yet. The startup sweep deletes a staged file without a descriptor.
+ * - `stored`: the descriptor and its queued `attachment-add` record were committed.
+ * - `uploaded`: the object is in Blob storage at `pathname`, and the add can be sent.
+ *
+ * The row is deleted once the add is acknowledged. It is the owner's own unsynced data, not a
+ * copy of server history, so it is never marked provisional.
+ */
+export type ReplicaAttachmentBlobRecord = {
+  ownerId: string;
+  attachmentId: string;
+  taskId: string;
+  blob: Blob;
+  sizeBytes: number;
+  /** Lowercase hex SHA-256 of the file's bytes. */
+  sha256: string;
+  state: "staged" | "stored" | "uploaded";
+  /** The Blob storage path the upload returned; set with state `uploaded`. */
+  pathname?: string;
+  createdAt: string;
+};
+
+/**
  * Every entity store (ADR 0055). Each must key its rows' owner by `ownerId`, as an index or as
  * the whole primary key of a store with one row per owner; `planner-replica-entity-store-registry`
  * checks that against the declared schema. Sign-out, the session fence, the orphan sweep at
@@ -262,9 +301,28 @@ export const REPLICA_ENTITY_STORES = Object.freeze([
   { table: "savedViews" },
   { table: "plannerPreferences" },
   { table: "trashedTasks" },
-  { table: "statusCatalogs" }
+  { table: "statusCatalogs" },
+  { table: "attachments" }
 ] as const satisfies readonly { table: keyof ReplicaTransactionTables }[]);
 export type ReplicaEntityStoreName = (typeof REPLICA_ENTITY_STORES)[number]["table"];
+
+/**
+ * Owner-scoped stores of this device's own data, which are not entity stores (ADR 0056). Like
+ * entity stores, each keys its rows' owner by `ownerId`, and sign-out, the session fence, and the
+ * orphan sweep at session activation clear them. Unlike entity stores, their rows are not a copy
+ * of server history: a history reset never marks them provisional, and the transactions that
+ * apply, reset, or read entity state never include them.
+ */
+export const REPLICA_OWNER_DATA_STORES = Object.freeze([
+  { table: "attachmentBlobs" }
+] as const satisfies readonly { table: keyof ReplicaTransactionTables }[]);
+
+/** Every registered owner store, for the paths that clear, count, or sweep an owner's rows. */
+export const REPLICA_OWNER_STORES = Object.freeze([
+  ...REPLICA_ENTITY_STORES,
+  ...REPLICA_OWNER_DATA_STORES
+] as const);
+export type ReplicaOwnerStore = (typeof REPLICA_OWNER_STORES)[number];
 
 /** The store of each entity kind. */
 export const ENTITY_KIND_TABLES = {
@@ -374,6 +432,8 @@ export class ReplicaDatabase extends Dexie {
   trashedTasks!: Table<ReplicaEntityRecord<"trashed-task">, [string, string]>;
   entityStages!: Table<ReplicaEntityStageRecord, [string, string, string]>;
   statusCatalogs!: Table<ReplicaStatusCatalogRecord, [string, string]>;
+  attachments!: Table<ReplicaAttachmentRecord, [string, string]>;
+  attachmentBlobs!: Table<ReplicaAttachmentBlobRecord, [string, string]>;
 
   constructor(name: string, indexedDB?: IDBFactory, IDBKeyRangeImpl?: typeof IDBKeyRange) {
     super(
@@ -467,6 +527,28 @@ export class ReplicaDatabase extends Dexie {
       entityStages: "[ownerId+entityKind+id], ownerId, [ownerId+entityKind]",
       statusCatalogs: "[ownerId+id], ownerId, [ownerId+listId]"
     });
+    // ADR 0056: attachment descriptors, an entity store that the `attachment` kind fills, and
+    // the files this device keeps until they upload, an owner data store. Both start empty, with
+    // no upgrade step: nothing from another store or owner is copied into them. An older tab
+    // closes on `versionchange`.
+    this.version(7).stores({
+      tasks: "[ownerId+id], ownerId",
+      outbox:
+        "[ownerId+mutationId], ownerId, [ownerId+sequenceKey], [ownerId+taskId], [ownerId+entityKey]",
+      meta: "ownerId",
+      conflicts: "[ownerId+mutationId], ownerId, [ownerId+taskId], [ownerId+entityKey]",
+      calendarEventRanges: "[ownerId+startDate+endDate], ownerId, [ownerId+startDate]",
+      attachmentThumbnails: "[ownerId+attachmentId], ownerId, [ownerId+cachedAt]",
+      lists: "[ownerId+id], ownerId",
+      labels: "[ownerId+id], ownerId, [ownerId+listId]",
+      savedViews: "[ownerId+id], ownerId",
+      plannerPreferences: "ownerId",
+      trashedTasks: "[ownerId+id], ownerId",
+      entityStages: "[ownerId+entityKind+id], ownerId, [ownerId+entityKind]",
+      statusCatalogs: "[ownerId+id], ownerId, [ownerId+listId]",
+      attachments: "[ownerId+id], ownerId, [ownerId+taskId]",
+      attachmentBlobs: "[ownerId+attachmentId], ownerId"
+    });
   }
 }
 
@@ -489,6 +571,8 @@ export type ReplicaTransactionTables = {
   readonly trashedTasks: Table<ReplicaEntityRecord<"trashed-task">, [string, string]>;
   readonly entityStages: Table<ReplicaEntityStageRecord, [string, string, string]>;
   readonly statusCatalogs: Table<ReplicaStatusCatalogRecord, [string, string]>;
+  readonly attachments: Table<ReplicaAttachmentRecord, [string, string]>;
+  readonly attachmentBlobs: Table<ReplicaAttachmentBlobRecord, [string, string]>;
 };
 
 export function transactionTables(transaction: Transaction): ReplicaTransactionTables {
@@ -552,17 +636,26 @@ export function transactionTables(transaction: Transaction): ReplicaTransactionT
         ReplicaStatusCatalogRecord,
         [string, string]
       >;
+    },
+    get attachments() {
+      return transaction.table("attachments") as Table<ReplicaAttachmentRecord, [string, string]>;
+    },
+    get attachmentBlobs() {
+      return transaction.table("attachmentBlobs") as Table<
+        ReplicaAttachmentBlobRecord,
+        [string, string]
+      >;
     }
   };
 }
 
 /**
- * One owner's rows in a registered entity store, through its `ownerId` index or primary key.
+ * One owner's rows in a registered owner store, through its `ownerId` index or primary key.
  * Typed loosely on purpose: the callers clear, sweep, or mark rows, never read their payloads.
  */
 export function ownerEntityStoreRows(
   tables: ReplicaTransactionTables,
-  store: (typeof REPLICA_ENTITY_STORES)[number],
+  store: ReplicaOwnerStore,
   ownerId: string
 ) {
   return (tables[store.table] as Table<{ ownerId: string; provisional?: true }, unknown>)
@@ -570,10 +663,10 @@ export function ownerEntityStoreRows(
     .equals(ownerId);
 }
 
-/** The owners that have rows in a registered entity store. */
+/** The owners that have rows in a registered owner store. */
 export async function entityStoreOwners(
   tables: ReplicaTransactionTables,
-  store: (typeof REPLICA_ENTITY_STORES)[number]
+  store: ReplicaOwnerStore
 ): Promise<string[]> {
   // `ownerId` is an index or the whole primary key of every registered store, so its unique
   // values are always owners, never a compound key.
@@ -585,6 +678,11 @@ export async function entityStoreOwners(
 /** The registered entity stores of a database, for a transaction's table list. */
 export function replicaEntityStoreTables(database: ReplicaDatabase): Table[] {
   return REPLICA_ENTITY_STORES.map(({ table }) => database[table] as Table);
+}
+
+/** Every registered owner store of a database, for a transaction that clears or sweeps owners. */
+export function replicaOwnerStoreTables(database: ReplicaDatabase): Table[] {
+  return REPLICA_OWNER_STORES.map(({ table }) => database[table] as Table);
 }
 
 export type PlannerReplicaSnapshot = {
