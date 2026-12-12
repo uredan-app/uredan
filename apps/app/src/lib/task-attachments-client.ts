@@ -25,19 +25,31 @@ export type ClientTaskAttachmentItem = ClientTaskAttachment & {
 
 /**
  * The task's version before an attachment write and the version the write left it at. They
- * differ only when the write changed the task's preview image.
+ * differ only when the write changed the task's preview image. Module-private: a caller gets
+ * a `TaskVersionAdoption` instead, so it cannot adopt a version without `adoptedTaskVersion`'s
+ * check that each write started from the version it holds.
  */
-export type TaskAttachmentVersionReport = {
+type TaskAttachmentVersionReport = {
   previousTaskVersion: number;
   taskVersion: number;
 };
 
+/**
+ * The version to adopt after attachment writes, given the version the caller holds, or null to
+ * keep its own. It applies `adoptedTaskVersion` to the writes' reports.
+ */
+export type TaskVersionAdoption = (heldVersion: number | null | undefined) => number | null;
+
 export type TaskAttachmentBatchResult = {
   attachments: ClientTaskAttachment[];
   failures: Array<{ draft: TaskAttachmentDraft; error: Error }>;
-  /** The successful adds' version reports, in the order they ran. */
-  taskVersions: TaskAttachmentVersionReport[];
+  /** Adopts the successful adds' versions, in the order they ran; see `TaskVersionAdoption`. */
+  adoptTaskVersion: TaskVersionAdoption;
 };
+
+function versionAdoption(reports: readonly TaskAttachmentVersionReport[]): TaskVersionAdoption {
+  return (heldVersion) => adoptedTaskVersion(heldVersion, reports);
+}
 
 /**
  * The version a client adopts from attachment writes it made, or null to keep its own. It
@@ -186,12 +198,10 @@ async function readAttachmentResponse(response: Response): Promise<SavedTaskAtta
 }
 
 /**
- * Removes one saved attachment; resolves with the task's versions before and after, or null
- * when the server reported none. Removing the task's preview image bumps it.
+ * Removes one saved attachment; resolves with the adoption of the version it left. Removing the
+ * task's preview image bumps it. A response without both versions adopts nothing.
  */
-export async function removeTaskAttachment(
-  attachmentId: string
-): Promise<TaskAttachmentVersionReport | null> {
+export async function removeTaskAttachment(attachmentId: string): Promise<TaskVersionAdoption> {
   const response = await fetch(`/api/task-attachments/${encodeURIComponent(attachmentId)}`, {
     method: "DELETE"
   });
@@ -203,7 +213,8 @@ export async function removeTaskAttachment(
   if (!response.ok) {
     throw new Error(payload?.error ?? "The attachment could not be removed.");
   }
-  return reportedTaskVersions(payload);
+  const report = reportedTaskVersions(payload);
+  return versionAdoption(report ? [report] : []);
 }
 
 async function attachDraft(
@@ -288,5 +299,5 @@ export async function attachDraftsToTask(
       });
     }
   }
-  return { attachments, failures, taskVersions };
+  return { attachments, failures, adoptTaskVersion: versionAdoption(taskVersions) };
 }
