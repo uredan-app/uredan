@@ -1,3 +1,4 @@
+import { IDBFactory } from "fake-indexeddb";
 import { afterEach } from "vitest";
 
 import {
@@ -11,24 +12,31 @@ import {
   ownerId
 } from "./planner-replica-test-support";
 import { resetEntityHistory } from "./planner-replica/entities";
-import { purgePlannerReplica } from "./planner-replica/session";
+import { preparePlannerReplicaForSessionEnd, purgePlannerReplica } from "./planner-replica/session";
 import {
   REPLICA_ENTITY_STORES,
+  REPLICA_OWNER_DATA_STORES,
+  REPLICA_OWNER_STORES,
   ReplicaDatabase,
   replicaEntityStoreTables,
+  replicaOwnerStoreTables,
   TASK_PROJECTION_VERSION,
   transactionTables,
+  type ReplicaAttachmentBlobRecord,
+  type ReplicaAttachmentRecord,
   type ReplicaStatusCatalogRecord
 } from "./planner-replica/storage";
 
 /**
- * The entity-store registry (ADR 0055): every path that clears, sweeps, or resets entity state
- * iterates `REPLICA_ENTITY_STORES`, so schema 6's `statusCatalogs` store is covered without
- * naming it in any of them. A later store is added the same way.
+ * The owner-store registry (ADR 0055, ADR 0056): every path that clears or sweeps an owner's
+ * rows iterates `REPLICA_OWNER_STORES`, and every path that resets or applies entity state
+ * iterates its entity part, `REPLICA_ENTITY_STORES`. Schema 6's `statusCatalogs` and schema 7's
+ * `attachments` are entity stores; schema 7's `attachmentBlobs` holds this device's own files,
+ * so it is cleared with the owner but never reset. A later store is added the same way.
  */
 
-/** Stores that hold no entity rows: task state, the queue, metadata, caches, and staging. */
-const NON_ENTITY_STORES = [
+/** Stores the clearing paths name directly: task state, the queue, metadata, caches, staging. */
+const NAMED_STORES = [
   "attachmentThumbnails",
   "calendarEventRanges",
   "conflicts",
@@ -56,17 +64,64 @@ function catalog(owner: string, id: string, listId = ""): ReplicaStatusCatalogRe
   return { ownerId: owner, id, listId, entity: { name: "Workflow" }, revision: "3" };
 }
 
+function descriptor(owner: string, id: string): ReplicaAttachmentRecord {
+  return {
+    ownerId: owner,
+    id,
+    taskId: "task-one",
+    entity: { filename: "brief.pdf" },
+    revision: "5"
+  };
+}
+
+/** A file kept until it uploads, with real bytes so a test can tell whose bytes are left. */
+function pendingFile(
+  owner: string,
+  attachmentId: string,
+  bytes: string
+): ReplicaAttachmentBlobRecord {
+  return {
+    ownerId: owner,
+    attachmentId,
+    taskId: "task-one",
+    blob: new Blob([bytes], { type: "application/pdf" }),
+    sizeBytes: bytes.length,
+    sha256: "0".repeat(64),
+    state: "stored",
+    createdAt: "2026-07-28T12:00:00.000Z"
+  };
+}
+
+async function fileBytes(database: ReplicaDatabase) {
+  const records = await database.attachmentBlobs.toArray();
+  return Promise.all(
+    records.map(async (record) => [record.ownerId, record.attachmentId, await record.blob.text()])
+  );
+}
+
 describe("the replica entity-store registry", () => {
-  it("registers every entity store the schema declares, and only those", async () => {
+  it("registers every store the schema declares beyond the named ones, and only those", async () => {
     const { replica, database } = await openReplica();
     await database.open();
-    const entityStores = database.tables
+    const registered = database.tables
       .map(({ name }) => name)
-      .filter((name) => !NON_ENTITY_STORES.includes(name))
+      .filter((name) => !NAMED_STORES.includes(name))
       .sort();
-    expect(REPLICA_ENTITY_STORES.map(({ table }) => table).sort()).toEqual(entityStores);
+    const tables = (stores: readonly { table: string }[]) => stores.map(({ table }) => table);
+    expect(tables(REPLICA_OWNER_STORES).sort()).toEqual(registered);
+    // Entity stores and owner data stores are disjoint, and together they are the registry.
+    expect(tables(REPLICA_OWNER_DATA_STORES)).toEqual(["attachmentBlobs"]);
+    expect(tables(REPLICA_OWNER_STORES)).toEqual([
+      ...tables(REPLICA_ENTITY_STORES),
+      ...tables(REPLICA_OWNER_DATA_STORES)
+    ]);
+    expect(tables(REPLICA_ENTITY_STORES)).toContain("attachments");
+    expect(tables(REPLICA_ENTITY_STORES)).not.toContain("attachmentBlobs");
     expect(replicaEntityStoreTables(database).map(({ name }) => name)).toEqual(
-      REPLICA_ENTITY_STORES.map(({ table }) => table)
+      tables(REPLICA_ENTITY_STORES)
+    );
+    expect(replicaOwnerStoreTables(database).map(({ name }) => name)).toEqual(
+      tables(REPLICA_OWNER_STORES)
     );
     replica.close();
     database.close();
@@ -75,7 +130,7 @@ describe("the replica entity-store registry", () => {
   it("keys every registered store's owner by `ownerId`, never inside a compound key", async () => {
     const { replica, database } = await openReplica();
     await database.open();
-    for (const { table } of REPLICA_ENTITY_STORES) {
+    for (const { table } of REPLICA_OWNER_STORES) {
       const { schema } = database.table(table);
       // Owner discovery reads unique `ownerId` values: an index, or the whole primary key.
       const ownerKeyed =
@@ -205,4 +260,179 @@ describe("the replica entity-store registry", () => {
     ).toBeUndefined();
     database.close();
   });
+
+  it("clears the owner's attachment descriptors and file bytes on sign-out, and keeps another owner's", async () => {
+    const { replica, database } = await openReplica();
+    await database.attachments.bulkPut([
+      descriptor(ownerId, "file-own"),
+      descriptor("owner-two", "file-other")
+    ]);
+    await database.attachmentBlobs.bulkPut([
+      pendingFile(ownerId, "file-own", "own bytes"),
+      pendingFile("owner-two", "file-other", "other bytes")
+    ]);
+    await replica.purge();
+    expect(await database.attachments.toArray()).toEqual([descriptor("owner-two", "file-other")]);
+    expect(await fileBytes(database)).toEqual([["owner-two", "file-other", "other bytes"]]);
+    database.close();
+  });
+
+  it("keeps waiting files while sign-out is blocked by queued work, and fences both together", async () => {
+    const { replica, database, databaseName } = await openReplica();
+    replica.close();
+    const meta = (await database.meta.get(ownerId))!;
+    // A queued change: the outbox record every waiting file keeps until its add settles.
+    await database.outbox.put({
+      ownerId,
+      mutationId: "mutation-one",
+      taskId: "task-one",
+      entityKey: "task:task-one",
+      sequenceKey: "0001",
+      mutation: { kind: "create" }
+    } as never);
+    await database.attachmentBlobs.put(pendingFile(ownerId, "file-own", "own bytes"));
+    const endOptions = {
+      databaseName,
+      indexedDB,
+      IDBKeyRange,
+      sessionBinding: meta.sessionBinding ?? "binding"
+    };
+
+    await expect(preparePlannerReplicaForSessionEnd(ownerId, endOptions)).resolves.toMatchObject({
+      status: "blocked"
+    });
+    expect(await fileBytes(database)).toEqual([[ownerId, "file-own", "own bytes"]]);
+
+    await expect(
+      preparePlannerReplicaForSessionEnd(ownerId, { ...endOptions, discardPending: true })
+    ).resolves.toMatchObject({ status: "cleared", fenced: true });
+    expect(await database.outbox.where("ownerId").equals(ownerId).count()).toBe(0);
+    expect(await database.attachmentBlobs.count()).toBe(0);
+    database.close();
+  });
+
+  it("reports a purge for an owner whose only rows left are waiting files", async () => {
+    const { replica, database, databaseName } = await openReplica();
+    replica.close();
+    await database.attachmentBlobs.put(pendingFile("owner-two", "file-two", "two"));
+    const purgeOptions = { databaseName, indexedDB, IDBKeyRange };
+    await expect(purgePlannerReplica("owner-two", purgeOptions)).resolves.toBe(true);
+    expect(await database.attachmentBlobs.count()).toBe(0);
+    await expect(purgePlannerReplica("owner-two", purgeOptions)).resolves.toBe(false);
+    database.close();
+  });
+
+  it("sweeps attachment rows of owners without a live session when a session activates", async () => {
+    const { replica, database, databaseName } = await openReplica();
+    replica.close();
+    // owner-two signed out on a build without these stores; owner-three is ending its session.
+    await database.meta.put({
+      ...(await database.meta.get(ownerId))!,
+      ownerId: "owner-three",
+      sessionEnding: true
+    });
+    await database.attachments.bulkPut([
+      descriptor("owner-two", "file-two"),
+      descriptor(ownerId, "file-own")
+    ]);
+    await database.attachmentBlobs.bulkPut([
+      pendingFile("owner-two", "file-two", "two"),
+      pendingFile("owner-three", "file-three", "three"),
+      pendingFile(ownerId, "file-own", "own")
+    ]);
+
+    const next = createPlannerReplica(options(databaseName, { syncLeadership: false } as never));
+    await next.initialize();
+    expect(await database.attachments.toArray()).toEqual([descriptor(ownerId, "file-own")]);
+    expect(await fileBytes(database)).toEqual([[ownerId, "file-own", "own"]]);
+    next.close();
+    database.close();
+  });
+
+  it("marks attachment descriptors provisional when the history is replaced, but never waiting files", async () => {
+    const { replica, database, databaseName } = await openReplica();
+    replica.close();
+    await database.attachments.put(descriptor(ownerId, "file-own"));
+    await database.attachmentBlobs.put(pendingFile(ownerId, "file-own", "own"));
+    // A projection-version change re-pulls the tasks and replaces the entity history.
+    await database.meta.update(ownerId, { taskProjectionVersion: TASK_PROJECTION_VERSION - 1 });
+
+    const reopened = createPlannerReplica(
+      options(databaseName, { syncLeadership: false } as never)
+    );
+    await reopened.initialize();
+    expect(await database.attachments.get([ownerId, "file-own"])).toEqual({
+      ...descriptor(ownerId, "file-own"),
+      provisional: true
+    });
+    const [file] = await database.attachmentBlobs.toArray();
+    expect(file).not.toHaveProperty("provisional");
+    expect(await file!.blob.text()).toBe("own");
+    reopened.close();
+    database.close();
+  });
+});
+
+/**
+ * Derived from the declared schema rather than a list, so a later owner-scoped store that is
+ * neither registered nor named by the clearing paths fails here.
+ */
+describe("every owner-scoped store the schema declares", () => {
+  function keyPaths(table: ReplicaDatabase["tables"][number]): string[] {
+    const paths = [table.schema.primKey, ...table.schema.indexes].flatMap(({ keyPath }) =>
+      keyPath === undefined ? [] : Array.isArray(keyPath) ? keyPath : [keyPath]
+    );
+    return [...new Set(paths)];
+  }
+
+  function rowFor(table: ReplicaDatabase["tables"][number], owner: string) {
+    const row: Record<string, unknown> = {};
+    for (const path of keyPaths(table)) row[path] = path === "ownerId" ? owner : `${path}-1`;
+    return row;
+  }
+
+  it.each(["purge", "session-end"] as const)(
+    "is cleared for exactly one owner by %s",
+    async (path) => {
+      const factory = new IDBFactory();
+      const name = `replica-owner-stores-${crypto.randomUUID()}`;
+      const database = new ReplicaDatabase(name, factory, IDBKeyRange);
+      await database.open();
+      const ownerScoped = database.tables.filter(
+        (table) => table.name !== "meta" && keyPaths(table).includes("ownerId")
+      );
+      expect(ownerScoped.map(({ name: table }) => table)).toEqual(
+        expect.arrayContaining(["tasks", "outbox", "attachments", "attachmentBlobs"])
+      );
+      for (const table of ownerScoped) {
+        await table.bulkPut([rowFor(table, "owner-a"), rowFor(table, "owner-b")]);
+      }
+      await database.meta.bulkPut([
+        { ownerId: "owner-a", sessionBinding: "bind-a" } as never,
+        { ownerId: "owner-b", sessionBinding: "bind-b" } as never
+      ]);
+      database.close();
+
+      const clearOptions = { databaseName: name, indexedDB: factory, IDBKeyRange };
+      if (path === "purge") {
+        await expect(purgePlannerReplica("owner-a", clearOptions)).resolves.toBe(true);
+      } else {
+        await expect(
+          preparePlannerReplicaForSessionEnd("owner-a", {
+            ...clearOptions,
+            discardPending: true,
+            sessionBinding: "bind-a"
+          })
+        ).resolves.toMatchObject({ status: "cleared" });
+      }
+
+      await database.open();
+      for (const table of ownerScoped) {
+        const owners = (await table.toArray()).map((row) => String(row.ownerId));
+        expect([table.name, owners]).toEqual([table.name, ["owner-b"]]);
+      }
+      database.close();
+      await factory.deleteDatabase(name);
+    }
+  );
 });
