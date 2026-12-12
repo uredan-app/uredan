@@ -1857,19 +1857,21 @@ until each kind's own turn-on change. The gate rules are in
 - Track D's kinds (ADR 0034, 2026-11-08 amendment) are registered behind
   `UREDAN_SYNC_MUTATION_KINDS` alone, all off: `checklist-add`,
   `checklist-reorder`, `checklist-remove`, `checklist-restore`,
-  `split-duration`, and `group-as-checklist`. A kind's command saves on the
-  device as soon as that kind is listed, so online its changes show at once and
-  then sync. A checklist's item controls work offline only once all four
-  `checklist-` kinds are listed; until then they stay disabled offline, as
-  today.
-- `checklist-add` is ready to list. Review's Retry rebuilds a conflicted add
-  over the parent as it is now, and never adds fewer items: a rule the parent
-  now breaks leaves the add for Discard. A resent add settles from its receipt
-  without adding the items twice. To verify after listing it, add two items to a
-  task's checklist online in Planner or Tasks. Both show at once, `/api/sync`
-  uploads one `checklist-add`, and a reload shows them from the server. To roll
-  back, remove it as described below. Adds already queued in browsers then wait
-  until it is listed again.
+  `split-duration`, and `group-as-checklist`. `split-duration` and
+  `group-as-checklist` each take effect on their own.
+- **List the four `checklist-` kinds together, in one change.** Browsers save
+  checklist item changes on the device only while all four are listed, because
+  the checklist reads its items from one place. With a subset listed, every
+  item command keeps its online path, so the subset changes nothing in
+  browsers. List them only once each has its turn-on change.
+- `checklist-add` has its turn-on change. Review's Retry rebuilds a conflicted
+  add over the parent as it is now, and never adds fewer items: a rule the
+  parent now breaks leaves the add for Discard. A resent add settles from its
+  receipt without adding the items twice. Once the four are listed, verify by
+  adding two items to a task's checklist online in Planner or Tasks: both show
+  at once, `/api/sync` uploads one `checklist-add`, and a reload shows them from
+  the server. To roll back, remove the four as described below. Changes already
+  queued in browsers then wait until they are listed again.
 
 **Turning a kind off.** Removing a kind is the rollback lever:
 

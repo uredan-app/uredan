@@ -102,7 +102,10 @@ Online step counts are unchanged.
 ## State, responsive, accessibility, and data contract
 
 - **Offline.** The controls are enabled once the server has advertised their
-  mutation kind. New children appear inside the expanded parent at once and
+  mutation kind. The four item kinds (add, reorder, remove, restore) count as
+  one: the checklist reads its items from the replica only while all four are
+  advertised, so with a subset every item command keeps its online path, online
+  and offline. New children appear inside the expanded parent at once and
   count toward its progress. A grouped parent appears where the shared placement
   was, and its sources move inside it.
 - **Legacy items.** Offline, a legacy title-only item is shown read-only, and
