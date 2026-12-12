@@ -30,7 +30,8 @@ export class EnvironmentContractError extends Error {
 
 /**
  * The offline planner entity kinds of ADR 0055; the app ignores any other token.
- * `entity-sync.test.ts` keeps this equal to the app's `SYNC_ENTITY_KINDS`.
+ * `entity-sync.test.ts` and `planner-sync-attachment-entity.test.ts` keep this equal to the
+ * app's `SYNC_ENTITY_KINDS`.
  */
 export const SYNC_ENTITY_KINDS = Object.freeze([
   "list",
@@ -38,6 +39,7 @@ export const SYNC_ENTITY_KINDS = Object.freeze([
   "saved-view",
   "planner-preferences",
   "trashed-task",
+  "attachment",
   "status-catalog"
 ]);
 

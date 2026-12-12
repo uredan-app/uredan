@@ -128,6 +128,8 @@ export async function readEntity(
       return id === SYNC_SINGLETON_ENTITY_ID ? tables.plannerPreferences.get(ownerId) : undefined;
     case "trashed-task":
       return tables.trashedTasks.get([ownerId, id]);
+    case "attachment":
+      return tables.attachments.get([ownerId, id]);
     case "status-catalog":
       return tables.statusCatalogs.get([ownerId, id]);
   }
@@ -152,6 +154,8 @@ export async function readEntities<Kind extends SyncEntityKind>(
     }
     case "trashed-task":
       return (await tables.trashedTasks.where("ownerId").equals(ownerId).toArray()) as never;
+    case "attachment":
+      return (await tables.attachments.where("ownerId").equals(ownerId).toArray()) as never;
     case "status-catalog":
       return (await tables.statusCatalogs.where("ownerId").equals(ownerId).toArray()) as never;
   }
@@ -193,6 +197,12 @@ async function writeEntity(
     case "trashed-task":
       await tables.trashedTasks.put(row as ReplicaEntityRecord<"trashed-task">);
       return;
+    case "attachment":
+      await tables.attachments.put({
+        ...(row as ReplicaEntityRecord<"attachment">),
+        taskId: (entity as SyncEntityPayloads["attachment"]).taskId
+      });
+      return;
     case "status-catalog":
       await tables.statusCatalogs.put({
         ...(row as ReplicaEntityRecord<"status-catalog">),
@@ -222,6 +232,9 @@ async function removeEntity(
       return;
     case "trashed-task":
       await tables.trashedTasks.delete([ownerId, id]);
+      return;
+    case "attachment":
+      await tables.attachments.delete([ownerId, id]);
       return;
     case "status-catalog":
       await tables.statusCatalogs.delete([ownerId, id]);

@@ -236,6 +236,14 @@ describe("tolerant parses discriminate before an entity schema runs", () => {
       planningIncrementMinutes: 15
     },
     "trashed-task": { task: task({ id }), trashedAt: instant },
+    attachment: {
+      id,
+      taskId: task().id,
+      filename: "brief.pdf",
+      contentType: "application/pdf",
+      sizeBytes: 2048,
+      createdAt: instant
+    },
     "status-catalog": {
       id,
       listId: null,
