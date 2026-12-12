@@ -951,6 +951,21 @@ changes.
     Without a rebuilder, Retry deletes the conflicted change instead of queuing it again.
     `task-commands/checklist.test.ts` lists the kinds still waiting, and each kind's turn-on
     change registers its rebuilder and removes the kind from that list.
+  - `checklist-add` has its rebuilder (`planChecklistAddRetry` in
+    `planner-sync-protocol/checklists.ts`). Retry sends the same items, with their item and task
+    IDs, between the same neighbours under the parent this device shows now. The anchors fall
+    back as on any first sync (`checklistAnchorIndex`), and the children take the parent's
+    current List. A rule the parent now breaks keeps the conflict for Discard rather than adding
+    fewer items, and a checklist that already holds the items resolves it with nothing queued.
+    Review runs the same plan against the server task: it offers Retry exactly when the rebuild
+    queues or resolves, shows the rule's message otherwise, and says when both neighbours are
+    gone, so the items go at the end.
+  - The client queues the four item kinds only together (`syncMutationKindsQueueable` in
+    `planner-sync-protocol/gates.ts`, used by `task-commands/checklist.ts`). The checklist reads
+    its items and children from the replica only while all four are advertised, else from the
+    server, so an add queued while it read the server would be fetched before it synced. With a
+    subset advertised, every item command keeps its online path. `split-duration` and
+    `group-as-checklist` stay independent.
 
 ## Entity-store registry and schema 6
 

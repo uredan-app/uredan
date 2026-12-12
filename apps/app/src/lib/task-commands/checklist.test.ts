@@ -111,14 +111,74 @@ async function harness(features: string | null, online = true, initialTasks = ro
   return { replica, context, uploads, createId: () => id(next++) };
 }
 
+/** One valid input per kind's command, against `rows()`. */
+function commandInput(kind: string, createId: () => string): unknown {
+  switch (kind) {
+    case "checklist-add":
+      return { parentId, titles: ["Charge"], createId };
+    case "checklist-reorder":
+      return { parentId, childTaskId: id(30), targetIndex: 1 };
+    case "checklist-remove":
+      return { parentId, childTaskId: id(30) };
+    case "checklist-restore":
+      return {
+        parentId,
+        undo: {
+          item: { id: id(22), taskId: id(32), title: "Charge", completed: false, version: 1 },
+          anchor: { afterItemId: id(21), beforeItemId: null }
+        }
+      };
+    case "split-duration":
+      return { taskId: parentId, originalPlannedMinutes: 30, createdPlannedMinutes: 15, createId };
+    default:
+      return { sourceIds: [id(30), id(31)], title: "Errands", createId };
+  }
+}
+
+// A kind turned on without a local projection or command would queue nothing this device can
+// show, so every kind of the family needs both before its turn-on PR. The record names each
+// kind's exported command, so a kind without one fails to compile, and "maps each kind to the
+// command that queues that kind" checks each command names the kind it is mapped to.
+const commands: Readonly<
+  Record<(typeof CHECKLIST_MUTATION_KINDS)[number], (...input: never[]) => Promise<unknown>>
+> = {
+  "checklist-add": addChecklistItemsCommand,
+  "checklist-reorder": reorderChecklistItemCommand,
+  "checklist-remove": removeChecklistItemCommand,
+  "checklist-restore": restoreChecklistItemCommand,
+  "split-duration": splitTaskDurationCommand,
+  "group-as-checklist": groupAsChecklistCommand
+};
+
 describe("checklist family coverage", () => {
-  // A kind turned on without a local projection or command would queue nothing this device can
-  // show, so every kind of the family needs both before its turn-on PR.
   it("projects every kind and saves each through a command", () => {
-    const commanded = [...CHECKLIST_ITEM_KINDS, "split-duration", "group-as-checklist"];
-    expect(commanded.toSorted()).toEqual([...CHECKLIST_MUTATION_KINDS].toSorted());
+    expect(Object.keys(commands).toSorted()).toEqual([...CHECKLIST_MUTATION_KINDS].toSorted());
     for (const kind of CHECKLIST_MUTATION_KINDS) {
+      expect(commands[kind], kind).toBeTypeOf("function");
       expect(MULTI_ROW_MUTATION_EFFECTS[kind], kind).toBeDefined();
+    }
+    for (const kind of CHECKLIST_ITEM_KINDS) expect(Object.keys(commands)).toContain(kind);
+  });
+
+  // The record compiles with any command under any kind, so each command must also name the kind
+  // it is mapped to: offline and unadvertised, it refuses before writing, naming its own kind.
+  it("maps each kind to the command that queues that kind", async () => {
+    const { replica, context, createId } = await harness("v1", false);
+    try {
+      for (const kind of CHECKLIST_MUTATION_KINDS) {
+        const command = commands[kind] as (
+          context: ChecklistCommandContext,
+          input: unknown
+        ) => Promise<unknown>;
+        const refusal = await command(context, commandInput(kind, createId)).catch(
+          (error: unknown) => error
+        );
+        expect(refusal, kind).toBeInstanceOf(TaskCommandNeedsConnectionError);
+        expect((refusal as TaskCommandNeedsConnectionError).kind).toBe(kind);
+      }
+      expect(replica.getSnapshot().pendingCount).toBe(0);
+    } finally {
+      replica.close();
     }
   });
 
@@ -126,7 +186,6 @@ describe("checklist family coverage", () => {
   // it again, so a kind also needs one before it is turned on. Each kind's turn-on change
   // registers its rebuilder in `CONFLICT_RETRY_REBUILDERS` and removes the kind from this list.
   const awaitingRetryRebuilder: readonly string[] = [
-    "checklist-add",
     "checklist-reorder",
     "checklist-remove",
     "checklist-restore",
@@ -304,6 +363,59 @@ describe("checklist item commands", () => {
       replica.close();
     }
   });
+
+  // The four item kinds queue only together (`syncMutationKindsQueueable`). Until all four are
+  // advertised, the panel reads its items and children from the server, so an add queued
+  // meanwhile would be read from the server before it synced.
+  it.each([
+    ["only checklist-add", "v1, mutation:checklist-add"],
+    ...CHECKLIST_ITEM_KINDS.map((missing) => [
+      `every item kind but ${missing}`,
+      [
+        "v1",
+        ...CHECKLIST_ITEM_KINDS.filter((kind) => kind !== missing).map((kind) => `mutation:${kind}`)
+      ].join(", ")
+    ])
+  ])(
+    "keeps every item command on its online path while %s is advertised",
+    async (_case, features) => {
+      const online = await harness(features);
+      try {
+        expect(checklistItemsSaveLocally(online.context, parentId)).toBe(false);
+        for (const kind of CHECKLIST_ITEM_KINDS) {
+          const command = commands[kind] as (
+            context: ChecklistCommandContext,
+            input: unknown
+          ) => Promise<unknown>;
+          await expect(
+            command(online.context, commandInput(kind, online.createId)),
+            kind
+          ).resolves.toEqual({ route: "online" });
+        }
+        expect(online.replica.getSnapshot().pendingCount).toBe(0);
+      } finally {
+        online.replica.close();
+      }
+
+      const offline = await harness(features, false);
+      try {
+        for (const kind of CHECKLIST_ITEM_KINDS) {
+          const command = commands[kind] as (
+            context: ChecklistCommandContext,
+            input: unknown
+          ) => Promise<unknown>;
+          await expect(
+            command(offline.context, commandInput(kind, offline.createId)),
+            kind
+          ).rejects.toBeInstanceOf(TaskCommandNeedsConnectionError);
+        }
+        expect(offline.replica.getSnapshot().pendingCount).toBe(0);
+        expect(offline.replica.getTask(id(30))).toBeDefined();
+      } finally {
+        offline.replica.close();
+      }
+    }
+  );
 
   it("never writes to a parent the replica does not hold", async () => {
     const online = await harness(ALL_KINDS);

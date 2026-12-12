@@ -132,6 +132,20 @@ export function syncMutationKindQueueable(
   );
 }
 
+/**
+ * Whether a client may queue every kind of a family that turns on as one, such as the four
+ * checklist item kinds, whose panel reads its items and children from one source: the replica
+ * while it saves them, else the server. While any kind of the family is not queueable, every
+ * command of the family keeps its online path, so a subset of the family changes nothing.
+ */
+export function syncMutationKindsQueueable(
+  kinds: readonly string[],
+  advertisement: SyncMutationGateSwitches | null | undefined,
+  gates: SyncMutationGates
+): boolean {
+  return kinds.every((kind) => syncMutationKindQueueable(kind, advertisement, gates));
+}
+
 /** The open kinds, in registry order: what the server advertises. */
 export function openSyncMutationKinds(
   switches: SyncMutationGateSwitches,
