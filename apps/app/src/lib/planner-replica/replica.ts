@@ -452,6 +452,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   protected override markPurged(): void {
     this.stopAttachmentTransfer("purged");
     this.attachmentTransfer = null;
+    this.transferError = null;
     this.leadership?.stop();
     this.stopSchedule?.();
     this.stopSchedule = null;
@@ -466,8 +467,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
 
   private handleLeadershipChange(leader: boolean) {
     if (!leader) {
-      // Only the leader moves files; another tab takes over at its next sync.
+      // Only the leader moves files; another tab takes over at its next sync, and reports its own
+      // failures, so this tab's report is stale.
       this.stopAttachmentTransfer("leadership");
+      this.transferError = null;
       return;
     }
     // A sync the previous leader was showing ended with it; this tab now reports its own.
@@ -745,6 +748,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   override close() {
     this.stopAttachmentTransfer("closed");
     this.attachmentTransfer = null;
+    this.transferError = null;
     this.clearWakeUp();
     this.leadership?.stop();
     this.stopSchedule?.();
@@ -1274,14 +1278,18 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   }
 
   /**
-   * Registers the attachment transfer each sync runs (ADR 0056); null removes it. A closed or
-   * purged replica drops its transfer and ignores a new one.
+   * Registers the attachment transfer each sync runs (ADR 0056); null removes it, with its
+   * failure report. A closed or purged replica drops its transfer and ignores a new one.
    */
   setAttachmentTransfer(transfer: PlannerReplicaAttachmentTransfer | null): void {
     this.attachmentTransfer = this.isClosed || this.purged ? null : transfer;
+    if (!this.attachmentTransfer) this.transferError = null;
   }
 
-  /** The latest transfer run's failure, until a later run finishes; never a task-sync error. */
+  /**
+   * The latest transfer run's failure, never a task-sync error. A later run that finishes clears
+   * it, and so do a cancelled run, a lost leadership, and removing the transfer.
+   */
   get attachmentTransferError(): string | null {
     return this.transferError;
   }
@@ -1364,6 +1372,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       }
       if (stopped === "leadership") {
         transferActivity?.finish("cancelled");
+        this.transferError = null;
         return false;
       }
       this.transferError = error instanceof Error ? error.message : "Attachment transfer failed.";
