@@ -336,6 +336,7 @@ import {
   type LocalTaskDetailFailure,
   type LocalTaskDetailsResult
 } from "@/lib/task-commands/capture";
+import { assignTaskList } from "@/lib/task-commands/fields";
 import { placeTask, placeTasks, placementInsertionIndex } from "@/lib/task-commands/placement";
 import { taskClientConflict } from "./task-client/task-client-conflict";
 import { useTaskClientNotifications } from "./task-client/use-task-client-notifications";
@@ -4649,14 +4650,12 @@ export function PlannerClient({
       const saved = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(selectedTask.id);
         if (usesReplica) {
-          const assigned = await currentReplica().assignList(
-            persistedTaskId,
-            listId,
-            targetList?.version
+          const assigned = await assignTaskList(
+            { replica: currentReplica() },
+            { taskId: persistedTaskId, listId, listVersion: targetList?.version }
           );
           return {
             ...assigned,
-            status: undefined,
             statusOptions: mode === "mock" && listId ? DEFAULT_PLANNER_TASK_STATUSES : undefined
           };
         }
