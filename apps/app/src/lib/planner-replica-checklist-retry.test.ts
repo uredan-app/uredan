@@ -1,0 +1,264 @@
+import { afterEach } from "vitest";
+
+import {
+  createPlannerReplica,
+  describe,
+  entitlement,
+  expect,
+  indexedDB,
+  instant,
+  it,
+  options,
+  task,
+  vi,
+  type PlannerSyncRequest
+} from "./planner-replica-test-support";
+import type { PlannerReplica } from "./planner-replica";
+import {
+  PLANNER_SYNC_SCHEMA_VERSION,
+  type SyncMutation,
+  type SyncTask
+} from "./planner-sync-protocol";
+import { addChecklistItemsCommand } from "./task-commands/checklist";
+
+/**
+ * Conflict Retry for the checklist family (`CONFLICT_RETRY_REBUILDERS`, ADR 0034, 2026-11-08
+ * amendment): the real replica against a scripted `/api/sync`. Retry must queue the owner's
+ * change again, rebuilt over the parent the server returned, instead of resolving the conflict
+ * and dropping it.
+ */
+
+const parentId = "00000000-0000-4000-8000-000000000001";
+const listA = "a0000000-0000-4000-8000-00000000000a";
+const advertised = "v1, mutation:checklist-add";
+
+function item(index: number, title: string) {
+  const suffix = String(index).padStart(12, "0");
+  return {
+    id: `e0000000-0000-4000-8000-${suffix}`,
+    taskId: `f0000000-0000-4000-8000-${suffix}`,
+    title,
+    completed: false,
+    version: 1
+  };
+}
+
+function body(values: Record<string, unknown> = {}) {
+  return {
+    schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+    results: [],
+    changes: [],
+    cursor: "5",
+    continuation: null,
+    hasMore: false,
+    serverNow: instant,
+    entitlement,
+    ...values
+  };
+}
+
+const databases: string[] = [];
+afterEach(async () => {
+  for (const name of databases.splice(0)) await indexedDB.deleteDatabase(name);
+});
+
+/**
+ * A replica holding `seed` whose server advertises `checklist-add`. Every later upload settles as
+ * a `changed-field` conflict on the checklist, carrying `serverTask`.
+ */
+async function conflictingReplica(seed: SyncTask) {
+  let serverTask: SyncTask | null = null;
+  const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const request = JSON.parse(String(init?.body)) as PlannerSyncRequest;
+    const reply =
+      request.mutations.length > 0 && serverTask
+        ? body({
+            cursor: "6",
+            results: request.mutations.map(({ mutationId }) => ({
+              mutationId,
+              status: "conflict",
+              reason: "changed-field",
+              fields: ["checklist"],
+              serverTask
+            }))
+          })
+        : body();
+    return new Response(JSON.stringify(reply), {
+      headers: { "content-type": "application/json", "x-uredan-sync-features": advertised }
+    });
+  });
+  const databaseName = `replica-checklist-retry-${crypto.randomUUID()}`;
+  databases.push(databaseName);
+  const replica = createPlannerReplica(
+    options(databaseName, {
+      initialTasks: [seed],
+      fetch: fetcher as typeof fetch,
+      syncLeadership: false
+    } as never)
+  );
+  await replica.initialize();
+  // The first sync learns the advertisement.
+  await replica.sync();
+  return {
+    replica,
+    /** Uploads the queue, which the server answers with a conflict carrying `current`. */
+    async conflictOn(current: SyncTask) {
+      serverTask = current;
+      await replica.sync();
+      serverTask = null;
+      const conflicts = replica.getSnapshot().conflicts;
+      expect(conflicts).toHaveLength(1);
+      expect(conflicts[0]).toMatchObject({ status: "conflict", fields: ["checklist"] });
+      expect(replica.getSnapshot().queuedChanges).toEqual([]);
+      return conflicts[0]!;
+    }
+  };
+}
+
+function queued(replica: PlannerReplica): SyncMutation[] {
+  return replica.getSnapshot().queuedChanges.map(({ mutation }) => mutation as SyncMutation);
+}
+
+/** The parent's checklist titles, and each child's List, as this device shows them. */
+function shown(replica: PlannerReplica) {
+  const tasks = replica.getSnapshot().tasks;
+  const parent = tasks.find(({ id }) => id === parentId)!;
+  return (parent.checklistItems ?? []).map(({ title, taskId }) => ({
+    title,
+    listId: tasks.find(({ id }) => id === taskId)?.listId
+  }));
+}
+
+/** Adds `titles` at `index` of the parent's checklist on this device. */
+async function add(replica: PlannerReplica, titles: string[], index?: number) {
+  const result = await addChecklistItemsCommand(
+    { replica, online: true },
+    { parentId, titles, createId: () => crypto.randomUUID(), index }
+  );
+  expect(result.route).toBe("outbox");
+  return queued(replica)[0] as Extract<SyncMutation, { kind: "checklist-add" }>;
+}
+
+describe("conflict Retry for checklist-add (ADR 0034, 2026-11-08 amendment)", () => {
+  it("queues the same items again under the parent the server shows now", async () => {
+    const { replica, conflictOn } = await conflictingReplica(task({ id: parentId }));
+    const change = await add(replica, ["Pack", "Print"]);
+
+    // Another device moved the parent to List A and added an item first.
+    const book = item(1, "Book");
+    const conflict = await conflictOn(
+      task({ id: parentId, listId: listA, checklistItems: [book], revision: "4" })
+    );
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(true);
+
+    expect(replica.getSnapshot().conflicts).toEqual([]);
+    expect(queued(replica)).toEqual([
+      expect.objectContaining({
+        kind: "checklist-add",
+        taskId: parentId,
+        baseRevision: "4",
+        items: change.items,
+        afterId: null,
+        beforeId: null,
+        // The new children take the parent's current List.
+        childListId: listA,
+        affectedTaskIds: change.affectedTaskIds
+      })
+    ]);
+    expect(shown(replica)).toEqual([
+      { title: "Book", listId: undefined },
+      { title: "Pack", listId: listA },
+      { title: "Print", listId: listA }
+    ]);
+    replica.close();
+  });
+
+  it("places the items as a first sync would when their neighbours changed", async () => {
+    const first = item(1, "First");
+    const second = item(2, "Second");
+    const { replica, conflictOn } = await conflictingReplica(
+      task({ id: parentId, checklistItems: [first, second] })
+    );
+    // Between First and Second.
+    const change = await add(replica, ["Middle"], 1);
+    expect(change).toMatchObject({ afterId: first.id, beforeId: second.id });
+
+    // First was removed elsewhere, so Middle goes before Second, its other neighbour.
+    const third = item(3, "Third");
+    const conflict = await conflictOn(
+      task({ id: parentId, checklistItems: [second, third], revision: "4" })
+    );
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(true);
+
+    expect(queued(replica)).toEqual([
+      expect.objectContaining({
+        kind: "checklist-add",
+        baseRevision: "4",
+        afterId: first.id,
+        beforeId: second.id
+      })
+    ]);
+    expect(shown(replica).map(({ title }) => title)).toEqual(["Middle", "Second", "Third"]);
+    replica.close();
+  });
+
+  it("adds the items at the end when both of their neighbours are gone", async () => {
+    const first = item(1, "First");
+    const second = item(2, "Second");
+    const { replica, conflictOn } = await conflictingReplica(
+      task({ id: parentId, checklistItems: [first, second] })
+    );
+    await add(replica, ["Middle"], 1);
+
+    const third = item(3, "Third");
+    const conflict = await conflictOn(
+      task({ id: parentId, checklistItems: [third], revision: "4" })
+    );
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(true);
+
+    expect(queued(replica)).toEqual([
+      expect.objectContaining({ kind: "checklist-add", baseRevision: "4" })
+    ]);
+    expect(shown(replica).map(({ title }) => title)).toEqual(["Third", "Middle"]);
+    replica.close();
+  });
+
+  it("keeps the conflict for Discard when the parent now breaks a rule", async () => {
+    const { replica, conflictOn } = await conflictingReplica(task({ id: parentId }));
+    await add(replica, ["Pack", "Print"]);
+
+    // The parent became recurring elsewhere, and a recurring task cannot hold checklist tasks.
+    const conflict = await conflictOn(
+      task({ id: parentId, recurrenceStatus: "active", revision: "4" })
+    );
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(false);
+
+    expect(replica.getSnapshot().conflicts).toEqual([
+      expect.objectContaining({ mutationId: conflict.mutationId })
+    ]);
+    expect(queued(replica)).toEqual([]);
+    expect(shown(replica)).toEqual([]);
+    replica.close();
+  });
+
+  it("resolves with nothing queued when the checklist already has the items", async () => {
+    const { replica, conflictOn } = await conflictingReplica(task({ id: parentId }));
+    const change = await add(replica, ["Pack"]);
+
+    const [pack] = change.items;
+    const conflict = await conflictOn(
+      task({
+        id: parentId,
+        checklistItems: [
+          { id: pack!.itemId, taskId: pack!.taskId, title: "Pack", completed: false, version: 1 }
+        ],
+        revision: "4"
+      })
+    );
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(true);
+
+    expect(replica.getSnapshot().conflicts).toEqual([]);
+    expect(queued(replica)).toEqual([]);
+    replica.close();
+  });
+});
