@@ -18,6 +18,7 @@ import type {
 
 // Each case mounts the whole Planner over IndexedDB; a loaded runner needs the headroom.
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 60_000 });
+import { DEFAULT_PLANNER_TASK_STATUSES } from "@/lib/planner";
 import type { PlannerReplica, PlannerReplicaOptions } from "@/lib/planner-replica";
 import {
   entitlement,
@@ -1788,6 +1789,43 @@ describe("Planner List assignment", () => {
             "taskId": "<source>",
           },
         ],
+      }
+    `);
+  });
+
+  it("shows the old List's status after an offline move to another List", async () => {
+    // The replica row holds the Work List's status, as a status set on this device does. The
+    // command's result drops it, but the replica keeps it on the row (assign-list changes only
+    // the List), and the card follows the replica until a sync brings the server's row.
+    await mount([
+      fixtureSourceTask({
+        status: DEFAULT_PLANNER_TASK_STATUSES[1],
+        statusOptions: DEFAULT_PLANNER_TASK_STATUSES
+      })
+    ]);
+    const statusOf = () => (card(fixtureIds.source).task as PlannerTask).status?.name ?? null;
+    const before = statusOf();
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+
+    const outcome = await assignList(fixtureIds.source, fixtureIds.otherList);
+    await settled({ queued: true });
+
+    expect({
+      outcome,
+      before,
+      listId: card(fixtureIds.source).task.listId ?? null,
+      after: statusOf()
+    }).toMatchInlineSnapshot(`
+      {
+        "after": "To Do",
+        "before": "To Do",
+        "listId": "00000000-0000-4000-8000-0000000000b2",
+        "outcome": {
+          "result": "assigned",
+        },
       }
     `);
   });

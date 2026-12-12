@@ -27,6 +27,7 @@ import {
   type TaskCardProps,
   type TaskLabelOption
 } from "@uredan/ui";
+import { DEFAULT_PLANNER_TASK_STATUSES } from "@/lib/planner";
 import type { PlannerReplica, PlannerReplicaOptions } from "@/lib/planner-replica";
 import {
   entitlement,
@@ -340,7 +341,12 @@ async function settled({ queued = false }: { queued?: boolean } = {}): Promise<v
 
 async function mount(
   seed: SyncTask[],
-  props: { initialCompletion?: "active" | "any"; finePointer?: boolean } = {}
+  props: {
+    initialCompletion?: "active" | "any";
+    finePointer?: boolean;
+    /** Tasks the Task Library lists that the replica never holds, such as older canonical rows. */
+    pageOnly?: SyncTask[];
+  } = {}
 ) {
   injected.cards.clear();
   injected.menus.clear();
@@ -354,6 +360,11 @@ async function mount(
   injected.quickAdd = null;
   injected.attachmentUploads = [];
   server = new FakeTaskServer(seed);
+  const pageOnly = props.pageOnly ?? [];
+  if (pageOnly.length > 0) {
+    const list = server.list.bind(server);
+    server.list = () => [...list(), ...pageOnly];
+  }
   // A distinct owner per case keeps a replica left open by a failed case out of the next one.
   owner = `owner-${crypto.randomUUID()}`;
   injected.owner = owner;
@@ -369,7 +380,7 @@ async function mount(
   await act(async () => {
     root.render(
       <TasksClient
-        initialTasks={syncTasksToPlannerTasks(seed)}
+        initialTasks={syncTasksToPlannerTasks([...seed, ...pageOnly])}
         initialView="all"
         initialCompletion={props.initialCompletion ?? "active"}
         today="2026-07-28"
@@ -2029,6 +2040,218 @@ describe("Tasks List assignment", () => {
         "requests": [],
         "status": "2 tasks selected.",
         "uploaded": [],
+      }
+    `);
+  });
+});
+
+describe("Tasks List assignment, status and canonical tasks", () => {
+  type Outcome = { result: unknown } | { error: string };
+
+  async function settle(run: () => Promise<unknown>): Promise<Outcome> {
+    let outcome: Outcome = { result: undefined };
+    await act(async () => {
+      try {
+        outcome = { result: await run() };
+      } catch (error) {
+        outcome = { error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    return outcome;
+  }
+
+  function findElement<Props>(node: ReactNode, type: unknown): ReactElement<Props> | undefined {
+    for (const child of Children.toArray(node)) {
+      if (!isValidElement<{ children?: ReactNode }>(child)) continue;
+      if (child.type === type) return child as ReactElement<Props>;
+      const nested = findElement<Props>(child.props.children, type);
+      if (nested) return nested;
+    }
+    return undefined;
+  }
+
+  type ListSubmenuProps = { onSelect: (listId: string | null) => Promise<void> | void };
+
+  function cardTask(taskId: string): PlannerTask {
+    return card(taskId).task as unknown as PlannerTask;
+  }
+
+  /** The status the task's card shows, by name. */
+  function cardStatus(taskId: string): string | null {
+    return cardTask(taskId).status?.name ?? null;
+  }
+
+  it("shows the old List's status after an offline move to another List", async () => {
+    // The page loads the source's status from its Work List workflow.
+    route = (method, path) =>
+      method === "POST" && path === "/api/task-system/statuses/tasks"
+        ? jsonResponse({
+            selections: [
+              {
+                taskId: fixtureIds.source,
+                taskVersion: 4,
+                status: DEFAULT_PLANNER_TASK_STATUSES[1],
+                catalog: { statuses: DEFAULT_PLANNER_TASK_STATUSES }
+              }
+            ]
+          })
+        : undefined;
+    // The replica row holds it too, as a status set on this device does.
+    await mount([
+      fixtureSourceTask({
+        status: DEFAULT_PLANNER_TASK_STATUSES[1],
+        statusOptions: DEFAULT_PLANNER_TASK_STATUSES
+      })
+    ]);
+    await until(() => expect(cardStatus(fixtureIds.source)).toBe("To Do"));
+    // Offline, no status refresh follows the move. The command's result drops the status, but
+    // the replica keeps it on the row (assign-list changes only the List), and the page's next
+    // replica projection puts it back on the card until a sync brings the server's row.
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+
+    const submenu = findElement<ListSubmenuProps>(
+      menu("Draft the brief").children,
+      TaskListDropdownMenuSubmenu
+    );
+    const outcome = await settle(async () => submenu!.props.onSelect(fixtureIds.otherList));
+    await settled({ queued: true });
+
+    expect({
+      outcome,
+      listId: cardTask(fixtureIds.source).listId ?? null,
+      status: cardStatus(fixtureIds.source)
+    }).toMatchInlineSnapshot(`
+      {
+        "listId": "00000000-0000-4000-8000-0000000000b2",
+        "outcome": {
+          "result": undefined,
+        },
+        "status": "To Do",
+      }
+    `);
+  });
+
+  it("moves a task the device does not hold through the server before the others", async () => {
+    const canonical = fixtureOtherTask({
+      id: fixtureIds.serverTask,
+      title: "Archive the old brief",
+      plannedDate: "2026-07-28",
+      version: 6
+    });
+    // The server's row for it, which its pages list and the organization route changes.
+    const pageOnly = [canonical];
+    route = (method, path, body) => {
+      if (method !== "PUT" || path !== "/api/task-system/organization/assign") return undefined;
+      const { listId } = body as { listId: string | null };
+      pageOnly[0] = { ...pageOnly[0]!, listId, version: pageOnly[0]!.version + 1 };
+      return jsonResponse({ tasks: [{ ...pageOnly[0], sortKey: 1024 }] });
+    };
+    await mount([fixtureSourceTask(), fixtureOtherTask()], { finePointer: true, pageOnly });
+    // The first replica projection lists only replica tasks; the next server page, here on
+    // focus, lists the task the replica does not hold again.
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await until(() => expect(visibleCards()).toContain(fixtureIds.serverTask));
+    const write = vi.spyOn(replica(), "write");
+    for (const taskId of [fixtureIds.source, fixtureIds.serverTask, fixtureIds.other]) {
+      await act(async () => {
+        card(taskId).onEdit?.(card(taskId).task, {
+          metaKey: true,
+          ctrlKey: false,
+          shiftKey: false,
+          preventDefault() {}
+        } as never);
+      });
+    }
+    await act(async () => {
+      injected.contextMenus.get("Draft the brief")!.open();
+    });
+    const submenu = findElement<ListSubmenuProps>(
+      injected.contextMenus.get("Draft the brief")!.content,
+      TaskListContextMenuSubmenu
+    );
+
+    const outcome = await settle(async () => submenu!.props.onSelect(fixtureIds.otherList));
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts(), writes: write.mock.calls.length }))
+      .toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<otherList>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": "<otherList>",
+            "title": "Book the venue",
+          },
+          {
+            "id": "<serverTask>",
+            "labelIds": [],
+            "listId": "<otherList>",
+            "title": "Archive the old brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "expectedListVersion": 5,
+              "expectedVersions": {
+                "00000000-0000-4000-8000-000000000104": 6,
+              },
+              "listId": "<otherList>",
+              "mutationId": "<new:2>",
+              "taskIds": [
+                "<serverTask>",
+              ],
+            },
+            "method": "PUT",
+            "path": "/api/task-system/organization/assign",
+          },
+        ],
+        "status": "Moved 3 tasks to Home.",
+        "uploaded": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "expectedListVersion": 5,
+            "kind": "assign-list",
+            "listId": "<otherList>",
+            "previousListId": "<list>",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "2",
+            "expectedListVersion": 5,
+            "kind": "assign-list",
+            "listId": "<otherList>",
+            "previousListId": null,
+            "schemaVersion": 1,
+            "taskId": "<other>",
+          },
+        ],
+        "writes": 1,
       }
     `);
   });

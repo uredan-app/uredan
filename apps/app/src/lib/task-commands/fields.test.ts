@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { DEFAULT_PLANNER_TASK_STATUSES } from "@/lib/planner";
 import { createPlannerReplica, type PlannerReplica } from "@/lib/planner-replica";
 import { options, seededPlannerTask, task } from "@/lib/planner-replica-test-support";
 
@@ -19,14 +20,22 @@ const SECOND = "00000000-0000-4000-8000-000000000002";
 const MISSING = "00000000-0000-4000-8000-000000000009";
 const WORK = "00000000-0000-4000-8000-0000000000b1";
 const HOME = "00000000-0000-4000-8000-0000000000b2";
+/** The status FIRST holds in its Work List's workflow. */
+const TO_DO = DEFAULT_PLANNER_TASK_STATUSES[1]!;
 
 async function openReplica(): Promise<PlannerReplica> {
   const replica = createPlannerReplica(
     options(`fields-${crypto.randomUUID()}`, {
       online: () => false,
       initialTasks: [
-        task({ id: FIRST, title: "First", listId: WORK }),
-        task({ id: SECOND, title: "Second" })
+        task({
+          id: FIRST,
+          title: "First",
+          listId: WORK,
+          status: TO_DO,
+          statusOptions: DEFAULT_PLANNER_TASK_STATUSES
+        }),
+        task({ id: SECOND, title: "Second", status: TO_DO })
       ]
     })
   );
@@ -36,6 +45,10 @@ async function openReplica(): Promise<PlannerReplica> {
 
 function listOf(replica: PlannerReplica, taskId: string): string | null {
   return replica.getSnapshot().tasks.find(({ id }) => id === taskId)?.listId ?? null;
+}
+
+function statusOf(replica: PlannerReplica, taskId: string): string | null {
+  return replica.getSnapshot().tasks.find(({ id }) => id === taskId)?.status?.name ?? null;
 }
 
 function queued(replica: PlannerReplica) {
@@ -58,8 +71,11 @@ describe("task field commands", () => {
     );
 
     expect(assigned).toMatchObject({ id: FIRST, listId: HOME });
-    expect(assigned.status).toBeUndefined();
-    expect(assigned.statusOptions).toBeUndefined();
+    // The replica row keeps the old List's status; the command's result drops it, with the
+    // keys present, so merging the result over a row clears the row's old status too.
+    expect(statusOf(replica, FIRST)).toBe(TO_DO.name);
+    expect(assigned).toHaveProperty("status", undefined);
+    expect(assigned).toHaveProperty("statusOptions", undefined);
     expect(listOf(replica, FIRST)).toBe(HOME);
     expect(queued(replica)).toEqual([
       {
@@ -83,9 +99,12 @@ describe("task field commands", () => {
       { tasks: [second, first], listId: WORK, listVersion: 3 }
     );
 
-    expect(assigned.map(({ id, listId, status }) => ({ id, listId, status }))).toEqual([
-      { id: SECOND, listId: WORK, status: undefined }
+    expect(assigned.map(({ id, listId }) => ({ id, listId }))).toEqual([
+      { id: SECOND, listId: WORK }
     ]);
+    expect(statusOf(replica, SECOND)).toBe(TO_DO.name);
+    expect(assigned[0]).toHaveProperty("status", undefined);
+    expect(assigned[0]).toHaveProperty("statusOptions", undefined);
     expect(queued(replica)).toEqual([
       {
         kind: "assign-list",
