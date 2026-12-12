@@ -670,6 +670,11 @@ export type SortableTaskProps = {
   labelsLoading: boolean;
   labelsOffline: boolean;
   listLabelsOffline: boolean;
+  /**
+   * Whether a Status choice for a task needs a connection now (`statusChoiceNeedsConnection`):
+   * for this task in its picker, and for every task the context menu would change.
+   */
+  statusChoiceNeedsConnection: (task: PlannerTask) => boolean;
   instructionsId: string;
   onToggle: (task: PlannerTask, origin: TaskCompletionOrigin) => void;
   onEdit: (task: PlannerTask, event?: ReactMouseEvent<HTMLElement>) => void;
@@ -739,6 +744,7 @@ export function SortableTask({
   labelsLoading,
   labelsOffline,
   listLabelsOffline,
+  statusChoiceNeedsConnection,
   instructionsId,
   onToggle,
   onEdit,
@@ -845,6 +851,9 @@ export function SortableTask({
   const contextTaskCount = bulkSelected ? contextSelectionCount : 1;
   const multipleTasksSelected = contextTaskCount > 1;
   const contextTasks = bulkSelected ? selectionTasks : [task];
+  const statusOffline = statusChoiceNeedsConnection(task);
+  // A bulk choice runs the Status command for each task, so it needs a connection if any does.
+  const contextStatusOffline = contextTasks.some(statusChoiceNeedsConnection);
   const contextList = multipleTasksSelected ? selectionList : list;
   const { globalLabels: contextGlobalLabels, listLabels: contextListLabels } =
     taskContextLabelGroups(labelOptions, contextList?.id ?? null);
@@ -943,7 +952,7 @@ export function SortableTask({
                   value={projectedTask.status ?? null}
                   options={task.statusOptions}
                   readOnly={inlinePropertiesDisabled}
-                  offline={listLabelsOffline}
+                  offline={statusOffline}
                   onSelect={(status) => onSetStatus(task, status)}
                 />
               )
@@ -1149,7 +1158,7 @@ export function SortableTask({
                 <TaskStatusDropdownMenu
                   value={projectedTask.status ?? null}
                   options={task.statusOptions ?? []}
-                  disabled={inlinePropertiesDisabled || listLabelsOffline}
+                  disabled={inlinePropertiesDisabled || statusOffline}
                   onSelect={(status) => onSetStatus(task, status)}
                 />
                 <TaskPlanDropdownMenuSubmenu
@@ -1262,7 +1271,7 @@ export function SortableTask({
           <TaskStatusContextMenu
             value={contextStatusValue}
             options={contextStatusOptions}
-            disabled={readOnly || listLabelsOffline}
+            disabled={readOnly || contextStatusOffline}
             onSelect={(status) =>
               multipleTasksSelected ? onSetSelectionStatus(status) : onSetStatus(task, status)
             }

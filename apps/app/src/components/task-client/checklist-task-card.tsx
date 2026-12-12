@@ -39,6 +39,8 @@ type ChecklistTaskPersistence = {
   move: (task: PlannerTask, destination: string | null) => Promise<void>;
   setScheduledTime: (task: PlannerTask, plannedStartMinutes: number | null) => Promise<void>;
   setStatus: (task: PlannerTask, status: NonNullable<PlannerTask["status"]>) => Promise<void>;
+  /** Whether a Status choice needs a connection now; without it, whenever the page is offline. */
+  statusChoiceNeedsConnection?: (task: PlannerTask) => boolean;
   toggleLabel: (task: PlannerTask, label: TaskLabelOption, selected: boolean) => Promise<void>;
   toggleComplete: (task: PlannerTask, completed: boolean) => Promise<void>;
 };
@@ -376,7 +378,7 @@ function ChecklistTaskCard({
             taskTitle={task.title}
             value={task.status ?? null}
             options={task.statusOptions}
-            offline={!online}
+            offline={persistence?.statusChoiceNeedsConnection?.(task) ?? !online}
             onSelect={setStatus}
           />
         )

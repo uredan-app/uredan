@@ -5,7 +5,9 @@ import type {
   PlannerReplicaQueuedChange,
   PlannerReplicaTaskMetadataCatalog
 } from "@/lib/planner-replica";
+import { CHECKLIST_RULE_MESSAGES } from "@/lib/checklist-rules";
 import { PlannerQueueRecoveryError } from "@/lib/planner-queue-recovery-error";
+import { planChecklistAddRetry } from "@/lib/planner-sync-protocol/checklists";
 import { planStatusRetry } from "@/lib/planner-sync-protocol/status";
 import {
   Button,
@@ -192,11 +194,50 @@ function statusOrListLabelReview(
   return null;
 }
 
+/**
+ * Review for checklist, split, and grouping changes (ADR 0034, 2026-11-08 amendment): why the
+ * server refused the change, and whether Retry can rebuild it (`CONFLICT_RETRY_REBUILDERS`). Each
+ * kind runs its rebuild's own plan against the parent the server task shows, so Review offers
+ * Retry exactly where the rebuild queues, and says where the rebuilt change goes when that
+ * differs from what the owner saw. Null leaves the conflict to the general wording and Retry
+ * rule.
+ */
+function checklistReview(
+  conflict: PlannerReplicaConflict
+): { summary: string; retry: boolean } | null {
+  const mutation = conflict.mutation;
+  const server = conflict.serverTask;
+  if (conflict.status !== "conflict" || server === null) return null;
+  const retained = "Your attempted change is retained below.";
+  if (mutation.kind === "checklist-add") {
+    const plan = planChecklistAddRetry(server, mutation);
+    if (plan.kind === "refused") {
+      return { summary: `${CHECKLIST_RULE_MESSAGES[plan.violation]} ${retained}`, retry: false };
+    }
+    const one = mutation.items.length === 1;
+    if (plan.kind === "unchanged") {
+      return {
+        summary: `The checklist already has ${one ? "this item" : "these items"}. ${retained}`,
+        retry: true
+      };
+    }
+    if (plan.atEnd) {
+      const them = one ? "it" : "them";
+      return {
+        summary: `The checklist changed on another device, and the items next to ${them} are gone. Retry adds ${them} at the end of the checklist. ${retained}`,
+        retry: true
+      };
+    }
+    return { summary: `The checklist changed on another device. ${retained}`, retry: true };
+  }
+  return null;
+}
+
 function conflictSummary(
   conflict: PlannerReplicaConflict,
   catalog: ConflictReferenceCatalog | null
 ): string {
-  const review = statusOrListLabelReview(conflict, catalog);
+  const review = statusOrListLabelReview(conflict, catalog) ?? checklistReview(conflict);
   if (review) return review.summary;
   const archived = archivedReference(conflict, catalog);
   if (archived?.field === "listId") {
@@ -342,8 +383,8 @@ function canRetry(
     conflict.reason === "changed-field" &&
     // A retry would send the archived List or label again and conflict again.
     archivedReference(conflict, catalog) === null &&
-    // A Status or List-label change Retry cannot rebuild stays for Discard.
-    (statusOrListLabelReview(conflict, catalog)?.retry ?? true) &&
+    // A Status, List-label, or checklist change Retry cannot rebuild stays for Discard.
+    ((statusOrListLabelReview(conflict, catalog) ?? checklistReview(conflict))?.retry ?? true) &&
     conflict.serverTask !== null &&
     conflict.mutation.kind !== "create" &&
     conflict.mutation.kind !== "delete"
