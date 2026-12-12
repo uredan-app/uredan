@@ -27,11 +27,23 @@ export function syncTaskLabelSchemaFor(mode: SchemaMode) {
   });
 }
 
+/** The colour tokens of a status definition (ADR 0032). */
+export const syncStatusColorTokenSchema = z.enum([
+  "stone",
+  "blue",
+  "teal",
+  "green",
+  "amber",
+  "orange",
+  "rose",
+  "violet"
+]);
+
 function syncTaskStatusSchemaFor(mode: SchemaMode) {
   return objectSchema(mode, {
     id: z.uuid(),
     name: z.string().trim().min(1).max(100),
-    colorToken: z.enum(["stone", "blue", "teal", "green", "amber", "orange", "rose", "violet"]),
+    colorToken: syncStatusColorTokenSchema,
     category: z.enum(["not_started", "in_progress", "complete"]),
     isDefault: z.boolean(),
     position: z.number().int().min(0).max(19)

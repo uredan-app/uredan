@@ -130,6 +130,8 @@ export async function readEntity(
       return tables.trashedTasks.get([ownerId, id]);
     case "attachment":
       return tables.attachments.get([ownerId, id]);
+    case "status-catalog":
+      return tables.statusCatalogs.get([ownerId, id]);
   }
 }
 
@@ -154,6 +156,8 @@ export async function readEntities<Kind extends SyncEntityKind>(
       return (await tables.trashedTasks.where("ownerId").equals(ownerId).toArray()) as never;
     case "attachment":
       return (await tables.attachments.where("ownerId").equals(ownerId).toArray()) as never;
+    case "status-catalog":
+      return (await tables.statusCatalogs.where("ownerId").equals(ownerId).toArray()) as never;
   }
   return [];
 }
@@ -198,6 +202,12 @@ async function writeEntity(
         ...(row as ReplicaEntityRecord<"attachment">),
         taskId: (entity as SyncEntityPayloads["attachment"]).taskId
       });
+      return;
+    case "status-catalog":
+      await tables.statusCatalogs.put({
+        ...(row as ReplicaEntityRecord<"status-catalog">),
+        listId: (entity as SyncEntityPayloads["status-catalog"]).listId ?? ""
+      });
   }
 }
 
@@ -225,6 +235,9 @@ async function removeEntity(
       return;
     case "attachment":
       await tables.attachments.delete([ownerId, id]);
+      return;
+    case "status-catalog":
+      await tables.statusCatalogs.delete([ownerId, id]);
   }
 }
 
