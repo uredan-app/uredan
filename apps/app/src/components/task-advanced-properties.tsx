@@ -2243,6 +2243,8 @@ function TaskAdvancedProperties({
       savesOffline={checklistSavesLocally}
       error={errors.checklist}
       undoLabel={localChecklistUndo?.item.title ?? checklistUndo?.item.title}
+      // Only an Undo of a change saved on this device restores there; any other needs the server.
+      undoNeedsConnection={localChecklistUndo === null}
       onAdd={addChecklistItems}
       onToggle={toggleChecklistItem}
       onRename={renameChecklistItem}

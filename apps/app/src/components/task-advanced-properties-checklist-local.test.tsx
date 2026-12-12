@@ -279,6 +279,8 @@ describe("the details checklist with the replica", () => {
       childTaskId: pack.taskId
     });
     expect(controls.checklist?.undoLabel).toBe("Pack");
+    // A locally saved delete restores locally, so its Undo works offline.
+    expect(controls.checklist?.undoNeedsConnection).toBe(false);
 
     await act(async () => {
       await controls.checklist?.onUndo?.();
