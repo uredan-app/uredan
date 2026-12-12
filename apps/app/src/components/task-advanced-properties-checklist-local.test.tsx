@@ -1,0 +1,320 @@
+// @vitest-environment happy-dom
+
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import type { TaskChecklistProps } from "@uredan/ui";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { PlannerTask } from "@/lib/planner";
+import type { SyncFeatures } from "@/lib/planner-sync-protocol";
+import type { ChecklistCommandReplica } from "@/lib/task-commands/checklist";
+import { TaskCommandNeedsConnectionError } from "@/lib/task-commands/context";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const controls = vi.hoisted(() => ({ checklist: null as TaskChecklistProps | null }));
+const commands = vi.hoisted(() => ({
+  add: vi.fn(),
+  reorder: vi.fn(),
+  remove: vi.fn(),
+  restore: vi.fn()
+}));
+
+// The checklist primitive has its own stories; these tests read its props and drive its callbacks.
+vi.mock("@uredan/ui", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@uredan/ui")>();
+  return {
+    ...actual,
+    TaskChecklist: (props: TaskChecklistProps) => {
+      controls.checklist = props;
+      return null;
+    }
+  };
+});
+
+// The commands have their own replica tests; the real `checklistItemsSaveLocally` decides the mode.
+vi.mock("@/lib/task-commands/checklist", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/task-commands/checklist")>();
+  return {
+    ...actual,
+    addChecklistItemsCommand: commands.add,
+    reorderChecklistItemCommand: commands.reorder,
+    removeChecklistItemCommand: commands.remove,
+    restoreChecklistItemCommand: commands.restore
+  };
+});
+
+import { TaskAdvancedProperties } from "./task-advanced-properties";
+
+/**
+ * The details panel's checklist (ADR 0034, 2026-11-08 amendment): while the server advertises
+ * every checklist item kind and the replica holds the task, it reads the replica and saves add,
+ * reorder, delete, and Undo there; otherwise it keeps the online checklist commands.
+ */
+
+const id = (suffix: number) => `00000000-0000-4000-8000-${String(suffix).padStart(12, "0")}`;
+const parentId = id(10);
+const ALL_KINDS: SyncFeatures = {
+  entityKinds: [],
+  mutationKinds: ["checklist-add", "checklist-reorder", "checklist-remove", "checklist-restore"]
+};
+
+const pack = { id: id(20), taskId: id(30), title: "Pack", completed: false, version: 1 };
+const book = { id: id(21), taskId: id(31), title: "Book", completed: true, version: 1 };
+
+function child(item: typeof pack): PlannerTask {
+  return {
+    id: item.taskId,
+    parentTaskId: parentId,
+    title: item.title,
+    priority: "none",
+    plannedDate: null,
+    backlogWeekStart: null,
+    completed: item.completed,
+    sortKey: 0,
+    version: 1
+  } as PlannerTask;
+}
+
+function parent(items = [pack, book]): PlannerTask {
+  return {
+    id: parentId,
+    title: "Trip",
+    priority: "none",
+    plannedDate: "2026-12-14",
+    backlogWeekStart: null,
+    completed: false,
+    sortKey: 0,
+    version: 4,
+    checklistItems: items,
+    checklistProgress: {
+      completed: items.filter(({ completed }) => completed).length,
+      total: items.length
+    },
+    checklistTasks: items.map(child)
+  } as PlannerTask;
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" }
+  });
+}
+
+/** A replica stand-in: its advertisement and projected parent, and a way to announce a change. */
+function stubReplica(features: SyncFeatures | null, held: PlannerTask | undefined) {
+  const listeners = new Set<() => void>();
+  const state = { features, held };
+  const replica = {
+    getSnapshot: () => ({ syncFeatures: state.features, queuedChanges: [] }),
+    getTask: (taskId: string) => (taskId === parentId ? state.held : undefined),
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    write: vi.fn(),
+    readProjectedEntities: vi.fn()
+  } as unknown as ChecklistCommandReplica;
+  return {
+    replica,
+    update(next: PlannerTask) {
+      state.held = next;
+      for (const listener of listeners) listener();
+    }
+  };
+}
+
+let container: HTMLDivElement;
+let root: Root;
+let fetcher: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  controls.checklist = null;
+  for (const command of Object.values(commands)) command.mockReset();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(input), "http://localhost");
+    if (url.pathname === `/api/task-system/tasks/${parentId}/checklist-tasks`) {
+      return init?.method === "PATCH"
+        ? json({
+            items: [pack, book, { ...pack, id: id(22), taskId: id(32), title: "Charge" }],
+            taskVersion: 5,
+            undo: null
+          })
+        : json({ items: [pack, book], taskVersion: 4, undo: null });
+    }
+    if (url.pathname === "/api/task-system/statuses/tasks") return json({ selections: [] });
+    if (url.pathname.startsWith("/api/task-system/tasks/")) return json({}, 404);
+    return json({}, 404);
+  });
+  vi.stubGlobal("fetch", fetcher);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+async function settle(assertion: () => void) {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    try {
+      assertion();
+      return;
+    } catch {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+  }
+  assertion();
+}
+
+function render(input: {
+  replica?: ChecklistCommandReplica;
+  online?: boolean;
+  onChecklistTaskChange?: (task: PlannerTask) => void;
+  onTaskMetadataChange?: (taskId: string, values: Partial<PlannerTask>) => void;
+}) {
+  return act(async () => {
+    root.render(
+      <TaskAdvancedProperties
+        task={parent()}
+        today="2026-12-12"
+        timeZone="Europe/Zagreb"
+        mode="live"
+        readOnly={false}
+        online={input.online ?? true}
+        display="checklist"
+        checklistReplica={input.replica}
+        onChecklistTaskChange={input.onChecklistTaskChange}
+        onTaskMetadataChange={input.onTaskMetadataChange ?? vi.fn()}
+      />
+    );
+  });
+}
+
+function checklistRequests() {
+  return fetcher.mock.calls.filter(([input]) => String(input).includes("/checklist-tasks"));
+}
+
+describe("the details checklist with the replica", () => {
+  it("keeps the online checklist while the kinds are not advertised", async () => {
+    const { replica } = stubReplica(null, parent());
+    // Unadvertised, the command sends the panel to the online command.
+    commands.add.mockResolvedValue({ route: "online" });
+    await render({ replica });
+    await settle(() => expect(controls.checklist?.loading).toBe(false));
+    expect(controls.checklist?.savesOffline).toBe(false);
+    expect(checklistRequests()).toHaveLength(1);
+
+    await act(async () => {
+      await controls.checklist?.onAdd(["Charge"]);
+    });
+    expect(commands.add).toHaveBeenCalledTimes(1);
+    expect(checklistRequests().map(([, init]) => init?.method ?? "GET")).toEqual(["GET", "PATCH"]);
+  });
+
+  it("reads the replica and saves an add there while every kind is advertised", async () => {
+    const { replica } = stubReplica(ALL_KINDS, parent());
+    const onChecklistTaskChange = vi.fn();
+    const onTaskMetadataChange = vi.fn();
+    const charge = { id: id(22), taskId: id(32), title: "Charge", completed: false, version: 1 };
+    commands.add.mockResolvedValue({ route: "outbox", parent: parent([pack, book, charge]) });
+    await render({ replica, onChecklistTaskChange, onTaskMetadataChange });
+    await settle(() => expect(controls.checklist?.loading).toBe(false));
+    expect(controls.checklist?.savesOffline).toBe(true);
+    expect(controls.checklist?.items).toEqual([pack, book]);
+
+    await act(async () => {
+      await controls.checklist?.onAdd(["Charge"]);
+    });
+    expect(commands.add).toHaveBeenCalledWith(
+      { replica, online: true },
+      expect.objectContaining({ parentId, titles: ["Charge"] })
+    );
+    expect(controls.checklist?.items).toEqual([pack, book, charge]);
+    expect(onChecklistTaskChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: parentId,
+        checklistItems: [pack, book, charge],
+        checklistProgress: { completed: 1, total: 3 }
+      })
+    );
+    // The replica already holds the change, so it is never reported as server state.
+    expect(onTaskMetadataChange).not.toHaveBeenCalled();
+    // Neither the checklist nor a child is read from the server.
+    expect(checklistRequests()).toHaveLength(0);
+    expect(
+      fetcher.mock.calls.filter(([input]) => String(input).includes(`/tasks/${id(30)}`))
+    ).toHaveLength(0);
+  });
+
+  it("keeps structural changes available offline and shows replica changes at once", async () => {
+    const { replica, update } = stubReplica(ALL_KINDS, parent());
+    await render({ replica, online: false });
+    await settle(() => expect(controls.checklist?.items).toEqual([pack, book]));
+    expect(controls.checklist).toMatchObject({ offline: true, savesOffline: true });
+
+    await act(async () => update(parent([book])));
+    expect(controls.checklist?.items).toEqual([book]);
+  });
+
+  it("deletes and undoes through the replica", async () => {
+    const { replica } = stubReplica(ALL_KINDS, parent());
+    const undo = { item: pack, anchor: { afterItemId: null, beforeItemId: book.id } };
+    commands.remove.mockResolvedValue({ route: "outbox", parent: parent([book]), undo });
+    commands.restore.mockResolvedValue({ route: "outbox", parent: parent() });
+    await render({ replica });
+    await settle(() => expect(controls.checklist?.items).toEqual([pack, book]));
+
+    await act(async () => {
+      await controls.checklist?.onDelete(pack);
+    });
+    expect(commands.remove).toHaveBeenCalledWith(expect.anything(), {
+      parentId,
+      childTaskId: pack.taskId
+    });
+    expect(controls.checklist?.undoLabel).toBe("Pack");
+    // A locally saved delete restores locally, so its Undo works offline.
+    expect(controls.checklist?.undoNeedsConnection).toBe(false);
+
+    await act(async () => {
+      await controls.checklist?.onUndo?.();
+    });
+    expect(commands.restore).toHaveBeenCalledWith(expect.anything(), { parentId, undo });
+    expect(controls.checklist?.items).toEqual([pack, book]);
+    expect(controls.checklist?.undoLabel).toBeUndefined();
+  });
+
+  it("moves a linked item by the index the control reports", async () => {
+    const { replica } = stubReplica(ALL_KINDS, parent());
+    commands.reorder.mockResolvedValue({ route: "outbox", parent: parent([book, pack]) });
+    await render({ replica });
+    await settle(() => expect(controls.checklist?.items).toEqual([pack, book]));
+    await act(async () => {
+      await controls.checklist?.onMove(pack, 1);
+    });
+    expect(commands.reorder).toHaveBeenCalledWith(expect.anything(), {
+      parentId,
+      childTaskId: pack.taskId,
+      targetIndex: 1
+    });
+    expect(controls.checklist?.items).toEqual([book, pack]);
+  });
+
+  it("shows a change that needs a connection as the section error", async () => {
+    const { replica } = stubReplica(ALL_KINDS, parent());
+    commands.add.mockRejectedValue(new TaskCommandNeedsConnectionError("checklist-add"));
+    await render({ replica, online: false });
+    await settle(() => expect(controls.checklist?.items).toEqual([pack, book]));
+    await act(async () => {
+      await Promise.resolve(controls.checklist?.onAdd(["Charge"])).catch(() => undefined);
+    });
+    expect(controls.checklist?.error).toBe("This change needs a connection.");
+    expect(controls.checklist?.items).toEqual([pack, book]);
+  });
+});

@@ -1,4 +1,5 @@
 import type { PlannerTask } from "../planner";
+import { PlannerQueueRecoveryError } from "../planner-queue-recovery-error";
 import { positionKeyBetween, positionKeyFromLegacySortKey } from "../planner-position";
 import {
   PLANNER_SYNC_SCHEMA_VERSION,
@@ -48,6 +49,12 @@ import {
   type ReplicaPlacement
 } from "./task-materialization";
 import { applyQueuedToRow, queuedRowIds } from "./queued-mutations";
+import {
+  rebuildRowsFromQueue,
+  unsyncedCreatedRows,
+  usesAnyRow,
+  writtenRowIds
+} from "./queued-row-rebuild";
 
 /** A semantic mutation before the replica assigns its identity and client sequence. */
 export type PlannerReplicaMutationInput = Omit<
@@ -645,11 +652,13 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
 
   async discardPendingCreate(taskId: string): Promise<PlannerReplicaCreateInput | null> {
     let step: ReturnType<typeof committedTaskRowsStep>;
+    let changedIds = [taskId];
     const discard = () =>
       this.enqueueProjection(async () => {
         const ownerId = this.options.ownerId;
         let discarded: PlannerReplicaCreateInput | null = null;
         let removedMutationIds: string[] = [];
+        let rows = new Map<string, ReplicaTaskRecord | null>();
         let meta: ReplicaMetaRecord | null = null;
         let nextMeta: ReplicaMetaRecord | null = null;
         try {
@@ -671,6 +680,21 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
                 .equals([ownerId, taskId])
                 .toArray();
               if (!mutations.some(({ mutation }) => mutation.kind === "create")) return;
+              // The capture's records may write other rows (ADR 0034): a split's copy or new
+              // checklist children exist only through them and go with the capture, and any
+              // other row they wrote is rebuilt from the rest of the queue. A change still queued
+              // for a removed row could never apply, so the capture stays until it syncs.
+              const removedIds = new Set(mutations.map(({ mutationId }) => mutationId));
+              const remaining = (
+                await tables.outbox.where("ownerId").equals(ownerId).toArray()
+              ).filter(({ mutationId }) => !removedIds.has(mutationId));
+              const removedRows = await unsyncedCreatedRows(tables, ownerId, mutations);
+              removedRows.add(taskId);
+              if (remaining.some((item) => usesAnyRow(item, removedRows))) {
+                throw new PlannerQueueRecoveryError(
+                  "Another queued change uses this capture or a task made from it. Delete it after it syncs."
+                );
+              }
               discarded = {
                 id: record.task.id,
                 title: record.task.title,
@@ -682,7 +706,16 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
               };
               removedMutationIds = mutations.map(({ mutationId }) => mutationId);
               await tables.outbox.where("[ownerId+taskId]").equals([ownerId, taskId]).delete();
-              await tables.tasks.delete(taskKey(ownerId, taskId));
+              await tables.tasks.bulkDelete([...removedRows].map((id) => taskKey(ownerId, id)));
+              const rebuiltRows = new Set(
+                [...writtenRowIds(mutations)].filter((id) => !removedRows.has(id))
+              );
+              rows = new Map<string, ReplicaTaskRecord | null>([
+                ...[...removedRows].map((id) => [id, null] as const),
+                ...(await rebuildRowsFromQueue(tables, ownerId, rebuiltRows, remaining)).map(
+                  (row) => [row.id, row] as const
+                )
+              ]);
               nextMeta = withTaskRowsStamp(stored);
               await tables.meta.put(nextMeta);
             }
@@ -693,13 +726,14 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
         this.recordStorageWriteSuccess();
         if (!discarded || !meta || !nextMeta) return null;
         const applied: ReplicaCommittedWrite = {
-          rows: new Map([[taskId, null]]),
+          rows,
           outboxDeleted: removedMutationIds,
           meta: nextMeta,
           metaBefore: meta
         };
         this.applyCommittedWriteNow(applied);
         step = committedTaskRowsStep(applied);
+        changedIds = [...rows.keys()];
         return discarded as PlannerReplicaCreateInput | null;
       });
     const lockManager =
@@ -711,7 +745,7 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
       ? await lockManager.request(syncLockName(this.coordinationKey), async () => await discard())
       : await discard();
     if (!discarded) return null;
-    this.notifyChanged([taskId], false, step);
+    this.notifyChanged(changedIds, false, step);
     return discarded;
   }
 

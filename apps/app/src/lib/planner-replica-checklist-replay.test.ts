@@ -465,6 +465,210 @@ describe("Track D records in queue recovery and settlement", () => {
   });
 });
 
+describe("Track D records on a capture deleted before it syncs", () => {
+  // Deleting a capture that never synced discards every record addressed to it. A split's copy
+  // and new checklist children exist only through those records, so they go with it, and nothing
+  // stays pending. A change still queued elsewhere for one of those rows keeps the capture.
+  const ALL_KINDS = `${ADVERTISED}, mutation:checklist-add, mutation:checklist-reorder, mutation:checklist-remove, mutation:checklist-restore`;
+  const CAPTURE = id(70);
+
+  async function captured(...records: unknown[]) {
+    const opened = await scriptedReplica([
+      { body: response({ cursor: "10" }), features: ALL_KINDS }
+    ]);
+    await opened.replica.create({
+      id: CAPTURE,
+      title: "Capture",
+      plannedMinutes: 60,
+      plannedDate: DAY,
+      backlogWeekStart: null
+    });
+    for (const record of records) {
+      await opened.replica.write(async (write) => {
+        await (write.append as Append)(record as Parameters<Append>[0]);
+      });
+    }
+    return opened;
+  }
+
+  const onCapture = { schemaVersion: 1, taskId: CAPTURE, baseRevision: null } as const;
+  const captureSplit = {
+    ...split,
+    ...onCapture,
+    createdTaskId: id(71),
+    expectedPlannedMinutes: 60,
+    created: { ...split.created, title: "Capture" },
+    affectedTaskIds: [id(71)]
+  };
+  const add = {
+    ...onCapture,
+    kind: "checklist-add",
+    items: [
+      { itemId: id(80), taskId: id(72), title: "Pack" },
+      { itemId: id(81), taskId: id(73), title: "Book" }
+    ],
+    afterId: null,
+    beforeId: null,
+    childListId: null,
+    affectedTaskIds: [id(72), id(73)]
+  };
+  const reorder = {
+    ...onCapture,
+    kind: "checklist-reorder",
+    childTaskId: id(73),
+    afterId: null,
+    beforeId: id(80),
+    previousAfterId: id(80),
+    previousBeforeId: null,
+    affectedTaskIds: []
+  };
+  const remove = {
+    ...onCapture,
+    kind: "checklist-remove",
+    childTaskId: id(72),
+    affectedTaskIds: [id(72)]
+  };
+  const restore = {
+    ...onCapture,
+    kind: "checklist-restore",
+    childTaskId: id(72),
+    itemId: id(80),
+    itemVersion: 1,
+    title: "Pack",
+    completed: false,
+    afterId: null,
+    beforeId: id(81),
+    affectedTaskIds: [id(72)]
+  };
+
+  async function expectDiscarded(
+    replica: Awaited<ReturnType<typeof captured>>["replica"],
+    rows: string[]
+  ) {
+    await expect(replica.discardPendingCreate(CAPTURE)).resolves.toMatchObject({
+      id: CAPTURE,
+      title: "Capture"
+    });
+    expect(replica.getSnapshot()).toMatchObject({
+      pendingCount: 0,
+      pendingTaskIds: [],
+      pendingCreates: []
+    });
+    for (const rowId of [CAPTURE, ...rows]) expect(replica.getTask(rowId)).toBeUndefined();
+    // Server rows are untouched.
+    expect(replica.getTask(id(1))?.plannedMinutes).toBe(60);
+  }
+
+  it("removes the copy of a split capture", async () => {
+    const { replica } = await captured(captureSplit);
+    try {
+      expect(replica.getTask(id(71))).toMatchObject({ title: "Capture", plannedMinutes: 20 });
+      await expectDiscarded(replica, [id(71)]);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("removes the children a checklist add created on the capture", async () => {
+    const { replica } = await captured(add);
+    try {
+      expect(replica.getTask(id(72))?.parentTaskId).toBe(CAPTURE);
+      await expectDiscarded(replica, [id(72), id(73)]);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("removes them after a reorder on the capture", async () => {
+    const { replica } = await captured(add, reorder);
+    try {
+      await expectDiscarded(replica, [id(72), id(73)]);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("removes them after a remove on the capture", async () => {
+    const { replica } = await captured(add, remove);
+    try {
+      await expectDiscarded(replica, [id(72), id(73)]);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("removes them after a remove and restore on the capture", async () => {
+    const { replica } = await captured(add, remove, restore);
+    try {
+      expect(replica.getTask(id(72))?.parentTaskId).toBe(CAPTURE);
+      await expectDiscarded(replica, [id(72), id(73)]);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("keeps a capture that a queued group uses as a source", async () => {
+    const captureGroup = {
+      ...group,
+      sources: [{ ...source(2, 60) }, { ...source(70, 61), baseRevision: null, title: "Capture" }],
+      affectedTaskIds: [id(2), CAPTURE]
+    };
+    const { replica } = await captured(captureGroup);
+    try {
+      await expect(replica.discardPendingCreate(CAPTURE)).rejects.toBeInstanceOf(
+        PlannerQueueRecoveryError
+      );
+      expect(replica.getSnapshot().pendingCount).toBe(2);
+      expect(replica.getTask(CAPTURE)?.parentTaskId).toBe(id(50));
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("keeps a split capture while a change to its copy is queued", async () => {
+    const { replica } = await captured(captureSplit);
+    try {
+      await replica.patch(id(71), { title: "Second half" });
+      await expect(replica.discardPendingCreate(CAPTURE)).rejects.toBeInstanceOf(
+        PlannerQueueRecoveryError
+      );
+      expect(replica.getSnapshot().pendingCount).toBe(3);
+      expect(replica.getTask(CAPTURE)?.plannedMinutes).toBe(40);
+      expect(replica.getTask(id(71))).toMatchObject({ title: "Second half", plannedMinutes: 20 });
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("sets aside a group whose source is a capture, leaving the capture queued", async () => {
+    const captureGroup = {
+      ...group,
+      sources: [{ ...source(2, 60) }, { ...source(70, 61), baseRevision: null, title: "Capture" }],
+      affectedTaskIds: [id(2), CAPTURE]
+    };
+    const { replica } = await captured(captureGroup);
+    try {
+      const groupIds = replica
+        .getSnapshot()
+        .queuedChanges.filter((item) => item.taskId === id(50))
+        .map(({ mutationId }) => mutationId);
+      await replica.setAsideQueuedTask(id(50), groupIds);
+      expect(replica.getSnapshot()).toMatchObject({
+        pendingCount: 1,
+        pendingTaskIds: [CAPTURE],
+        conflicts: [{ status: "paused" }]
+      });
+      expect(replica.getTask(id(50))).toBeUndefined();
+      for (const rowId of [CAPTURE, id(2)]) {
+        expect(replica.getTask(rowId)).toMatchObject({ plannedDate: DAY });
+        expect(replica.getTask(rowId)?.parentTaskId ?? null).toBeNull();
+      }
+    } finally {
+      replica.close();
+    }
+  });
+});
+
 describe("Track D records behind creates that need attention", () => {
   // ADR 0055, "Ordering and dependencies": a Track D record writes every row its gate's record
   // keys declare, so it waits for each create that an earlier held record of those rows waits for.

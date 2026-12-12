@@ -4058,6 +4058,7 @@ export function PlannerClient({
         onOpenTask={(child) => openInspectTask(child, taskGroup(task))}
         onChecklistTaskChange={mergeChecklistTaskChange}
         onTaskMetadataChange={updateAdvancedTaskMetadata}
+        checklistReplica={quickAddReplica}
         checklistTaskPersistence={{
           update: (child, values) => updateTask(child, values),
           setDue: (child, dueDate) =>
@@ -7899,6 +7900,7 @@ export function PlannerClient({
               labelOptions={allTaskLabels}
               onSetLabels={setInspectorTaskLabels}
               onAdvancedMetadataChange={updateAdvancedTaskMetadata}
+              checklistReplica={quickAddReplica}
               onTaskCreated={mergeChecklistCreatedTask}
               onSplitDuration={splitInspectedTaskDuration}
               onOpenTask={openInspectTask}

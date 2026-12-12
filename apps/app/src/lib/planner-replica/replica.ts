@@ -48,6 +48,12 @@ import {
   storedEntityMutationTitle,
   uploadedMutation
 } from "./queued-mutations";
+import {
+  rebuildRowsFromQueue,
+  unsyncedCreatedRows,
+  usesAnyRow,
+  writtenRowIds
+} from "./queued-row-rebuild";
 import { PlannerQueueRecoveryError } from "../planner-queue-recovery-error";
 import {
   committedTaskRowsStep,
@@ -325,48 +331,6 @@ export type PlannerReplicaSyncAttempt =
 export type PlannerReplicaBudgetedSyncAttempt =
   | PlannerReplicaSyncAttempt
   | { status: "incomplete"; reason: "budget" | "yielded"; snapshot: PlannerReplicaSnapshot };
-
-/**
- * Rebuilds task rows from their server rows and the queued records that still write them, in
- * queue order. A record writes every row in `queuedRowIds`, not only its own task: a split writes
- * its copy, a group its sources, and checklist changes their children (ADR 0034). So removing or
- * restoring a record rebuilds every row it wrote, and a row that another queued record also
- * writes keeps that record's change. A row with no stored record is left alone.
- */
-async function rebuildRowsFromQueue(
-  tables: ReplicaTransactionTables,
-  ownerId: string,
-  rowIds: ReadonlySet<string>,
-  outbox: readonly ReplicaOutboxRecord[]
-): Promise<void> {
-  const ids = [...rowIds];
-  const records = await tables.tasks.bulkGet(ids.map((id) => taskKey(ownerId, id)));
-  const queued = [...outbox].sort((left, right) =>
-    left.sequenceKey.localeCompare(right.sequenceKey)
-  );
-  const written: ReplicaTaskRecord[] = [];
-  for (const [index, id] of ids.entries()) {
-    const record = records[index];
-    if (!record) continue;
-    let task = record.serverTask;
-    for (const pending of queued) {
-      if (queuedRowIds(pending.mutation).includes(id)) {
-        task = applyQueuedToRow(task, pending.mutation, pending.createdAt, id);
-      }
-    }
-    written.push({ ...record, task });
-  }
-  if (written.length > 0) await tables.tasks.bulkPut(written);
-}
-
-/** Every task row the records write, their own tasks included. */
-function writtenRowIds(records: readonly ReplicaOutboxRecord[]): Set<string> {
-  const ids = new Set<string>();
-  for (const pending of records) {
-    for (const id of queuedRowIds(pending.mutation)) ids.add(id);
-  }
-  return ids;
-}
 
 function defaultScheduleWakeUp(callback: () => void, delayMs: number): () => void {
   const handle = setTimeout(callback, delayMs);
@@ -2000,20 +1964,11 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             const remaining = allQueued.filter(({ mutationId }) => !removedIds.has(mutationId));
             const rowIds = writtenRowIds(queued);
             rowIds.add(taskId);
-            // A row these changes create (a split's copy, new checklist children) disappears with
-            // them, so a change still queued for it could never apply.
-            const createdRows = (
-              await tables.tasks.bulkGet(
-                [...rowIds].filter((id) => id !== taskId).map((id) => taskKey(ownerId, id))
-              )
-            ).flatMap((row) => (row && !row.serverTask ? [row.id] : []));
-            if (
-              remaining.some(
-                (item) =>
-                  createdRows.includes(item.taskId) ||
-                  queuedRowIds(item.mutation).some((id) => createdRows.includes(id))
-              )
-            ) {
+            // A row these changes create (a split's copy, new checklist children, a group's
+            // parent) disappears with them, so a change still queued for it could never apply. A
+            // row they only write, such as a source created offline that a group links, stays.
+            const createdRows = await unsyncedCreatedRows(tables, ownerId, queued);
+            if (remaining.some((item) => usesAnyRow(item, createdRows))) {
               throw new PlannerQueueRecoveryError(
                 "Another queued change uses a task these changes create. Retry sync before removing these changes."
               );
