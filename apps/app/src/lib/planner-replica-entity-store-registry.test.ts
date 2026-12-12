@@ -92,6 +92,8 @@ function pendingFile(
     attachmentId,
     taskId: "task-one",
     blob: new Blob([bytes], { type: "application/pdf" }),
+    filename: "waiting.pdf",
+    contentType: "application/pdf",
     sizeBytes: bytes.length,
     sha256: "0".repeat(64),
     state: "stored",

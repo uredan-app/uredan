@@ -85,6 +85,19 @@ function reportedTaskVersions(
     : null;
 }
 
+/**
+ * The Blob storage path the token route expects for one attachment. The online upload and the
+ * offline transfer (ADR 0056) both build it here, so the route's path check accepts either.
+ */
+export function taskAttachmentUploadPathname(input: {
+  ownerId: string;
+  taskId: string;
+  attachmentId: string;
+  filename: string;
+}): string {
+  return `task-attachments/${input.ownerId}/${input.taskId}/${input.attachmentId}/${sanitizeFilename(input.filename)}`;
+}
+
 function sanitizeFilename(value: string): string {
   const withoutControls = Array.from(value.normalize("NFKC"), (character) => {
     const codePoint = character.codePointAt(0) ?? 0;
@@ -217,7 +230,12 @@ async function attachDraft(
   }
   const filename = sanitizeFilename(draft.file.name);
   const contentType = draft.file.type || "application/octet-stream";
-  const pathname = `task-attachments/${ownerId}/${taskId}/${draft.id}/${filename}`;
+  const pathname = taskAttachmentUploadPathname({
+    ownerId,
+    taskId,
+    attachmentId: draft.id,
+    filename
+  });
   const blob = await upload(pathname, draft.file, {
     access: "private",
     handleUploadUrl: "/api/task-attachments/upload",
