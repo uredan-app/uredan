@@ -234,7 +234,15 @@ describe("tolerant parses discriminate before an entity schema runs", () => {
       workingHoursEndMinutes: null,
       planningIncrementMinutes: 15
     },
-    "trashed-task": { task: task({ id }), trashedAt: instant }
+    "trashed-task": { task: task({ id }), trashedAt: instant },
+    attachment: {
+      id,
+      taskId: task().id,
+      filename: "brief.pdf",
+      contentType: "application/pdf",
+      sizeBytes: 2048,
+      createdAt: instant
+    }
   } as const;
   const entityIdOf = (kind: string) => (kind === "planner-preferences" ? NIL : id);
 
