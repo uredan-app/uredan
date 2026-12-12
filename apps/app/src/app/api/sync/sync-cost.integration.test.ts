@@ -1,13 +1,16 @@
 import { createHmac, randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 import {
   createProfileRepository,
+  createTaskStatusRepository,
   positionKeyFromLegacySortKey,
   taskChanges,
   tasks,
+  taskStatusSelections,
   taskTrash
 } from "@uredan/db";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { createPostgresTestHarness, type PostgresTestHarness } from "@uredan/db/testing";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -30,6 +33,11 @@ import { POST } from "./route";
  * `UREDAN_SYNC_COST_TASKS` (default 2000) sets the live task count; history has
  * ten change rows per task and one in eleven tasks is in Trash. Set
  * `UREDAN_SYNC_COST_REPORT` to a file path to receive the JSON report.
+ *
+ * A second case measures global status-workflow edits on the same dataset, with
+ * four in five live tasks completed and half of them holding a stored status
+ * choice: each edit's transaction, and the incremental pull that sends the task
+ * rows it refreshed (ADR 0032, 2026-11-08 amendment).
  */
 const enabled =
   process.env.UREDAN_RUN_DB_INTEGRATION === "1" && process.env.UREDAN_RUN_SYNC_COST === "1";
@@ -323,8 +331,148 @@ describeCost("sync cost benchmark", () => {
         finalCursor: bootstrap.last.body.cursor
       }
     };
-    const reportPath = process.env.UREDAN_SYNC_COST_REPORT;
-    if (reportPath) writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
+    writeReport(report);
     expect(upserts).toBeGreaterThanOrEqual(liveTaskCount);
   }, 600_000);
+
+  it("reports the cost of a global status-workflow edit", async () => {
+    await harness.reset();
+    const { ids, head } = await seed();
+    const live = ids.slice(0, liveTaskCount);
+    // Four in five live tasks are completed.
+    const completedIds = live.filter((_, index) => index % 5 !== 0);
+    for (let offset = 0; offset < completedIds.length; offset += 2000) {
+      await harness.database
+        .update(tasks)
+        .set({ completedAt: now })
+        .where(
+          and(
+            eq(tasks.ownerId, ownerId),
+            inArray(tasks.id, completedIds.slice(offset, offset + 2000))
+          )
+        );
+    }
+    const statuses = createTaskStatusRepository(harness.database);
+    let global = await statuses.listCatalog(ownerId, null);
+    const doing = global.statuses.find(({ category }) => category === "in_progress")!;
+    const done = global.statuses.find(
+      ({ category, isDefault }) => category === "complete" && isDefault
+    )!;
+    // Half the live tasks hold a stored choice: Done when completed, Doing otherwise.
+    const completed = new Set(completedIds);
+    const chosen = live.filter((_, index) => index % 2 === 0);
+    for (let offset = 0; offset < chosen.length; offset += 2000) {
+      await harness.database.insert(taskStatusSelections).values(
+        chosen.slice(offset, offset + 2000).map((taskId) => ({
+          ownerId,
+          taskId,
+          catalogId: global.id,
+          statusId: completed.has(taskId) ? done.id : doing.id,
+          lastNonCompleteStatusId: doing.id
+        }))
+      );
+    }
+    await harness.queryRows("analyze");
+    const warm = await sync({ cursor: head.toString() });
+    let position = { cursor: warm.body.cursor, anchor: warm.anchor };
+
+    /** Pulls every page after `position`: requests, task rows sent, and response bytes. */
+    const pullAfter = async () => {
+      let requests = 0;
+      let upserts = 0;
+      let bytes = 0;
+      let state: {
+        cursor: string | null;
+        continuation: { revision: string; afterTaskId: string } | null;
+        anchor: string | null;
+      } = { cursor: position.cursor, continuation: null, anchor: position.anchor };
+      const startedAt = performance.now();
+      for (;;) {
+        requests += 1;
+        const page = await sync(state);
+        upserts += page.body.changes.filter(({ kind }) => kind === "upsert").length;
+        bytes += JSON.stringify(page.body).length;
+        state = {
+          cursor: state.cursor,
+          continuation: page.body.continuation,
+          anchor: state.anchor ?? page.anchor
+        };
+        if (!page.body.hasMore && page.body.continuation === null) {
+          position = { cursor: page.body.cursor, anchor: page.anchor ?? position.anchor };
+          return { requests, upserts, bytes, totalMs: Math.round(performance.now() - startedAt) };
+        }
+        if (requests > 5_000) throw new Error("The pull did not finish.");
+      }
+    };
+
+    const turnOn = await measure(1, async () => {
+      global = await statuses.setListSettings(
+        ownerId,
+        null,
+        { enabled: true, assignByDefault: true },
+        global.version
+      );
+    });
+    const turnOnPull = await pullAfter();
+    const rename = await measure(1, async () => {
+      global = await statuses.replaceCatalog(
+        ownerId,
+        null,
+        global.version,
+        global.statuses.map(({ id, name, colorToken, category, isDefault }) => ({
+          id,
+          name: id === doing.id ? "In progress" : name,
+          colorToken,
+          category,
+          isDefault
+        }))
+      );
+    });
+    const renamePull = await pullAfter();
+    const assignmentOff = await measure(1, async () => {
+      global = await statuses.setListSettings(
+        ownerId,
+        null,
+        { enabled: true, assignByDefault: false },
+        global.version
+      );
+    });
+    const assignmentOffPull = await pullAfter();
+    const open = await harness.database
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(and(eq(tasks.ownerId, ownerId), isNull(tasks.completedAt)));
+
+    writeReport({
+      statusWorkflowEdit: {
+        dataset: {
+          liveTasks: liveTaskCount,
+          completedTasks: completedIds.length,
+          storedChoices: chosen.length,
+          openTasks: open.length
+        },
+        turnOnStatuses: { transaction: { ...turnOn, last: undefined }, nextPull: turnOnPull },
+        renameAStatus: { transaction: { ...rename, last: undefined }, nextPull: renamePull },
+        automaticAssignmentOff: {
+          transaction: { ...assignmentOff, last: undefined },
+          nextPull: assignmentOffPull
+        }
+      }
+    });
+    // Every live Braindump task embeds the workflow; Trash is never sent.
+    expect(turnOnPull.upserts).toBe(liveTaskCount);
+    expect(renamePull.upserts).toBe(liveTaskCount);
+    // Automatic assignment changes only the tasks without a stored choice.
+    expect(assignmentOffPull.upserts).toBe(liveTaskCount - chosen.length);
+  }, 600_000);
 });
+
+/** Merges one case's results into the `UREDAN_SYNC_COST_REPORT` file. */
+function writeReport(values: Record<string, unknown>) {
+  const reportPath = process.env.UREDAN_SYNC_COST_REPORT;
+  if (!reportPath) return;
+  const current = existsSync(reportPath)
+    ? (JSON.parse(readFileSync(reportPath, "utf8")) as Record<string, unknown>)
+    : {};
+  writeFileSync(reportPath, `${JSON.stringify({ ...current, ...values }, null, 2)}\n`);
+}
