@@ -235,6 +235,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   useSyncExternalStore
@@ -810,9 +811,14 @@ export function TasksClient({
   /**
    * A command's failure, or a catalog refresh notice, shown above the preserved results
    * (`commandError`). The next command clears or replaces it, as do a foreground load and a
-   * view change; the background reload a command requests leaves it.
+   * change of query; the background reload a command requests leaves it. Each failure gets a new
+   * `id`, so a repeated message is announced again.
    */
-  const [commandError, setError] = useState<string | null>(null);
+  const [commandError, setError] = useReducer(
+    (current: { message: string; id: number } | null, message: string | null) =>
+      message === null ? null : { message, id: (current?.id ?? 0) + 1 },
+    null
+  );
   const [taskViewLoadResolved, setTaskViewLoadResolved] = useState(mode === "mock");
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddFollowUps, setQuickAddFollowUps] = useState<QuickAddFollowUp[]>([]);
@@ -1105,6 +1111,20 @@ export function TasksClient({
       sort
     ]
   );
+  // A command's failure belongs to the query it failed in. A different query is another view,
+  // which the message does not outlive; the background reload a command requests keeps the
+  // query, even when it brings a changed List catalog.
+  const commandErrorQueryRef = useRef(taskQueryIdentity);
+  useEffect(() => {
+    if (commandErrorQueryRef.current === taskQueryIdentity) return;
+    commandErrorQueryRef.current = taskQueryIdentity;
+    queueMicrotask(() => setError(null));
+  }, [taskQueryIdentity]);
+  // Read when a catalog refresh fails, which may resolve after the view changed.
+  const archivedViewRef = useRef(selectedView === "archived");
+  useEffect(() => {
+    archivedViewRef.current = selectedView === "archived";
+  }, [selectedView]);
   const hasActiveFilters =
     priorityFilters.length > 0 ||
     listFilterIds.length > 0 ||
@@ -2057,18 +2077,11 @@ export function TasksClient({
     ]
   );
 
-  // The refresh revision the last load ran for: a load without a new one follows a view or
-  // query change, which a command's failure does not outlive. The background reload a command
-  // requests comes with a new revision, so it keeps the message.
-  const loadedRefreshRevisionRef = useRef<number | null>(null);
   useEffect(() => {
     if (mode === "live" && !localReplicaSnapshot.initialized) return;
-    const viewChanged = loadedRefreshRevisionRef.current === refreshRevision;
-    loadedRefreshRevisionRef.current = refreshRevision;
     let cancelled = false;
     queueMicrotask(() => {
       if (!cancelled) {
-        if (viewChanged) setError(null);
         void loadTasks({
           background: refreshRevision > 0,
           ...(refreshRevision === 0 ? { pageCount: requestedTaskPageCountRef.current } : {})
@@ -2200,7 +2213,11 @@ export function TasksClient({
             uncachedMessage,
             subject
           });
-          if (message) setError(message);
+          if (!message) return;
+          // With no saved catalog, Archived has nothing to show, so the failure replaces it with
+          // Try again. Elsewhere the tasks are still valid, so it shows above them.
+          if (catalog === null && archivedViewRef.current) setViewError(message);
+          else setError(message);
         });
     },
     [offlineRestore, quickAddReplica]
@@ -10205,7 +10222,8 @@ export function TasksClient({
           loadingMore={loadingMore}
           error={viewError}
           onRetry={() => setRefreshRevision((current) => current + 1)}
-          commandError={commandError}
+          commandError={commandError?.message ?? null}
+          commandErrorId={commandError?.id}
           hasResults={
             selectedView === "archived"
               ? visibleArchivedLists.length +

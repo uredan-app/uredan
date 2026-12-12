@@ -5096,4 +5096,165 @@ describe("Tasks command failures stay visible", () => {
 
     expect(failureLine().commandError).toBeNull();
   });
+
+  type ServedList = { id: string; name: string; version: number };
+
+  /**
+   * Serves the active List catalog from `served`, which starts as the fixture catalog and takes a
+   * List edit as the server does: renamed in place, so it keeps the server's order.
+   */
+  function serveLists() {
+    const tracked = globalThis.fetch;
+    const state = { served: null as ServedList[] | null };
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "https://app.uredan.test");
+      const method = init?.method ?? "GET";
+      if (
+        url.pathname === "/api/task-system/lists" &&
+        url.searchParams.get("archived") !== "true"
+      ) {
+        state.served ??= ((await catalogResponse(url)!.json()) as { lists: ServedList[] }).lists;
+        requests.push({ method, path: url.pathname, body: undefined });
+        return jsonResponse({ lists: state.served });
+      }
+      const edit = /^\/api\/task-system\/lists\/([^/]+)$/.exec(url.pathname);
+      if (method === "PATCH" && edit && state.served) {
+        const update = parseRequestBody(init) as { name: string };
+        state.served = state.served.map((list) =>
+          list.id === edit[1] ? { ...list, name: update.name, version: list.version + 1 } : list
+        );
+        return jsonResponse({ list: state.served.find(({ id }) => id === edit[1]) });
+      }
+      return tracked(input, init);
+    });
+    return {
+      rename(listId: string, name: string) {
+        state.served = state.served!.map((list) =>
+          list.id === listId ? { ...list, name, version: list.version + 1 } : list
+        );
+      }
+    };
+  }
+
+  /** The Lists the navigation names. */
+  function navigationNames(): string[] {
+    const navigation = container.querySelector('[data-slot="task-library-navigation"]')!;
+    return [...navigation.querySelectorAll("button")].map((button) => button.textContent ?? "");
+  }
+
+  async function openView(name: string) {
+    const navigation = container.querySelector('[data-slot="task-library-navigation"]')!;
+    const view = [...navigation.querySelectorAll("button")].find((button) =>
+      button.textContent?.startsWith(name)
+    );
+    expect(view, `${name} in ${navigationNames().join(" | ")}`).toBeDefined();
+    await act(async () => {
+      view!.click();
+    });
+    await settled();
+  }
+
+  /** A full device storage fails the next completion. */
+  async function failNextCompletion(taskId: string) {
+    vi.spyOn(replica(), "write").mockRejectedValueOnce(new Error("QuotaExceededError"));
+    await toggle(taskId);
+    await settled();
+  }
+
+  // The reload a failure starts also refreshes the List catalog. A catalog that differs from this
+  // device's copy is not a different view, so the message stays.
+  it("keeps a completion failure when the reload brings a List renamed elsewhere", async () => {
+    const lists = serveLists();
+    await mount([fixtureSourceTask(), fixtureOtherTask()], { initialCompletion: "any" });
+    lists.rename(fixtureIds.list, "Client work");
+
+    await failNextCompletion(fixtureIds.source);
+
+    expect(navigationNames().some((name) => name.startsWith("Client work"))).toBe(true);
+    expect(failureLine()).toEqual({ commandError: "QuotaExceededError", results: 2 });
+  });
+
+  // A List edit on this device moves the List to the end of the local copy; the reload restores
+  // the server's order.
+  it("keeps a completion failure after a List is renamed on this device", async () => {
+    serveLists();
+    await mount([fixtureSourceTask(), fixtureOtherTask()], { initialCompletion: "any" });
+    await openView("Work");
+    await act(async () => {
+      const trigger = container.querySelector<HTMLElement>(
+        '[aria-label="More task view actions"]'
+      )!;
+      trigger.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      trigger.click();
+    });
+    const editList = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
+      item.textContent?.includes("Edit List")
+    );
+    expect(editList, "Edit List").toBeDefined();
+    await act(async () => {
+      editList!.click();
+    });
+    const form = document.querySelector<HTMLFormElement>('form[aria-label="Edit Work"]');
+    expect(form, "Edit List form").not.toBeNull();
+    const name = form!.querySelector<HTMLInputElement>("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        name,
+        "Client work"
+      );
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await settled();
+    expect(navigationNames().map((entry) => entry.replace(/\d+$/, ""))).toEqual(
+      expect.arrayContaining(["Home", "Client work"])
+    );
+    const { results } = failureLine();
+
+    await failNextCompletion(fixtureIds.source);
+
+    expect(failureLine()).toEqual({ commandError: "QuotaExceededError", results });
+  });
+
+  it("announces the same failure again when it repeats", async () => {
+    await failedCompletion();
+    const first = container.querySelector('[data-slot="task-library-command-error"]');
+
+    await failNextCompletion(fixtureIds.source);
+
+    const second = container.querySelector('[data-slot="task-library-command-error"]');
+    expect(second?.textContent).toBe("QuotaExceededError");
+    expect(second?.getAttribute("role")).toBe("alert");
+    // A new alert element is announced; the earlier one is gone.
+    expect(second).not.toBe(first);
+    expect(first?.isConnected).toBe(false);
+  });
+
+  it("replaces Archived with Try again when its catalog fails with none saved", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()], { initialCompletion: "any" });
+    // No catalog saved on this device, and the catalog refresh fails.
+    vi.spyOn(replica(), "loadTaskMetadataCatalog").mockResolvedValue(null);
+    const tracked = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "https://app.uredan.test");
+      if (/^\/api\/task-system\/(lists|labels)(\/|$)/.test(url.pathname)) {
+        return errorResponse(503);
+      }
+      return tracked(input, init);
+    });
+
+    await openView("Archived");
+
+    const retry = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Try again"
+    );
+    expect({
+      commandError: failureLine().commandError,
+      retry: retry !== undefined,
+      emptyState: container.textContent?.includes("No archived items") ?? false
+    }).toEqual({ commandError: null, retry: true, emptyState: false });
+  });
 });

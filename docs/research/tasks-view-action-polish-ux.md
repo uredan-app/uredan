@@ -367,16 +367,30 @@ A **command error** leaves the results valid. It is shown above them until:
 
 - the next command, which clears it on success or replaces it on failure;
 - a foreground load, including Load more;
-- a view or filter change. The message belongs to the view where the command
-  failed, so it does not follow the user to another view.
+- a change of query: another view, List, label, saved view, filter, sort or
+  search. The message belongs to the query where the command failed, so it
+  does not follow the user to another view.
 
-A background reload of the same view, which every command requests, never
-clears it.
+A background reload of the same query, which every command requests, never
+clears it. That holds when the reload brings a List catalog that differs from
+this device's copy, for example a List renamed elsewhere, or the server's order
+restored after a List edit here. A catalog change is not a change of query.
+
+A failed **catalog refresh** (Lists, List labels, or labels and saved views)
+follows the LF-26 notice rules. With a catalog saved on this device it is a
+command-style notice above the results. With none saved, it is a load error in
+Archived, which lists that catalog and would otherwise show a misleading
+"No archived items"; in other views the tasks are still valid, so it shows
+above them.
 
 ### States
 
 - **Loading:** a foreground load shows the existing skeleton and clears the
   command error; a background reload keeps both the results and the message.
+  A reload that shows the skeleton, such as Archived's catalog refresh, keeps
+  the message mounted above it, so it is not announced again.
+- **Repeated failure:** each failure is a new alert, so the same text failing
+  again is announced again instead of appearing unchanged.
 - **Empty:** the command error shows above the existing empty state.
 - **Read-only and offline:** unchanged; commands that are refused before they
   run report as they do today.
@@ -387,13 +401,17 @@ clears it.
 ### Regression plan
 
 - Storybook: `TaskLibrary` with a command error over results, over empty
-  results, together with a load error (the load error wins), and at 375 px. An
+  results, together with a load error (the load error wins), at 375 px, across
+  a reload (the same alert stays mounted), and repeated (a new alert). An
   interaction test asserts the results stay visible and the message is
   announced, with the accessibility checks.
 - Characterization: the Tasks completion failure and the bulk List and bulk
   label failures, with the fetch still answering, show their message above the
-  tasks after the background reload; the next successful command and a view
-  change clear it.
+  tasks after the background reload; the next successful command, a view
+  change and a search clear it. It survives a reload that brings a List renamed
+  elsewhere, and one after a List is renamed here. A repeated failure is a new
+  alert. Archived with no saved catalog shows Try again, not "No archived
+  items".
 - Re-run the Tasks command characterization suites, the Tasks e2e specs for
   properties, completion and selection, format, lint, typecheck, Storybook build
   and tests, and the app build.

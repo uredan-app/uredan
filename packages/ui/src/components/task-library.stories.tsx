@@ -129,6 +129,26 @@ function InteractiveTaskLibrary(args: TaskLibraryProps) {
   );
 }
 
+/** Drives a reload and a repeated failure around a command error, as Tasks does. */
+function CommandErrorHarness(args: TaskLibraryProps) {
+  const [loading, setLoading] = useState(false);
+  const [failure, setFailure] = useState(1);
+
+  return (
+    <>
+      <div className="flex gap-2 p-3">
+        <Button size="sm" variant="outline" onClick={() => setLoading((current) => !current)}>
+          {loading ? "Finish reload" : "Start reload"}
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => setFailure((current) => current + 1)}>
+          Fail again
+        </Button>
+      </div>
+      <InteractiveTaskLibrary {...args} loading={loading} commandErrorId={failure} />
+    </>
+  );
+}
+
 const meta = {
   title: "Product/TaskLibrary",
   component: TaskLibrary,
@@ -408,5 +428,41 @@ export const CommandErrorNarrow: Story = {
     );
     await expect(message.scrollWidth).toBeLessThanOrEqual(message.clientWidth);
     await expect(canvas.getByText("Prepare weekly review")).toBeVisible();
+  }
+};
+
+/** A reload shows the skeleton below the message, which stays mounted and is not announced again. */
+export const CommandErrorWhileReloading: Story = {
+  args: { commandError: commandFailure },
+  render: (args) => <CommandErrorHarness {...args} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const message = canvas.getByRole("alert");
+
+    await userEvent.click(canvas.getByRole("button", { name: "Start reload" }));
+    await expect(canvas.getByText("Loading tasks…")).toBeInTheDocument();
+    await expect(canvas.queryByText("Prepare weekly review")).not.toBeInTheDocument();
+    await expect(canvas.getByRole("alert")).toBe(message);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Finish reload" }));
+    await expect(canvas.getByText("Prepare weekly review")).toBeVisible();
+    await expect(canvas.getByRole("alert")).toBe(message);
+  }
+};
+
+/** The same failure again is a new alert, so it is announced again with the same text. */
+export const CommandErrorRepeated: Story = {
+  args: { commandError: commandFailure },
+  render: (args) => <CommandErrorHarness {...args} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const first = canvas.getByRole("alert");
+
+    await userEvent.click(canvas.getByRole("button", { name: "Fail again" }));
+    const second = canvas.getByRole("alert");
+
+    await expect(second).toHaveTextContent(commandFailure);
+    await expect(second).not.toBe(first);
+    await expect(first.isConnected).toBe(false);
   }
 };

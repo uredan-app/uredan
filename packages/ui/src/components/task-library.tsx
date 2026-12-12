@@ -184,9 +184,12 @@ export type TaskLibraryProps = {
   onRetry?: () => void;
   /**
    * A command's failure. Shown above the preserved results (or the empty state) and announced,
-   * without a reload and without taking focus. A load `error` takes precedence.
+   * without a reload and without taking focus. It stays mounted while the results reload. A load
+   * `error` takes precedence.
    */
   commandError?: string | null;
+  /** Identifies one failure: a new value announces `commandError` again, even with the same text. */
+  commandErrorId?: number | string;
   empty?: {
     title: string;
     description?: string;
@@ -223,6 +226,7 @@ function TaskLibrary({
   error,
   onRetry,
   commandError,
+  commandErrorId,
   empty,
   hasResults = true,
   hasMore = false,
@@ -643,6 +647,18 @@ function TaskLibrary({
             </p>
           ) : null}
 
+          {/* Outside the loading branch, so a reload's skeleton does not remount and re-announce it. */}
+          {commandError && !error ? (
+            <InlineError
+              key={commandErrorId}
+              data-slot="task-library-command-error"
+              className="mb-3 flex items-start gap-2"
+            >
+              <AlertCircleIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 break-words">{commandError}</span>
+            </InlineError>
+          ) : null}
+
           {loading ? (
             <div role="status" aria-live="polite" className="grid gap-2">
               <span className="sr-only">Loading tasks…</span>
@@ -667,15 +683,6 @@ function TaskLibrary({
             </InlineError>
           ) : (
             <>
-              {commandError ? (
-                <InlineError
-                  data-slot="task-library-command-error"
-                  className="mb-3 flex items-start gap-2"
-                >
-                  <AlertCircleIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                  <span className="min-w-0 break-words">{commandError}</span>
-                </InlineError>
-              ) : null}
               {!hasResults && empty ? (
                 <EmptyState
                   title={empty.title}
