@@ -2141,4 +2141,85 @@ describe("Tasks status", () => {
       }
     `);
   });
+  it("chooses a status online while another change to the task waits to sync", async () => {
+    await mount(seed());
+    // The task's rename is queued, and its upload keeps failing.
+    server.fetch.mockImplementation(async () => new Response("unavailable", { status: 503 }));
+    await act(async () => {
+      await replica().patch(fixtureIds.source, { title: "Draft the final brief" });
+    });
+    await settled({ queued: true });
+    expect(replica().getSnapshot().pendingCount).toBe(1);
+    route = (method, path) => {
+      if (method !== "PUT" || path !== `/api/task-system/tasks/${fixtureIds.source}/status`) {
+        return undefined;
+      }
+      const updated = server.update(fixtureIds.source, () => ({ status: inProgress }));
+      return jsonResponse({
+        selection: {
+          taskId: fixtureIds.source,
+          taskVersion: updated.version,
+          catalog: { statuses },
+          status: inProgress
+        }
+      });
+    };
+
+    const outcome = await choose(fixtureIds.source, inProgress);
+    await settled({ queued: true });
+
+    expect(trace({ outcome })).toMatchInlineSnapshot(`
+      {
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the final brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": "chosen",
+        },
+        "queued": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "expected": {
+              "title": "Draft the brief",
+            },
+            "kind": "patch",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+            "values": {
+              "title": "Draft the final brief",
+            },
+          },
+        ],
+        "requests": [
+          {
+            "body": {
+              "expectedTaskVersion": 4,
+              "idempotencyKey": "<new:2>",
+              "statusId": "<new:3>",
+            },
+            "method": "PUT",
+            "path": "/api/task-system/tasks/<source>/status",
+          },
+        ],
+        "status": "Draft the final brief moved to Doing.",
+        "uploaded": [],
+      }
+    `);
+  });
 });

@@ -3,7 +3,7 @@ import type { PlannerReplicaMutationInput } from "../planner-replica";
 import { taskRecordKey } from "../planner-sync-protocol";
 import { resolveStatusChoice } from "../planner-sync-protocol/status";
 import { commandRoute, TaskCommandNeedsConnectionError, type TaskCommandContext } from "./context";
-import { syncQueuedRecordKeys, type TaskCommandRoute } from "./routing";
+import type { TaskCommandRoute } from "./routing";
 
 export {
   effectiveStatusCatalog,
@@ -65,7 +65,7 @@ export async function chooseTaskStatus(
 
   const catalogs = await context.replica.readProjectedEntities("status-catalog");
   // The mutation kind is advertised, but the workflows are not cached yet.
-  if (!catalogs) return onlineOrNeedsConnection(context, input.taskId);
+  if (!catalogs) return onlineOrNeedsConnection(context);
 
   const { result, tasks } = await context.replica.write(async (write) => {
     const task = await write.get(input.taskId);
@@ -84,18 +84,16 @@ export async function chooseTaskStatus(
         return task.id;
     }
   });
-  if (result === "online") return onlineOrNeedsConnection(context, input.taskId);
+  if (result === "online") return onlineOrNeedsConnection(context);
   return { route: "outbox", task: result === null ? null : (tasks.get(result) ?? null) };
 }
 
 /**
- * The online path for a choice the outbox cannot take. Like a closed kind, it never runs ahead of
- * the task's queued changes, so it needs a connection until they sync.
+ * The online path for a choice the outbox cannot take, as for a closed kind: online whatever is
+ * queued, where the caller's online command behaves as it always has, and otherwise needs a
+ * connection.
  */
-function onlineOrNeedsConnection(context: TaskCommandContext, taskId: string): { route: "online" } {
-  const queued = syncQueuedRecordKeys(context.replica.getSnapshot().queuedChanges);
-  if (!context.online || queued.has(taskRecordKey(taskId))) {
-    throw new TaskCommandNeedsConnectionError("set-status");
-  }
+function onlineOrNeedsConnection(context: TaskCommandContext): { route: "online" } {
+  if (!context.online) throw new TaskCommandNeedsConnectionError("set-status");
   return { route: "online" };
 }
