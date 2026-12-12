@@ -131,7 +131,6 @@ import {
   taskCardInsertionCollisionDetector
 } from "@/lib/planner-drag-collision";
 import { sharedTaskListId } from "@/lib/task-label-context";
-import { matchingTaskStatus } from "@/lib/task-status-context";
 import { canSortUnscheduledDayTasks, sortUnscheduledDayTasks } from "@/lib/day-task-sort";
 import {
   scheduleGithubExternalSourceUnlink,
@@ -361,6 +360,7 @@ import { TaskCommandNeedsConnectionError } from "@/lib/task-commands";
 import {
   chooseTaskStatus,
   statusChoiceNeedsConnection,
+  selectionStatusChanges,
   statusPickerTask,
   taskStatusRoute
 } from "@/lib/task-commands/status";
@@ -2714,16 +2714,19 @@ export function PlannerClient({
   }
 
   async function setSelectedTasksStatus(status: NonNullable<PlannerTask["status"]>) {
+    // Every selected task is checked first, as its Status controls show it, so a choice one task
+    // cannot take changes none.
+    const plan = selectionStatusChanges(selectedTasksInVisibleOrder().map(currentTask), status, {
+      shown: statusPickerTaskFor,
+      needsConnection: statusChoiceNeedsConnectionFor
+    });
+    if (plan.kind === "refused") {
+      setNotice(plan.message);
+      return;
+    }
     try {
-      for (const task of selectedTasksInVisibleOrder()) {
-        const selectedTask = currentTask(task);
-        const matched = matchingTaskStatus(selectedTask, status);
-        if (!matched) {
-          throw new Error("Status is not available for every selected task.");
-        }
-        if (selectedTask.status?.id !== matched.id) {
-          await setTaskStatus(selectedTask, matched);
-        }
+      for (const change of plan.changes) {
+        await setTaskStatus(change.task, change.status);
       }
     } catch {
       setNotice("Status could not be changed for every selected task. Refresh and try again.");

@@ -19,7 +19,7 @@ import type {
 
 // Each case mounts the whole Planner over IndexedDB; a loaded runner needs the headroom.
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 60_000 });
-import { DEFAULT_PLANNER_TASK_STATUSES } from "@/lib/planner";
+import { DEFAULT_PLANNER_TASK_STATUSES, type PlannerTaskStatus } from "@/lib/planner";
 import type { UpdateTaskInput } from "./planner-types";
 import type { PlannerReplica, PlannerReplicaOptions } from "@/lib/planner-replica";
 import {
@@ -4074,6 +4074,123 @@ describe("Planner Status picker offline", () => {
     expect(queuedMutations(replica()).at(-1)?.kind).toBe("set-status");
     await until(() =>
       expect(captured()!.statusPickerTask(captured()!.task).status?.id).toBe(doing!.id)
+    );
+  });
+
+  /**
+   * Captures a task for a visible day through Quick Add and returns its card's task ID. A task
+   * without a List uses the global workflow, wherever it is planned.
+   */
+  async function capture(title: string): Promise<string> {
+    await act(async () => {
+      injected.quickAddShell!.onActivate(null);
+    });
+    await until(() => expect(injected.quickAdd).not.toBeNull());
+    await act(async () => {
+      await submitOutcome(() =>
+        Promise.resolve(
+          injected.quickAdd!.onSubmit(
+            quickAddValue({ title, plannedDestination: "2026-07-28" }),
+            quickAddKeys,
+            [],
+            null
+          )
+        )
+      );
+    });
+    // The recorded cards keep earlier entries, so the capture is the one the page lays out.
+    const card = () => {
+      const laidOut = new Set(
+        [...document.querySelectorAll<HTMLElement>("[data-task-selection-id]")].map(
+          (element) => element.dataset.taskSelectionId
+        )
+      );
+      return [...injected.cards.values()].find(
+        ({ task }) => task.title === title && laidOut.has(task.id)
+      );
+    };
+    await until(() => expect(card()).toBeDefined());
+    return card()!.task.id;
+  }
+
+  /** Command-clicks each task, as laid-out cards, then chooses a Status from the selection. */
+  async function chooseForSelection(taskIds: readonly string[], status: PlannerTaskStatus) {
+    vi.spyOn(Element.prototype, "getClientRects").mockReturnValue([
+      new DOMRect(0, 0, 1, 1)
+    ] as unknown as DOMRectList);
+    for (const taskId of taskIds) {
+      await act(async () => {
+        card(taskId).onEdit(card(taskId).task, {
+          metaKey: true,
+          ctrlKey: false,
+          shiftKey: false,
+          preventDefault() {}
+        } as never);
+      });
+    }
+    await act(async () => {
+      await card(taskIds[0]!).onSetSelectionStatus(status);
+    });
+    await settled({ queued: true });
+  }
+
+  function queuedStatusTaskIds(): string[] {
+    return queuedMutations(replica())
+      .filter(({ kind }) => kind === "set-status")
+      .map((mutation) => (mutation as { taskId: string }).taskId)
+      .sort();
+  }
+
+  it("chooses a Status for a selection of captures, queuing it for each", async () => {
+    await mount([fixtureSourceTask()], { finePointer: true });
+    await advertiseStatuses();
+    await goOffline();
+    const first = await capture("Call the printer");
+    const second = await capture("Book the venue");
+    await chooseForSelection([first, second], doing!);
+    expect(queuedStatusTaskIds()).toEqual([first, second].sort());
+  });
+
+  it("chooses a Status for a capture and a synced task together", async () => {
+    await mount(
+      [
+        fixtureSourceTask(),
+        fixtureOtherTask({
+          listId: null,
+          status: todo,
+          statusOptions: DEFAULT_PLANNER_TASK_STATUSES
+        })
+      ],
+      { finePointer: true }
+    );
+    await advertiseStatuses();
+    await goOffline();
+    const captured = await capture("Call the printer");
+    await chooseForSelection([fixtureIds.other, captured], doing!);
+    expect(queuedStatusTaskIds()).toEqual([fixtureIds.other, captured].sort());
+  });
+
+  it("changes nothing when one selected task cannot take the Status", async () => {
+    // The source task's List has Statuses off, so it has no Status to take.
+    await mount(
+      [
+        fixtureSourceTask(),
+        fixtureOtherTask({
+          listId: null,
+          status: todo,
+          statusOptions: DEFAULT_PLANNER_TASK_STATUSES
+        })
+      ],
+      { finePointer: true }
+    );
+    await advertiseStatuses();
+    await goOffline();
+    const captured = await capture("Call the printer");
+    notices.records.length = 0;
+    await chooseForSelection([fixtureIds.other, captured, fixtureIds.source], doing!);
+    expect(queuedStatusTaskIds()).toEqual([]);
+    expect(commandNotifications().map(({ title }) => title)).toContain(
+      "That status is not available for every selected task, so nothing was changed."
     );
   });
 });

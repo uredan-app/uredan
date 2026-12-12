@@ -52,11 +52,7 @@ import { openCodexTaskHandoff } from "@/lib/codex-task-deep-link";
 import { copyTaskAssistantHandoff } from "@/lib/task-assistant-handoff";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import { sharedTaskListId, taskLabelSelectionState } from "@/lib/task-label-context";
-import {
-  matchingTaskStatus,
-  sharedTaskStatusOptions,
-  sharedTaskStatusValue
-} from "@/lib/task-status-context";
+import { sharedTaskStatusOptions, sharedTaskStatusValue } from "@/lib/task-status-context";
 import { visibleTaskIds } from "@/lib/task-selection";
 import { useAutomaticDurationProgress } from "@/lib/automatic-duration-progress";
 import {
@@ -324,6 +320,7 @@ import { TaskCommandNeedsConnectionError } from "@/lib/task-commands";
 import {
   chooseTaskStatus,
   statusChoiceNeedsConnection,
+  selectionStatusChanges,
   statusPickerTask,
   taskStatusRoute
 } from "@/lib/task-commands/status";
@@ -4701,16 +4698,20 @@ export function TasksClient({
     if (batchSaving || taskViewReadOnly || selectedView === "trash") return;
     const selectedTasks = selectedTasksInVisibleOrder();
     if (selectedTasks.length === 0) return;
+    // Every selected task is checked first, as its Status controls show it, so a choice one task
+    // cannot take changes none.
+    const plan = selectionStatusChanges(selectedTasks, status, {
+      shown: statusPickerTaskFor,
+      needsConnection: statusChoiceNeedsConnectionFor
+    });
+    if (plan.kind === "refused") {
+      setError(plan.message);
+      return;
+    }
     setBatchSaving(true);
     try {
-      for (const task of selectedTasks) {
-        const matched = matchingTaskStatus(task, status);
-        if (!matched) {
-          throw new Error("Status is not available for every selected task.");
-        }
-        if (task.status?.id !== matched.id) {
-          await setInspectedTaskStatus(task, matched, false);
-        }
+      for (const change of plan.changes) {
+        await setInspectedTaskStatus(change.task, change.status, false);
       }
       clearTaskSelection();
       setStatusMessage(

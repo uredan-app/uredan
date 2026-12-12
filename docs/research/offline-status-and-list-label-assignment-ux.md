@@ -154,11 +154,22 @@ Online step counts are unchanged.
   replica row, which would outlive a workflow edit or List move made before
   the create syncs; and keeping the control hidden until sync, which leaves a
   queued-capable choice unreachable for as long as the device is offline.
-  Regression: the `statusPickerTask` cases, which also check every option
-  shown is one the Status command takes; both pages' capture characterization
-  cases (picker, choice queued, and on Tasks its More actions and context
-  menus); the real Planner card's capture cases; and the task details and
-  checklist task capture cases.
+  A selection's Status submenu offers what every selected task's controls
+  show, captures included, and choosing from it resolves each task the same
+  way. It checks every selected task before changing any: when one has no
+  such Status, or its choice needs a connection, nothing changes and the page
+  says so ("That status is not available for every selected task, so nothing
+  was changed."). Before, a selection containing a capture had no Status
+  submenu; with the submenu, checking task by task would have changed the
+  tasks before the first that could not take it. A refusal only the command
+  can see, such as a Complete status for an open recurring occurrence, still
+  stops the selection at that task, as before.
+  Regression: the `statusPickerTask` and `selectionStatusChanges` cases; both
+  pages' capture characterization cases (picker, choice queued, and on Tasks
+  its More actions and context menus) and bulk cases (a selection of
+  captures, a capture with a synced task, and a selection one task refuses,
+  which changes nothing); the real Planner card's capture cases; and the task
+  details and checklist task capture cases.
 - **Completion coupling.** Choosing a Complete status completes the card at
   once, with the existing completion treatment. Reduced motion suppresses the
   celebration as today. Choosing a non-complete status on a completed task

@@ -30,7 +30,7 @@ import {
   type TaskGroupingDialogProps,
   type TaskLabelOption
 } from "@uredan/ui";
-import { DEFAULT_PLANNER_TASK_STATUSES } from "@/lib/planner";
+import { DEFAULT_PLANNER_TASK_STATUSES, type PlannerTaskStatus } from "@/lib/planner";
 import type { UpdateTaskInput } from "./planner-types";
 import type { PlannerReplica, PlannerReplicaOptions } from "@/lib/planner-replica";
 import {
@@ -4871,5 +4871,100 @@ describe("Tasks Status picker offline", () => {
     expect(
       findStatusMenu(injected.contextMenus.get(title)!.content, TaskStatusContextMenu)?.options
     ).toHaveLength(DEFAULT_PLANNER_TASK_STATUSES.length);
+  });
+
+  /** Captures a Braindump task through Quick Add and returns its laid-out card's task ID. */
+  async function capture(title: string): Promise<string> {
+    await act(async () => {
+      injected.quickAddShell!.onActivate(null);
+    });
+    await until(() => expect(injected.quickAdd).not.toBeNull());
+    await act(async () => {
+      await submitOutcome(() =>
+        Promise.resolve(
+          injected.quickAdd!.onSubmit(quickAddValue({ title }), quickAddKeys, [], null)
+        )
+      );
+    });
+    // The recorded cards keep earlier entries, so the capture is the one the page lays out.
+    const captured = () => {
+      const laidOut = new Set(
+        [...document.querySelectorAll<HTMLElement>("[data-task-selection-id]")].map(
+          (element) => element.dataset.taskSelectionId
+        )
+      );
+      return [...injected.cards.values()].find(
+        ({ task }) => task.title === title && laidOut.has(task.id)
+      );
+    };
+    await until(() => expect(captured()).toBeDefined());
+    return captured()!.task.id;
+  }
+
+  /** Command-clicks each task, then chooses a Status from the first one's context menu. */
+  async function chooseForSelection(taskIds: readonly string[], status: PlannerTaskStatus) {
+    for (const taskId of taskIds) {
+      await act(async () => {
+        card(taskId).onEdit?.(card(taskId).task, {
+          metaKey: true,
+          ctrlKey: false,
+          shiftKey: false,
+          preventDefault() {}
+        } as never);
+      });
+    }
+    const title = card(taskIds[0]!).task.title;
+    await act(async () => {
+      injected.contextMenus.get(title)!.open();
+    });
+    const statusMenu = findStatusMenu(
+      injected.contextMenus.get(title)!.content,
+      TaskStatusContextMenu
+    ) as { onSelect: (status: PlannerTaskStatus) => unknown } | undefined;
+    expect(statusMenu, "the context menu's Status entry").toBeDefined();
+    await act(async () => {
+      await statusMenu!.onSelect(status);
+    });
+    await settled({ queued: true });
+  }
+
+  function queuedStatusTaskIds(): string[] {
+    return queuedMutations(replica())
+      .filter(({ kind }) => kind === "set-status")
+      .map((mutation) => (mutation as { taskId: string }).taskId)
+      .sort();
+  }
+
+  it("chooses a Status for a selection of captures, queuing it for each", async () => {
+    await mount(seed(), { finePointer: true });
+    await advertiseStatuses();
+    await goOffline();
+    const first = await capture("Call the printer");
+    const second = await capture("Book the venue");
+    await chooseForSelection([first, second], doing!);
+    expect(queuedStatusTaskIds()).toEqual([first, second].sort());
+  });
+
+  it("chooses a Status for a capture and a synced task together", async () => {
+    await mount(seed(), { finePointer: true });
+    await advertiseStatuses();
+    await goOffline();
+    const captured = await capture("Call the printer");
+    await chooseForSelection([fixtureIds.other, captured], doing!);
+    expect(queuedStatusTaskIds()).toEqual([fixtureIds.other, captured].sort());
+  });
+
+  it("changes nothing when one selected task cannot take the Status", async () => {
+    // The source task's List has Statuses off, so it has no Status to take.
+    await mount(seed(), { finePointer: true });
+    await advertiseStatuses();
+    await goOffline();
+    const captured = await capture("Call the printer");
+    await chooseForSelection([fixtureIds.other, captured, fixtureIds.source], doing!);
+    expect(queuedStatusTaskIds()).toEqual([]);
+    // The page's error line, with its Try again action.
+    expect(alerts().join(" ")).toContain(
+      "That status is not available for every selected task, so nothing was changed."
+    );
   });
 });

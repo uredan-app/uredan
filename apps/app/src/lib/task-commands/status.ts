@@ -1,6 +1,7 @@
-import type { PlannerTask } from "../planner";
+import type { PlannerTask, PlannerTaskStatus } from "../planner";
 import type { PlannerReplicaMutationInput } from "../planner-replica";
 import { taskRecordKey } from "../planner-sync-protocol";
+import { matchingTaskStatus } from "../task-status-context";
 import {
   effectiveStatusCatalog,
   queuedShownStatusChange,
@@ -144,6 +145,54 @@ export function statusPickerTask<
     status: shown.kind === "unknown" ? task.status : (shown.status ?? undefined),
     statusOptions: effective.statuses.map((status) => ({ ...status }))
   };
+}
+
+/** Why a selection cannot take a Status choice. */
+export type SelectionStatusRefusal = "unavailable" | "needs-connection";
+
+export type SelectionStatusChanges<Task> =
+  /** The Status each task takes, in selection order; a task already holding it is left out. */
+  | { kind: "changes"; changes: Array<{ task: Task; status: PlannerTaskStatus }> }
+  | { kind: "refused"; reason: SelectionStatusRefusal; message: string };
+
+/**
+ * A Status choice for a selection, checked for every task before anything changes, so a choice
+ * one task cannot take changes none. Each task takes the Status that matches the chosen one in
+ * the workflow its controls show (`statusPickerTask`, so a capture uses the cached workflow), by
+ * ID or by name and category, as the selection's menu offers it (`sharedTaskStatusOptions`).
+ * It is refused when a task has no such Status, or when choosing one needs a connection
+ * (`statusChoiceNeedsConnection`).
+ *
+ * A task whose row already holds the Status is left out, as before; a capture showing a default
+ * it has not stored still takes it, which the server stores, as `chooseTaskStatus` does. The
+ * command can still refuse a choice this check cannot see, such as a Complete status for an
+ * open recurring occurrence, once earlier tasks have changed.
+ */
+export function selectionStatusChanges<Task extends Pick<PlannerTask, "status" | "statusOptions">>(
+  tasks: readonly Task[],
+  status: PlannerTaskStatus,
+  controls: { shown: (task: Task) => Task; needsConnection: (task: Task) => boolean }
+): SelectionStatusChanges<Task> {
+  const changes: Array<{ task: Task; status: PlannerTaskStatus }> = [];
+  for (const task of tasks) {
+    const matched = matchingTaskStatus(controls.shown(task), status);
+    if (!matched) {
+      return {
+        kind: "refused",
+        reason: "unavailable",
+        message: "That status is not available for every selected task, so nothing was changed."
+      };
+    }
+    if (controls.needsConnection(task)) {
+      return {
+        kind: "refused",
+        reason: "needs-connection",
+        message: "Connect to the internet to change status for every selected task."
+      };
+    }
+    if (task.status?.id !== matched.id) changes.push({ task, status: matched });
+  }
+  return { kind: "changes", changes };
 }
 
 /**

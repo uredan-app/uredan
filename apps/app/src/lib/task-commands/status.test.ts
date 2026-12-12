@@ -8,6 +8,7 @@ import {
   chooseTaskStatus,
   effectiveStatusCatalog,
   statusChoiceNeedsConnection,
+  selectionStatusChanges,
   statusPickerTask,
   TaskStatusChoiceError,
   type StatusCatalogRecord,
@@ -755,5 +756,59 @@ describe("statusPickerTask", () => {
     expect(
       statusPickerTask(context as Parameters<typeof statusPickerTask>[0], task, catalogs)
     ).toBe(task);
+  });
+});
+
+describe("selectionStatusChanges", () => {
+  type Selected = { id: string; status?: SyncTaskStatus; statusOptions?: SyncTaskStatus[] };
+  const synced: Selected = { id: "synced", status: todo, statusOptions: [todo, doing, done] };
+  const capture: Selected = { id: "capture" };
+  /** A capture's controls show the global workflow, its open default included. */
+  const shown = (task: Selected): Selected =>
+    task.statusOptions ? task : { ...task, status: todo, statusOptions: [todo, doing, done] };
+  const controls = { shown, needsConnection: () => false };
+
+  it("matches the choice in the workflow each task shows, captures included", () => {
+    expect(selectionStatusChanges([synced, capture], doing, controls)).toEqual({
+      kind: "changes",
+      changes: [
+        { task: synced, status: doing },
+        { task: capture, status: doing }
+      ]
+    });
+  });
+
+  it("matches a List's own Status by name and category", () => {
+    const ownDoing = { ...doing, id: "00000000-0000-4000-8000-0000000000e2" };
+    const own: Selected = { id: "own", statusOptions: [ownDoing] };
+    expect(selectionStatusChanges([own], doing, controls)).toEqual({
+      kind: "changes",
+      changes: [{ task: own, status: ownDoing }]
+    });
+  });
+
+  it("leaves out a task whose row holds the Status, but not a capture only showing it", () => {
+    // The capture shows To do only as a default; choosing it stores it, as the command does.
+    expect(selectionStatusChanges([synced, capture], todo, controls)).toEqual({
+      kind: "changes",
+      changes: [{ task: capture, status: todo }]
+    });
+  });
+
+  it("changes nothing when any task has no such Status, wherever it is in the selection", () => {
+    const off: Selected = { id: "off" };
+    const result = selectionStatusChanges([synced, capture, off], doing, {
+      ...controls,
+      shown: (task) => (task === off ? task : shown(task))
+    });
+    expect(result).toMatchObject({ kind: "refused", reason: "unavailable" });
+  });
+
+  it("changes nothing when any task's choice needs a connection", () => {
+    const result = selectionStatusChanges([synced, capture], doing, {
+      shown,
+      needsConnection: (task) => task === capture
+    });
+    expect(result).toMatchObject({ kind: "refused", reason: "needs-connection" });
   });
 });
