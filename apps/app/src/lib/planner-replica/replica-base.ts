@@ -65,7 +65,7 @@ import { ReplicaTaskProjection } from "./projection";
 import { readEntities, resetEntityHistory } from "./entities";
 import { entityKindServed, projectEntities, type ProjectedEntityRecord } from "./entity-projection";
 import { heldOutboxRecords } from "./entity-dependencies";
-import { entityMutationTitle } from "./queued-mutations";
+import { entityMutationTitle, queuedRowIds } from "./queued-mutations";
 import {
   emptySnapshot,
   isSyncTask,
@@ -1556,7 +1556,11 @@ export abstract class PlannerReplicaBase {
         ...(heldByAll === undefined ? {} : { heldBy: heldByAll[0]!, heldByAll })
       };
     });
-    const pendingTaskIds = [...new Set(outbox.map(({ taskId }) => taskId))].sort();
+    // A queued record writes every row in `queuedRowIds`: a split's copy, new checklist
+    // children, and grouped sources are ahead of the server as much as the addressed task.
+    const pendingTaskIds = [
+      ...new Set(outbox.flatMap(({ taskId, mutation }) => [taskId, ...queuedRowIds(mutation)]))
+    ].sort();
     const previous = this.snapshot;
     const tasks = this.projection.tasks();
     this.snapshot = {
