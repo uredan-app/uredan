@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 
 /**
- * Deleting a device-local capture from route Quick Add when the replica refuses (ADR 0034,
- * 2026-11-08 amendment): a change still queued elsewhere uses the capture or a task made from it,
- * so nothing is deleted and the refusal reaches the person in Quick Add's alert, outside the
- * Quick Add panel, with no Undo offered.
+ * Route Quick Add's presentation of a refused capture delete (ADR 0034, 2026-11-08 amendment).
+ * The offline Quick Add hook is mocked, so its delete rejects with the replica's refusal message;
+ * this checks only that the message reaches Quick Add's alert, outside the Quick Add panel, with
+ * no Undo offered. The refusal itself is covered through the real replica in
+ * `planner-replica-checklist-replay.test.ts`.
  */
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -89,7 +90,7 @@ afterEach(() => {
 });
 
 describe("route Quick Add deleting a device-local capture", () => {
-  it("shows the replica's refusal in its alert and offers no Undo", async () => {
+  it("shows a rejected delete's message in its alert and offers no Undo", async () => {
     const deleteCapture = vi.fn(async () => {
       throw new PlannerQueueRecoveryError(REFUSAL);
     });

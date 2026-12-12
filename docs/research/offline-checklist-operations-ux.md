@@ -150,13 +150,16 @@ Online step counts are unchanged.
   Quick Add's offline captures discards every change queued for it, as before.
   A split copy or checklist children made from it offline exist only through
   those changes, so they are removed with it, and Quick Add's Undo restores
-  only the capture. If another queued change still uses the capture or one of
-  those tasks, such as a group that includes the capture or an edit to the
-  split copy, nothing is deleted, no Undo is offered, and Quick Add's alert
-  reads "Another queued change uses this capture or a task made from it.
-  Delete it after it syncs." That alert is fixed above the mobile navigation,
-  outside the captures popover, and wraps instead of truncating, so the whole
-  reason stays readable at 375 px.
+  only the capture. If another change still uses the capture or one of those
+  tasks, such as a group that includes the capture or an edit to the split
+  copy, nothing is deleted and no Undo is offered. Quick Add's alert reads
+  "Another queued change uses this capture or a task made from it. Delete it
+  after it syncs." for a queued change, or "A change set aside in Review uses
+  this capture or a task made from it. Restore that change, then delete this
+  capture after it syncs." for one set aside, because Restore would otherwise
+  return it to the queue pointing at a deleted task. That alert is fixed above
+  the mobile navigation, outside the captures popover, and wraps instead of
+  truncating, so the whole reason stays readable at 375 px.
 - **Keyboard, touch, focus.** Unchanged. Focus after adding, Undo, Group, and
   Split follows the online behavior exactly; the offline path only changes
   where the result is saved.

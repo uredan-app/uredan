@@ -666,6 +666,7 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
             "rw",
             this.db.tasks,
             this.db.outbox,
+            this.db.conflicts,
             this.db.meta,
             async (transaction) => {
               const tables = transactionTables(transaction);
@@ -693,6 +694,15 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
               if (remaining.some((item) => usesAnyRow(item, removedRows))) {
                 throw new PlannerQueueRecoveryError(
                   "Another queued change uses this capture or a task made from it. Delete it after it syncs."
+                );
+              }
+              // A set-aside change returns to the queue through Restore, so it counts too.
+              const setAside = (await tables.conflicts.where("ownerId").equals(ownerId).toArray())
+                .flatMap(({ queuedRecord }) => (queuedRecord ? [queuedRecord] : []))
+                .filter(({ mutationId }) => !removedIds.has(mutationId));
+              if (setAside.some((item) => usesAnyRow(item, removedRows))) {
+                throw new PlannerQueueRecoveryError(
+                  "A change set aside in Review uses this capture or a task made from it. Restore that change, then delete this capture after it syncs."
                 );
               }
               discarded = {
