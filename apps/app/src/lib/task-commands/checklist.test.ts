@@ -20,8 +20,12 @@ import {
   resetTabCoordination,
   TestLockManager
 } from "../planner-replica-tab-test-support";
+import { CONFLICT_RETRY_REBUILDERS } from "../planner-replica/conflict-retry";
+import { MULTI_ROW_MUTATION_EFFECTS } from "../planner-replica/task-materialization";
+import { CHECKLIST_MUTATION_KINDS } from "../planner-sync-protocol/checklists";
 import {
   addChecklistItemsCommand,
+  CHECKLIST_ITEM_KINDS,
   checklistItemsSaveLocally,
   ChecklistRuleError,
   groupAsChecklistCommand,
@@ -106,6 +110,41 @@ async function harness(features: string | null, online = true, initialTasks = ro
   const context: ChecklistCommandContext = { replica, online };
   return { replica, context, uploads, createId: () => id(next++) };
 }
+
+describe("checklist family coverage", () => {
+  // A kind turned on without a local projection or command would queue nothing this device can
+  // show, so every kind of the family needs both before its turn-on PR.
+  it("projects every kind and saves each through a command", () => {
+    const commanded = [...CHECKLIST_ITEM_KINDS, "split-duration", "group-as-checklist"];
+    expect(commanded.toSorted()).toEqual([...CHECKLIST_MUTATION_KINDS].toSorted());
+    for (const kind of CHECKLIST_MUTATION_KINDS) {
+      expect(MULTI_ROW_MUTATION_EFFECTS[kind], kind).toBeDefined();
+    }
+  });
+
+  // Review's Retry deletes a conflicted change of a kind without a rebuilder instead of queuing
+  // it again, so a kind also needs one before it is turned on. Each kind's turn-on change
+  // registers its rebuilder in `CONFLICT_RETRY_REBUILDERS` and removes the kind from this list.
+  const awaitingRetryRebuilder: readonly string[] = [
+    "checklist-add",
+    "checklist-reorder",
+    "checklist-remove",
+    "checklist-restore",
+    "split-duration",
+    "group-as-checklist"
+  ];
+
+  it("has a Retry rebuilder for every kind not waiting for its turn-on change", () => {
+    for (const kind of CHECKLIST_MUTATION_KINDS) {
+      expect(Object.hasOwn(CONFLICT_RETRY_REBUILDERS, kind), kind).toBe(
+        !awaitingRetryRebuilder.includes(kind)
+      );
+    }
+    for (const kind of awaitingRetryRebuilder) {
+      expect(CHECKLIST_MUTATION_KINDS as readonly string[], kind).toContain(kind);
+    }
+  });
+});
 
 describe("checklist item commands", () => {
   it("adds items in one local write that queues one mutation", async () => {
