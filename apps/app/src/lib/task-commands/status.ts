@@ -1,12 +1,7 @@
 import type { PlannerTask } from "../planner";
 import type { PlannerReplicaMutationInput } from "../planner-replica";
 import { taskRecordKey } from "../planner-sync-protocol";
-import {
-  effectiveStatusCatalog,
-  resolveStatusChoice,
-  type StatusCatalogRecord,
-  type SyncTaskStatus
-} from "../planner-sync-protocol/status";
+import { resolveStatusChoice } from "../planner-sync-protocol/status";
 import { commandRoute, TaskCommandNeedsConnectionError, type TaskCommandContext } from "./context";
 import { syncQueuedRecordKeys, type TaskCommandRoute } from "./routing";
 
@@ -23,19 +18,6 @@ export {
  * Planner and Tasks call these; the picker, focus, announcements, and the completion treatment
  * stay in the components.
  */
-
-/**
- * The statuses the picker offers for a task in `listId`, or undefined while its workflow is off
- * or unknown. A task the server has not described yet, such as one captured offline, gets its
- * options from here.
- */
-export function cachedStatusOptions(
-  catalogs: readonly StatusCatalogRecord[] | null,
-  listId: string | null
-): SyncTaskStatus[] | undefined {
-  const effective = catalogs ? effectiveStatusCatalog(catalogs, listId) : null;
-  return effective?.enabled ? [...effective.statuses] : undefined;
-}
 
 /** A choice the server would refuse, refused before anything is queued. */
 export class TaskStatusChoiceError extends Error {
