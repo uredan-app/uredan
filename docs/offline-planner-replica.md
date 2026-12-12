@@ -1095,6 +1095,10 @@ lists them. Each turns on in its own change.
   sets `completedAt`, and any other category clears it. `applyListLabelAssignment` replaces the
   previous List partition and leaves global labels alone. It changes nothing when the task is no
   longer in the named List.
+- **List moves.** A queued `assign-list` to another List clears the row's `status` and
+  `statusOptions`, as the online command does (`withoutListStatus`). They belong to the old List's
+  workflow, which the server never shows in the new one. The server's row brings the new List's
+  status with the next sync. A move to the task's own List keeps both.
 - **Evidence.** `sync-status-list-labels.integration.test.ts` runs both kinds through
   `/api/sync` against PostgreSQL. It covers the switch off (unsettled, no receipt), the switch
   on (applied, then `duplicate` on resend), the conflicts above, and completion: a Complete

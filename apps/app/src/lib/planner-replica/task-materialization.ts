@@ -400,7 +400,18 @@ export function applyMutation(
         updatedAt: at
       };
     case "assign-list":
-      return { ...task, listId: mutation.listId, updatedAt: at };
+      // A status belongs to its List's workflow, so a move to another List clears it, as the
+      // online command does (`withoutListStatus`). The server's row brings the new List's status
+      // with the next sync.
+      return (task.listId ?? null) === mutation.listId
+        ? { ...task, updatedAt: at }
+        : {
+            ...task,
+            listId: mutation.listId,
+            status: undefined,
+            statusOptions: undefined,
+            updatedAt: at
+          };
     case "set-labels":
       return { ...task, labels: mutation.labels, updatedAt: at };
     case "delete":
