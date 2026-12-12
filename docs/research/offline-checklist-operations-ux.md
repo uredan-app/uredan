@@ -192,10 +192,15 @@ Online step counts are unchanged.
   placement transfer; split adjacency and fixed start; local Undo cancel;
   `affectedTaskIds` ordering; refusing to write to a task that is not in the
   replica; deleting an unsynced capture after each kind, and its refusal, with
-  the refusal shown in Quick Add's alert.
+  the refusal shown in Quick Add's alert; every kind of the family has a
+  projection, a command, and, before it is turned on, a Retry rebuilder.
 - **Page clients:** Planner and Tasks split through task details, advertised
   online and offline (saved on this device), and unadvertised online (the
-  server route) and offline (refused, nothing changed).
+  server route) and offline (refused, nothing changed). Planner and Tasks group
+  two selected tasks, advertised online and offline (saved on this device) and
+  with a source the rules refuse (its message in the dialog, nothing changed),
+  and unadvertised online (the server route) and offline (refused in Planner,
+  disabled in Tasks).
 - **Server integration:** each conflict rule; group all-or-nothing when one
   source changed its List, placement, or recurrence, or was trashed; split with
   a changed estimate; add overflow at 100; `checklists.apply_v3`,
