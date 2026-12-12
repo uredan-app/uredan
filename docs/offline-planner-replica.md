@@ -925,8 +925,10 @@ changes.
   every record the command writes or references. A later kind joins the outbox only while the
   advertisement opens its gate. Otherwise the command takes the online path, or shows the "needs
   a connection" state offline.
-  - While queued changes of any of those records wait, a closed kind also shows "needs a
-    connection" online, instead of overtaking them.
+  - Online, a kind outside the outbox takes the online path whatever is queued (#833 review). The
+    page's online command keeps its own behaviour toward the task's queued changes, so a kind that
+    is not advertised changes nothing in production. The outbox keeps each record's queued
+    changes in order.
 - **Outbox guard.** `ReplicaWriteTransaction.append` refuses a closed kind with
   `PlannerReplicaClosedKindError`. It reads the advertisement inside the write transaction, so a
   command that skips `commandRoute`, or races a new advertisement, cannot queue it.
@@ -1067,9 +1069,23 @@ Both kinds declare the `mutation-switch` gate, so they stay off until `UREDAN_SY
 lists them. Each turns on in its own change.
 
 - **`set-status`** (`planner-sync-protocol/status.ts`) carries the effective `catalogId`, the
-  chosen `statusId` with its `expectedCategory`, the `previousStatusId` the owner saw (or null),
-  and the chosen definition as a `status` snapshot. The server calls `statuses.assign_v4`
-  (ADR 0032, 2026-11-08 amendment):
+  chosen `statusId` with its `expectedCategory`, the `previousStatusId` the task shows in that
+  workflow (or null), and the chosen definition as a `status` snapshot. The client takes
+  `previousStatusId` from `shownStatus`, which mirrors `getForTasks` as far as the replica can:
+  - the row's own status, while the workflow has it and its category matches completion;
+  - otherwise the workflow's default for the task's completion when it assigns by default, or
+    none. That holds for an unsynced capture, even one placed in a List, and for a completed row
+    that still shows a non-Complete status. Choosing that derived status is still queued, since
+    the server stores a status it showed only as a default;
+  - unknown after a queued List move of a task the server already has, for a row status the
+    workflow does not have, and for a Complete status on an open task. The server's answer then
+    depends on a selection only it holds (one per task and effective catalog, and the last
+    non-Complete choice), so the choice takes the online path, and needs a connection offline.
+
+  A List the `status-catalog` cache holds no row for also resolves nothing and takes the online
+  path.
+
+  The server calls `statuses.assign_v4` (ADR 0032, 2026-11-08 amendment):
   - a rename or colour change since the client read the catalog still applies;
   - a different catalog, a disabled scope, a removed definition, a changed category, or a
     different current status settles as a conflict that carries the server task;
@@ -1082,13 +1098,15 @@ lists them. Each turns on in its own change.
     through `set-completion`, which owns recurrence. The refusal never pre-empts the no-op: a
     completed task shows a complete-category status or none, so a non-complete choice is never
     the one it shows, and re-choosing the shown status applies as a no-op.
+
 - **`set-list-labels`** (`planner-sync-protocol/list-labels.ts`) replaces only the labels from
   the task's current List, given `listId`, the chosen `labels`, and `previousLabelIds`. The server
   calls `list_labels.assign_v2` (ADR 0026, 2026-11-08 amendment):
-  - a task that left the List conflicts on `listId`, and an archived List on `listLabels`;
+  - a task that left the List conflicts on `listId`, and an archived List on `listLabels` and
+    `archivedList`;
   - a removed label settles as `deleted` on `listLabels`, and a newly added archived label
-    conflicts on `listLabels`; an archived label the task already has may stay (ADR 0026 step 2,
-    owner decision of 2026-12-10);
+    conflicts on `listLabels` and `archivedLabel`; an archived label the task already has may
+    stay (ADR 0026 step 2, owner decision of 2026-12-10);
   - a target equal to the current set then writes nothing;
   - assignments that changed since the client read them conflict on `listLabels`;
   - assignments from an earlier List stay with the task, dormant.
@@ -1111,6 +1129,32 @@ lists them. Each turns on in its own change.
   `/api/sync` against PostgreSQL. It covers the switch off (unsettled, no receipt), the switch
   on (applied, then `duplicate` on resend), the conflicts above, and completion: a Complete
   status completes the task and a later non-complete status reopens it.
+- **Conflict Retry.** On Retry, `resolveConflict` consults `CONFLICT_RETRY_REBUILDERS`
+  (`planner-replica/conflict-retry.ts`) first, before it needs a task row, so an
+  entity-addressed kind (ADR 0055) can register too. A registered kind settles there and never
+  reaches the built-in kinds, so no change is applied twice. Other tracks append an entry for a
+  kind that has no replica command of its own. Both kinds rebuild the owner's change over the
+  task the server returned, in one write:
+  - `set-status` runs `planStatusRetry` against the cached `status-catalog`: the same definition,
+    resolved with the task's current catalog, category, and previous status, by the rules the
+    Status command uses. After the `completion` refusal it reopens the occurrence through
+    `set-completion` first, and expects the status the server shows once it is reopened
+    (`statusShownAfterReopen`): the status the owner last saw on the open occurrence, else the
+    non-Complete default when the workflow assigns by default, else none. The completed
+    occurrence's Complete status would conflict again as `status_changed`.
+  - `set-list-labels` queues the same labels for the same List, from the task's current
+    assignments from that List (`rebuildListLabelAssignment`).
+  - A change it cannot rebuild keeps its conflict, and `resolveConflict` returns false. That
+    covers a missing cached catalog, a task that left the List, a refused status, and a status
+    the server's answer alone can settle (`shownStatus` unknown), such as after a queued List
+    move of the task.
+  - Review (`planner-sync-conflict-dialog.tsx`) offers Retry only where the rebuild succeeds. For
+    a Status change it runs the same `planStatusRetry` against the workflow the server task
+    carries, which the same sync also caches. A List-label change that used a removed label
+    (`deleted`), an archived List (`archivedList`), or a newly added archived label
+    (`archivedLabel`) stays for Discard: resending it would conflict again, so Review asks the
+    owner to restore what was archived instead of offering Retry. Each reason has its own
+    wording, per the UX brief.
 
 ## Entity-addressed mutations in the outbox (Track B, B0)
 

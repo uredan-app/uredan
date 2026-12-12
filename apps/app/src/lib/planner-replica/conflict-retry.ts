@@ -1,0 +1,139 @@
+import type {
+  PlannerSyncMutation,
+  SyncEntityKind,
+  SyncEntityMutation,
+  SyncMutation
+} from "../planner-sync-protocol";
+import type { SyncEntityMutationKind } from "../planner-sync-protocol/entity-sync";
+import { rebuildListLabelAssignment } from "../planner-sync-protocol/list-labels";
+import {
+  effectiveStatusCatalog,
+  planStatusRetry,
+  queuedListMovePending
+} from "../planner-sync-protocol/status";
+import type { ProjectedEntityRecord } from "./entity-projection";
+import type { PlannerReplicaSnapshot } from "./storage";
+import type {
+  PlannerReplicaMutationInput,
+  PlannerReplicaWrite,
+  PlannerReplicaWriteResult
+} from "./task-operations";
+
+/** What a conflict Retry reads and writes on the replica. */
+export type ConflictRetryReplica = {
+  readProjectedEntities<Kind extends SyncEntityKind>(
+    kind: Kind
+  ): Promise<ProjectedEntityRecord<Kind>[] | null>;
+  write<T>(
+    command: (write: PlannerReplicaWrite) => Promise<T> | T
+  ): Promise<PlannerReplicaWriteResult<T>>;
+  getSnapshot(): Pick<PlannerReplicaSnapshot, "queuedChanges" | "pendingCreates">;
+};
+
+/**
+ * How a Retry ended:
+ *
+ * - `queued`: the rebuilt change is queued, so the conflict resolves;
+ * - `unchanged`: the task already shows the change, so nothing is queued and the conflict
+ *   resolves;
+ * - `unavailable`: the change cannot be rebuilt on this device, so the conflict stays in Review,
+ *   where Discard still removes it.
+ */
+export type ConflictRetryOutcome = "queued" | "unchanged" | "unavailable";
+
+/** A task- or entity-addressed mutation kind (ADR 0055). */
+type RetryKind = SyncMutation["kind"] | SyncEntityMutationKind;
+
+/**
+ * The mutation a kind's rebuilder receives: a task kind's own shape, or the entity-addressed
+ * shape, whose kind's own schema validates the rest.
+ */
+type RetryMutation<Kind extends RetryKind> = Kind extends SyncMutation["kind"]
+  ? Extract<SyncMutation, { kind: Kind }>
+  : SyncEntityMutation;
+
+/** Rebuilds one conflicted change over what this device shows now, in one write. */
+export type ConflictRetryRebuilder<Kind extends RetryKind = RetryKind> = (
+  mutation: RetryMutation<Kind>,
+  replica: ConflictRetryReplica
+) => Promise<ConflictRetryOutcome>;
+
+/**
+ * Conflict Retry for mutation kinds the replica has no command of its own for, task- or
+ * entity-addressed. `resolveConflict` consults this first, before it needs a task row, and a
+ * registered kind never reaches the built-in kinds, so no change is applied twice. A kind
+ * without an entry keeps the built-in path. Each entry rebuilds the change from the owner's
+ * intent and the replica's current state, like the built-in kinds do, rather than resending the
+ * rejected expectations.
+ *
+ * Later protocol tracks register their kinds here (append-only), keeping each rebuild pure in
+ * their protocol module.
+ */
+export const CONFLICT_RETRY_REBUILDERS: {
+  readonly [Kind in RetryKind]?: ConflictRetryRebuilder<Kind>;
+} = {
+  // ADR 0032, 2026-11-08 amendment: the same status definition, resolved again against the
+  // cached workflow, with the catalog, category, and previous status the task has now
+  // (`planStatusRetry`, which Review also runs).
+  "set-status": async (mutation, replica) => {
+    const catalogs = await replica.readProjectedEntities("status-catalog");
+    if (!catalogs) return "unavailable";
+    const { result } = await replica.write(async (write): Promise<ConflictRetryOutcome> => {
+      const task = await write.get(mutation.taskId);
+      if (!task) return "unavailable";
+      // After a queued List move, only the server's row can say which status the task shows.
+      const { queuedChanges, pendingCreates } = replica.getSnapshot();
+      const listMovePending = queuedListMovePending(task.id, queuedChanges, pendingCreates);
+      const plan = planStatusRetry(
+        { ...task, listMovePending },
+        mutation,
+        effectiveStatusCatalog(catalogs, task.listId)
+      );
+      if (plan.kind === "unchanged") return "unchanged";
+      if (plan.kind !== "queue") return "unavailable";
+      // A non-Complete status on a completed recurring occurrence reopens it. Sync refuses that
+      // through `set-status` (the `completion` conflict), so Retry reopens through
+      // `set-completion`, which owns recurrence, and then chooses the status, in one write.
+      if (plan.reopen) await write.setCompletion(task.id, false);
+      await write.append(plan.mutation as PlannerReplicaMutationInput);
+      return "queued";
+    });
+    return result;
+  },
+  // ADR 0026, 2026-11-08 amendment: the same labels for the same List, from the task's current
+  // assignments from that List.
+  "set-list-labels": async (mutation, replica) => {
+    const labels = await replica.readProjectedEntities("label");
+    if (!labels) return "unavailable";
+    const { result } = await replica.write(async (write): Promise<ConflictRetryOutcome> => {
+      const task = await write.get(mutation.taskId);
+      if (!task) return "unavailable";
+      const rebuilt = rebuildListLabelAssignment(task, mutation, labels);
+      if (rebuilt.kind !== "queue") return rebuilt.kind;
+      await write.append(rebuilt.mutation as PlannerReplicaMutationInput);
+      return "queued";
+    });
+    return result;
+  }
+};
+
+/**
+ * Retries a conflicted change through its `CONFLICT_RETRY_REBUILDERS` entry, or returns null when
+ * its kind has none.
+ */
+export async function retryRegisteredConflict(
+  mutation: PlannerSyncMutation,
+  replica: ConflictRetryReplica
+): Promise<ConflictRetryOutcome | null> {
+  if (!Object.hasOwn(CONFLICT_RETRY_REBUILDERS, mutation.kind)) return null;
+  const rebuild = (
+    CONFLICT_RETRY_REBUILDERS as Record<
+      string,
+      (
+        mutation: PlannerSyncMutation,
+        replica: ConflictRetryReplica
+      ) => Promise<ConflictRetryOutcome>
+    >
+  )[mutation.kind]!;
+  return await rebuild(mutation, replica);
+}

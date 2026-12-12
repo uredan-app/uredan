@@ -2805,3 +2805,237 @@ describe("Tasks label assignment", () => {
     `);
   });
 });
+
+describe("Tasks status", () => {
+  const todo = {
+    id: "00000000-0000-4000-8000-0000000000e1",
+    name: "To do",
+    colorToken: "stone" as const,
+    category: "not_started" as const,
+    isDefault: true,
+    position: 0
+  };
+  const inProgress = {
+    ...todo,
+    id: "00000000-0000-4000-8000-0000000000e2",
+    name: "Doing",
+    category: "in_progress" as const,
+    isDefault: false,
+    position: 1
+  };
+  const statuses = [
+    todo,
+    inProgress,
+    {
+      ...todo,
+      id: "00000000-0000-4000-8000-0000000000e3",
+      name: "Done",
+      category: "complete" as const,
+      isDefault: false,
+      position: 2
+    }
+  ];
+
+  /** Chooses a status through the card's Status picker and returns how its callback settled. */
+  async function choose(taskId: string, status: (typeof statuses)[number]) {
+    const picker = card(taskId).statusControl as ReactElement<{
+      onSelect: (status: (typeof statuses)[number]) => Promise<void>;
+    }>;
+    expect(picker, `Status picker of ${taskId}`).toBeTruthy();
+    let outcome: { result: "chosen" } | { error: string } = { result: "chosen" };
+    await act(async () => {
+      try {
+        await picker.props.onSelect(status);
+      } catch (error) {
+        outcome = { error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    return outcome;
+  }
+
+  function seed() {
+    return [fixtureSourceTask({ status: todo, statusOptions: statuses }), fixtureOtherTask()];
+  }
+
+  it("chooses a status online while the server does not advertise set-status", async () => {
+    await mount(seed());
+    route = (method, path) => {
+      if (method !== "PUT" || path !== `/api/task-system/tasks/${fixtureIds.source}/status`) {
+        return undefined;
+      }
+      const updated = server.update(fixtureIds.source, () => ({ status: inProgress }));
+      return jsonResponse({
+        selection: {
+          taskId: fixtureIds.source,
+          taskVersion: updated.version,
+          catalog: { statuses },
+          status: inProgress
+        }
+      });
+    };
+
+    const outcome = await choose(fixtureIds.source, inProgress);
+    await settled();
+
+    expect(outcome).toEqual({ result: "chosen" });
+    expect((card(fixtureIds.source).task as unknown as PlannerTask).status).toMatchObject({
+      id: inProgress.id
+    });
+    expect(trace()).toMatchInlineSnapshot(`
+      {
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "notifications": [],
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "expectedTaskVersion": 4,
+              "idempotencyKey": "<new:1>",
+              "statusId": "<new:2>",
+            },
+            "method": "PUT",
+            "path": "/api/task-system/tasks/<source>/status",
+          },
+        ],
+        "status": "Draft the brief moved to Doing.",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("needs a connection offline while the server does not advertise set-status", async () => {
+    await mount(seed());
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+
+    const outcome = await choose(fixtureIds.source, inProgress);
+    await settled({ queued: true });
+
+    expect(trace({ outcome })).toMatchInlineSnapshot(`
+      {
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "error": "Connect to the internet to change status.",
+        },
+        "queued": [],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+  it("chooses a status online while another change to the task waits to sync", async () => {
+    await mount(seed());
+    // The task's rename is queued, and its upload keeps failing.
+    server.fetch.mockImplementation(async () => new Response("unavailable", { status: 503 }));
+    await act(async () => {
+      await replica().patch(fixtureIds.source, { title: "Draft the final brief" });
+    });
+    await settled({ queued: true });
+    expect(replica().getSnapshot().pendingCount).toBe(1);
+    route = (method, path) => {
+      if (method !== "PUT" || path !== `/api/task-system/tasks/${fixtureIds.source}/status`) {
+        return undefined;
+      }
+      const updated = server.update(fixtureIds.source, () => ({ status: inProgress }));
+      return jsonResponse({
+        selection: {
+          taskId: fixtureIds.source,
+          taskVersion: updated.version,
+          catalog: { statuses },
+          status: inProgress
+        }
+      });
+    };
+
+    const outcome = await choose(fixtureIds.source, inProgress);
+    await settled({ queued: true });
+
+    expect(trace({ outcome })).toMatchInlineSnapshot(`
+      {
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the final brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": "chosen",
+        },
+        "queued": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "expected": {
+              "title": "Draft the brief",
+            },
+            "kind": "patch",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+            "values": {
+              "title": "Draft the final brief",
+            },
+          },
+        ],
+        "requests": [
+          {
+            "body": {
+              "expectedTaskVersion": 4,
+              "idempotencyKey": "<new:2>",
+              "statusId": "<new:3>",
+            },
+            "method": "PUT",
+            "path": "/api/task-system/tasks/<source>/status",
+          },
+        ],
+        "status": "Draft the final brief moved to Doing.",
+        "uploaded": [],
+      }
+    `);
+  });
+});

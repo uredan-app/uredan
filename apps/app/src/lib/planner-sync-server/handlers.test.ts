@@ -336,12 +336,12 @@ describe("Status and List-label expectation mapping", () => {
   });
 
   it.each([
-    ["list_changed", "CONFLICT", "changed-field", "listId"],
-    ["list_archived", "CONFLICT", "changed-field", "listLabels"],
-    ["list_labels_changed", "CONFLICT", "changed-field", "listLabels"],
-    ["label_archived", "CONFLICT", "changed-field", "listLabels"],
-    ["label_missing", "NOT_FOUND", "deleted", "listLabels"]
-  ] as const)("settles %s as %s on %s and keeps the task", async (reason, code, outcome, field) => {
+    ["list_changed", "CONFLICT", "changed-field", ["listId"]],
+    ["list_archived", "CONFLICT", "changed-field", ["listLabels", "archivedList"]],
+    ["list_labels_changed", "CONFLICT", "changed-field", ["listLabels"]],
+    ["label_archived", "CONFLICT", "changed-field", ["listLabels", "archivedLabel"]],
+    ["label_missing", "NOT_FOUND", "deleted", ["listLabels"]]
+  ] as const)("settles %s as %s on %s and keeps the task", async (reason, code, outcome, named) => {
     const { context, canonicalConflict, storeResult } = contextFor(expectationError(reason, code), {
       title: "Old"
     });
@@ -351,7 +351,7 @@ describe("Status and List-label expectation mapping", () => {
       mutationId: listLabelCase.mutation.mutationId,
       status: "conflict",
       reason: outcome,
-      fields: [field],
+      fields: [...named],
       serverTask: expect.objectContaining({ title: "Old" })
     });
   });

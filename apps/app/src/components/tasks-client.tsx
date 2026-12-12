@@ -308,6 +308,8 @@ import {
   sameDayReorderPersists,
   type PlannedDayOrder
 } from "@/lib/task-commands/placement";
+import { TaskCommandNeedsConnectionError } from "@/lib/task-commands";
+import { chooseTaskStatus, taskStatusRoute } from "@/lib/task-commands/status";
 import { afterReplicaSync, partialBulkChangeMessage } from "./task-client/task-client-sync";
 import {
   catalogRefreshFailureNotice,
@@ -6347,7 +6349,17 @@ export function TasksClient({
     if (viewScoped ? taskViewReadOnly : readOnly) {
       throw new Error("Statuses are unavailable while Tasks is read-only.");
     }
-    if (mode === "live" && !offlineQuickAdd.online) {
+    // ADR 0032 (2026-11-08 amendment): while the server advertises `set-status`, the choice is
+    // queued in the replica and works offline; otherwise it keeps the online path.
+    const statusContext = offlineCaptureEnabled
+      ? { replica: quickAddReplica, online: offlineQuickAdd.online }
+      : null;
+    if (
+      mode === "live" &&
+      (statusContext
+        ? taskStatusRoute(statusContext, task.id) === "needs-connection"
+        : !offlineQuickAdd.online)
+    ) {
       throw new Error("Connect to the internet to change status.");
     }
     const currentTask =
@@ -6372,6 +6384,9 @@ export function TasksClient({
       completedAt: completed ? (currentTask.completedAt ?? new Date().toISOString()) : null
     });
     try {
+      const choice = statusContext
+        ? await chooseTaskStatus(statusContext, { taskId: currentTask.id, statusId: status.id })
+        : null;
       const saved =
         mode === "mock"
           ? {
@@ -6384,10 +6399,12 @@ export function TasksClient({
               status,
               version: (currentTask.version ?? 0) + 1
             }
-          : await assignCanonicalTaskStatus(
-              await synchronizeTaskLibraryCanonicalTask(currentTask, quickAddReplica),
-              status
-            );
+          : choice?.route === "outbox"
+            ? (choice.task ?? currentTask)
+            : await assignCanonicalTaskStatus(
+                await synchronizeTaskLibraryCanonicalTask(currentTask, quickAddReplica),
+                status
+              );
       if (taskStatusMutationRevisionRef.current.get(task.id) === revision) {
         mergeTaskLocally(saved);
         if (becameCompleted) playTaskCompletionSound();
@@ -6407,6 +6424,9 @@ export function TasksClient({
         mergeTaskLocally({ ...latest, ...previous });
       }
       reconcileTaskSystemConflict(error, { draftPreserved: true });
+      if (error instanceof TaskCommandNeedsConnectionError) {
+        throw new Error("Connect to the internet to change status.");
+      }
       throw error;
     }
   }

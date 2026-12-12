@@ -38,6 +38,7 @@ import {
   resetEntityHistory,
   stageEntitySnapshotPages
 } from "./entities";
+import { retryRegisteredConflict } from "./conflict-retry";
 import { gateHeldOutboxRecords, heldOutboxRecords, isEntityCreate } from "./entity-dependencies";
 import { foldSettledEntityMutation } from "./entity-projection";
 import {
@@ -2152,6 +2153,18 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       // where they stay restorable, before the create itself is discarded.
       await this.setAsideEntityDependents(conflict);
       return true;
+    }
+    if (action === "retry") {
+      // A kind registered in `CONFLICT_RETRY_REBUILDERS`, task- or entity-addressed, is rebuilt
+      // there and never reaches the built-in kinds below.
+      const registered = await retryRegisteredConflict(conflict.mutation, this);
+      if (registered === "unavailable") return false;
+      if (registered !== null) {
+        await this.db.conflicts.delete(taskKey(this.options.ownerId, mutationId));
+        await this.refresh();
+        this.announceLocalChange([conflict.taskId]);
+        return true;
+      }
     }
     // An entity create is retried by its own command (Track B), not from here.
     if (entityCreate) return false;
