@@ -20,13 +20,19 @@ import {
   resetTabCoordination,
   TestLockManager
 } from "../planner-replica-tab-test-support";
+import { CONFLICT_RETRY_REBUILDERS } from "../planner-replica/conflict-retry";
+import { MULTI_ROW_MUTATION_EFFECTS } from "../planner-replica/task-materialization";
+import { CHECKLIST_MUTATION_KINDS } from "../planner-sync-protocol/checklists";
 import {
   addChecklistItemsCommand,
+  CHECKLIST_ITEM_KINDS,
   checklistItemsSaveLocally,
   ChecklistRuleError,
+  groupAsChecklistCommand,
   removeChecklistItemCommand,
   reorderChecklistItemCommand,
   restoreChecklistItemCommand,
+  splitTaskDurationCommand,
   type ChecklistCommandContext
 } from "./checklist";
 import { TaskCommandNeedsConnectionError } from "./context";
@@ -78,7 +84,7 @@ function rows(): SyncTask[] {
   ];
 }
 
-async function harness(features: string | null, online = true) {
+async function harness(features: string | null, online = true, initialTasks = rows()) {
   installTabCoordination(new TestLockManager());
   const uploads: PlannerSyncRequest["mutations"][] = [];
   const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -91,7 +97,7 @@ async function harness(features: string | null, online = true) {
     ...options(`checklist-commands-${crypto.randomUUID()}`, {
       indexedDB: new IDBFactory(),
       IDBKeyRange,
-      initialTasks: rows(),
+      initialTasks,
       cursor: "10",
       fetch: fetcher as typeof fetch,
       sessionVerificationFetch: networkSessionVerification("owner-one")
@@ -104,6 +110,100 @@ async function harness(features: string | null, online = true) {
   const context: ChecklistCommandContext = { replica, online };
   return { replica, context, uploads, createId: () => id(next++) };
 }
+
+/** One valid input per kind's command, against `rows()`. */
+function commandInput(kind: string, createId: () => string): unknown {
+  switch (kind) {
+    case "checklist-add":
+      return { parentId, titles: ["Charge"], createId };
+    case "checklist-reorder":
+      return { parentId, childTaskId: id(30), targetIndex: 1 };
+    case "checklist-remove":
+      return { parentId, childTaskId: id(30) };
+    case "checklist-restore":
+      return {
+        parentId,
+        undo: {
+          item: { id: id(22), taskId: id(32), title: "Charge", completed: false, version: 1 },
+          anchor: { afterItemId: id(21), beforeItemId: null }
+        }
+      };
+    case "split-duration":
+      return { taskId: parentId, originalPlannedMinutes: 30, createdPlannedMinutes: 15, createId };
+    default:
+      return { sourceIds: [id(30), id(31)], title: "Errands", createId };
+  }
+}
+
+// A kind turned on without a local projection or command would queue nothing this device can
+// show, so every kind of the family needs both before its turn-on PR. The record names each
+// kind's exported command, so a kind without one fails to compile, and "maps each kind to the
+// command that queues that kind" checks each command names the kind it is mapped to.
+const commands: Readonly<
+  Record<(typeof CHECKLIST_MUTATION_KINDS)[number], (...input: never[]) => Promise<unknown>>
+> = {
+  "checklist-add": addChecklistItemsCommand,
+  "checklist-reorder": reorderChecklistItemCommand,
+  "checklist-remove": removeChecklistItemCommand,
+  "checklist-restore": restoreChecklistItemCommand,
+  "split-duration": splitTaskDurationCommand,
+  "group-as-checklist": groupAsChecklistCommand
+};
+
+describe("checklist family coverage", () => {
+  it("projects every kind and saves each through a command", () => {
+    expect(Object.keys(commands).toSorted()).toEqual([...CHECKLIST_MUTATION_KINDS].toSorted());
+    for (const kind of CHECKLIST_MUTATION_KINDS) {
+      expect(commands[kind], kind).toBeTypeOf("function");
+      expect(MULTI_ROW_MUTATION_EFFECTS[kind], kind).toBeDefined();
+    }
+    for (const kind of CHECKLIST_ITEM_KINDS) expect(Object.keys(commands)).toContain(kind);
+  });
+
+  // The record compiles with any command under any kind, so each command must also name the kind
+  // it is mapped to: offline and unadvertised, it refuses before writing, naming its own kind.
+  it("maps each kind to the command that queues that kind", async () => {
+    const { replica, context, createId } = await harness("v1", false);
+    try {
+      for (const kind of CHECKLIST_MUTATION_KINDS) {
+        const command = commands[kind] as (
+          context: ChecklistCommandContext,
+          input: unknown
+        ) => Promise<unknown>;
+        const refusal = await command(context, commandInput(kind, createId)).catch(
+          (error: unknown) => error
+        );
+        expect(refusal, kind).toBeInstanceOf(TaskCommandNeedsConnectionError);
+        expect((refusal as TaskCommandNeedsConnectionError).kind).toBe(kind);
+      }
+      expect(replica.getSnapshot().pendingCount).toBe(0);
+    } finally {
+      replica.close();
+    }
+  });
+
+  // Review's Retry deletes a conflicted change of a kind without a rebuilder instead of queuing
+  // it again, so a kind also needs one before it is turned on. Each kind's turn-on change
+  // registers its rebuilder in `CONFLICT_RETRY_REBUILDERS` and removes the kind from this list.
+  const awaitingRetryRebuilder: readonly string[] = [
+    "checklist-reorder",
+    "checklist-remove",
+    "checklist-restore",
+    "split-duration",
+    "group-as-checklist"
+  ];
+
+  it("has a Retry rebuilder for every kind not waiting for its turn-on change", () => {
+    for (const kind of CHECKLIST_MUTATION_KINDS) {
+      expect(Object.hasOwn(CONFLICT_RETRY_REBUILDERS, kind), kind).toBe(
+        !awaitingRetryRebuilder.includes(kind)
+      );
+    }
+    for (const kind of awaitingRetryRebuilder) {
+      expect(CHECKLIST_MUTATION_KINDS as readonly string[], kind).toContain(kind);
+    }
+  });
+});
 
 describe("checklist item commands", () => {
   it("adds items in one local write that queues one mutation", async () => {
@@ -264,6 +364,59 @@ describe("checklist item commands", () => {
     }
   });
 
+  // The four item kinds queue only together (`syncMutationKindsQueueable`). Until all four are
+  // advertised, the panel reads its items and children from the server, so an add queued
+  // meanwhile would be read from the server before it synced.
+  it.each([
+    ["only checklist-add", "v1, mutation:checklist-add"],
+    ...CHECKLIST_ITEM_KINDS.map((missing) => [
+      `every item kind but ${missing}`,
+      [
+        "v1",
+        ...CHECKLIST_ITEM_KINDS.filter((kind) => kind !== missing).map((kind) => `mutation:${kind}`)
+      ].join(", ")
+    ])
+  ])(
+    "keeps every item command on its online path while %s is advertised",
+    async (_case, features) => {
+      const online = await harness(features);
+      try {
+        expect(checklistItemsSaveLocally(online.context, parentId)).toBe(false);
+        for (const kind of CHECKLIST_ITEM_KINDS) {
+          const command = commands[kind] as (
+            context: ChecklistCommandContext,
+            input: unknown
+          ) => Promise<unknown>;
+          await expect(
+            command(online.context, commandInput(kind, online.createId)),
+            kind
+          ).resolves.toEqual({ route: "online" });
+        }
+        expect(online.replica.getSnapshot().pendingCount).toBe(0);
+      } finally {
+        online.replica.close();
+      }
+
+      const offline = await harness(features, false);
+      try {
+        for (const kind of CHECKLIST_ITEM_KINDS) {
+          const command = commands[kind] as (
+            context: ChecklistCommandContext,
+            input: unknown
+          ) => Promise<unknown>;
+          await expect(
+            command(offline.context, commandInput(kind, offline.createId)),
+            kind
+          ).rejects.toBeInstanceOf(TaskCommandNeedsConnectionError);
+        }
+        expect(offline.replica.getSnapshot().pendingCount).toBe(0);
+        expect(offline.replica.getTask(id(30))).toBeDefined();
+      } finally {
+        offline.replica.close();
+      }
+    }
+  );
+
   it("never writes to a parent the replica does not hold", async () => {
     const online = await harness(ALL_KINDS);
     try {
@@ -287,6 +440,292 @@ describe("checklist item commands", () => {
       expect(offline.replica.getSnapshot().pendingCount).toBe(0);
     } finally {
       offline.replica.close();
+    }
+  });
+});
+
+describe("split duration command", () => {
+  const sourceId = id(40);
+  const nextId = id(41);
+  const day = "2026-07-29";
+
+  function splitRows(): SyncTask[] {
+    return [
+      ...rows(),
+      task({
+        id: sourceId,
+        title: "Write",
+        notes: "Draft first",
+        priority: "high",
+        plannedDate: day,
+        plannedMinutes: 90,
+        plannedStartMinutes: 600,
+        positionKey: positionKeyFromLegacySortKey(1024),
+        organizationSortKey: 5000,
+        dueDate: "2026-07-30",
+        revision: "6",
+        version: 6
+      }),
+      task({
+        id: nextId,
+        title: "Review",
+        plannedDate: day,
+        positionKey: positionKeyFromLegacySortKey(2048),
+        organizationSortKey: 7000,
+        revision: "2"
+      })
+    ];
+  }
+
+  it("splits in one local write that queues one mutation, the copy right after the source", async () => {
+    const { replica, createId } = await harness("v1, mutation:split-duration", true, splitRows());
+    try {
+      const result = await splitTaskDurationCommand(
+        { replica, online: true },
+        { taskId: sourceId, originalPlannedMinutes: 60, createdPlannedMinutes: 30, createId }
+      );
+      expect(result.route).toBe("outbox");
+      if (result.route !== "outbox") return;
+      expect(result.source).toMatchObject({ id: sourceId, plannedMinutes: 60 });
+      expect(result.created).toMatchObject({
+        id: id(100),
+        title: "Write",
+        notes: "Draft first",
+        priority: "high",
+        plannedDate: day,
+        plannedMinutes: 30,
+        plannedStartMinutes: 660,
+        dueDate: "2026-07-30"
+      });
+      expect(
+        replica.getGroupTasks({ plannedDate: day, backlogWeekStart: null }).map(({ id }) => id)
+      ).toEqual([sourceId, id(100), nextId]);
+      const queued = replica.getSnapshot().queuedChanges;
+      expect(queued).toHaveLength(1);
+      const mutation = queued[0]?.mutation as Record<string, unknown> & {
+        created: { positionKey: string };
+      };
+      expect(mutation).toMatchObject({
+        kind: "split-duration",
+        taskId: sourceId,
+        baseRevision: "6",
+        createdTaskId: id(100),
+        originalPlannedMinutes: 60,
+        createdPlannedMinutes: 30,
+        expectedPlannedMinutes: 90,
+        created: { plannedStartMinutes: 660, organizationSortKey: 6000, listId: null },
+        affectedTaskIds: [id(100)]
+      });
+      const key = BigInt(mutation.created.positionKey);
+      expect(key > BigInt(positionKeyFromLegacySortKey(1024))).toBe(true);
+      expect(key < BigInt(positionKeyFromLegacySortKey(2048))).toBe(true);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("refuses a source the server would refuse, writing nothing", async () => {
+    const { replica, createId } = await harness("v1, mutation:split-duration", true, splitRows());
+    try {
+      await expect(
+        splitTaskDurationCommand(
+          { replica, online: true },
+          { taskId: nextId, originalPlannedMinutes: 10, createdPlannedMinutes: 10, createId }
+        )
+      ).rejects.toBeInstanceOf(ChecklistRuleError);
+      await expect(
+        splitTaskDurationCommand(
+          { replica, online: true },
+          { taskId: id(30), originalPlannedMinutes: 10, createdPlannedMinutes: 10, createId }
+        )
+      ).rejects.toBeInstanceOf(ChecklistRuleError);
+      expect(replica.getSnapshot().pendingCount).toBe(0);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("sends an unadvertised split online, and needs a connection for it offline", async () => {
+    const online = await harness("v1", true, splitRows());
+    try {
+      await expect(
+        splitTaskDurationCommand(
+          { replica: online.replica, online: true },
+          {
+            taskId: sourceId,
+            originalPlannedMinutes: 60,
+            createdPlannedMinutes: 30,
+            createId: online.createId
+          }
+        )
+      ).resolves.toEqual({ route: "online" });
+    } finally {
+      online.replica.close();
+    }
+    const offline = await harness("v1", false, splitRows());
+    try {
+      await expect(
+        splitTaskDurationCommand(
+          { replica: offline.replica, online: false },
+          {
+            taskId: sourceId,
+            originalPlannedMinutes: 60,
+            createdPlannedMinutes: 30,
+            createId: offline.createId
+          }
+        )
+      ).rejects.toBeInstanceOf(TaskCommandNeedsConnectionError);
+      expect(offline.replica.getSnapshot().pendingCount).toBe(0);
+    } finally {
+      offline.replica.close();
+    }
+  });
+});
+
+describe("group as checklist command", () => {
+  const firstId = id(50);
+  const secondId = id(51);
+  const day = "2026-07-30";
+
+  function groupRows(secondDay = day): SyncTask[] {
+    return [
+      ...rows(),
+      task({
+        id: firstId,
+        title: "Call bank",
+        plannedDate: day,
+        positionKey: positionKeyFromLegacySortKey(3072),
+        organizationSortKey: 9000,
+        revision: "5"
+      }),
+      task({
+        id: secondId,
+        title: "Pay rent",
+        plannedDate: secondDay,
+        completedAt: "2026-07-29T08:00:00.000Z",
+        positionKey: positionKeyFromLegacySortKey(4096),
+        organizationSortKey: 9500,
+        revision: "7"
+      })
+    ];
+  }
+
+  it("groups in one local write: the parent takes the shared placement and the first source's place", async () => {
+    const { replica, createId } = await harness(
+      "v1, mutation:group-as-checklist",
+      true,
+      groupRows()
+    );
+    try {
+      const result = await groupAsChecklistCommand(
+        { replica, online: true },
+        { sourceIds: [firstId, secondId], title: "Admin", createId }
+      );
+      expect(result.route).toBe("outbox");
+      if (result.route !== "outbox") return;
+      expect(result.parent).toMatchObject({ id: id(100), title: "Admin", plannedDate: day });
+      expect(
+        result.parent.checklistItems?.map(({ taskId, title, completed }) => ({
+          taskId,
+          title,
+          completed
+        }))
+      ).toEqual([
+        { taskId: firstId, title: "Call bank", completed: false },
+        { taskId: secondId, title: "Pay rent", completed: true }
+      ]);
+      expect(
+        result.sources.map(({ parentTaskId, plannedDate }) => ({ parentTaskId, plannedDate }))
+      ).toEqual([
+        { parentTaskId: id(100), plannedDate: null },
+        { parentTaskId: id(100), plannedDate: null }
+      ]);
+      const queued = replica.getSnapshot().queuedChanges;
+      expect(queued).toHaveLength(1);
+      expect(queued[0]?.mutation).toMatchObject({
+        kind: "group-as-checklist",
+        taskId: id(100),
+        baseRevision: null,
+        title: "Admin",
+        parent: {
+          listId: null,
+          plannedDate: day,
+          backlogWeekStart: null,
+          positionKey: positionKeyFromLegacySortKey(3072),
+          organizationSortKey: 9000
+        },
+        sources: [
+          { taskId: firstId, baseRevision: "5", itemId: id(101), completed: false },
+          { taskId: secondId, baseRevision: "7", itemId: id(102), completed: true }
+        ],
+        affectedTaskIds: [firstId, secondId]
+      });
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("puts the parent at the top of the unplaced tasks when the sources' placements differ", async () => {
+    const { replica, createId } = await harness(
+      "v1, mutation:group-as-checklist",
+      true,
+      groupRows("2026-07-31")
+    );
+    try {
+      const result = await groupAsChecklistCommand(
+        { replica, online: true },
+        { sourceIds: [firstId, secondId], title: "Admin", createId }
+      );
+      expect(result.route === "outbox" && result.parent.plannedDate).toBeNull();
+      // The tasks without a placement before grouping were the two checklist children.
+      const [queued] = replica.getSnapshot().queuedChanges;
+      const { parent } = queued!.mutation as unknown as {
+        parent: { positionKey: string; organizationSortKey: number };
+      };
+      expect(BigInt(parent.positionKey) < BigInt(positionKeyFromLegacySortKey(30 * 1024))).toBe(
+        true
+      );
+      expect(parent.organizationSortKey).toBe(9000);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("refuses a source that is already a checklist item, writing nothing", async () => {
+    const { replica, createId } = await harness(
+      "v1, mutation:group-as-checklist",
+      true,
+      groupRows()
+    );
+    try {
+      await expect(
+        groupAsChecklistCommand(
+          { replica, online: true },
+          { sourceIds: [firstId, id(30)], title: "Admin", createId }
+        )
+      ).rejects.toBeInstanceOf(ChecklistRuleError);
+      expect(replica.getSnapshot().pendingCount).toBe(0);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("needs a connection offline for a source the replica does not hold", async () => {
+    const { replica, createId } = await harness(
+      "v1, mutation:group-as-checklist",
+      false,
+      groupRows()
+    );
+    try {
+      await expect(
+        groupAsChecklistCommand(
+          { replica, online: false },
+          { sourceIds: [firstId, id(99)], title: "Admin", createId }
+        )
+      ).rejects.toBeInstanceOf(TaskCommandNeedsConnectionError);
+      expect(replica.getSnapshot().pendingCount).toBe(0);
+    } finally {
+      replica.close();
     }
   });
 });

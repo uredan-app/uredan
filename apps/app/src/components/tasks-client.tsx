@@ -30,6 +30,7 @@ import { useWorkSourceRailFocus } from "@/hooks/use-work-source-rail-focus";
 import { linearAvailableWorkPanelProps } from "@/lib/linear-available-work-panel-props";
 import { azureDevOpsAvailableWorkPanelProps } from "@/lib/azure-devops-available-work-panel-props";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
+import { useCachedStatusWorkflows } from "@/hooks/use-cached-status-workflows";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { usePlannerTabReplica } from "@/hooks/use-planner-tab-replica";
 import { useTaskCreationDrafts } from "@/hooks/use-task-creation-drafts";
@@ -292,6 +293,13 @@ import {
   type LocalTaskDetailsResult
 } from "@/lib/task-commands/capture";
 import {
+  ChecklistRuleError,
+  groupAsChecklistCommand,
+  groupSavesLocally,
+  splitSavesLocally,
+  splitTaskDurationCommand
+} from "@/lib/task-commands/checklist";
+import {
   addGlobalLabelToTasks,
   assignTaskList,
   assignTaskListLabelsOnline,
@@ -299,6 +307,7 @@ import {
   catalogGlobalLabels,
   labelChangeScope,
   orderedLabels,
+  setTaskCompletion,
   setTaskDueDate,
   setTaskGlobalLabels,
   setTaskPlannedStart,
@@ -312,7 +321,11 @@ import {
   type PlannedDayOrder
 } from "@/lib/task-commands/placement";
 import { TaskCommandNeedsConnectionError } from "@/lib/task-commands";
-import { chooseTaskStatus, taskStatusRoute } from "@/lib/task-commands/status";
+import {
+  chooseTaskStatus,
+  statusChoiceNeedsConnection,
+  taskStatusRoute
+} from "@/lib/task-commands/status";
 import { afterReplicaSync, partialBulkChangeMessage } from "./task-client/task-client-sync";
 import {
   catalogRefreshFailureNotice,
@@ -1286,6 +1299,9 @@ export function TasksClient({
     quickAddReplica.getSnapshot,
     quickAddReplica.getSnapshot
   );
+  /** Whether grouping saves on this device; the snapshot re-renders when that changes. */
+  const groupingSavesLocally =
+    mode === "live" && groupSavesLocally({ replica: { getSnapshot: () => localReplicaSnapshot } });
   const mergeSyncedOfflineTask = useCallback(
     (task: PlannerTask) => {
       setTasks((current) =>
@@ -1309,6 +1325,22 @@ export function TasksClient({
   });
   const quickAddOffline = mode === "live" && !offlineQuickAdd.online;
   const quickAddReadOnly = readOnly || (quickAddOffline && !offlineCaptureEnabled);
+  // The Status pickers' offline state comes from the check `setInspectedTaskStatus` makes, so a
+  // picker is never disabled only because the device is offline (ADR 0032, 2026-11-08 amendment).
+  const statusWorkflows = useCachedStatusWorkflows(
+    offlineCaptureEnabled ? quickAddReplica : null,
+    offlineCaptureEnabled ? localReplicaSnapshot : null
+  );
+  function statusChoiceNeedsConnectionFor(task: PlannerTask): boolean {
+    if (mode !== "live") return false;
+    return offlineCaptureEnabled
+      ? statusChoiceNeedsConnection(
+          { replica: quickAddReplica, online: offlineQuickAdd.online },
+          task,
+          statusWorkflows
+        )
+      : !offlineQuickAdd.online;
+  }
   const tomorrowPreferencesRef = useRef<TomorrowInsertionPreferences>(
     DEFAULT_TOMORROW_INSERTION_PREFERENCES
   );
@@ -1726,6 +1758,7 @@ export function TasksClient({
           setScheduledTime: (child, plannedStartMinutes) =>
             setInspectedTaskScheduledTime(child, plannedStartMinutes),
           setStatus: (child, status) => setInspectedTaskStatus(child, status, false),
+          statusChoiceNeedsConnection: statusChoiceNeedsConnectionFor,
           toggleLabel: (child, label, selected) =>
             toggleTaskCardLabel(
               child,
@@ -4138,13 +4171,41 @@ export function TasksClient({
 
   async function submitTaskGrouping(title: string) {
     if (groupingTasks.length < 2 || groupingSaving) return;
-    if (mode === "mock" || !offlineQuickAdd.online) {
+    if (mode === "mock" || (!offlineQuickAdd.online && !groupingSavesLocally)) {
       setGroupingError("Grouping tasks is unavailable while offline.");
       return;
     }
     setGroupingSaving(true);
     setGroupingError(null);
     try {
+      // Saved on this device while the server advertises `group-as-checklist` (ADR 0034,
+      // 2026-11-08 amendment); otherwise the online group, which needs a connection.
+      const local = groupingSavesLocally
+        ? await groupAsChecklistCommand(
+            { replica: quickAddReplica, online: offlineQuickAdd.online },
+            { sourceIds: groupingTasks.map(({ id }) => id), title, createId: createMutationId }
+          )
+        : { route: "online" as const };
+      if (local.route === "outbox") {
+        const groupedById = new Map(local.sources.map((source) => [source.id, source]));
+        setTasks((current) => [
+          local.parent,
+          ...current
+            .filter((task) => task.id !== local.parent.id)
+            .map((task) => groupedById.get(task.id) ?? task)
+        ]);
+        for (const source of groupingTasks) removeBraindumpTaskLocally(source.id);
+        mergeBraindumpTaskLocally(local.parent);
+        clearTaskSelection();
+        setGroupingDialogOpen(false);
+        setGroupingTasks([]);
+        setStatusMessage(
+          `Created ${local.parent.title} with ${groupingTasks.length} checklist items.`
+        );
+        void offlineQuickAdd.drain();
+        openTaskInspector(local.parent);
+        return;
+      }
       const result = await readJson<{
         parentTaskId: string;
         parentListId: string | null;
@@ -4198,8 +4259,12 @@ export function TasksClient({
       setStatusMessage(`Created ${parent.title} with ${groupingTasks.length} checklist items.`);
       setRefreshRevision((current) => current + 1);
       openTaskInspector(parent);
-    } catch {
-      setGroupingError("The tasks could not be grouped. Refresh and try again.");
+    } catch (error) {
+      setGroupingError(
+        error instanceof ChecklistRuleError || error instanceof TaskCommandNeedsConnectionError
+          ? error.message
+          : "The tasks could not be grouped. Refresh and try again."
+      );
     } finally {
       setGroupingSaving(false);
     }
@@ -6674,7 +6739,10 @@ export function TasksClient({
           throw new Error("Checklist tasks need a connection to change completion.");
         }
         if (action === "complete" && replicaHoldsTask) {
-          savedTask = await quickAddReplica.setCompletion(task.id, Boolean(values.completed));
+          savedTask = await setTaskCompletion(
+            { replica: quickAddReplica },
+            { taskId: task.id, completed: Boolean(values.completed) }
+          );
           void offlineQuickAdd.drain();
         } else if (action === "trash") {
           await quickAddReplica.delete(task.id);
@@ -7014,31 +7082,49 @@ export function TasksClient({
     originalPlannedMinutes: number,
     createdPlannedMinutes: number
   ): Promise<void> {
-    if (mode === "live" && !offlineQuickAdd.online) {
+    // Saved on this device while the server advertises `split-duration` (ADR 0034, 2026-11-08
+    // amendment); otherwise the online split, which needs a connection.
+    // Only a split that saves on this device touches the replica; any other split keeps the
+    // online route, as before, even when the replica cannot open.
+    const local =
+      mode === "live" && splitSavesLocally({ replica: quickAddReplica }, task.id)
+        ? await splitTaskDurationCommand(
+            { replica: quickAddReplica, online: offlineQuickAdd.online },
+            {
+              taskId: task.id,
+              originalPlannedMinutes,
+              createdPlannedMinutes,
+              createId: createMutationId
+            }
+          )
+        : { route: "online" as const };
+    if (mode === "live" && local.route === "online" && !offlineQuickAdd.online) {
       throw new Error("Task splitting is unavailable while offline.");
     }
     const result =
-      mode === "mock"
-        ? {
-            source: {
-              ...task,
-              plannedMinutes: originalPlannedMinutes,
-              version: (task.version ?? 0) + 1
-            },
-            created: {
-              ...task,
-              id: createMutationId(),
-              plannedMinutes: createdPlannedMinutes,
-              plannedStartMinutes:
-                task.plannedStartMinutes == null ||
-                task.plannedStartMinutes + originalPlannedMinutes >= 1440
-                  ? null
-                  : task.plannedStartMinutes + originalPlannedMinutes,
-              sortKey: task.sortKey + 0.5,
-              version: 1
+      local.route === "outbox"
+        ? local
+        : mode === "mock"
+          ? {
+              source: {
+                ...task,
+                plannedMinutes: originalPlannedMinutes,
+                version: (task.version ?? 0) + 1
+              },
+              created: {
+                ...task,
+                id: createMutationId(),
+                plannedMinutes: createdPlannedMinutes,
+                plannedStartMinutes:
+                  task.plannedStartMinutes == null ||
+                  task.plannedStartMinutes + originalPlannedMinutes >= 1440
+                    ? null
+                    : task.plannedStartMinutes + originalPlannedMinutes,
+                sortKey: task.sortKey + 0.5,
+                version: 1
+              }
             }
-          }
-        : await splitTaskDuration(task, originalPlannedMinutes, createdPlannedMinutes);
+          : await splitTaskDuration(task, originalPlannedMinutes, createdPlannedMinutes);
     setTasks((current) =>
       current.flatMap((candidate) =>
         candidate.id === task.id ? [result.source, result.created] : [candidate]
@@ -7050,6 +7136,8 @@ export function TasksClient({
       mockTasksRef.current = mockTasksRef.current.flatMap((candidate) =>
         candidate.id === task.id ? [result.source, result.created] : [candidate]
       );
+    } else if (local.route === "outbox") {
+      void offlineQuickAdd.drain();
     } else {
       setRefreshRevision((current) => current + 1);
     }
@@ -7410,7 +7498,7 @@ export function TasksClient({
             contextMutationDisabled ||
             contextTasks.some(({ parentTaskId }) => Boolean(parentTaskId)) ||
             mode === "mock" ||
-            !offlineQuickAdd.online,
+            (!offlineQuickAdd.online && !groupingSavesLocally),
           onSelect: openGroupingDialog
         }}
         onCopyForAssistant={() => copyTaskForAssistant(task)}
@@ -7455,7 +7543,9 @@ export function TasksClient({
         <TaskStatusContextMenu
           value={contextStatusValue}
           options={contextStatusOptions}
-          disabled={contextMutationDisabled || (mode === "live" && !offlineQuickAdd.online)}
+          // A bulk choice runs the Status command for each task, so it needs a connection if any
+          // does.
+          disabled={contextMutationDisabled || contextTasks.some(statusChoiceNeedsConnectionFor)}
           onSelect={(status) =>
             multipleTasksSelected
               ? setStatusForSelectedTasks(status)
@@ -7615,7 +7705,7 @@ export function TasksClient({
         <TaskStatusDropdownMenu
           value={effectivePlannerTaskStatus(task) ?? null}
           options={task.statusOptions ?? []}
-          disabled={contextMutationDisabled || (mode === "live" && !offlineQuickAdd.online)}
+          disabled={contextMutationDisabled || statusChoiceNeedsConnectionFor(task)}
           onSelect={(status) => setInspectedTaskStatus(task, status, viewScoped)}
         />
         <TaskPlanDropdownMenuSubmenu
@@ -7770,7 +7860,7 @@ export function TasksClient({
                     taskTitle={plannerTask.title}
                     value={effectivePlannerTaskStatus(plannerTask) ?? null}
                     options={plannerTask.statusOptions}
-                    offline={mode === "live" && !offlineQuickAdd.online}
+                    offline={statusChoiceNeedsConnectionFor(plannerTask)}
                     onSelect={(status) => setInspectedTaskStatus(plannerTask, status, false)}
                   />
                 )
@@ -10553,7 +10643,7 @@ export function TasksClient({
                                             taskTitle={task.title}
                                             value={effectivePlannerTaskStatus(task) ?? null}
                                             options={task.statusOptions}
-                                            offline={mode === "live" && !offlineQuickAdd.online}
+                                            offline={statusChoiceNeedsConnectionFor(task)}
                                             onSelect={(status) =>
                                               setInspectedTaskStatus(task, status)
                                             }
@@ -10773,6 +10863,7 @@ export function TasksClient({
               onSetScheduledTime={setInspectedTaskScheduledTime}
               onSetDue={setInspectedTaskDue}
               onSetStatus={setInspectedTaskStatus}
+              statusChoiceNeedsConnection={statusChoiceNeedsConnectionFor}
               onAssignList={assignInspectedTaskList}
               labelOptions={allActiveLabels}
               onSetLabels={setInspectedTaskLabels}

@@ -63,7 +63,6 @@ import {
   mergeReportedTaskValues
 } from "@/lib/planner-mutations";
 import { completedTaskIds, restackCompletedPlanTiming } from "@/lib/completed-plan-order";
-import { instantForLocalDateMinutes } from "@/lib/zoned-date";
 import { selectRolloverCoachingTask, useRolloverCoaching } from "@/lib/rollover-coaching";
 import {
   recoverPlannerReplicaSession,
@@ -82,6 +81,7 @@ import { plannerDateAvailableWorkDestination, useAvailableWork } from "@/hooks/u
 import { useTaskSourceUnlinkRevalidation } from "@/hooks/use-task-source-unlink-revalidation";
 import { useLinearAvailableWork } from "@/hooks/use-linear-available-work";
 import { useAzureDevOpsAvailableWork } from "@/hooks/use-azure-devops-available-work";
+import { useCachedStatusWorkflows } from "@/hooks/use-cached-status-workflows";
 import { useLinearWorkDrag } from "@/hooks/use-linear-work-drag";
 import { linearPlannerDropDestination } from "@/lib/linear-work-drop-destination";
 import { useLinearCaptureFeedback } from "@/hooks/use-linear-capture-feedback";
@@ -339,16 +339,30 @@ import {
 import {
   assignTaskList,
   assignTaskListLabelsOnline,
+  completedTimelineCorrection,
+  correctCompletedTaskTimeline,
   labelChangeScope,
   orderedLabels,
+  setTaskCompletion,
   setTaskDueDate,
   setTaskGlobalLabels,
   setTaskPlannedStart,
   updateTaskFields
 } from "@/lib/task-commands/fields";
+import {
+  ChecklistRuleError,
+  groupAsChecklistCommand,
+  groupSavesLocally,
+  splitSavesLocally,
+  splitTaskDurationCommand
+} from "@/lib/task-commands/checklist";
 import { placeTask, placeTasks, placementInsertionIndex } from "@/lib/task-commands/placement";
 import { TaskCommandNeedsConnectionError } from "@/lib/task-commands";
-import { chooseTaskStatus, taskStatusRoute } from "@/lib/task-commands/status";
+import {
+  chooseTaskStatus,
+  statusChoiceNeedsConnection,
+  taskStatusRoute
+} from "@/lib/task-commands/status";
 import { taskClientConflict } from "./task-client/task-client-conflict";
 import { useTaskClientNotifications } from "./task-client/use-task-client-notifications";
 import {
@@ -1038,6 +1052,11 @@ export function PlannerClient({
   }, [alignPlannerGroup, resolveTodayEntryGroup, resolveWeekEntryGroup, setMobileView, today]);
 
   const replicaReadOnly = replicaSnapshot?.entitlement?.canWrite === false;
+  /** Whether grouping saves on this device; `replicaSnapshot` re-renders when that changes. */
+  const groupingSavesLocally =
+    usesReplica &&
+    replicaSnapshot !== null &&
+    groupSavesLocally({ replica: { getSnapshot: () => replicaSnapshot } });
   const readOnly =
     !entitlement.canWrite ||
     replicaReadOnly ||
@@ -1301,6 +1320,22 @@ export function PlannerClient({
     onSyncedTask: mergeSyncedOfflineTask
   });
   const quickAddOffline = (mode === "live" || offlineCaptureEnabled) && !offlineQuickAdd.online;
+  // The Status pickers' offline state comes from the check `setTaskStatus` makes, so a picker is
+  // never disabled only because the device is offline (ADR 0032, 2026-11-08 amendment).
+  const statusWorkflows = useCachedStatusWorkflows(
+    mode === "live" && usesReplica ? quickAddReplica : null,
+    replicaSnapshot ?? null
+  );
+  function statusChoiceNeedsConnectionFor(task: PlannerTask): boolean {
+    if (mode !== "live") return false;
+    return usesReplica && replicaSnapshot
+      ? statusChoiceNeedsConnection(
+          { replica: quickAddReplica, online: offlineQuickAdd.online },
+          task,
+          statusWorkflows
+        )
+      : quickAddOffline;
+  }
   // One native drag controller serves whichever provider rail is active.
   const azureRailActive = activeWorkRailMode === "azure_devops";
   const dragSource = azureRailActive ? azureDevOpsAvailableWork : linearAvailableWork;
@@ -2454,52 +2489,53 @@ export function PlannerClient({
 
   async function submitTaskGrouping(title: string) {
     if (groupingTasks.length < 2 || groupingSaving) return;
-    if (quickAddOffline) {
+    if (quickAddOffline && !groupingSavesLocally) {
       setGroupingError("Grouping tasks is unavailable while offline.");
       return;
     }
     setGroupingSaving(true);
     setGroupingError(null);
     try {
-      const { parent, parentListId, sourceTaskVersions } = await groupTasksAsChecklist(
-        title,
-        groupingTasks
-      );
+      // Saved on this device while the server advertises `group-as-checklist` (ADR 0034,
+      // 2026-11-08 amendment); otherwise the online group, which needs a connection.
+      const local = groupingSavesLocally
+        ? await groupAsChecklistCommand(
+            { replica: currentReplica(), online: offlineQuickAdd.online },
+            { sourceIds: groupingTasks.map(({ id }) => id), title, createId: createTaskId }
+          )
+        : { route: "online" as const };
+      let parent: PlannerTask;
+      let groupedSources: PlannerTask[];
+      if (local.route === "outbox") {
+        parent = local.parent;
+        groupedSources = local.sources;
+      } else {
+        const grouped = await groupTasksAsChecklist(title, groupingTasks);
+        parent = grouped.parent;
+        groupedSources = groupingTasks.map((source) => ({
+          ...source,
+          parentTaskId: parent.id,
+          listId: grouped.parentListId,
+          plannedDate: null,
+          backlogWeekStart: null,
+          plannedStartMinutes: null,
+          version: grouped.sourceTaskVersions[source.id] ?? source.version,
+          ...(source.listId === grouped.parentListId
+            ? {}
+            : { status: undefined, statusOptions: undefined })
+        }));
+      }
       setMutationState((current) => {
         let authoritative = current.authoritative;
-        for (const source of groupingTasks) {
-          authoritative = applyPlannerChange(authoritative, {
-            kind: "create",
-            task: {
-              ...source,
-              parentTaskId: parent.id,
-              listId: parentListId,
-              plannedDate: null,
-              backlogWeekStart: null,
-              plannedStartMinutes: null,
-              version: sourceTaskVersions[source.id] ?? source.version,
-              ...(source.listId === parentListId
-                ? {}
-                : { status: undefined, statusOptions: undefined })
-            }
-          });
+        for (const source of groupedSources) {
+          authoritative = applyPlannerChange(authoritative, { kind: "create", task: source });
         }
         authoritative = applyPlannerChange(authoritative, { kind: "create", task: parent });
         return { ...current, authoritative };
       });
-      await persistCanonicalTasks([
-        ...groupingTasks.map((source) => ({
-          ...source,
-          parentTaskId: parent.id,
-          listId: parentListId,
-          plannedDate: null,
-          backlogWeekStart: null,
-          plannedStartMinutes: null,
-          version: sourceTaskVersions[source.id] ?? source.version,
-          ...(source.listId === parentListId ? {} : { status: undefined, statusOptions: undefined })
-        })),
-        parent
-      ]).catch(() => undefined);
+      if (local.route !== "outbox") {
+        await persistCanonicalTasks([...groupedSources, parent]).catch(() => undefined);
+      }
       if (usesReplica) void syncReplica();
       clearTaskSelection();
       setGroupingDialogOpen(false);
@@ -2508,8 +2544,12 @@ export function PlannerClient({
         `Created ${parent.title} with ${groupingTasks.length} checklist items.`
       );
       openInspectTask(parent, taskGroup(parent));
-    } catch {
-      setGroupingError("The tasks could not be grouped. Refresh and try again.");
+    } catch (error) {
+      setGroupingError(
+        error instanceof ChecklistRuleError || error instanceof TaskCommandNeedsConnectionError
+          ? error.message
+          : "The tasks could not be grouped. Refresh and try again."
+      );
     } finally {
       setGroupingSaving(false);
     }
@@ -2520,8 +2560,29 @@ export function PlannerClient({
     originalPlannedMinutes: number,
     createdPlannedMinutes: number
   ): Promise<void> {
-    if (quickAddOffline) throw new Error("Task splitting is unavailable while offline.");
-    const result = await splitTaskDuration(task, originalPlannedMinutes, createdPlannedMinutes);
+    // Saved on this device while the server advertises `split-duration` (ADR 0034, 2026-11-08
+    // amendment); otherwise the online split, which needs a connection.
+    const local =
+      usesReplica &&
+      replicaHasTask(task.id) &&
+      (offlineQuickAdd.online || splitSavesLocally({ replica: currentReplica() }, task.id))
+        ? await splitTaskDurationCommand(
+            { replica: currentReplica(), online: offlineQuickAdd.online },
+            {
+              taskId: task.id,
+              originalPlannedMinutes,
+              createdPlannedMinutes,
+              createId: createTaskId
+            }
+          )
+        : { route: "online" as const };
+    if (local.route === "online" && quickAddOffline) {
+      throw new Error("Task splitting is unavailable while offline.");
+    }
+    const result =
+      local.route === "outbox"
+        ? local
+        : await splitTaskDuration(task, originalPlannedMinutes, createdPlannedMinutes);
     setMutationState((current) => ({
       ...current,
       authoritative: applyPlannerChange(
@@ -2529,7 +2590,8 @@ export function PlannerClient({
         { kind: "create", task: result.created }
       )
     }));
-    await persistCanonicalTasks([result.source, result.created]).catch(() => undefined);
+    if (local.route === "outbox") void syncReplica();
+    else await persistCanonicalTasks([result.source, result.created]).catch(() => undefined);
     setActionAnnouncement(
       `Split ${task.title} into ${originalPlannedMinutes} and ${createdPlannedMinutes} minutes.`
     );
@@ -4083,6 +4145,7 @@ export function PlannerClient({
             }
           },
           setStatus: setTaskStatus,
+          statusChoiceNeedsConnection: statusChoiceNeedsConnectionFor,
           toggleLabel: toggleTaskLabel,
           toggleComplete: async (child, completed) => {
             if (child.completed === completed) return;
@@ -4148,7 +4211,10 @@ export function PlannerClient({
       const savedTasks = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(selectedTask.id);
         if (usesReplica && !selectedTask.recurrenceStatus) {
-          await currentReplica().setCompletion(persistedTaskId, completed);
+          await setTaskCompletion(
+            { replica: currentReplica() },
+            { taskId: persistedTaskId, completed }
+          );
           return [];
         }
         const persistedTask = currentTask({ ...selectedTask, id: persistedTaskId });
@@ -6044,6 +6110,7 @@ export function PlannerClient({
       labelsLoading: quickAddLabelsLoading,
       labelsOffline: quickAddOffline && !usesReplica,
       listLabelsOffline: mode === "live" && quickAddOffline,
+      statusChoiceNeedsConnection: statusChoiceNeedsConnectionFor,
       instructionsId,
       onToggle: (selectedTask, origin) =>
         void toggleTask(selectedTask, { celebrationOrigin: origin }),
@@ -6056,7 +6123,8 @@ export function PlannerClient({
       onDuplicate: duplicateTask,
       duplicateDisabled: readOnly || (quickAddOffline && !usesReplica) || placementControlsDisabled,
       onGroupSelection: openGroupingDialog,
-      groupingDisabled: readOnly || quickAddOffline || placementControlsDisabled,
+      groupingDisabled:
+        readOnly || (quickAddOffline && !groupingSavesLocally) || placementControlsDisabled,
       onToggleSelectionCompletion: toggleSelectedTasksCompletion,
       onToggleFromMenu: async (selectedTask) => {
         await toggleTask(selectedTask);
@@ -6476,12 +6544,16 @@ export function PlannerClient({
   ) {
     if (!ensureWritable()) return;
     const selectedTask = (groupsRef.current[date] ?? []).find((task) => task.id === taskId);
-    if (!selectedTask?.completed || !selectedTask.plannedDate) return;
-    const completedAt = instantForLocalDateMinutes(
-      selectedTask.plannedDate,
-      plannedStartMinutes + plannedMinutes,
-      user.timeZone
-    ).toISOString();
+    const correction = selectedTask
+      ? completedTimelineCorrection(
+          selectedTask,
+          plannedStartMinutes,
+          plannedMinutes,
+          user.timeZone
+        )
+      : null;
+    if (!selectedTask || !correction) return;
+    const { completedAt } = correction;
     const keys = [taskQueueKey(taskId)];
     const mutationId = beginMutation(
       {
@@ -6495,11 +6567,10 @@ export function PlannerClient({
     try {
       const saved = await enqueueMutationRef.current(keys, async () => {
         if (usesReplica) {
-          return currentReplica().correctCompletedTimeline(taskId, {
-            plannedStartMinutes,
-            plannedMinutes,
-            completedAt
-          });
+          return correctCompletedTaskTimeline(
+            { replica: currentReplica() },
+            { taskId, correction }
+          );
         }
         if (!usesLiveMutationTransport) {
           return {
@@ -7923,6 +7994,7 @@ export function PlannerClient({
               }}
               onSetDue={setTaskDue}
               onSetStatus={setTaskStatus}
+              statusChoiceNeedsConnection={statusChoiceNeedsConnectionFor}
               onAssignList={assignTaskOrganization}
               labelOptions={allTaskLabels}
               onSetLabels={setInspectorTaskLabels}

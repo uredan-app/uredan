@@ -48,6 +48,7 @@ export {
   syncMutationKindAlwaysOpen,
   syncMutationKindOpen,
   syncMutationKindQueueable,
+  syncMutationKindsQueueable,
   syncMutationKindSwitchedOff,
   syncMutationRecordKeys,
   taskRecordKey,

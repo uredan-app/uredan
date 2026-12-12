@@ -947,6 +947,25 @@ changes.
   - None is turned on before the client projects it through `MULTI_ROW_MUTATION_EFFECTS`. Until
     then no client queues them. The Review dialog and the replica's single-row projection
     already name them, so a later turn-on changes no copy.
+  - None is turned on before Review's Retry can rebuild it through `CONFLICT_RETRY_REBUILDERS`.
+    Without a rebuilder, Retry deletes the conflicted change instead of queuing it again.
+    `task-commands/checklist.test.ts` lists the kinds still waiting, and each kind's turn-on
+    change registers its rebuilder and removes the kind from that list.
+  - `checklist-add` has its rebuilder (`planChecklistAddRetry` in
+    `planner-sync-protocol/checklists.ts`). Retry sends the same items, with their item and task
+    IDs, between the same neighbours under the parent this device shows now. The anchors fall
+    back as on any first sync (`checklistAnchorIndex`), and the children take the parent's
+    current List. A rule the parent now breaks keeps the conflict for Discard rather than adding
+    fewer items, and a checklist that already holds the items resolves it with nothing queued.
+    Review runs the same plan against the server task: it offers Retry exactly when the rebuild
+    queues or resolves, shows the rule's message otherwise, and says when both neighbours are
+    gone, so the items go at the end.
+  - The client queues the four item kinds only together (`syncMutationKindsQueueable` in
+    `planner-sync-protocol/gates.ts`, used by `task-commands/checklist.ts`). The checklist reads
+    its items and children from the replica only while all four are advertised, else from the
+    server, so an add queued while it read the server would be fetched before it synced. With a
+    subset advertised, every item command keeps its online path. `split-duration` and
+    `group-as-checklist` stay independent.
 
 ## Entity-store registry and schema 6
 
@@ -1088,6 +1107,18 @@ lists them. Each turns on in its own change.
   A List the `status-catalog` cache holds no row for also resolves nothing and takes the online
   path.
 
+  The pickers ask `statusChoiceNeedsConnection` before they open (C3d, 2026-12-12), so they
+  are not disabled only because the device is offline. While `set-status` is not advertised the
+  connection decides, as before. While it is, a picker needs a connection only offline, and only
+  when every choice would: no cached workflow for the task's List yet, or `shownStatus` unknown.
+  A choice that depends on the status chosen, such as reopening a recurring occurrence, still
+  says so when it is made. Each page reads the cached workflows with `useCachedStatusWorkflows`,
+  again whenever a sync starts or ends, keeping the previous value when the workflows did not
+  change, and passes the check to every Status entry point it renders: the Planner and Tasks
+  cards' pickers, their More actions and context menus, task details, and checklist tasks in
+  details and in the cards' checklists. A context menu acting on a selection needs a connection
+  if any selected task does, because a bulk choice runs the Status command for each task.
+
   The server calls `statuses.assign_v4` (ADR 0032, 2026-11-08 amendment):
   - a rename or colour change since the client read the catalog still applies;
   - a different catalog, a disabled scope, a removed definition, a changed category, or a
@@ -1158,6 +1189,14 @@ lists them. Each turns on in its own change.
     (`archivedLabel`) stays for Discard: resending it would conflict again, so Review asks the
     owner to restore what was archived instead of offering Retry. Each reason has its own
     wording, per the UX brief.
+  - The replica reaches the registry through its required `retryConflict` option
+    (`retryRegisteredConflict`), not an import. The page-facing `createPlannerReplica`
+    (`planner-replica/page-replica.ts`), which every Planner, Tasks, and Quick Add replica goes
+    through, always supplies it. The Background Sync drain passes `retryConflict: null`, so the
+    worker leaves out the rebuilders and the rules they import. Without the function, Retry fails
+    closed: `resolveConflict` keeps every conflict and returns false, because it can no longer
+    tell a registered kind from a built-in one, and the built-in path would drop a registered
+    change.
 
 ## Entity-addressed mutations in the outbox (Track B, B0)
 
@@ -1273,6 +1312,27 @@ before `set-status`, whose picker reads the cached catalog.
   delete in `task-lists.ts` records that row's `delete` in its own revision. Reads record
   nothing, including `getForTasks` and `readForTasks`. A status assignment is a task change, not
   a catalog change. `task-change-log-contract.test.ts` guards both catalog tables.
+
+- **Task rows.** A task row embeds the status the task shows and its workflow's options
+  (`getForTasks`), which a workflow write changes without touching the task (2026-12-12). So
+  `replaceCatalog`, `setListMode`, and `setListSettings` also move each affected active task to
+  one new revision and record its `upsert` (`refreshStatusRows`), and record their catalog
+  `upsert` at that revision, one revision group. The affected tasks are those whose workflow has
+  Statuses on before or after the write: for the global workflow, Braindump tasks and tasks in
+  enabled inheriting Lists; for a List, its tasks. A settings write refreshes them all when it
+  turns Statuses on or off. When it changes automatic assignment, it refreshes only the tasks that
+  show the default, or nothing, because no stored choice in that catalog applies: no choice, or an
+  open task whose stored Complete choice has no earlier non-Complete one. A replacement that
+  changes no definition, and any other settings write, refreshes nothing. Tasks in Trash are never
+  refreshed. The update is one set-based statement, and the change rows go in bulk inserts of up
+  to 5,000. The lazy default catalog needs no refresh, because it starts with Statuses off. The
+  task's `version` stays, so an online edit already in flight still applies, and a queued change's
+  base revision stays valid, because conflicts compare the values a change expects. Before this,
+  the replica kept the old status and options until the task itself changed, and the Status
+  command trusted that row (`shownStatus`, `row`): the status it showed was skipped as unchanged
+  and lost, and any other choice conflicted falsely. It was a turn-on blocker for `set-status`.
+  `sync-status-workflow-refresh.integration.test.ts` covers each writer, the scopes, and a queued
+  change from before the writes.
 
 - **Replica.** Rows go to `statusCatalogs` (schema 6) with `listId` set to the List, or an
   empty string for the global catalog, for the `[ownerId+listId]` index.

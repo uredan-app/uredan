@@ -114,7 +114,49 @@ export const FailureReopens: Story = {
   }
 };
 export const ReadOnly: Story = { args: { readOnly: true } };
-export const Offline: Story = { args: { offline: true } };
+/**
+ * Offline, the trigger stays available and is described by the reason. It opens to the
+ * workflow, its choices disabled, with the same note.
+ */
+export const Offline: Story = {
+  args: { offline: true },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", { name: /Status for Prepare weekly review/ });
+    await expect(trigger).toBeEnabled();
+    await expect(trigger).toHaveAccessibleDescription("Connect to the internet to change status.");
+    await userEvent.click(trigger);
+    const doing = body.getByRole("button", { name: "Doing" });
+    await waitFor(() => expect(doing).toBeVisible());
+    await expect(doing).toBeDisabled();
+    await expect(
+      body.getByText("Connect to the internet to change status.", { selector: "p" })
+    ).toBeVisible();
+    await userEvent.click(doing);
+    await expect(args.onSelect).not.toHaveBeenCalled();
+  }
+};
+export const OfflineField: Story = {
+  args: { offline: true, trigger: "field" },
+  play: async ({ canvasElement }) => {
+    const trigger = within(canvasElement).getByRole("button", {
+      name: /Status for Prepare weekly review/
+    });
+    await expect(trigger).toHaveAccessibleDescription("Connect to the internet to change status.");
+  }
+};
+/** Read-only wins over offline: the trigger is disabled and gives no connection reason. */
+export const ReadOnlyOffline: Story = {
+  args: { readOnly: true, offline: true },
+  play: async ({ canvasElement }) => {
+    const trigger = within(canvasElement).getByRole("button", {
+      name: /Status for Prepare weekly review/
+    });
+    await expect(trigger).toBeDisabled();
+    await expect(trigger).not.toHaveAttribute("aria-describedby");
+  }
+};
 
 export const NarrowTouchTargets: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } },

@@ -11,7 +11,10 @@ export {
 } from "./planner-replica/durability";
 export { migratePlannerReplicaNamespace } from "./planner-replica/namespace";
 export {
-  createPlannerReplica,
+  createPlannerPageReplica as createPlannerReplica,
+  type PlannerPageReplicaOptions
+} from "./planner-replica/page-replica";
+export {
   PlannerReplica,
   PlannerSyncLeaderError,
   type PlannerReplicaSyncAttempt,

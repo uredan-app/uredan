@@ -6,6 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import type { PlannerTask } from "@/lib/planner";
+import type { SyncFeatures } from "@/lib/planner-sync-protocol";
+import type { ChecklistCommandReplica } from "@/lib/task-commands/checklist";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -861,6 +863,54 @@ describe("TaskInspector AI suggestions", () => {
     }
   });
 
+  it("keeps Split enabled offline only while a split saves on this device", async () => {
+    const replicaWith = (features: SyncFeatures | null, held: PlannerTask | undefined) =>
+      ({
+        getSnapshot: () => ({ syncFeatures: features, queuedChanges: [] }),
+        getTask: (taskId: string) => (taskId === task.id ? held : undefined),
+        subscribe: () => () => undefined,
+        write: vi.fn(),
+        readProjectedEntities: vi.fn()
+      }) as unknown as ChecklistCommandReplica;
+    const advertised: SyncFeatures = { entityKinds: [], mutationKinds: ["split-duration"] };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const splitDisabled = async (checklistReplica?: ChecklistCommandReplica) => {
+      await act(async () => {
+        root.render(
+          cloneElement(
+            inspectorElement(
+              false,
+              task,
+              false,
+              vi.fn(async () => undefined),
+              false,
+              vi.fn(async () => undefined),
+              vi.fn(async () => undefined),
+              vi.fn(),
+              "live"
+            ),
+            { checklistReplica }
+          )
+        );
+      });
+      return container.querySelector<HTMLButtonElement>('button[aria-label="Split task"]')
+        ?.disabled;
+    };
+
+    try {
+      expect(await splitDisabled()).toBe(true);
+      const closed: SyncFeatures = { entityKinds: [], mutationKinds: [] };
+      expect(await splitDisabled(replicaWith(closed, task))).toBe(true);
+      expect(await splitDisabled(replicaWith(advertised, undefined))).toBe(true);
+      expect(await splitDisabled(replicaWith(advertised, task))).toBe(false);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   it("offers Remove from plan only when task details has an existing placement", () => {
     const planned = renderInspector(false);
     expect(planned).toContain(
@@ -917,5 +967,76 @@ describe("TaskInspector AI suggestions", () => {
     expect(trigger).toContain('type="button"');
     expect(html).toContain('aria-label="Choose files to attach"');
     expect(html).toContain('tabindex="-1"');
+  });
+});
+
+/**
+ * Whether the Status trigger says a choice needs a connection: it stays available, described by
+ * the reason, and its choices are disabled.
+ */
+function needsConnection(html: string): boolean {
+  const trigger = html.match(/<button[^>]*data-task-status-trigger[^>]*>/)?.[0];
+  expect(trigger, "the Status trigger").toBeDefined();
+  expect(trigger).not.toMatch(/ disabled=""/);
+  const described = trigger!.match(/aria-describedby="([^"]+)"/)?.[1];
+  if (!described) return false;
+  expect(html).toContain(`id="${described}"`);
+  expect(html).toContain("Connect to the internet to change status.");
+  return true;
+}
+
+describe("TaskInspector Status picker offline", () => {
+  const statuses: NonNullable<PlannerTask["statusOptions"]> = [
+    {
+      id: "22222222-2222-4222-8222-222222222221",
+      name: "To do",
+      colorToken: "stone",
+      category: "not_started",
+      isDefault: true,
+      position: 0
+    },
+    {
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "Done",
+      colorToken: "green",
+      category: "complete",
+      isDefault: true,
+      position: 1
+    }
+  ];
+  const withStatus: PlannerTask = { ...task, status: statuses[0], statusOptions: statuses };
+
+  /** Whether the details' Status picker needs a connection, for a live page online or offline. */
+  function statusNeedsConnection(
+    online: boolean,
+    statusChoiceNeedsConnection?: (task: PlannerTask) => boolean
+  ): boolean {
+    const element = inspectorElement(
+      false,
+      withStatus,
+      false,
+      undefined,
+      online,
+      undefined,
+      undefined,
+      undefined,
+      "live"
+    );
+    const html = renderToStaticMarkup(
+      statusChoiceNeedsConnection ? cloneElement(element, { statusChoiceNeedsConnection }) : element
+    );
+    return needsConnection(html);
+  }
+
+  it("needs a connection whenever the page is offline without the page's check", () => {
+    expect(statusNeedsConnection(true)).toBe(false);
+    expect(statusNeedsConnection(false)).toBe(true);
+  });
+
+  it("follows the page's check for the inspected task", () => {
+    const check = vi.fn((_task: PlannerTask) => false);
+    expect(statusNeedsConnection(false, check)).toBe(false);
+    expect(check).toHaveBeenCalledWith(withStatus);
+    expect(statusNeedsConnection(true, () => true)).toBe(true);
   });
 });

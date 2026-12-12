@@ -13,6 +13,7 @@ import type {
   QuickAddPanelProps,
   QuickAddValue,
   TaskAttachmentDraft,
+  TaskGroupingDialogProps,
   TaskLabelOption
 } from "@uredan/ui";
 
@@ -60,6 +61,8 @@ const injected = vi.hoisted(() => ({
   cards: new Map<string, SortableTaskProps>(),
   quickAddShell: null as { onActivate: (trigger: HTMLButtonElement | null) => void } | null,
   quickAdd: null as QuickAddPanelProps | null,
+  grouping: null as TaskGroupingDialogProps | null,
+  finePointer: false,
   owner: "",
   acknowledged: ((_taskId: string) => false) as (taskId: string) => boolean,
   attachmentUploads: [] as RecordedAttachmentUpload[],
@@ -73,6 +76,19 @@ const injected = vi.hoisted(() => ({
     onUpdate: (task: PlannerTask, values: UpdateTaskInput) => Promise<void>;
     onSetDue: (task: PlannerTask, dueDate: string | null, dueTime: string | null) => Promise<void>;
     onSetScheduledTime: (task: PlannerTask, plannedStartMinutes: number | null) => Promise<void>;
+    onSetStatus: (task: PlannerTask, status: NonNullable<PlannerTask["status"]>) => Promise<void>;
+    onSplitDuration?: (
+      task: PlannerTask,
+      originalPlannedMinutes: number,
+      createdPlannedMinutes: number
+    ) => Promise<void>;
+  } | null,
+  timeline: null as {
+    onCorrectCompletedTiming?: (
+      taskId: string,
+      startMinutes: number,
+      durationMinutes: number
+    ) => Promise<void> | void;
   } | null
 }));
 
@@ -128,7 +144,21 @@ vi.mock("@uredan/ui", async (importOriginal) => ({
   QuickAddPanel: (props: QuickAddPanelProps) => {
     injected.quickAdd = props;
     return null;
+  },
+  // The day plan's Timeline is the seam for correcting a completed task's timing.
+  DayTimeline: (props: NonNullable<typeof injected.timeline>) => {
+    injected.timeline = props;
+    return null;
+  },
+  // Its submit callback is the Planner's Group as checklist command.
+  TaskGroupingDialog: (props: TaskGroupingDialogProps) => {
+    injected.grouping = props;
+    return null;
   }
+}));
+// Off unless a case selects several tasks, which needs a desktop pointer.
+vi.mock("@/hooks/use-desktop-fine-pointer", () => ({
+  useDesktopFinePointer: () => injected.finePointer
 }));
 // Uploads are recorded with whether the server already had the task, and never sent.
 vi.mock("@/lib/task-attachments-client", async (importOriginal) => ({
@@ -155,7 +185,12 @@ vi.mock("./planner/planner-runtime", async (importOriginal) => {
     ...actual,
     SortableTask: (props: SortableTaskProps) => {
       injected.cards.set(props.task.id, props);
-      return <div data-characterized-task={props.task.id}>{props.task.title}</div>;
+      // A selection is ordered by these elements; only a case with layout gives them rects.
+      return (
+        <div data-characterized-task={props.task.id} data-task-selection-id={props.task.id}>
+          {props.task.title}
+        </div>
+      );
     }
   };
 });
@@ -258,14 +293,30 @@ async function settled({ queued = false }: { queued?: boolean } = {}): Promise<v
   }
 }
 
-async function mount(seed: SyncTask[], props: { aiTaskSuggestionsEnabled?: boolean } = {}) {
+async function mount(
+  seed: SyncTask[],
+  {
+    syncFeatures,
+    finePointer = false,
+    ...props
+  }: {
+    aiTaskSuggestionsEnabled?: boolean;
+    /** The sync features the server advertises, such as a `mutation:` kind. */
+    syncFeatures?: string;
+    /** A desktop pointer, which selecting several tasks needs. */
+    finePointer?: boolean;
+  } = {}
+) {
   injected.cards.clear();
   injected.replicas = [];
   injected.quickAddShell = null;
   injected.quickAdd = null;
   injected.attachmentUploads = [];
   injected.inspector = null;
-  server = new FakeTaskServer(seed);
+  injected.timeline = null;
+  injected.grouping = null;
+  injected.finePointer = finePointer;
+  server = new FakeTaskServer(seed, { features: syncFeatures });
   // A distinct owner per case keeps a replica left open by a failed case out of the next one.
   owner = `owner-${crypto.randomUUID()}`;
   injected.owner = owner;
@@ -2832,5 +2883,1159 @@ describe("Planner status", () => {
         "uploaded": [],
       }
     `);
+  });
+});
+
+describe("Planner completion", () => {
+  type Outcome = { result: unknown } | { error: string };
+
+  async function settle(run: () => Promise<unknown>): Promise<Outcome> {
+    let outcome: Outcome = { result: undefined };
+    await act(async () => {
+      try {
+        outcome = { result: await run() };
+      } catch (error) {
+        outcome = { error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    return outcome;
+  }
+
+  async function goOffline() {
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+  }
+
+  /** Toggles the task's completion from its card, as its checkbox does. */
+  async function toggle(taskId: string) {
+    await act(async () => {
+      card(taskId).onToggle(card(taskId).task, { x: 0, y: 0 });
+    });
+  }
+
+  /**
+   * The tasks the replica shows completed. A completed task leaves the day's open cards for its
+   * "Completed" section, which starts open only on past days.
+   */
+  function completedRows(): string[] {
+    return replica()
+      .getSnapshot()
+      .tasks.filter((task) => task.completed)
+      .map(({ id }) => id);
+  }
+
+  /**
+   * The source task, completed yesterday at 09:45 in Zagreb after 45 minutes from 09:00. A past
+   * day shows its completed tasks, so its card renders.
+   */
+  function completedSource(overrides: Partial<SyncTask> = {}): SyncTask {
+    return fixtureSourceTask({
+      plannedDate: "2026-07-27",
+      completedAt: "2026-07-27T07:45:00.000Z",
+      plannedStartMinutes: 540,
+      ...overrides
+    });
+  }
+
+  it("marks a task complete from its card and saves it", async () => {
+    await mount([fixtureSourceTask()]);
+
+    await toggle(fixtureIds.source);
+    await settled();
+
+    expect(trace({ completed: completedRows() })).toMatchInlineSnapshot(`
+      {
+        "announcement": "Draft the brief marked complete.",
+        "cards": [],
+        "completed": [
+          "<source>",
+        ],
+        "notifications": [],
+        "queued": [],
+        "requests": [],
+        "uploaded": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "completed": true,
+            "kind": "set-completion",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("reopens a completed task on this device while offline", async () => {
+    await mount([completedSource()]);
+    await goOffline();
+
+    await toggle(fixtureIds.source);
+    await settled({ queued: true });
+
+    expect(trace({ completed: completedRows() })).toMatchInlineSnapshot(`
+      {
+        "announcement": "Draft the brief marked incomplete.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "completed": [],
+        "notifications": [],
+        "queued": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "completed": false,
+            "kind": "set-completion",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+        "requests": [],
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("keeps the task open and says so when the device cannot store the change", async () => {
+    await mount([fixtureSourceTask()]);
+    await goOffline();
+    vi.spyOn(replica(), "setCompletion").mockRejectedValue(new Error("QuotaExceededError"));
+
+    await toggle(fixtureIds.source);
+    await untilNotified("planner-task-toggle");
+    await settled({ queued: true });
+
+    expect(trace({ completed: completedRows() })).toMatchInlineSnapshot(`
+      {
+        "announcement": "",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "completed": [],
+        "notifications": [
+          {
+            "description": "Your latest planner changes were kept. Try again.",
+            "id": "planner-task-toggle",
+            "kind": "error",
+            "title": "Task wasn’t changed",
+          },
+        ],
+        "queued": [],
+        "requests": [],
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("reopens a recurring task through the server, not on this device", async () => {
+    const recurring = completedSource({ recurrenceStatus: "active" });
+    route = (method, path) =>
+      method === "PATCH" && path === `/api/task-system/tasks/${fixtureIds.source}`
+        ? jsonResponse({
+            task: server.update(fixtureIds.source, () => ({ completedAt: null }))
+          })
+        : undefined;
+    await mount([recurring]);
+
+    await toggle(fixtureIds.source);
+    await settled();
+
+    expect(trace({ completed: completedRows() })).toMatchInlineSnapshot(`
+      {
+        "announcement": "Draft the brief marked incomplete.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "completed": [],
+        "notifications": [],
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "action": "complete",
+              "completed": false,
+              "expectedVersion": 4,
+              "mutationId": "<new:1>",
+            },
+            "method": "PATCH",
+            "path": "/api/task-system/tasks/<source>",
+          },
+        ],
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("corrects a completed task's Timeline timing on this device, and only a completed task's", async () => {
+    // The day plan reads the working hours and planning increment it lays the Timeline out with.
+    route = (method, path) =>
+      method === "GET" && path === "/api/preferences/working-hours"
+        ? jsonResponse({ workingHours: { startMinutes: 540, endMinutes: 1020 } })
+        : method === "GET" && path === "/api/preferences/planning-increment"
+          ? jsonResponse({ planningIncrementMinutes: 5 })
+          : undefined;
+    await mount([completedSource(), fixtureOtherTask({ plannedDate: "2026-07-27" })]);
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-plan-day="2026-07-27"]')!.click();
+    });
+    await until(() => expect(injected.timeline?.onCorrectCompletedTiming).toBeDefined());
+    await goOffline();
+
+    // An open task has no completed timing to correct, so nothing is written.
+    const open = await settle(async () =>
+      injected.timeline!.onCorrectCompletedTiming!(fixtureIds.other, 600, 30)
+    );
+    // 10:00 for 30 minutes ends at 10:30 in Zagreb, 08:30 UTC.
+    const corrected = await settle(async () =>
+      injected.timeline!.onCorrectCompletedTiming!(fixtureIds.source, 600, 30)
+    );
+    await settled({ queued: true });
+
+    expect(trace({ outcome: { open, corrected } })).toMatchInlineSnapshot(`
+      {
+        "announcement": "Draft the brief corrected to 10:00 for 30 minutes.",
+        "cards": [],
+        "notifications": [],
+        "outcome": {
+          "corrected": {
+            "result": undefined,
+          },
+          "open": {
+            "result": undefined,
+          },
+        },
+        "queued": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "completedAt": "2026-07-27T08:30:00.000Z",
+            "kind": "correct-completed-timeline",
+            "plannedMinutes": 30,
+            "plannedStartMinutes": 600,
+            "previousCompletedAt": "2026-07-27T07:45:00.000Z",
+            "previousPlannedMinutes": 45,
+            "previousPlannedStartMinutes": 540,
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+        "requests": [],
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("still needs a connection to choose a status after completing a task offline", async () => {
+    await mount([fixtureSourceTask()]);
+    await act(async () => {
+      card(fixtureIds.source).onEdit(card(fixtureIds.source).task);
+    });
+    await until(() => expect(injected.inspector?.task.id).toBe(fixtureIds.source));
+    await goOffline();
+
+    await toggle(fixtureIds.source);
+    await settled({ queued: true });
+    // The queued completion leaves the task's status unknown until it syncs.
+    const status = await settle(() =>
+      injected.inspector!.onSetStatus(injected.inspector!.task, DEFAULT_PLANNER_TASK_STATUSES[1]!)
+    );
+    await settled({ queued: true });
+
+    expect(trace({ completed: completedRows(), outcome: { status } })).toMatchInlineSnapshot(`
+      {
+        "announcement": "Draft the brief marked complete.",
+        "cards": [],
+        "completed": [
+          "<source>",
+        ],
+        "notifications": [],
+        "outcome": {
+          "status": {
+            "error": "Connect to the internet to change status.",
+          },
+        },
+        "queued": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "completed": true,
+            "kind": "set-completion",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+        "requests": [],
+        "uploaded": [],
+      }
+    `);
+  });
+});
+
+describe("Planner Split", () => {
+  const advertised = "v1, mutation:split-duration";
+
+  type Outcome = { result: unknown } | { error: string };
+
+  async function settle(run: () => Promise<unknown>): Promise<Outcome> {
+    let outcome: Outcome = { result: undefined };
+    await act(async () => {
+      try {
+        outcome = { result: await run() };
+      } catch (error) {
+        outcome = { error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    return outcome;
+  }
+
+  async function split(original: number, created: number): Promise<Outcome> {
+    await act(async () => {
+      card(fixtureIds.source).onEdit(card(fixtureIds.source).task);
+    });
+    await until(() => expect(injected.inspector?.task.id).toBe(fixtureIds.source));
+    const inspector = injected.inspector!;
+    return settle(() => inspector.onSplitDuration!(inspector.task, original, created));
+  }
+
+  async function goOffline() {
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+  }
+
+  /** Each visible card's estimate, in card order. */
+  function estimates() {
+    return visibleCards().map((id) => ({ id, plannedMinutes: card(id).task.plannedMinutes }));
+  }
+
+  /** Answers the online split route with a failure, so a case shows the route was taken. */
+  function failOnlineSplit() {
+    route = (method, path) =>
+      method === "POST" && path === `/api/task-system/tasks/${fixtureIds.source}/split-duration`
+        ? errorResponse(503)
+        : undefined;
+  }
+
+  it("saves a split on this device while the server advertises it, then uploads it", async () => {
+    await mount([fixtureSourceTask()], { syncFeatures: advertised });
+
+    const outcome = await split(30, 15);
+    await settled();
+
+    expect(trace({ outcome, estimates: estimates() })).toMatchInlineSnapshot(`
+      {
+        "announcement": "Split Draft the brief into 30 and 15 minutes.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "durationPending": false,
+            "id": "<new:1>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "estimates": [
+          {
+            "id": "<source>",
+            "plannedMinutes": 30,
+          },
+          {
+            "id": "<new:1>",
+            "plannedMinutes": 15,
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [],
+        "requests": [],
+        "uploaded": [
+          {
+            "affectedTaskIds": [
+              "<new:1>",
+            ],
+            "baseRevision": "2",
+            "clientId": "<new:2>",
+            "clientSequence": "1",
+            "created": {
+              "backlogWeekStart": null,
+              "dueDate": "2026-07-30",
+              "dueTime": "09:30",
+              "labels": [
+                {
+                  "id": "<globalLabel>",
+                  "name": "Focus",
+                },
+              ],
+              "listId": "<list>",
+              "notes": "Keep it short",
+              "organizationSortKey": 2048,
+              "plannedDate": "2026-07-28",
+              "plannedStartMinutes": null,
+              "positionKey": "0000000000000000000000002048000000000000",
+              "priority": "high",
+              "title": "Draft the brief",
+            },
+            "createdPlannedMinutes": 15,
+            "createdTaskId": "<new:1>",
+            "expectedPlannedMinutes": 45,
+            "kind": "split-duration",
+            "originalPlannedMinutes": 30,
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("saves a split on this device while offline when the server advertises it", async () => {
+    await mount([fixtureSourceTask()], { syncFeatures: advertised });
+    await goOffline();
+
+    const outcome = await split(30, 15);
+    await settled({ queued: true });
+
+    expect(trace({ outcome, estimates: estimates() })).toMatchInlineSnapshot(`
+      {
+        "announcement": "Split Draft the brief into 30 and 15 minutes.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "durationPending": false,
+            "id": "<new:1>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "estimates": [
+          {
+            "id": "<source>",
+            "plannedMinutes": 30,
+          },
+          {
+            "id": "<new:1>",
+            "plannedMinutes": 15,
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [
+          {
+            "affectedTaskIds": [
+              "<new:1>",
+            ],
+            "baseRevision": "2",
+            "clientId": "<new:2>",
+            "clientSequence": "1",
+            "created": {
+              "backlogWeekStart": null,
+              "dueDate": "2026-07-30",
+              "dueTime": "09:30",
+              "labels": [
+                {
+                  "id": "<globalLabel>",
+                  "name": "Focus",
+                },
+              ],
+              "listId": "<list>",
+              "notes": "Keep it short",
+              "organizationSortKey": 2048,
+              "plannedDate": "2026-07-28",
+              "plannedStartMinutes": null,
+              "positionKey": "0000000000000000000000002048000000000000",
+              "priority": "high",
+              "title": "Draft the brief",
+            },
+            "createdPlannedMinutes": 15,
+            "createdTaskId": "<new:1>",
+            "expectedPlannedMinutes": 45,
+            "kind": "split-duration",
+            "originalPlannedMinutes": 30,
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+        "requests": [],
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("splits through the server route while the server does not advertise it", async () => {
+    await mount([fixtureSourceTask()]);
+    failOnlineSplit();
+
+    const outcome = await split(30, 15);
+    await settled();
+
+    expect(trace({ outcome, estimates: estimates() })).toMatchInlineSnapshot(`
+      {
+        "announcement": "",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "estimates": [
+          {
+            "id": "<source>",
+            "plannedMinutes": 45,
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "error": "unavailable",
+        },
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "createdPlannedMinutes": 15,
+              "createdTaskId": "<new:2>",
+              "expectedVersion": 4,
+              "idempotencyKey": "<new:1>",
+              "originalPlannedMinutes": 30,
+            },
+            "method": "POST",
+            "path": "/api/task-system/tasks/<source>/split-duration",
+          },
+        ],
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("refuses a split offline while the server does not advertise it, changing nothing", async () => {
+    await mount([fixtureSourceTask()]);
+    await goOffline();
+
+    const outcome = await split(30, 15);
+    await settled({ queued: true });
+
+    expect(trace({ outcome, estimates: estimates() })).toMatchInlineSnapshot(`
+      {
+        "announcement": "",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "estimates": [
+          {
+            "id": "<source>",
+            "plannedMinutes": 45,
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "error": "Task splitting is unavailable while offline.",
+        },
+        "queued": [],
+        "requests": [],
+        "uploaded": [],
+      }
+    `);
+  });
+});
+
+describe("Planner Group as checklist", () => {
+  const advertised = "v1, mutation:group-as-checklist";
+  const sameDay = () => [fixtureSourceTask(), fixtureOtherTask({ plannedDate: "2026-07-28" })];
+
+  type Outcome = { result: unknown } | { error: string };
+
+  async function settle(run: () => Promise<unknown>): Promise<Outcome> {
+    let outcome: Outcome = { result: undefined };
+    await act(async () => {
+      try {
+        outcome = { result: await run() };
+      } catch (error) {
+        outcome = { error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    return outcome;
+  }
+
+  /**
+   * Command-clicks both tasks, opens Group as checklist from a card, and submits a title. The
+   * Planner orders a selection by its laid-out cards, so the cards get rects here.
+   */
+  async function group(title: string): Promise<Outcome> {
+    vi.spyOn(Element.prototype, "getClientRects").mockReturnValue([
+      new DOMRect(0, 0, 1, 1)
+    ] as unknown as DOMRectList);
+    for (const taskId of [fixtureIds.source, fixtureIds.other]) {
+      await act(async () => {
+        card(taskId).onEdit(card(taskId).task, {
+          metaKey: true,
+          ctrlKey: false,
+          shiftKey: false,
+          preventDefault() {}
+        } as never);
+      });
+    }
+    await act(async () => {
+      card(fixtureIds.source).onGroupSelection();
+    });
+    await until(() => expect(injected.grouping?.open).toBe(true));
+    const dialog = injected.grouping!;
+    return settle(async () => dialog.onSubmit(title));
+  }
+
+  async function goOffline() {
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+  }
+
+  /** What the grouping dialog shows once the command has ended. */
+  function dialog() {
+    return { open: injected.grouping?.open ?? false, error: injected.grouping?.error ?? null };
+  }
+
+  /** Answers the online group route with a failure, so a case shows the route was taken. */
+  function failOnlineGroup() {
+    route = (method, path) =>
+      method === "POST" && path === "/api/task-system/tasks/group-as-checklist-tasks-v3"
+        ? errorResponse(503)
+        : undefined;
+  }
+
+  it("groups on this device while the server advertises it, then uploads the group", async () => {
+    await mount(sameDay(), { syncFeatures: advertised, finePointer: true });
+
+    const outcome = await group("Brief prep");
+    await settled();
+
+    expect(trace({ outcome, dialog: dialog() })).toMatchInlineSnapshot(`
+      {
+        "announcement": "Created Brief prep with 2 checklist items.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<new:1>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Brief prep",
+          },
+        ],
+        "dialog": {
+          "error": null,
+          "open": false,
+        },
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [],
+        "requests": [],
+        "uploaded": [
+          {
+            "affectedTaskIds": [
+              "<source>",
+              "<other>",
+            ],
+            "baseRevision": null,
+            "clientId": "<new:2>",
+            "clientSequence": "1",
+            "kind": "group-as-checklist",
+            "parent": {
+              "backlogWeekStart": null,
+              "listId": null,
+              "organizationSortKey": 0,
+              "plannedDate": "2026-07-28",
+              "positionKey": "0000000000000000000000001024000000000000",
+            },
+            "schemaVersion": 1,
+            "sources": [
+              {
+                "backlogWeekStart": null,
+                "baseRevision": "2",
+                "completed": false,
+                "itemId": "<new:3>",
+                "listId": "<list>",
+                "plannedDate": "2026-07-28",
+                "taskId": "<source>",
+                "title": "Draft the brief",
+              },
+              {
+                "backlogWeekStart": null,
+                "baseRevision": "2",
+                "completed": false,
+                "itemId": "<new:4>",
+                "listId": null,
+                "plannedDate": "2026-07-28",
+                "taskId": "<other>",
+                "title": "Book the venue",
+              },
+            ],
+            "taskId": "<new:1>",
+            "title": "Brief prep",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("groups on this device while offline when the server advertises it", async () => {
+    await mount(sameDay(), { syncFeatures: advertised, finePointer: true });
+    await goOffline();
+
+    const groupingDisabled = card(fixtureIds.source).groupingDisabled;
+    const outcome = await group("Brief prep");
+    await settled({ queued: true });
+
+    expect(trace({ outcome, dialog: dialog(), groupingDisabled })).toMatchInlineSnapshot(`
+      {
+        "announcement": "Created Brief prep with 2 checklist items.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<new:1>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Brief prep",
+          },
+        ],
+        "dialog": {
+          "error": null,
+          "open": false,
+        },
+        "groupingDisabled": false,
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [
+          {
+            "affectedTaskIds": [
+              "<source>",
+              "<other>",
+            ],
+            "baseRevision": null,
+            "clientId": "<new:4>",
+            "clientSequence": "1",
+            "kind": "group-as-checklist",
+            "parent": {
+              "backlogWeekStart": null,
+              "listId": null,
+              "organizationSortKey": 0,
+              "plannedDate": "2026-07-28",
+              "positionKey": "0000000000000000000000001024000000000000",
+            },
+            "schemaVersion": 1,
+            "sources": [
+              {
+                "backlogWeekStart": null,
+                "baseRevision": "2",
+                "completed": false,
+                "itemId": "<new:2>",
+                "listId": "<list>",
+                "plannedDate": "2026-07-28",
+                "taskId": "<source>",
+                "title": "Draft the brief",
+              },
+              {
+                "backlogWeekStart": null,
+                "baseRevision": "2",
+                "completed": false,
+                "itemId": "<new:3>",
+                "listId": null,
+                "plannedDate": "2026-07-28",
+                "taskId": "<other>",
+                "title": "Book the venue",
+              },
+            ],
+            "taskId": "<new:1>",
+            "title": "Brief prep",
+          },
+        ],
+        "requests": [],
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("shows the rule a source breaks in the dialog and changes nothing", async () => {
+    await mount(
+      [
+        fixtureSourceTask({
+          checklistProgress: { completed: 0, total: 1 },
+          // A checklist item created before task cards, as the server lists it.
+          checklistItems: [
+            {
+              id: "00000000-0000-4000-8000-0000000000f1",
+              taskId: null,
+              title: "Outline",
+              completed: false,
+              version: 1
+            }
+          ]
+        }),
+        fixtureOtherTask({ plannedDate: "2026-07-28" })
+      ],
+      { syncFeatures: advertised, finePointer: true }
+    );
+
+    const outcome = await group("Brief prep");
+    await settled();
+
+    expect(trace({ outcome, dialog: dialog() })).toMatchInlineSnapshot(`
+      {
+        "announcement": "2 tasks selected.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "durationPending": false,
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "dialog": {
+          "error": "A task with checklist items cannot become a checklist task.",
+          "open": true,
+        },
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [],
+        "requests": [],
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("groups through the server route while the server does not advertise it", async () => {
+    await mount(sameDay(), { finePointer: true });
+    failOnlineGroup();
+
+    const outcome = await group("Brief prep");
+    await settled();
+
+    expect(trace({ outcome, dialog: dialog() })).toMatchInlineSnapshot(`
+      {
+        "announcement": "2 tasks selected.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "durationPending": false,
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "dialog": {
+          "error": "The tasks could not be grouped. Refresh and try again.",
+          "open": true,
+        },
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "expectedVersions": {
+                "00000000-0000-4000-8000-0000000000a1": 4,
+                "00000000-0000-4000-8000-0000000000a2": 2,
+              },
+              "idempotencyKey": "<new:1>",
+              "parentTaskId": "<new:2>",
+              "sourceTaskIds": [
+                "<source>",
+                "<other>",
+              ],
+              "title": "Brief prep",
+            },
+            "method": "POST",
+            "path": "/api/task-system/tasks/group-as-checklist-tasks-v3",
+          },
+        ],
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("refuses to group offline while the server does not advertise it, changing nothing", async () => {
+    await mount(sameDay(), { finePointer: true });
+    await goOffline();
+
+    const groupingDisabled = card(fixtureIds.source).groupingDisabled;
+    const outcome = await group("Brief prep");
+    await settled({ queued: true });
+
+    expect(trace({ outcome, dialog: dialog(), groupingDisabled })).toMatchInlineSnapshot(`
+      {
+        "announcement": "2 tasks selected.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "durationPending": false,
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "dialog": {
+          "error": "Grouping tasks is unavailable while offline.",
+          "open": true,
+        },
+        "groupingDisabled": true,
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [],
+        "requests": [],
+        "uploaded": [],
+      }
+    `);
+  });
+});
+
+describe("Planner Status picker offline", () => {
+  const [todo, doing] = DEFAULT_PLANNER_TASK_STATUSES;
+  const globalCatalog = "d0000000-0000-4000-8000-00000000000d";
+
+  async function goOffline() {
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+  }
+
+  /** The check the card's checklist controls receive for their checklist tasks. */
+  function checklistNeedsConnection(taskId: string): boolean {
+    const control = card(taskId).renderChecklistControl?.(false) as unknown as
+      | {
+          props: {
+            checklistTaskPersistence?: {
+              statusChoiceNeedsConnection?: (task: PlannerTask) => boolean;
+            };
+          };
+        }
+      | null
+      | undefined;
+    const check = control?.props.checklistTaskPersistence?.statusChoiceNeedsConnection;
+    expect(check, "the checklist controls' Status check").toBeDefined();
+    return check!(card(taskId).task);
+  }
+
+  /** The card's check for its own task, which its picker and context menu use. */
+  function cardNeedsConnection(taskId: string): boolean {
+    const props = card(taskId);
+    return props.statusChoiceNeedsConnection(props.task);
+  }
+
+  /** The inspector's check, which the page passes for the task and its checklist children. */
+  function inspectorNeedsConnection(): boolean {
+    const inspector = injected.inspector as unknown as {
+      task: PlannerTask;
+      statusChoiceNeedsConnection?: (task: PlannerTask) => boolean;
+    };
+    expect(inspector.statusChoiceNeedsConnection).toBeDefined();
+    return inspector.statusChoiceNeedsConnection!(inspector.task);
+  }
+
+  /**
+   * The server starts advertising the Status kinds: the next sync learns the advertisement and
+   * the one after it receives the global workflow, as `status-catalog` snapshots arrive.
+   */
+  async function advertiseStatuses() {
+    const answer = server.fetch.getMockImplementation() as typeof fetch;
+    let calls = 0;
+    server.fetch.mockImplementation(async (input, init) => {
+      calls += 1;
+      const body = (await (await answer(input, init)).json()) as { cursor: string };
+      const snapshot = {
+        entityKind: "status-catalog",
+        revision: body.cursor,
+        entities: [
+          {
+            entityId: globalCatalog,
+            revision: body.cursor,
+            entity: {
+              id: globalCatalog,
+              listId: null,
+              inherited: false,
+              enabled: true,
+              assignByDefault: true,
+              version: 1,
+              statuses: DEFAULT_PLANNER_TASK_STATUSES,
+              createdAt: instant,
+              updatedAt: instant
+            }
+          }
+        ],
+        next: null
+      };
+      return new Response(
+        JSON.stringify(calls === 2 ? { ...body, entitySnapshots: [snapshot] } : body),
+        {
+          headers: {
+            "content-type": "application/json",
+            "x-uredan-sync-features": "v1, entity:status-catalog, mutation:set-status"
+          }
+        }
+      );
+    });
+    for (let sync = 0; sync < 2; sync += 1) {
+      await act(async () => {
+        await replica().sync();
+      });
+    }
+    expect(await replica().readProjectedEntities("status-catalog")).toHaveLength(1);
+  }
+
+  it("needs a connection offline only while the server does not advertise set-status", async () => {
+    // A Braindump task showing To do, from the global workflow.
+    await mount([
+      fixtureSourceTask(),
+      fixtureOtherTask({
+        listId: null,
+        status: todo,
+        statusOptions: DEFAULT_PLANNER_TASK_STATUSES,
+        checklistProgress: { completed: 0, total: 1 }
+      })
+    ]);
+    expect(cardNeedsConnection(fixtureIds.other)).toBe(false);
+    await goOffline();
+    await until(() => expect(cardNeedsConnection(fixtureIds.other)).toBe(true));
+    expect(checklistNeedsConnection(fixtureIds.other)).toBe(true);
+
+    online = true;
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+    });
+    await settled();
+    await advertiseStatuses();
+    await goOffline();
+    // The picker stays available offline, and the choice is queued on this device.
+    await until(() => expect(cardNeedsConnection(fixtureIds.other)).toBe(false));
+    expect(checklistNeedsConnection(fixtureIds.other)).toBe(false);
+    await act(async () => {
+      card(fixtureIds.other).onEdit(card(fixtureIds.other).task);
+    });
+    await until(() => expect(injected.inspector?.task.id).toBe(fixtureIds.other));
+    expect(inspectorNeedsConnection()).toBe(false);
+    await act(async () => {
+      await card(fixtureIds.other).onSetStatus(card(fixtureIds.other).task, doing!);
+    });
+    await settled({ queued: true });
+    expect(queuedMutations(replica()).map(({ kind }) => kind)).toEqual(["set-status"]);
+
+    // Completing the task offline leaves its status unknown until that syncs, so the details'
+    // picker says it needs a connection before a choice is made.
+    await act(async () => {
+      card(fixtureIds.other).onToggle(card(fixtureIds.other).task, { x: 0, y: 0 });
+    });
+    await settled({ queued: true });
+    expect(queuedMutations(replica()).map(({ kind }) => kind)).toEqual([
+      "set-status",
+      "set-completion"
+    ]);
+    await until(() => expect(inspectorNeedsConnection()).toBe(true));
   });
 });

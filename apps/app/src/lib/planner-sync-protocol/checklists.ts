@@ -1,8 +1,17 @@
 import { z } from "zod";
 
+import {
+  checklistAddViolation,
+  checklistChildListId,
+  checklistRuleTask,
+  newChecklistAdditions,
+  type ChecklistRuleViolation
+} from "../checklist-rules";
+import type { SyncTask } from "../planner-sync-protocol";
 import { entityRecordKey, taskRecordKey } from "./gates";
 import { mutationBase } from "./mutation-base";
 import {
+  PLANNER_SYNC_SCHEMA_VERSION,
   backlogWeekStartSchema,
   dateOnlySchema,
   dueTimeSchema,
@@ -315,4 +324,59 @@ export function checklistRecordKeys(rawMutation: Readonly<Record<string, unknown
     keys.push(entityRecordKey("trashed-task", childTaskId));
   }
   return keys;
+}
+
+type ChecklistAddMutation = z.output<typeof checklistAddMutationSchema>;
+
+/** What Review's Retry does with a conflicted `checklist-add` (`planChecklistAddRetry`). */
+export type ChecklistAddRetryPlan =
+  | {
+      kind: "queue";
+      mutation: Omit<ChecklistAddMutation, "mutationId" | "clientId" | "clientSequence">;
+      /**
+       * True when neither item the change was added between is on the checklist any longer, so
+       * the items go at the end, as a first sync of the change would also place them (LF-39).
+       */
+      atEnd: boolean;
+    }
+  /** The checklist already holds every item, so Retry resolves with nothing to queue. */
+  | { kind: "unchanged" }
+  /** The parent now breaks a rule for the whole change, which stays for Discard. */
+  | { kind: "refused"; violation: ChecklistRuleViolation };
+
+/**
+ * Conflict Retry for `checklist-add` (ADR 0034, 2026-11-08 amendment), against the parent as the
+ * device or the server shows it now. The replica's rebuilder and Review both run it, so Review
+ * offers Retry exactly where the rebuild queues.
+ *
+ * It sends the same items, with their item and task IDs, between the same neighbours. The anchors
+ * fall back as on every sync (`checklistAnchorIndex`), so Retry places the items exactly where a
+ * first sync of the change would. It never narrows the change: a rule the parent now breaks
+ * refuses all of it. The new children take the parent's current List.
+ */
+export function planChecklistAddRetry(
+  parent: SyncTask,
+  change: Pick<ChecklistAddMutation, "items" | "afterId" | "beforeId">
+): ChecklistAddRetryPlan {
+  const items = parent.checklistItems ?? [];
+  const rule = checklistRuleTask(parent);
+  const violation = checklistAddViolation(rule, items, change.items);
+  if (violation) return { kind: "refused", violation };
+  if (newChecklistAdditions(items, change.items).length === 0) return { kind: "unchanged" };
+  const held = (id: string | null) => id !== null && items.some((item) => item.id === id);
+  return {
+    kind: "queue",
+    mutation: {
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      taskId: parent.id,
+      baseRevision: parent.revision,
+      kind: "checklist-add",
+      items: change.items.map(({ itemId, taskId, title }) => ({ itemId, taskId, title })),
+      afterId: change.afterId,
+      beforeId: change.beforeId,
+      childListId: checklistChildListId(rule),
+      affectedTaskIds: change.items.map(({ taskId }) => taskId)
+    },
+    atEnd: change.afterId !== null && !held(change.afterId) && !held(change.beforeId)
+  };
 }

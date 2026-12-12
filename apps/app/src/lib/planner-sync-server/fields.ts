@@ -1,26 +1,8 @@
-import type { Task } from "@uredan/db";
+import { compareTaskDuePatch, compareTaskFieldPatch } from "@uredan/application";
 
 import { canonicalSyncSetDueInput } from "./canonical";
-import type { SyncMutationHandlers, SyncMutationOf } from "./context";
+import type { SyncMutationHandlers } from "./context";
 import { appliedResult, conflictResult, requireTaskRevision } from "./results";
-
-const PATCH_FIELDS = [
-  "title",
-  "notes",
-  "plannedMinutes",
-  "plannedStartMinutes",
-  "priority"
-] as const;
-
-function conflictingPatchFields(task: Task, mutation: SyncMutationOf<"patch">): string[] {
-  return PATCH_FIELDS.filter((field) => {
-    if (!Object.prototype.hasOwnProperty.call(mutation.values, field)) return false;
-    const current = task[field];
-    const expected = mutation.expected[field];
-    const desired = mutation.values[field];
-    return current !== expected && current !== desired;
-  });
-}
 
 /** Field edits: task fields, completion, and completed Timeline corrections. */
 export const fieldMutationHandlers: SyncMutationHandlers<
@@ -32,17 +14,12 @@ export const fieldMutationHandlers: SyncMutationHandlers<
     async apply(context, mutation, current) {
       const { canonical, currentTaskView, currentSyncTask, canonicalConflict, storeResult } =
         context;
+      // The comparison is the application's (ADR 0055); a due patch reads the task's due view.
       const currentView = mutation.values.dueDate === undefined ? null : await currentSyncTask();
-      const fields =
+      const { conflictingFields: fields, alreadyApplied } =
         mutation.values.dueDate === undefined
-          ? conflictingPatchFields(current, mutation)
-          : currentView &&
-              (currentView.dueDate !== mutation.expected.dueDate ||
-                currentView.dueTime !== mutation.expected.dueTime) &&
-              (currentView.dueDate !== mutation.values.dueDate ||
-                currentView.dueTime !== mutation.values.dueTime)
-            ? ["dueDate", "dueTime"]
-            : [];
+          ? compareTaskFieldPatch(current, mutation)
+          : compareTaskDuePatch(currentView, mutation);
       if (fields.length > 0) {
         return storeResult(
           conflictResult(
@@ -54,15 +31,6 @@ export const fieldMutationHandlers: SyncMutationHandlers<
         );
       }
 
-      const alreadyApplied =
-        mutation.values.dueDate === undefined
-          ? PATCH_FIELDS.every(
-              (field) =>
-                !Object.prototype.hasOwnProperty.call(mutation.values, field) ||
-                current[field] === mutation.values[field]
-            )
-          : currentView?.dueDate === mutation.values.dueDate &&
-            currentView.dueTime === mutation.values.dueTime;
       if (alreadyApplied) {
         return storeResult(appliedResult(mutation.mutationId, requireTaskRevision(current)));
       }

@@ -369,8 +369,12 @@ export class FakeTaskServer {
   private revision = 1;
   private readonly changed = new Set<string>();
 
-  constructor(seed: readonly SyncTask[]) {
+  /** The `x-uredan-sync-features` each sync answers with; none unless a case advertises a kind. */
+  private readonly features: string | null;
+
+  constructor(seed: readonly SyncTask[], options: { features?: string } = {}) {
     for (const seeded of seed) this.tasks.set(seeded.id, seeded);
+    this.features = options.features ?? null;
   }
 
   /** The tasks a Task Library page lists. */
@@ -408,6 +412,77 @@ export class FakeTaskServer {
       case "patch":
         this.update(taskId, () => mutation.values as Partial<SyncTask>);
         return taskId;
+      case "set-completion":
+        this.update(taskId, () => ({ completedAt: mutation.completed ? instant : null }));
+        return taskId;
+      case "correct-completed-timeline":
+        this.update(taskId, () => ({
+          plannedStartMinutes: mutation.plannedStartMinutes as number,
+          plannedMinutes: mutation.plannedMinutes as number,
+          completedAt: mutation.completedAt as string
+        }));
+        return taskId;
+      case "split-duration": {
+        // As `tasks.split_duration_v2` applies it: the source keeps its share, the copy is new.
+        const createdTaskId = String(mutation.createdTaskId);
+        this.update(taskId, () => ({ plannedMinutes: Number(mutation.originalPlannedMinutes) }));
+        this.tasks.set(
+          createdTaskId,
+          task({
+            ...(mutation.created as Partial<SyncTask>),
+            id: createdTaskId,
+            plannedMinutes: Number(mutation.createdPlannedMinutes),
+            version: 1,
+            createdAt: instant,
+            updatedAt: instant
+          })
+        );
+        this.changed.add(createdTaskId);
+        return taskId;
+      }
+      case "group-as-checklist": {
+        // As `tasks.group_as_checklist_v4` applies it: a new parent, each source an item in it.
+        const parent = mutation.parent as Partial<SyncTask>;
+        const sources = mutation.sources as Array<{
+          taskId: string;
+          itemId: string;
+          title: string;
+          completed: boolean;
+        }>;
+        this.tasks.set(
+          taskId,
+          task({
+            ...parent,
+            id: taskId,
+            title: String(mutation.title),
+            checklistProgress: {
+              completed: sources.filter(({ completed }) => completed).length,
+              total: sources.length
+            },
+            checklistItems: sources.map((source) => ({
+              id: source.itemId,
+              taskId: source.taskId,
+              title: source.title,
+              completed: source.completed,
+              version: 1
+            })),
+            version: 1,
+            createdAt: instant,
+            updatedAt: instant
+          })
+        );
+        this.changed.add(taskId);
+        for (const source of sources) {
+          this.update(source.taskId, () => ({
+            parentTaskId: taskId,
+            listId: parent.listId ?? null,
+            plannedDate: null,
+            backlogWeekStart: null,
+            plannedStartMinutes: null
+          }));
+        }
+        return taskId;
+      }
       default:
         return null;
     }
@@ -422,7 +497,7 @@ export class FakeTaskServer {
     const revision = String(this.revision);
     const changed = firstPull ? [...this.tasks.keys()] : [...this.changed];
     this.changed.clear();
-    return jsonResponse(
+    const answer = jsonResponse(
       response({
         results: body.mutations.map(({ mutationId }) => ({
           mutationId,
@@ -437,6 +512,8 @@ export class FakeTaskServer {
         cursor: revision
       })
     );
+    if (this.features) answer.headers.set("x-uredan-sync-features", this.features);
+    return answer;
   }) as typeof fetch & ReturnType<typeof vi.fn>;
 }
 

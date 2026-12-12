@@ -38,7 +38,7 @@ import {
   resetEntityHistory,
   stageEntitySnapshotPages
 } from "./entities";
-import { retryRegisteredConflict } from "./conflict-retry";
+import type { ConflictRetryOutcome, ConflictRetryReplica } from "./conflict-retry";
 import { gateHeldOutboxRecords, heldOutboxRecords, isEntityCreate } from "./entity-dependencies";
 import { foldSettledEntityMutation } from "./entity-projection";
 import {
@@ -171,7 +171,20 @@ export type PlannerReplicaSyncOptions = PlannerReplicaOptions & {
    * drain, ADR 0057 B), so syncs run without requesting it again. Page replicas never set it.
    */
   syncLockHeld?: boolean;
+  /**
+   * Review's Retry for a conflicted change: `retryRegisteredConflict`, which the page-facing
+   * `createPlannerReplica` always supplies, or null where nothing resolves a conflict. The
+   * Background Sync drain passes null, so the worker leaves out Retry's rebuilders. Without a
+   * function, Retry fails closed: it keeps every conflict and queues nothing.
+   */
+  retryConflict: PlannerReplicaConflictRetry | null;
 };
+
+/** Rebuilds a conflicted change for Review's Retry, or returns null for a built-in kind. */
+export type PlannerReplicaConflictRetry = (
+  mutation: PlannerSyncMutation,
+  replica: ConflictRetryReplica
+) => Promise<ConflictRetryOutcome | null>;
 
 /**
  * A cap on one sync run. A run stops only between pages, after the previous page committed, so
@@ -2110,9 +2123,14 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       return true;
     }
     if (action === "retry") {
+      // Fail closed: without its rebuilders, a replica cannot tell a registered kind from a
+      // built-in one, and the built-in path would drop a registered change. It keeps the
+      // conflict for a replica that has them.
+      const retryConflict = this.syncOptions.retryConflict;
+      if (!retryConflict) return false;
       // A kind registered in `CONFLICT_RETRY_REBUILDERS`, task- or entity-addressed, is rebuilt
       // there and never reaches the built-in kinds below.
-      const registered = await retryRegisteredConflict(conflict.mutation, this);
+      const registered = await retryConflict(conflict.mutation, this);
       if (registered === "unavailable") return false;
       if (registered !== null) {
         await this.db.conflicts.delete(taskKey(this.options.ownerId, mutationId));
