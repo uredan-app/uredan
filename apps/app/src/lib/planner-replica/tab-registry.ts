@@ -1,8 +1,5 @@
-import {
-  createPlannerReplica,
-  type PlannerReplica,
-  type PlannerReplicaSyncOptions
-} from "./replica";
+import { createPlannerPageReplica, type PlannerPageReplicaOptions } from "./page-replica";
+import type { PlannerReplica } from "./replica";
 import { DEFAULT_REPLICA_DATABASE_NAME, type PlannerReplicaBootstrap } from "./storage";
 
 /**
@@ -12,7 +9,7 @@ import { DEFAULT_REPLICA_DATABASE_NAME, type PlannerReplicaBootstrap } from "./s
  */
 export const PLANNER_TAB_REPLICA_RELEASE_GRACE_MS = 15_000;
 
-export type PlannerTabReplicaOptions = Omit<PlannerReplicaSyncOptions, "online"> & {
+export type PlannerTabReplicaOptions = Omit<PlannerPageReplicaOptions, "online"> & {
   /** A cached offline shell: the replica never syncs, leads, or forwards. */
   forceOffline?: boolean;
 };
@@ -39,8 +36,8 @@ export class PlannerTabReplicaRegistry {
 
   constructor(
     private readonly graceMs = PLANNER_TAB_REPLICA_RELEASE_GRACE_MS,
-    private readonly create: (options: PlannerReplicaSyncOptions) => PlannerReplica = (options) =>
-      createPlannerReplica(options)
+    private readonly create: (options: PlannerPageReplicaOptions) => PlannerReplica = (options) =>
+      createPlannerPageReplica(options)
   ) {}
 
   /** Identifies the replica a set of options shares. */
@@ -60,7 +57,7 @@ export class PlannerTabReplicaRegistry {
    */
   get(
     options: PlannerTabReplicaOptions,
-    create: (options: PlannerReplicaSyncOptions) => PlannerReplica = this.create
+    create: (options: PlannerPageReplicaOptions) => PlannerReplica = this.create
   ): PlannerReplica {
     const key = this.key(options);
     const existing = this.entries.get(key);
