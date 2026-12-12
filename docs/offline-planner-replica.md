@@ -960,6 +960,13 @@ changes.
     Review runs the same plan against the server task: it offers Retry exactly when the rebuild
     queues or resolves, shows the rule's message otherwise, and says when both neighbours are
     gone, so the items go at the end.
+  - `checklist-reorder` has its rebuilder (`planChecklistReorderRetry` in the same file). Retry
+    moves the same item between the same neighbours under the parent this device shows now,
+    with the same anchor fallback, and reads the previous neighbours again from that parent. The
+    server checks no rule for a move, so nothing keeps it for Discard. An item that left the
+    checklist (which the server also applies as nothing to move) or already sits where the move
+    puts it resolves with nothing queued. Review runs the same plan and says which of these
+    applies, and when both neighbours are gone, so the item goes to the end.
   - The client queues the four item kinds only together (`syncMutationKindsQueueable` in
     `planner-sync-protocol/gates.ts`, used by `task-commands/checklist.ts`). The checklist reads
     its items and children from the replica only while all four are advertised, else from the

@@ -1872,6 +1872,15 @@ until each kind's own turn-on change. The gate rules are in
   at once, `/api/sync` uploads one `checklist-add`, and a reload shows them from
   the server. To roll back, remove the four as described below. Changes already
   queued in browsers then wait until they are listed again.
+- `checklist-reorder` has its turn-on change. Review's Retry moves the same item
+  between the same neighbours over the parent as it is now; nothing refuses a
+  move, and an item that left the checklist or is already in place clears the
+  change. A resent move settles from its receipt, and a move resent under a new
+  ID keeps the order it set. Once the four are listed, verify by dragging an
+  item, or choosing **Move down** in its menu, in a task's checklist online in
+  Planner or Tasks: it moves at once, `/api/sync` uploads one
+  `checklist-reorder`, and a reload shows the new order from the server. Roll
+  back as for `checklist-add`.
 
 **Turning a kind off.** Removing a kind is the rollback lever:
 
