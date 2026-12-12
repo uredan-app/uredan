@@ -145,7 +145,18 @@ Online step counts are unchanged.
   and the existing storage notice appears.
 - **Read-only.** Entitlement read-only disables these commands as today.
 - **Destructive.** Removing a child stays recoverable through Trash and Undo.
-  Nothing new is permanent.
+  Nothing new is permanent, except what a deleted unsynced capture made, below.
+- **Deleting an unsynced capture.** Deleting a device-local capture from
+  Quick Add's offline captures discards every change queued for it, as before.
+  A split copy or checklist children made from it offline exist only through
+  those changes, so they are removed with it, and Quick Add's Undo restores
+  only the capture. If another queued change still uses the capture or one of
+  those tasks, such as a group that includes the capture or an edit to the
+  split copy, nothing is deleted, no Undo is offered, and Quick Add's alert
+  reads "Another queued change uses this capture or a task made from it.
+  Delete it after it syncs." That alert is fixed above the mobile navigation,
+  outside the captures popover, and wraps instead of truncating, so the whole
+  reason stays readable at 375 px.
 - **Keyboard, touch, focus.** Unchanged. Focus after adding, Undo, Group, and
   Split follows the online behavior exactly; the offline path only changes
   where the result is saved.
@@ -160,7 +171,8 @@ Online step counts are unchanged.
 - **Unit:** materialization of each operation; List inheritance and cascade;
   placement transfer; split adjacency and fixed start; local Undo cancel;
   `affectedTaskIds` ordering; refusing to write to a task that is not in the
-  replica.
+  replica; deleting an unsynced capture after each kind, and its refusal, with
+  the refusal shown in Quick Add's alert.
 - **Server integration:** each conflict rule; group all-or-nothing when one
   source changed its List, placement, or recurrence, or was trashed; split with
   a changed estimate; add overflow at 100; `checklists.apply_v3`,
@@ -168,7 +180,9 @@ Online step counts are unchanged.
   contract parity.
 - **Playwright, one worker, live mode:** offline, add three items, reorder them
   by keyboard, remove one and undo, split a task, and group two tasks; reload
-  and reconnect, then check server state. Repeat at 375 px touch and in WebKit.
+  and reconnect, then check server state. Repeat at 375 px touch and in WebKit,
+  including deleting a split unsynced capture and the refused delete of one a
+  queued group uses.
 - **Regression:** checklist card Storybook interactions, Planner scheduled
   children, the List cascade, Duplicate with a checklist, and the conflict
   Review suites.
