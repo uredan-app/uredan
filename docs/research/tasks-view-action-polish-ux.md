@@ -321,3 +321,97 @@ projection that expresses multiple or relative possibilities.
   task details, local-first synchronization, read-only/offline behavior,
   shared `TaskComposer` interaction/accessibility stories, format,
   architecture, MCP, lint, typecheck, focused tests, Storybook, and app build.
+
+## Follow-up: Tasks command failures stay visible
+
+Short-form UX-safe gate for a bug fix (LF-38 follow-up, PR #844). The accepted
+briefs already describe a Tasks command failure as an inline error with results
+preserved: this document's "Error and rollback" state, and
+[labels and saved views](./labels-saved-views-ux.md)
+("Preserve attempted names/selections and current results"). The fix delivers
+that design; it adds no step, destination, or command.
+
+### The bug
+
+A failed Tasks command (completion, bulk List, label, priority, status or due
+changes, inspector edits, List/label/saved-view management) set the page's one
+`error` and then requested a refresh. That refresh is a background reload, and
+its success path cleared `error` in the same update, so no command failure was
+ever shown unless the reload also failed. The same reload also hid the LF-26
+notice that a catalog refresh failed and the saved catalog is in use. When the
+error did survive, `TaskLibrary` showed it in place of the results, with a
+Try again that only reloads, so the user lost sight of their tasks.
+
+### Decision and rejected alternatives
+
+- **Chosen: a non-blocking command error above the preserved results.**
+  `TaskLibrary` gains an optional `commandError`, rendered above the results
+  with the existing `InlineError` treatment (`role="alert"`), without a reload
+  button and without taking focus. It wraps at 375 px.
+- **Rejected: error notifications (toasts), as Planner does.** That would move
+  Tasks failures away from the inline error the accepted briefs describe and
+  make two presentations for one page.
+- **Rejected: only stop the background reload from clearing `error`.** The
+  error would then replace the results until the user changed view, and Try
+  again would reload without clearing it.
+
+### Command errors and load errors
+
+They are separate states. A **load error** means there are no results to show:
+the view failed to load, or a label or saved view could not be resolved (its
+filters are not broadened). It keeps today's behaviour: it replaces the results,
+offers Try again, and any successful load clears it. When both exist, the load
+error wins and the command error is not shown.
+
+A **command error** leaves the results valid. It is shown above them until:
+
+- the next command, which clears it on success or replaces it on failure;
+- a foreground load, including Load more;
+- a change of query: another view, List, label, saved view, filter, sort or
+  search. The message belongs to the query where the command failed, so it
+  does not follow the user to another view.
+
+A background reload of the same query, which every command requests, never
+clears it. That holds when the reload brings a List catalog that differs from
+this device's copy, for example a List renamed elsewhere, or the server's order
+restored after a List edit here. A catalog change is not a change of query.
+
+A failed **catalog refresh** (Lists, List labels, or labels and saved views)
+follows the LF-26 notice rules. With a catalog saved on this device it is a
+command-style notice above the results. With none saved, it is a load error in
+Archived, which lists that catalog and would otherwise show a misleading
+"No archived items"; in other views the tasks are still valid, so it shows
+above them.
+
+### States
+
+- **Loading:** a foreground load shows the existing skeleton and clears the
+  command error; a background reload keeps both the results and the message.
+  A reload that shows the skeleton, such as Archived's catalog refresh, keeps
+  the message mounted above it, so it is not announced again.
+- **Repeated failure:** each failure is a new alert, so the same text failing
+  again is announced again instead of appearing unchanged.
+- **Empty:** the command error shows above the existing empty state.
+- **Read-only and offline:** unchanged; commands that are refused before they
+  run report as they do today.
+- **Keyboard and focus:** the message is announced and does not move focus; the
+  control the user acted on keeps focus.
+- **Reduced motion:** no motion is added.
+
+### Regression plan
+
+- Storybook: `TaskLibrary` with a command error over results, over empty
+  results, together with a load error (the load error wins), at 375 px, across
+  a reload (the same alert stays mounted), and repeated (a new alert). An
+  interaction test asserts the results stay visible and the message is
+  announced, with the accessibility checks.
+- Characterization: the Tasks completion failure and the bulk List and bulk
+  label failures, with the fetch still answering, show their message above the
+  tasks after the background reload; the next successful command, a view
+  change and a search clear it. It survives a reload that brings a List renamed
+  elsewhere, and one after a List is renamed here. A repeated failure is a new
+  alert. Archived with no saved catalog shows Try again, not "No archived
+  items".
+- Re-run the Tasks command characterization suites, the Tasks e2e specs for
+  properties, completion and selection, format, lint, typecheck, Storybook build
+  and tests, and the app build.

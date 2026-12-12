@@ -225,7 +225,27 @@ describePostgres("sync field patch characterization", () => {
         { dueDate: "2026-12-02", dueTime: "11:00" }
       ),
       patch(dueTask, { dueDate: null, dueTime: null }, { dueDate: "2026-12-02", dueTime: "10:00" }),
-      patch(dueTask, { dueDate: null, dueTime: null }, { dueDate: "2026-12-09", dueTime: null })
+      patch(dueTask, { dueDate: null, dueTime: null }, { dueDate: "2026-12-09", dueTime: null }),
+      // A title is compared like every other field: neither its base nor the wanted value.
+      patch(fieldsTask, { title: "Mine" }, { title: "Theirs" }),
+      // A due time changed on the same date: applied, already applied, and refused. The time
+      // takes part in both checks, not only the date.
+      patch(dueTask, { dueDate: "2026-12-10", dueTime: "09:00" }, { dueDate: null, dueTime: null }),
+      patch(
+        dueTask,
+        { dueDate: "2026-12-10", dueTime: "10:00" },
+        { dueDate: "2026-12-10", dueTime: "09:00" }
+      ),
+      patch(
+        dueTask,
+        { dueDate: "2026-12-10", dueTime: "10:00" },
+        { dueDate: "2026-12-10", dueTime: "08:00" }
+      ),
+      patch(
+        dueTask,
+        { dueDate: "2026-12-10", dueTime: "11:00" },
+        { dueDate: "2026-12-10", dueTime: "09:00" }
+      )
     ]);
 
     const receipts = await harness.queryRows(
