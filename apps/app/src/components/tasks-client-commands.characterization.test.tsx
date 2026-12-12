@@ -5,16 +5,25 @@
  * does today, through the callback the Tasks card or menu calls, so moving the command into
  * `task-commands/` can be checked against unchanged expectations.
  */
-import { act, type ReactElement, type ReactNode } from "react";
+import {
+  act,
+  Children,
+  cloneElement,
+  isValidElement,
+  type ReactElement,
+  type ReactNode
+} from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type {
-  QuickAddPanelProps,
-  QuickAddValue,
-  TaskActionsDropdownMenuProps,
-  TaskAttachmentDraft,
-  TaskCardProps
+import {
+  TaskListContextMenuSubmenu,
+  TaskListDropdownMenuSubmenu,
+  type QuickAddPanelProps,
+  type QuickAddValue,
+  type TaskActionsDropdownMenuProps,
+  type TaskAttachmentDraft,
+  type TaskCardProps
 } from "@uredan/ui";
 import type { PlannerReplica, PlannerReplicaOptions } from "@/lib/planner-replica";
 import {
@@ -59,6 +68,8 @@ const injected = vi.hoisted(() => ({
   quickAddShell: null as { onActivate: (trigger: HTMLButtonElement | null) => void } | null,
   quickAdd: null as QuickAddPanelProps | null,
   sortableMoves: new Map<string, (sourceId: string, targetId: string) => Promise<boolean>>(),
+  contextMenus: new Map<string, { open: () => void; content: ReactNode }>(),
+  finePointer: false,
   owner: "",
   acknowledged: ((_taskId: string) => false) as (taskId: string) => boolean,
   attachmentUploads: [] as RecordedAttachmentUpload[]
@@ -94,7 +105,10 @@ vi.mock("@/components/authenticated-product-shell", () => ({
     setMobileNavigationHidden: vi.fn()
   })
 }));
-vi.mock("@/hooks/use-desktop-fine-pointer", () => ({ useDesktopFinePointer: () => false }));
+// Off unless a case selects several tasks, which needs a desktop pointer.
+vi.mock("@/hooks/use-desktop-fine-pointer", () => ({
+  useDesktopFinePointer: () => injected.finePointer
+}));
 vi.mock("@/lib/task-completion-sound", () => ({
   playTaskCompletionSound: vi.fn(),
   prepareTaskCompletionSound: vi.fn()
@@ -138,6 +152,22 @@ vi.mock("@uredan/ui", async (importOriginal) => ({
     return null;
   },
   TaskActionsContextMenuContent: () => null,
+  // A task's context menu is the seam for selection commands: opening it selects the task, and
+  // its content's submenus are their entry points.
+  ContextMenu: (props: { onOpenChange?: (open: boolean) => void; children?: ReactNode }) => {
+    for (const child of Children.toArray(props.children)) {
+      if (!isValidElement<{ taskTitle?: string; children?: ReactNode }>(child)) continue;
+      if (!child.props.taskTitle) continue;
+      injected.contextMenus.set(child.props.taskTitle, {
+        open: () => props.onOpenChange?.(true),
+        content: child.props.children
+      });
+    }
+    return props.children;
+  },
+  // The trigger keeps its rendered element: Tasks orders a selection by those elements.
+  ContextMenuTrigger: ({ render, children }: { render?: ReactElement; children?: ReactNode }) =>
+    render ? cloneElement(render, undefined, children) : children,
   // The Quick Add panel's submit callback is the Task Library's Quick Add command.
   QuickAddPopup: ({ children }: { children: ReactNode }) => children,
   QuickAddPanel: (props: QuickAddPanelProps) => {
@@ -266,9 +296,14 @@ async function settled({ queued = false }: { queued?: boolean } = {}): Promise<v
   }
 }
 
-async function mount(seed: SyncTask[], props: { initialCompletion?: "active" | "any" } = {}) {
+async function mount(
+  seed: SyncTask[],
+  props: { initialCompletion?: "active" | "any"; finePointer?: boolean } = {}
+) {
   injected.cards.clear();
   injected.menus.clear();
+  injected.contextMenus.clear();
+  injected.finePointer = props.finePointer ?? false;
   injected.sortableMoves.clear();
   injected.replicas = [];
   injected.quickAddShell = null;
@@ -1623,6 +1658,332 @@ describe("Tasks placement", () => {
         "queued": [],
         "requests": [],
         "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+});
+
+describe("Tasks List assignment", () => {
+  type Outcome = { result: unknown } | { error: string };
+
+  async function settle(run: () => Promise<unknown>): Promise<Outcome> {
+    let outcome: Outcome = { result: undefined };
+    await act(async () => {
+      try {
+        outcome = { result: await run() };
+      } catch (error) {
+        outcome = { error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    return outcome;
+  }
+
+  /** The first element of a type in a rendered tree. */
+  function findElement<Props>(node: ReactNode, type: unknown): ReactElement<Props> | undefined {
+    for (const child of Children.toArray(node)) {
+      if (!isValidElement<{ children?: ReactNode }>(child)) continue;
+      if (child.type === type) return child as ReactElement<Props>;
+      const nested = findElement<Props>(child.props.children, type);
+      if (nested) return nested;
+    }
+    return undefined;
+  }
+
+  type ListSubmenuProps = { onSelect: (listId: string | null) => Promise<void> | void };
+
+  /** Assigns one task's List through its action menu. */
+  function assignList(title: string, listId: string | null) {
+    const submenu = findElement<ListSubmenuProps>(
+      menu(title).children,
+      TaskListDropdownMenuSubmenu
+    );
+    expect(submenu, `List submenu of ${title}`).toBeDefined();
+    return settle(async () => submenu!.props.onSelect(listId));
+  }
+
+  /** Selects tasks with Command-click, then assigns them through the context menu's List submenu. */
+  async function assignSelected(taskIds: readonly string[], listId: string | null) {
+    for (const taskId of taskIds) {
+      await act(async () => {
+        card(taskId).onEdit?.(card(taskId).task, {
+          metaKey: true,
+          ctrlKey: false,
+          shiftKey: false,
+          preventDefault() {}
+        } as never);
+      });
+    }
+    const title = card(taskIds[0]!).task.title;
+    await act(async () => {
+      injected.contextMenus.get(title)!.open();
+    });
+    const submenu = findElement<ListSubmenuProps>(
+      injected.contextMenus.get(title)!.content,
+      TaskListContextMenuSubmenu
+    );
+    expect(submenu, `context List submenu of ${title}`).toBeDefined();
+    return settle(async () => submenu!.props.onSelect(listId));
+  }
+
+  it("moves a task to another List from its menu and saves it there", async () => {
+    await mount([fixtureSourceTask()]);
+
+    const outcome = await assignList("Draft the brief", fixtureIds.otherList);
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<otherList>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [],
+        "requests": [],
+        "status": "",
+        "uploaded": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "expectedListVersion": 5,
+            "kind": "assign-list",
+            "listId": "<otherList>",
+            "previousListId": "<list>",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("moves a task out of its List on this device while offline", async () => {
+    await mount([fixtureSourceTask()]);
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+
+    const outcome = await assignList("Draft the brief", null);
+    await settled({ queued: true });
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": null,
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "kind": "assign-list",
+            "listId": null,
+            "previousListId": "<list>",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("refuses a List the device does not offer before writing anything", async () => {
+    await mount([fixtureSourceTask()]);
+
+    const outcome = await assignList("Draft the brief", fixtureIds.unknownList);
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "error": "That List is no longer available.",
+        },
+        "queued": [],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("keeps the List and says so when the device cannot store the change", async () => {
+    await mount([fixtureSourceTask()]);
+    vi.spyOn(replica(), "assignList").mockRejectedValue(new Error("QuotaExceededError"));
+
+    const outcome = await assignList("Draft the brief", fixtureIds.otherList);
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "error": "QuotaExceededError",
+        },
+        "queued": [],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("moves selected tasks to a List in one write", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()], { finePointer: true });
+    const write = vi.spyOn(replica(), "write");
+
+    const outcome = await assignSelected(
+      [fixtureIds.source, fixtureIds.other],
+      fixtureIds.otherList
+    );
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts(), writes: write.mock.calls.length }))
+      .toMatchInlineSnapshot(`
+        {
+          "alerts": [],
+          "cards": [
+            {
+              "id": "<source>",
+              "labelIds": [
+                "<globalLabel>",
+              ],
+              "listId": "<otherList>",
+              "title": "Draft the brief",
+            },
+            {
+              "id": "<other>",
+              "labelIds": [],
+              "listId": "<otherList>",
+              "title": "Book the venue",
+            },
+          ],
+          "notifications": [],
+          "outcome": {
+            "result": undefined,
+          },
+          "queued": [],
+          "requests": [],
+          "status": "Moved 2 tasks to Home.",
+          "uploaded": [
+            {
+              "baseRevision": "2",
+              "clientId": "<new:1>",
+              "clientSequence": "1",
+              "expectedListVersion": 5,
+              "kind": "assign-list",
+              "listId": "<otherList>",
+              "previousListId": "<list>",
+              "schemaVersion": 1,
+              "taskId": "<source>",
+            },
+            {
+              "baseRevision": "2",
+              "clientId": "<new:1>",
+              "clientSequence": "2",
+              "expectedListVersion": 5,
+              "kind": "assign-list",
+              "listId": "<otherList>",
+              "previousListId": null,
+              "schemaVersion": 1,
+              "taskId": "<other>",
+            },
+          ],
+          "writes": 1,
+        }
+      `);
+  });
+
+  it("keeps every selected task's List when the device cannot store the change", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()], { finePointer: true });
+    vi.spyOn(replica(), "write").mockRejectedValue(new Error("QuotaExceededError"));
+
+    const outcome = await assignSelected(
+      [fixtureIds.source, fixtureIds.other],
+      fixtureIds.otherList
+    );
+    // Pre-existing: the failure also starts a background reload, and a successful reload clears
+    // the error line, so by the time the command settles here its message is already gone.
+    const alertsAfterCommand = alerts();
+    await settled();
+
+    expect(trace({ outcome, alertsAfterCommand, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "alertsAfterCommand": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [],
+        "requests": [],
+        "status": "2 tasks selected.",
         "uploaded": [],
       }
     `);
