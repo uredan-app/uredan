@@ -1,14 +1,24 @@
 import type { PlannerTask } from "../planner";
 import type { PlannerReplicaMutationInput } from "../planner-replica";
-import type { ProjectedEntityRecord } from "../planner-replica/entity-projection";
 import {
   PLANNER_SYNC_SCHEMA_VERSION,
   taskRecordKey,
-  type SyncMutation,
-  type SyncTask
+  type SyncMutation
 } from "../planner-sync-protocol";
+import {
+  effectiveStatusCatalog,
+  type StatusCatalogRecord,
+  type SyncTaskStatus
+} from "../planner-sync-protocol/status";
 import { commandRoute, TaskCommandNeedsConnectionError, type TaskCommandContext } from "./context";
 import { syncQueuedRecordKeys, type TaskCommandRoute } from "./routing";
+
+export {
+  effectiveStatusCatalog,
+  type EffectiveStatusCatalog,
+  type StatusCatalogRecord,
+  type SyncTaskStatus
+} from "../planner-sync-protocol/status";
 
 /**
  * Status commands (ADR 0032, 2026-11-08 amendment; Track C): choosing a task's Status as a local
@@ -16,58 +26,6 @@ import { syncQueuedRecordKeys, type TaskCommandRoute } from "./routing";
  * Planner and Tasks call these; the picker, focus, announcements, and the completion treatment
  * stay in the components.
  */
-
-export type SyncTaskStatus = NonNullable<SyncTask["status"]>;
-export type StatusCatalogRecord = Pick<ProjectedEntityRecord<"status-catalog">, "id" | "entity">;
-
-/** The workflow a task uses, resolved from the cached catalogs as the server resolves it. */
-export type EffectiveStatusCatalog = {
-  /** The catalog `set-status` names: the global catalog's for a List that inherits it. */
-  catalogId: string;
-  enabled: boolean;
-  assignByDefault: boolean;
-  statuses: readonly SyncTaskStatus[];
-};
-
-/**
- * The effective workflow for a task in `listId` (null for a task without a List), following the
- * server's `readEffectiveCatalog`:
- *
- * - a task without a List uses the global catalog;
- * - a List with no row of its own, or an inheriting row, shows the global catalog's statuses and
- *   ID with the List row's own `enabled` and `assignByDefault` (both off without a row);
- * - otherwise the List's own row is the workflow.
- *
- * Null when the cache holds no global catalog yet: nothing can be resolved.
- */
-export function effectiveStatusCatalog(
-  catalogs: readonly StatusCatalogRecord[],
-  listId: string | null
-): EffectiveStatusCatalog | null {
-  const global = catalogs.find(({ entity }) => entity.listId === null)?.entity;
-  if (!global) return null;
-  const row =
-    listId === null ? global : catalogs.find(({ entity }) => entity.listId === listId)?.entity;
-  if (listId !== null && (!row || row.inherited)) {
-    return {
-      catalogId: global.id,
-      enabled: row?.enabled ?? false,
-      assignByDefault: row?.assignByDefault ?? false,
-      statuses: sortedStatuses(global.statuses)
-    };
-  }
-  const catalog = row ?? global;
-  return {
-    catalogId: catalog.id,
-    enabled: catalog.enabled,
-    assignByDefault: catalog.assignByDefault,
-    statuses: sortedStatuses(catalog.statuses)
-  };
-}
-
-function sortedStatuses(statuses: readonly SyncTaskStatus[]): SyncTaskStatus[] {
-  return [...statuses].sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
-}
 
 /**
  * The statuses the picker offers for a task in `listId`, or undefined while its workflow is off
