@@ -134,14 +134,21 @@ function entityUpsertSchemaFor<Kind extends SyncEntityKind>(mode: SchemaMode, ki
 /**
  * Entity changes of one pull page. An unknown entity kind or change kind is
  * structural in a tolerant parse: a client applies only what it listed.
+ *
+ * Both levels discriminate before any entity schema runs. A plain union would
+ * try each kind's schema in turn, and the presentation fallbacks of the kinds
+ * it tried first would record degradations on another kind's entity, which
+ * the replica reports as an available update.
  */
 export function syncEntityChangeSchemaFor(mode: SchemaMode) {
-  return z.union([
-    entityUpsertSchemaFor(mode, "list"),
-    entityUpsertSchemaFor(mode, "label"),
-    entityUpsertSchemaFor(mode, "saved-view"),
-    entityUpsertSchemaFor(mode, "planner-preferences"),
-    entityUpsertSchemaFor(mode, "trashed-task"),
+  return z.discriminatedUnion("kind", [
+    z.discriminatedUnion("entityKind", [
+      entityUpsertSchemaFor(mode, "list"),
+      entityUpsertSchemaFor(mode, "label"),
+      entityUpsertSchemaFor(mode, "saved-view"),
+      entityUpsertSchemaFor(mode, "planner-preferences"),
+      entityUpsertSchemaFor(mode, "trashed-task")
+    ]),
     objectSchema(mode, {
       kind: z.literal("entity-delete"),
       revision: revisionSchema,
@@ -181,8 +188,9 @@ function entitySnapshotPageSchemaFor<Kind extends SyncEntityKind>(mode: SchemaMo
   });
 }
 
+/** Discriminated by `entityKind`, for the reason `syncEntityChangeSchemaFor` gives. */
 export function syncEntitySnapshotPageSchemaFor(mode: SchemaMode) {
-  return z.union([
+  return z.discriminatedUnion("entityKind", [
     entitySnapshotPageSchemaFor(mode, "list"),
     entitySnapshotPageSchemaFor(mode, "label"),
     entitySnapshotPageSchemaFor(mode, "saved-view"),

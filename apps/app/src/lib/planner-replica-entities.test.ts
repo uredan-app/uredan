@@ -1,4 +1,4 @@
-import { afterEach } from "vitest";
+import { afterEach, beforeEach } from "vitest";
 
 import {
   createPlannerReplica,
@@ -19,6 +19,10 @@ import { PLANNER_SYNC_SCHEMA_VERSION, SYNC_ENTITY_KINDS } from "./planner-sync-p
 import Dexie from "dexie";
 
 import { ReplicaDatabase } from "./planner-replica/storage";
+import {
+  getPlannerSyncUpdateState,
+  resetPlannerSyncUpdateStateForTests
+} from "./planner-sync-update";
 
 /**
  * ADR 0055 Release C in the browser replica: entity kinds negotiated in headers, the feature
@@ -870,5 +874,81 @@ describe("entity history across replaced histories and other builds (ADR 0055)",
         .count()
     ).toBe(1);
     reopened.close();
+  });
+});
+
+describe("entity changes and the update notice", () => {
+  beforeEach(() => resetPlannerSyncUpdateStateForTests());
+  afterEach(() => resetPlannerSyncUpdateStateForTests());
+
+  const savedView = {
+    id: listA,
+    name: "This week",
+    definition: { kind: "filter" },
+    sortKey: 1024,
+    archivedAt: null,
+    version: 1,
+    createdAt: instant,
+    updatedAt: instant
+  };
+
+  it("reports no available update for a well-formed entity of a kind after the first", async () => {
+    let call = 0;
+    const { replica } = await replicaWith(() => {
+      call += 1;
+      return {
+        features: features(["list", "saved-view"]),
+        body: body(
+          call === 1
+            ? {}
+            : {
+                cursor: "9",
+                changes: [
+                  {
+                    kind: "entity-upsert",
+                    revision: "8",
+                    entityKind: "saved-view",
+                    entityId: listA,
+                    entity: savedView
+                  }
+                ]
+              }
+        )
+      };
+    });
+    await replica.sync();
+    await replica.sync();
+    expect((await replica.readEntities("saved-view")).map(({ id }) => id)).toEqual([listA]);
+    expect(getPlannerSyncUpdateState()).toBe("current");
+    replica.close();
+  });
+
+  it("still reports an available update when an entity's own field degrades", async () => {
+    let call = 0;
+    const { replica } = await replicaWith(() => {
+      call += 1;
+      return {
+        body: body(
+          call === 1
+            ? {}
+            : {
+                cursor: "9",
+                changes: [
+                  {
+                    kind: "entity-upsert",
+                    revision: "8",
+                    entityKind: "list",
+                    entityId: listB,
+                    entity: { ...list(listB, "Newer"), icon: "Not A Token" }
+                  }
+                ]
+              }
+        )
+      };
+    });
+    await replica.sync();
+    await replica.sync();
+    expect(getPlannerSyncUpdateState()).toBe("available");
+    replica.close();
   });
 });

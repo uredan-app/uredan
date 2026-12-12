@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { task } from "../planner-replica-test-support";
 import {
   entityMutationBase,
   formatSyncEntitySnapshotItem,
@@ -196,6 +197,111 @@ describe("entity changes", () => {
         response([], { entitySnapshots: [{ ...page, entityKind: "list" }] })
       ).success
     ).toBe(false);
+  });
+});
+
+describe("tolerant parses discriminate before an entity schema runs", () => {
+  const NIL = "00000000-0000-0000-0000-000000000000";
+  const entities = {
+    list,
+    label: {
+      id,
+      listId: null,
+      name: "Calls",
+      normalizedName: "calls",
+      icon: null,
+      colorToken: "teal",
+      sortKey: 1024,
+      archivedAt: null,
+      hasCustomIcon: false,
+      version: 1,
+      createdAt: instant,
+      updatedAt: instant
+    },
+    "saved-view": {
+      id,
+      name: "This week",
+      definition: { kind: "filter" },
+      sortKey: 1024,
+      archivedAt: null,
+      version: 1,
+      createdAt: instant,
+      updatedAt: instant
+    },
+    "planner-preferences": {
+      dailyCapacityMinutes: 420,
+      workingHoursStartMinutes: null,
+      workingHoursEndMinutes: null,
+      planningIncrementMinutes: 15
+    },
+    "trashed-task": { task: task({ id }), trashedAt: instant }
+  } as const;
+  const entityIdOf = (kind: string) => (kind === "planner-preferences" ? NIL : id);
+
+  // Each kind after the first once also recorded the List and label fallbacks it was tried
+  // against, and the replica reported that as an available update.
+  it.each(Object.entries(entities))(
+    "records no degradation for a well-formed %s upsert and snapshot page",
+    (entityKind, entity) => {
+      const entityId = entityIdOf(entityKind);
+      const parsed = parsePlannerSyncEntityResponse(
+        response([{ kind: "entity-upsert", revision: "7", entityKind, entityId, entity }], {
+          entitySnapshots: [
+            {
+              entityKind,
+              revision: "7",
+              entities: [{ entityId, revision: "0", entity }],
+              next: null
+            }
+          ]
+        })
+      );
+      expect(parsed).toEqual(expect.objectContaining({ status: "compatible", degraded: [] }));
+    }
+  );
+
+  it("records only the fallbacks of the entity's own kind", () => {
+    const parsed = parsePlannerSyncEntityResponse(
+      response([
+        {
+          kind: "entity-upsert",
+          revision: "7",
+          entityKind: "label",
+          entityId: id,
+          entity: { ...entities.label, icon: "Not A Token" }
+        }
+      ])
+    );
+    expect(parsed).toEqual(
+      expect.objectContaining({ status: "compatible", degraded: ["entity.label.icon"] })
+    );
+  });
+
+  it("keeps an unknown entity kind structural in changes, deletes, and snapshot pages", () => {
+    const unknownUpsert = {
+      kind: "entity-upsert",
+      revision: "7",
+      entityKind: "unknown-kind",
+      entityId: id,
+      entity: list
+    };
+    const unknownDelete = {
+      kind: "entity-delete",
+      revision: "7",
+      entityKind: "unknown-kind",
+      entityId: id
+    };
+    const unknownPage = { entityKind: "unknown-kind", revision: "7", entities: [], next: null };
+    expect(parsePlannerSyncEntityResponse(response([unknownUpsert])).status).toBe("incompatible");
+    expect(parsePlannerSyncEntityResponse(response([unknownDelete])).status).toBe("incompatible");
+    expect(
+      parsePlannerSyncEntityResponse(response([], { entitySnapshots: [unknownPage] })).status
+    ).toBe("incompatible");
+    expect(
+      parsePlannerSyncEntityResponse(
+        response([{ ...unknownDelete, kind: "entity-move", entityKind: "list" }])
+      ).status
+    ).toBe("incompatible");
   });
 });
 
