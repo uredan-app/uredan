@@ -113,13 +113,27 @@ async function harness(features: string | null, online = true, initialTasks = ro
 
 describe("checklist family coverage", () => {
   // A kind turned on without a local projection or command would queue nothing this device can
-  // show, so every kind of the family needs both before its turn-on PR.
+  // show, so every kind of the family needs both before its turn-on PR. The record names each
+  // kind's exported command, so a kind without one fails to compile, and each command test below
+  // checks the kind its command queues.
+  const commands: Readonly<
+    Record<(typeof CHECKLIST_MUTATION_KINDS)[number], (...input: never[]) => Promise<unknown>>
+  > = {
+    "checklist-add": addChecklistItemsCommand,
+    "checklist-reorder": reorderChecklistItemCommand,
+    "checklist-remove": removeChecklistItemCommand,
+    "checklist-restore": restoreChecklistItemCommand,
+    "split-duration": splitTaskDurationCommand,
+    "group-as-checklist": groupAsChecklistCommand
+  };
+
   it("projects every kind and saves each through a command", () => {
-    const commanded = [...CHECKLIST_ITEM_KINDS, "split-duration", "group-as-checklist"];
-    expect(commanded.toSorted()).toEqual([...CHECKLIST_MUTATION_KINDS].toSorted());
+    expect(Object.keys(commands).toSorted()).toEqual([...CHECKLIST_MUTATION_KINDS].toSorted());
     for (const kind of CHECKLIST_MUTATION_KINDS) {
+      expect(commands[kind], kind).toBeTypeOf("function");
       expect(MULTI_ROW_MUTATION_EFFECTS[kind], kind).toBeDefined();
     }
+    for (const kind of CHECKLIST_ITEM_KINDS) expect(Object.keys(commands)).toContain(kind);
   });
 
   // Review's Retry deletes a conflicted change of a kind without a rebuilder instead of queuing
