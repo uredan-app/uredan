@@ -87,8 +87,10 @@ A descriptor has one local state that the server never sees:
   field-scoped error, "Not enough space on this device to keep this file until
   it uploads". It does not set the replica-wide unsafe-storage state, because
   tasks and the outbox are still safe. A failure in step 2 uses the existing
-  storage-failure mapping. A startup sweep deletes blobs that no queued
-  `attachment-add` record refers to.
+  storage-failure mapping. A startup sweep deletes only `staged` blobs that no
+  `attachment-add` record refers to, in either the outbox or `conflicts`. A
+  rejected, conflicting, or set-aside add moves to `conflicts`, so its
+  `stored` or `uploaded` blob stays for **Save file** and **Upload again**.
 
 - **Budget.** ADR 0024's bounds still apply: 25 MB per file and 20 attachments
   per task. Files waiting to upload may use at most 200 MB, or 20% of the quota

@@ -268,14 +268,17 @@ export type ReplicaAttachmentRecord = ReplicaEntityRecord<"attachment"> & { task
 /**
  * A file kept on this device until it uploads (ADR 0056, "Local file storage"). Nothing writes the
  * store until the upload queue ships.
- * - `staged`: the file is written, but no queued `attachment-add` record refers to it yet. The
- *   startup sweep deletes a file that no queued `attachment-add` record refers to, never by
- *   looking for a descriptor row: a waiting file has none.
- * - `stored`: its queued `attachment-add` record, which carries the descriptor, was committed.
+ * - `staged`: the file is written, but no `attachment-add` record refers to it yet. The startup
+ *   sweep deletes only `staged` files that no `attachment-add` record refers to, in either the
+ *   outbox or `conflicts`. It never looks for a descriptor row, which a waiting file does not
+ *   have.
+ * - `stored`: its `attachment-add` record, which carries the descriptor, was committed.
  * - `uploaded`: the object is in Blob storage at `pathname`, and the add can be sent.
  *
- * The row is deleted once the add is acknowledged. It is the owner's own unsynced data, not a
- * copy of server history, so it is never marked provisional.
+ * A rejected, conflicting, or set-aside add moves from the outbox to `conflicts`, and its
+ * `stored` or `uploaded` file stays there for Review's Save file and Upload again. The row is
+ * deleted once the add is acknowledged, or with its record when Review discards it. It is the
+ * owner's own unsynced data, not a copy of server history, so it is never marked provisional.
  */
 export type ReplicaAttachmentBlobRecord = {
   ownerId: string;

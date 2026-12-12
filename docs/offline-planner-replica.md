@@ -1047,8 +1047,13 @@ Added on 2026-12-12 for Track E ([ADR 0056](./adr/0056-offline-task-attachments.
     folds entity-addressed mutations, does not fold it. The surfaces that read descriptors
     offline fold queued `attachment-add` and `attachment-remove` records over the stored rows
     themselves.
-  - The startup sweep deletes a waiting file that no queued `attachment-add` record refers to.
-    It never looks for a descriptor row, which a waiting file does not have.
+  - The startup sweep deletes only `staged` files that no `attachment-add` record refers to, in
+    either the outbox or `conflicts`. It never looks for a descriptor row, which a waiting file
+    does not have.
+  - A rejected, conflicting, or set-aside add moves from the outbox to `conflicts`. Its
+    `stored` or `uploaded` file stays, so Review's **Save file** and **Upload again** still
+    have the bytes, and a restored add still has its file. The sweep's tests must show that a
+    rejected add's file survives it.
 - **Tests.** `planner-sync-attachment-entity.test.ts` covers the wire schema, the switch, and
   the environment contract. `planner-replica-attachment-entities.test.ts` covers the replica:
   snapshot, add, removal, and a complete snapshot that removes a stale descriptor without
