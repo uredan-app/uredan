@@ -1,11 +1,12 @@
-import type { PlannerTask } from "../planner";
-import type { PlannerReplica, PlannerReplicaLabel } from "../planner-replica";
+import type { PlannerTask, TaskPriority } from "../planner";
+import type { PlannerReplica, PlannerReplicaLabel, PlannerReplicaPatch } from "../planner-replica";
 
 /**
- * Field commands (ADR 0055, LF-38): changes to an existing task's fields as local replica writes,
- * its List and its labels so far. Planner and Tasks call these; checking that a List or label is
- * still offered, optimistic rows, announcements, status refreshes, and the canonical route for
- * tasks the replica does not hold (checklist children) stay in the components.
+ * Field commands (ADR 0055, LF-38): changes to an existing task's fields as local replica writes:
+ * its title, notes, duration, priority, due date, scheduled time, List and labels. Planner and
+ * Tasks call these; read-only checks, the "Plan this task for a day" check, checking that a List
+ * or label is still offered, optimistic rows, announcements, status refreshes, and the canonical
+ * route for tasks the replica does not hold (checklist children) stay in the components.
  */
 
 /** The List to assign, or null for none, with the List version the protocol expects. */
@@ -201,4 +202,58 @@ export function orderedLabels<Label extends { id: string }>(
     const label = byId.get(id);
     return label ? [label] : [];
   });
+}
+
+/** The fields a details edit or a task control changes. */
+export type TaskFieldValues = {
+  title?: string;
+  /** Null clears the notes. */
+  notes?: string | null;
+  /** Null clears the duration. */
+  plannedMinutes?: number | null;
+  priority?: TaskPriority;
+  completed?: boolean;
+};
+
+/** An edit's title, notes, duration and priority as one replica patch. */
+export function taskFieldPatch(values: TaskFieldValues): PlannerReplicaPatch {
+  return {
+    ...(values.title !== undefined ? { title: values.title } : {}),
+    ...("notes" in values ? { notes: values.notes ?? null } : {}),
+    ...("plannedMinutes" in values ? { plannedMinutes: values.plannedMinutes ?? null } : {}),
+    ...(values.priority !== undefined ? { priority: values.priority } : {})
+  };
+}
+
+/**
+ * Save an edit as local replica writes: one patch for its fields, then its completion when it sets
+ * one. An edit with neither writes nothing and returns null.
+ */
+export async function updateTaskFields(
+  context: { replica: Pick<PlannerReplica, "patch" | "setCompletion"> },
+  { taskId, values }: { taskId: string; values: TaskFieldValues }
+): Promise<PlannerTask | null> {
+  const patch = taskFieldPatch(values);
+  let saved: PlannerTask | null = null;
+  if (Object.keys(patch).length > 0) saved = await context.replica.patch(taskId, patch);
+  if (values.completed !== undefined) {
+    saved = await context.replica.setCompletion(taskId, values.completed);
+  }
+  return saved;
+}
+
+/** Set or clear a task's due date as one replica patch. A time without a date is not kept. */
+export async function setTaskDueDate(
+  context: { replica: Pick<PlannerReplica, "patch"> },
+  { taskId, dueDate, dueTime }: { taskId: string; dueDate: string | null; dueTime: string | null }
+): Promise<PlannerTask> {
+  return context.replica.patch(taskId, { dueDate, dueTime: dueDate ? dueTime : null });
+}
+
+/** Set or clear a task's scheduled start, in minutes after midnight, as one replica patch. */
+export async function setTaskPlannedStart(
+  context: { replica: Pick<PlannerReplica, "patch"> },
+  { taskId, plannedStartMinutes }: { taskId: string; plannedStartMinutes: number | null }
+): Promise<PlannerTask> {
+  return context.replica.patch(taskId, { plannedStartMinutes });
 }

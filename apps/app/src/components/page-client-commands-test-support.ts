@@ -405,6 +405,9 @@ export class FakeTaskServer {
       case "set-labels":
         this.update(taskId, () => ({ labels: mutation.labels as SyncTask["labels"] }));
         return taskId;
+      case "patch":
+        this.update(taskId, () => mutation.values as Partial<SyncTask>);
+        return taskId;
       default:
         return null;
     }
