@@ -38,6 +38,7 @@ import {
   resetEntityHistory,
   stageEntitySnapshotPages
 } from "./entities";
+import { retryRegisteredConflict } from "./conflict-retry";
 import { gateHeldOutboxRecords, heldOutboxRecords, isEntityCreate } from "./entity-dependencies";
 import { foldSettledEntityMutation } from "./entity-projection";
 import {
@@ -2099,6 +2100,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     }
     const record = await this.db.tasks.get(taskKey(this.options.ownerId, conflict.taskId));
     if (!record?.task) return false;
+    // A kind registered in `CONFLICT_RETRY_REBUILDERS` is rebuilt there; the others continue below.
+    if ((await retryRegisteredConflict(conflict.mutation, this)) === "unavailable") return false;
     const values = conflict.mutation.kind === "patch" ? conflict.mutation.values : undefined;
     if (values) await this.patch(conflict.taskId, values);
     else if (conflict.mutation.kind === "set-completion") {
