@@ -4,6 +4,7 @@ import type {
   SyncEntityMutation,
   SyncMutation
 } from "../planner-sync-protocol";
+import { planChecklistAddRetry } from "../planner-sync-protocol/checklists";
 import type { SyncEntityMutationKind } from "../planner-sync-protocol/entity-sync";
 import { rebuildListLabelAssignment } from "../planner-sync-protocol/list-labels";
 import {
@@ -112,6 +113,21 @@ export const CONFLICT_RETRY_REBUILDERS: {
       const rebuilt = rebuildListLabelAssignment(task, mutation, labels);
       if (rebuilt.kind !== "queue") return rebuilt.kind;
       await write.append(rebuilt.mutation as PlannerReplicaMutationInput);
+      return "queued";
+    });
+    return result;
+  },
+  // ADR 0034, 2026-11-08 amendment: the same items between the same neighbours, under the parent
+  // this device shows now (`planChecklistAddRetry`, which Review also runs). A rule the parent
+  // now breaks keeps the conflict for Discard rather than adding fewer items.
+  "checklist-add": async (mutation, replica) => {
+    const { result } = await replica.write(async (write): Promise<ConflictRetryOutcome> => {
+      const parent = await write.get(mutation.taskId);
+      if (!parent) return "unavailable";
+      const plan = planChecklistAddRetry(parent, mutation);
+      if (plan.kind === "unchanged") return "unchanged";
+      if (plan.kind !== "queue") return "unavailable";
+      await write.append(plan.mutation as PlannerReplicaMutationInput);
       return "queued";
     });
     return result;
