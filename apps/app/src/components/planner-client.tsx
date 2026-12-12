@@ -349,6 +349,8 @@ import {
   updateTaskFields
 } from "@/lib/task-commands/fields";
 import { placeTask, placeTasks, placementInsertionIndex } from "@/lib/task-commands/placement";
+import { TaskCommandNeedsConnectionError } from "@/lib/task-commands";
+import { chooseTaskStatus, taskStatusRoute } from "@/lib/task-commands/status";
 import { taskClientConflict } from "./task-client/task-client-conflict";
 import { useTaskClientNotifications } from "./task-client/use-task-client-notifications";
 import {
@@ -4065,6 +4067,7 @@ export function PlannerClient({
         onOpenTask={(child) => openInspectTask(child, taskGroup(task))}
         onChecklistTaskChange={mergeChecklistTaskChange}
         onTaskMetadataChange={updateAdvancedTaskMetadata}
+        checklistReplica={quickAddReplica}
         checklistTaskPersistence={{
           update: (child, values) => updateTask(child, values),
           setDue: (child, dueDate) =>
@@ -4317,7 +4320,18 @@ export function PlannerClient({
     status: NonNullable<PlannerTask["status"]>
   ): Promise<void> {
     if (!ensureWritable()) return;
-    if (mode === "live" && quickAddOffline) {
+    // ADR 0032 (2026-11-08 amendment): while the server advertises `set-status`, the choice is
+    // queued in the replica and works offline; otherwise it keeps the online path.
+    const statusContext =
+      mode === "live" && usesReplica && replicaRef.current
+        ? { replica: replicaRef.current, online: offlineQuickAdd.online }
+        : null;
+    if (
+      mode === "live" &&
+      (statusContext
+        ? taskStatusRoute(statusContext, task.id) === "needs-connection"
+        : quickAddOffline)
+    ) {
       throw new Error("Connect to the internet to change status.");
     }
     const selectedTask = currentTask(task);
@@ -4349,6 +4363,13 @@ export function PlannerClient({
             version: (selectedTask.version ?? 0) + 1
           };
         }
+        if (statusContext) {
+          const choice = await chooseTaskStatus(statusContext, {
+            taskId: selectedTask.id,
+            statusId: status.id
+          });
+          if (choice.route === "outbox") return choice.task ?? currentTask(selectedTask);
+        }
         const canonical = usesReplica ? await synchronizeCanonicalTask(selectedTask) : selectedTask;
         return assignCanonicalTaskStatus(canonical, status);
       });
@@ -4363,6 +4384,9 @@ export function PlannerClient({
     } catch (error) {
       failMutation(mutationId);
       reconcileTaskSystemConflict(error, { contextual: true });
+      if (error instanceof TaskCommandNeedsConnectionError) {
+        throw new Error("Connect to the internet to change status.");
+      }
       throw error instanceof Error ? error : new Error("Status was not changed.");
     }
   }
@@ -7911,6 +7935,7 @@ export function PlannerClient({
               labelOptions={allTaskLabels}
               onSetLabels={setInspectorTaskLabels}
               onAdvancedMetadataChange={updateAdvancedTaskMetadata}
+              checklistReplica={quickAddReplica}
               onTaskCreated={mergeChecklistCreatedTask}
               onSplitDuration={splitInspectedTaskDuration}
               onOpenTask={openInspectTask}
