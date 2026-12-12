@@ -265,7 +265,9 @@ async function drainHoldingSyncLock(
     retryDelaysMs: [0],
     syncLeadership: false,
     monotonicNow: run.now,
-    syncBudget: budget
+    syncBudget: budget,
+    // The drain never resolves a conflict, so the worker leaves out Review's Retry rebuilders.
+    retryConflict: null
   });
   let wrote = false;
   try {
