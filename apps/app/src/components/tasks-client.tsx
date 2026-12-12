@@ -291,7 +291,16 @@ import {
   type DuplicateMetadataFailure,
   type LocalTaskDetailsResult
 } from "@/lib/task-commands/capture";
-import { assignTaskList, assignTasksToList } from "@/lib/task-commands/fields";
+import {
+  addGlobalLabelToTasks,
+  assignTaskList,
+  assignTaskListLabelsOnline,
+  assignTasksToList,
+  catalogGlobalLabels,
+  labelChangeScope,
+  orderedLabels,
+  setTaskGlobalLabels
+} from "@/lib/task-commands/fields";
 import {
   placeTask,
   placementInsertionIndex,
@@ -4476,16 +4485,8 @@ export function TasksClient({
         const replicaTasksById = new Map(
           quickAddReplica.getSnapshot().tasks.map((task) => [task.id, task] as const)
         );
-        const replicaGlobalLabels = (task: PlannerTask | undefined) => {
-          if (!task) return null;
-          const labels: Array<{ id: string; name: string }> = [];
-          for (const id of task.labelIds ?? []) {
-            const option = allLabelsById.get(id);
-            if (!option) return null;
-            if (!option.listId) labels.push({ id, name: option.name });
-          }
-          return labels;
-        };
+        const replicaGlobalLabels = (task: PlannerTask | undefined) =>
+          task ? catalogGlobalLabels(task.labelIds ?? [], allLabelsById) : null;
         const canonicalTasks = selectedTasks.filter(
           (task) => replicaGlobalLabels(replicaTasksById.get(task.id)) === null
         );
@@ -4525,20 +4526,19 @@ export function TasksClient({
         committedLabeled.push(
           ...results.map((result) => (result as PromiseFulfilledResult<PlannerTask>).value)
         );
-        // Every replica task's label change commits in one write: all of them, or none.
-        const local = await quickAddReplica.write(async (write) => {
-          const labeledIds: string[] = [];
-          for (const task of selectedTasks) {
-            const globalLabels = replicaGlobalLabels(replicaTasksById.get(task.id));
-            if (!globalLabels || globalLabels.some(({ id }) => id === labelId)) continue;
-            await write.setLabels(task.id, [...globalLabels, { id: label.id, name: label.name }]);
-            labeledIds.push(task.id);
+        const labeled = await addGlobalLabelToTasks(
+          { replica: quickAddReplica },
+          {
+            tasks: selectedTasks.flatMap((task) => {
+              const globalLabels = replicaGlobalLabels(replicaTasksById.get(task.id));
+              return globalLabels ? [{ taskId: task.id, globalLabels }] : [];
+            }),
+            label: { id: label.id, name: label.name }
           }
-          return labeledIds;
-        });
+        );
         for (const task of selectedTasks) {
-          if (!local.result.includes(task.id)) continue;
-          const saved = local.tasks.get(task.id);
+          if (!labeled.has(task.id)) continue;
+          const saved = labeled.get(task.id);
           const projectedIds = [...(task.labelIds ?? []), labelId];
           committedLabeled.push({
             ...task,
@@ -6191,53 +6191,41 @@ export function TasksClient({
             };
           }
           if (label.listId) {
-            const scopedLabelIds = nextLabelIds.filter(
-              (labelId) => allLabelsById.get(labelId)?.listId === label.listId
-            );
-            const payload = await readJson<{
-              taskId: string;
-              taskVersion: number;
-              labels: TaskLibraryLabel[];
-            }>(
-              await serverFetch(
-                `/api/task-system/tasks/${encodeURIComponent(currentTask.id)}/list-labels`,
-                {
-                  method: "PUT",
-                  headers: { "content-type": "application/json" },
-                  body: JSON.stringify({
-                    idempotencyKey: createMutationId(),
-                    expectedTaskVersion: authoritative.version,
-                    listId: label.listId,
-                    labelIds: scopedLabelIds
-                  })
-                }
-              )
-            );
-            const authoritativeById = new Map(
-              [
-                ...nextLabelIds.flatMap((labelId) => {
-                  const option = allLabelsById.get(labelId);
-                  return option ? [option] : [];
-                }),
-                ...payload.labels
-              ].map((option) => [option.id, option] as const)
+            const inLabelList = (labelId: string) =>
+              allLabelsById.get(labelId)?.listId === label.listId;
+            const payload = await assignTaskListLabelsOnline<TaskLibraryLabel>(
+              { request: serverFetch, createId: createMutationId, readJson },
+              {
+                taskId: currentTask.id,
+                listId: label.listId,
+                expectedTaskVersion: authoritative.version,
+                previousLabelIds: authoritative.labelIds.filter(inLabelList),
+                labelIds: nextLabelIds.filter(inLabelList)
+              }
             );
             return {
               taskId: payload.taskId,
               taskVersion: payload.taskVersion,
-              labels: nextLabelIds.flatMap((labelId) => {
-                const option = authoritativeById.get(labelId);
-                return option ? [option] : [];
-              })
+              labels: orderedLabels(
+                nextLabelIds,
+                nextLabelIds.flatMap((labelId) => {
+                  const option = allLabelsById.get(labelId);
+                  return option ? [option] : [];
+                }),
+                payload.labels
+              )
             };
           }
           await quickAddReplica.initialize();
-          const saved = await quickAddReplica.setLabels(
-            currentTask.id,
-            nextLabelIds.flatMap((labelId) => {
-              const option = allLabelsById.get(labelId);
-              return option && !option.listId ? [{ id: option.id, name: option.name }] : [];
-            })
+          const saved = await setTaskGlobalLabels(
+            { replica: quickAddReplica },
+            {
+              taskId: currentTask.id,
+              labels: nextLabelIds.flatMap((labelId) => {
+                const option = allLabelsById.get(labelId);
+                return option ? [option] : [];
+              })
+            }
           );
           void offlineQuickAdd.drain();
           return {
@@ -6472,16 +6460,12 @@ export function TasksClient({
       braindumpTasksRef.current.find((candidate) => candidate.id === task.id) ??
       task;
     try {
-      const previousIds = new Set(currentTask.labelIds ?? []);
-      const nextIds = new Set(nextLabels.map(({ id }) => id));
-      const changedLabelId = [...new Set([...previousIds, ...nextIds])].find(
-        (labelId) => previousIds.has(labelId) !== nextIds.has(labelId)
+      const effectiveScopeListId = labelChangeScope(
+        currentTask.labelIds ?? [],
+        nextLabels,
+        allLabelsById,
+        changedScopeListId
       );
-      const changedLabel = changedLabelId
-        ? (nextLabels.find(({ id }) => id === changedLabelId) ?? allLabelsById.get(changedLabelId))
-        : undefined;
-      const effectiveScopeListId =
-        changedScopeListId === undefined ? (changedLabel?.listId ?? null) : changedScopeListId;
       let saved: PlannerTask;
       if (mode === "mock") {
         saved = {
@@ -6494,34 +6478,25 @@ export function TasksClient({
         if (effectiveScopeListId !== currentTask.listId) {
           throw new Error("That label belongs to a different List.");
         }
-        const payload = await readJson<{
-          taskId: string;
-          taskVersion: number;
-          labels: TaskLibraryLabel[];
-        }>(
-          await serverFetch(
-            `/api/task-system/tasks/${encodeURIComponent(currentTask.id)}/list-labels`,
-            {
-              method: "PUT",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({
-                idempotencyKey: createMutationId(),
-                expectedTaskVersion: currentTask.version ?? 0,
-                listId: effectiveScopeListId,
-                labelIds: nextLabels
-                  .filter((label) => label.listId === effectiveScopeListId)
-                  .map(({ id }) => id)
-              })
-            }
-          )
+        const payload = await assignTaskListLabelsOnline<TaskLibraryLabel>(
+          { request: serverFetch, createId: createMutationId, readJson },
+          {
+            taskId: currentTask.id,
+            listId: effectiveScopeListId,
+            expectedTaskVersion: currentTask.version ?? 0,
+            previousLabelIds: (currentTask.labelIds ?? []).filter(
+              (labelId) => allLabelsById.get(labelId)?.listId === effectiveScopeListId
+            ),
+            labelIds: nextLabels
+              .filter((label) => label.listId === effectiveScopeListId)
+              .map(({ id }) => id)
+          }
         );
-        const authoritativeById = new Map(
-          [...nextLabels, ...payload.labels].map((label) => [label.id, label] as const)
+        const authoritativeLabels = orderedLabels<TaskLabelOption>(
+          nextLabels.map(({ id }) => id),
+          nextLabels,
+          payload.labels
         );
-        const authoritativeLabels = nextLabels.flatMap(({ id }) => {
-          const label = authoritativeById.get(id);
-          return label ? [label] : [];
-        });
         saved = {
           ...currentTask,
           version: payload.taskVersion,
@@ -6530,9 +6505,9 @@ export function TasksClient({
         };
       } else {
         await quickAddReplica.initialize();
-        const globallySaved = await quickAddReplica.setLabels(
-          currentTask.id,
-          nextLabels.filter((label) => !label.listId).map(({ id, name }) => ({ id, name }))
+        const globallySaved = await setTaskGlobalLabels(
+          { replica: quickAddReplica },
+          { taskId: currentTask.id, labels: nextLabels }
         );
         saved = {
           ...globallySaved,
