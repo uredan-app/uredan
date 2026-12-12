@@ -1,7 +1,7 @@
 import type { PlannerTask } from "../planner";
 import type { PlannerReplicaMutationInput } from "../planner-replica";
 import { taskRecordKey } from "../planner-sync-protocol";
-import { resolveStatusChoice } from "../planner-sync-protocol/status";
+import { queuedListMovePending, resolveStatusChoice } from "../planner-sync-protocol/status";
 import { commandRoute, TaskCommandNeedsConnectionError, type TaskCommandContext } from "./context";
 import type { TaskCommandRoute } from "./routing";
 
@@ -70,7 +70,11 @@ export async function chooseTaskStatus(
   const { result, tasks } = await context.replica.write(async (write) => {
     const task = await write.get(input.taskId);
     if (!task) throw new Error("The task was not found.");
-    const choice = resolveStatusChoice(task, input.statusId, catalogs);
+    const choice = resolveStatusChoice(
+      { ...task, listMovePending: listMovePending(context, task.id) },
+      input.statusId,
+      catalogs
+    );
     switch (choice.kind) {
       case "refused":
         throw new TaskStatusChoiceError(choice.message);
@@ -86,6 +90,15 @@ export async function chooseTaskStatus(
   });
   if (result === "online") return onlineOrNeedsConnection(context);
   return { route: "outbox", task: result === null ? null : (tasks.get(result) ?? null) };
+}
+
+/**
+ * Whether the outbox holds a List move for a task the server already has, after which only the
+ * server's row can say which status the task shows (`shownStatus`).
+ */
+function listMovePending(context: TaskCommandContext, taskId: string): boolean {
+  const { queuedChanges, pendingCreates } = context.replica.getSnapshot();
+  return queuedListMovePending(taskId, queuedChanges, pendingCreates);
 }
 
 /**

@@ -1071,12 +1071,21 @@ lists them. Each turns on in its own change.
 - **`set-status`** (`planner-sync-protocol/status.ts`) carries the effective `catalogId`, the
   chosen `statusId` with its `expectedCategory`, the `previousStatusId` the task shows in that
   workflow (or null), and the chosen definition as a `status` snapshot. The client takes
-  `previousStatusId` from `shownStatus`, as the server shows it: the task's own status while the
-  workflow has it, otherwise the workflow's default for the task's completion when it assigns by
-  default, otherwise none. That covers a List move or a capture that has not synced yet. A List
-  the `status-catalog` cache holds no row for resolves nothing, so the choice takes the online
-  path. The server calls `statuses.assign_v4`
-  (ADR 0032, 2026-11-08 amendment):
+  `previousStatusId` from `shownStatus`, which mirrors `getForTasks` as far as the replica can:
+  - the row's own status, while the workflow has it and its category matches completion;
+  - otherwise the workflow's default for the task's completion when it assigns by default, or
+    none. That holds for an unsynced capture, even one placed in a List, and for a completed row
+    that still shows a non-Complete status. Choosing that derived status is still queued, since
+    the server stores a status it showed only as a default;
+  - unknown after a queued List move of a task the server already has, for a row status the
+    workflow does not have, and for a Complete status on an open task. The server's answer then
+    depends on a selection only it holds (one per task and effective catalog, and the last
+    non-Complete choice), so the choice takes the online path, and needs a connection offline.
+
+  A List the `status-catalog` cache holds no row for also resolves nothing and takes the online
+  path.
+
+  The server calls `statuses.assign_v4` (ADR 0032, 2026-11-08 amendment):
   - a rename or colour change since the client read the catalog still applies;
   - a different catalog, a disabled scope, a removed definition, a changed category, or a
     different current status settles as a conflict that carries the server task;
@@ -1089,6 +1098,7 @@ lists them. Each turns on in its own change.
     through `set-completion`, which owns recurrence. The refusal never pre-empts the no-op: a
     completed task shows a complete-category status or none, so a non-complete choice is never
     the one it shows, and re-choosing the shown status applies as a no-op.
+
 - **`set-list-labels`** (`planner-sync-protocol/list-labels.ts`) replaces only the labels from
   the task's current List, given `listId`, the chosen `labels`, and `previousLabelIds`. The server
   calls `list_labels.assign_v2` (ADR 0026, 2026-11-08 amendment):

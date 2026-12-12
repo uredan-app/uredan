@@ -113,6 +113,9 @@ function harness(input: {
   catalogs?: StatusCatalogRecord[] | null;
   task?: Partial<SyncTask>;
   queuedTaskIds?: string[];
+  /** Further queued changes, by kind, and the tasks whose create is still queued. */
+  queued?: Array<{ kind: SyncMutation["kind"]; taskId: string }>;
+  pendingCreateIds?: string[];
 }) {
   let current: SyncTask = syncTask({ id: TASK, listId: null, ...input.task });
   const appended: SyncMutation[] = [];
@@ -133,9 +136,11 @@ function harness(input: {
           entityKinds: ["status-catalog"],
           mutationKinds: input.advertised === false ? [] : ["set-status"]
         },
-        queuedChanges: (input.queuedTaskIds ?? []).map((taskId) => ({
-          mutation: { kind: "set-completion", taskId }
-        }))
+        queuedChanges: [
+          ...(input.queuedTaskIds ?? []).map((taskId) => ({ kind: "set-completion", taskId })),
+          ...(input.queued ?? [])
+        ].map((mutation) => ({ mutation })),
+        pendingCreates: (input.pendingCreateIds ?? []).map((taskId) => ({ taskId }))
       }),
       readProjectedEntities: async () => (input.catalogs === undefined ? catalogs : input.catalogs),
       write: async <T>(scope: (write: PlannerReplicaWrite) => Promise<T>) => {
@@ -150,6 +155,8 @@ function harness(input: {
   } as unknown as TaskCommandContext;
   return { context, appended };
 }
+
+const assignList = { kind: "assign-list" as const, taskId: TASK };
 
 describe("chooseTaskStatus", () => {
   it("keeps the online path while the kind is not advertised, and needs a connection offline", async () => {
@@ -264,27 +271,67 @@ describe("chooseTaskStatus", () => {
     expect([...online.appended, ...offline.appended]).toEqual([]);
   });
 
-  it("expects the status the server shows in the task's current workflow", async () => {
-    // Moved into Launch from a List using the global workflow, before the move synced: the row
-    // still shows To do, which Launch does not have, and Launch assigns nothing by default.
-    const intoLaunch = harness({ task: { listId: LAUNCH, status: todo } });
-    await chooseTaskStatus(intoLaunch.context, { taskId: TASK, statusId: draft.id });
-    expect(intoLaunch.appended).toEqual([
-      expect.objectContaining({ catalogId: LAUNCH_ROW, statusId: draft.id, previousStatusId: null })
-    ]);
-    // Moved out of Launch: the global workflow assigns its default, To do.
-    const outOfLaunch = harness({ task: { listId: null, status: draft } });
-    await chooseTaskStatus(outOfLaunch.context, { taskId: TASK, statusId: doing.id });
-    expect(outOfLaunch.appended).toEqual([
-      expect.objectContaining({ catalogId: GLOBAL, statusId: doing.id, previousStatusId: todo.id })
-    ]);
-    // A capture that has not synced shows the default too, so choosing it changes nothing.
-    const captured = harness({ task: { listId: null, status: undefined } });
-    expect(await chooseTaskStatus(captured.context, { taskId: TASK, statusId: todo.id })).toEqual({
-      route: "outbox",
-      task: null
+  it("takes the online path after a queued List move, which only the server's row resolves", async () => {
+    // Braindump to Errands, which inherits the global workflow: the server keeps showing the
+    // task's global selection, say Doing, but the queued move cleared the row's status. Neither
+    // the default (To do) nor another status can be expected, so both go online, and neither is
+    // lost as a no-op or sent with a wrong previous status.
+    const moved = { task: { listId: ERRANDS, status: undefined }, queued: [assignList] };
+    for (const statusId of [todo.id, doing.id]) {
+      const online = harness(moved);
+      expect(await chooseTaskStatus(online.context, { taskId: TASK, statusId })).toEqual({
+        route: "online"
+      });
+      const offline = harness({ ...moved, online: false });
+      await expect(
+        chooseTaskStatus(offline.context, { taskId: TASK, statusId })
+      ).rejects.toBeInstanceOf(TaskCommandNeedsConnectionError);
+      expect([...online.appended, ...offline.appended]).toEqual([]);
+    }
+  });
+
+  it("expects the default for an unsynced capture, even one placed in a List", async () => {
+    // A new task has no selection anywhere, so the server shows its workflow's default. Choosing
+    // that default is still queued: the server stores a status it showed only as a default.
+    const captured = harness({
+      task: { listId: null, status: undefined },
+      queued: [{ kind: "create", taskId: TASK }, assignList],
+      pendingCreateIds: [TASK]
     });
-    expect(captured.appended).toEqual([]);
+    await chooseTaskStatus(captured.context, { taskId: TASK, statusId: todo.id });
+    expect(captured.appended).toEqual([
+      expect.objectContaining({ catalogId: GLOBAL, statusId: todo.id, previousStatusId: todo.id })
+    ]);
+  });
+
+  it("expects the Complete default after a queued completion", async () => {
+    // The row is completed but still shows Doing, the selection the server keeps. The server
+    // shows the Complete default, Done, so choosing Done is queued against it rather than
+    // skipped, and another choice expects Done rather than Doing.
+    const completed = { task: { completedAt: instant, status: doing } };
+    for (const choice of [done, todo]) {
+      const { context, appended } = harness(completed);
+      await chooseTaskStatus(context, { taskId: TASK, statusId: choice.id });
+      expect(appended).toEqual([
+        expect.objectContaining({ statusId: choice.id, previousStatusId: done.id })
+      ]);
+    }
+  });
+
+  it("takes the online path where the server's status depends on a selection it alone holds", async () => {
+    // A queued reopen left Done on an open task: the server shows the last non-Complete choice.
+    const reopened = { harness: harness({ task: { completedAt: null, status: done } }), to: doing };
+    // A row status the cached workflow does not have, as after Launch switched workflows.
+    const stale = { harness: harness({ task: { listId: LAUNCH, status: todo } }), to: draft };
+    for (const {
+      harness: { context, appended },
+      to
+    } of [reopened, stale]) {
+      expect(await chooseTaskStatus(context, { taskId: TASK, statusId: to.id })).toEqual({
+        route: "online"
+      });
+      expect(appended).toEqual([]);
+    }
   });
 
   it("falls back to the online path until the workflows are cached", async () => {

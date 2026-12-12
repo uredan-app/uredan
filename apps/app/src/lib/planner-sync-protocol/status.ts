@@ -106,6 +106,13 @@ export type StatusChoiceTask = {
   completedAt: string | null;
   recurrenceStatus: string | null;
   status?: SyncTaskStatus | null;
+  /**
+   * The outbox holds a List move (`assign-list`) for a task the server already has. The server
+   * keeps one selection per task and effective catalog, so what the task shows after the move
+   * depends on the target's workflow and on any selection the task kept there, which only the
+   * server's row brings. An unsynced capture has no selection anywhere, so it never sets this.
+   */
+  listMovePending?: boolean;
 };
 
 /**
@@ -117,7 +124,8 @@ export type StatusChoiceTask = {
  *   inheriting List), the status the task shows in that workflow as the previous one
  *   (`shownStatus`), and the definition as the workflow has it now;
  * - `unchanged`: the task already shows that status;
- * - `unresolved`: the cache holds no workflow for the task yet, so nothing can be resolved;
+ * - `unresolved`: the cache holds no workflow for the task yet, or the status the server shows
+ *   for it cannot be known before sync (`shownStatus`), so nothing can be resolved;
  * - `online-only`: a non-Complete status on a completed recurring occurrence would reopen it,
  *   trashing the generated next occurrence and rewriting the series, which sync refuses;
  * - `refused`: the server would refuse it, with the message the online path shows and the
@@ -158,7 +166,6 @@ export function resolveStatusChoiceIn(
   }
   const status = effective.statuses.find(({ id }) => id === statusId);
   if (!status) return { kind: "refused", reason: "missing", message: "The status was not found." };
-  if (shownStatus(task, effective)?.id === status.id) return { kind: "unchanged" };
   const completing = status.category === "complete";
   if (task.recurrenceStatus !== null && completing !== (task.completedAt !== null)) {
     // Completing a recurring occurrence generates the next one through its Complete action.
@@ -170,13 +177,19 @@ export function resolveStatusChoiceIn(
         }
       : { kind: "online-only" };
   }
-  return { kind: "queue", mutation: statusMutation(task, effective, status) };
+  const shown = shownStatus(task, effective);
+  if (shown.kind === "unknown") return { kind: "unresolved" };
+  // Only a status the row already shows is skipped. The server stores a choice of a status it
+  // shows only as a default, so a derived one is still queued.
+  if (shown.kind === "row" && shown.status.id === status.id) return { kind: "unchanged" };
+  return { kind: "queue", mutation: statusMutation(task, effective, status, shown.status) };
 }
 
 function statusMutation(
   task: StatusChoiceTask,
   effective: EffectiveStatusCatalog,
-  status: SyncTaskStatus
+  status: SyncTaskStatus,
+  previous: SyncTaskStatus | null
 ): SetStatusMutationInput {
   return {
     schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
@@ -185,7 +198,7 @@ function statusMutation(
     kind: "set-status",
     catalogId: effective.catalogId,
     statusId: status.id,
-    previousStatusId: shownStatus(task, effective)?.id ?? null,
+    previousStatusId: previous?.id ?? null,
     expectedCategory: status.category,
     status
   };
@@ -238,32 +251,68 @@ export function planStatusRetry(
   if (choice.kind !== "online-only") return choice;
   // `online-only` follows the workflow and definition checks, so both are known here.
   const status = effective!.statuses.find(({ id }) => id === change.statusId)!;
-  const reopened = {
-    ...task,
-    completedAt: null,
-    status: statusShownAfterReopen(change.previousStatusId, effective!)
+  const previous = statusShownAfterReopen(change.previousStatusId, effective!);
+  return {
+    kind: "queue",
+    reopen: true,
+    mutation: statusMutation(task, effective!, status, previous)
   };
-  return { kind: "queue", reopen: true, mutation: statusMutation(reopened, effective!, status) };
 }
 
 /**
- * The status the server shows for the task in `effective`, its current workflow: the task's own
- * status while that workflow has it. Otherwise the status belongs to another workflow, as after
- * a List move this device has not synced yet, or the task has none yet, as after an offline
- * capture. The server then shows the workflow's default for the task's completion when the
- * workflow assigns by default, and nothing otherwise (`getForTasks`).
+ * What the server shows for a task in `effective`, its current workflow, as far as the replica
+ * can know it (`getForTasks`):
+ *
+ * - `row`: the row's own status, which the workflow has and whose category matches the task's
+ *   completion;
+ * - `derived`: the workflow's default for the task's completion when it assigns by default, and
+ *   nothing otherwise. That holds when the row shows no status yet, as after an offline capture,
+ *   and when a queued completion left the row a non-Complete status: the server keeps that
+ *   selection but shows the Complete default;
+ * - `unknown`: the server's answer depends on a selection the replica does not hold. That is
+ *   the case after a queued List move (`listMovePending`), for a status the workflow does not
+ *   have, and for a Complete status on an open task, where the server shows the task's last
+ *   non-Complete choice.
  */
-export function shownStatus(
-  task: Pick<StatusChoiceTask, "completedAt" | "status">,
-  effective: EffectiveStatusCatalog
-): SyncTaskStatus | null {
-  const own = task.status && effective.statuses.find(({ id }) => id === task.status!.id);
-  if (own) return own;
-  if (!effective.assignByDefault) return null;
-  const completed = task.completedAt !== null;
+/**
+ * Whether the outbox holds a List move (`assign-list`) for a task the server already has, after
+ * which only the server's row can say which status the task shows (`listMovePending`). A task
+ * whose create is still queued is a capture: no selection exists for it anywhere.
+ */
+export function queuedListMovePending(
+  taskId: string,
+  queued: ReadonlyArray<{ mutation: { kind: string; taskId?: string } }>,
+  pendingCreates: ReadonlyArray<{ taskId: string }>
+): boolean {
   return (
-    effective.statuses.find(
-      ({ category, isDefault }) => isDefault && (category === "complete") === completed
-    ) ?? null
+    queued.some(({ mutation }) => mutation.kind === "assign-list" && mutation.taskId === taskId) &&
+    !pendingCreates.some((create) => create.taskId === taskId)
   );
+}
+
+export type ShownStatus =
+  | { kind: "row"; status: SyncTaskStatus }
+  | { kind: "derived"; status: SyncTaskStatus | null }
+  | { kind: "unknown" };
+
+export function shownStatus(
+  task: Pick<StatusChoiceTask, "completedAt" | "status" | "listMovePending">,
+  effective: EffectiveStatusCatalog
+): ShownStatus {
+  if (task.listMovePending) return { kind: "unknown" };
+  const completed = task.completedAt !== null;
+  if (task.status) {
+    const own = effective.statuses.find(({ id }) => id === task.status!.id);
+    if (!own) return { kind: "unknown" };
+    if ((own.category === "complete") === completed) return { kind: "row", status: own };
+    if (!completed) return { kind: "unknown" };
+  }
+  if (!effective.assignByDefault) return { kind: "derived", status: null };
+  return {
+    kind: "derived",
+    status:
+      effective.statuses.find(
+        ({ category, isDefault }) => isDefault && (category === "complete") === completed
+      ) ?? null
+  };
 }
