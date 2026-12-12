@@ -390,4 +390,76 @@ describePostgres("the status-catalog entity kind through /api/sync", () => {
     });
     expect(legacy.body.changes.some(({ kind }) => kind.startsWith("entity-"))).toBe(false);
   });
+
+  it("records a List's catalog delete with the List delete, and nothing for a List without one", async () => {
+    vi.stubEnv("UREDAN_SYNC_ENTITY_KINDS", "status-catalog");
+    const lists = createTaskListRepository(harness.database);
+    const statuses = createTaskStatusRepository(harness.database);
+    const withCatalog = await lists.create(ownerId, { id: randomUUID(), name: "Launch" });
+    const withoutCatalog = await lists.create(ownerId, { id: randomUUID(), name: "Errands" });
+    const global = await statuses.listCatalog(ownerId);
+    await statuses.setListSettings(
+      ownerId,
+      withCatalog.id,
+      { enabled: true, assignByDefault: false },
+      global.version
+    );
+    // The List's own row, which inherits the global workflow.
+    const [listCatalog] = await harness.queryRows<{ id: string }>(
+      `select id::text as id from task_status_catalogs where owner_id = $1 and list_id = $2`,
+      [ownerId, withCatalog.id]
+    );
+    expect(listCatalog).toBeDefined();
+    const replica = await bootstrap();
+    const before = await sync({
+      cursor: replica.cursor,
+      anchor: replica.anchor,
+      entities: "status-catalog"
+    });
+
+    const deletes = () =>
+      harness.queryRows<{ revision: string; entityKind: string; entityId: string }>(
+        `select revision::text as revision, entity_kind as "entityKind", entity_id::text as "entityId"
+         from owner_entity_changes
+         where owner_id = $1 and change_kind = 'delete'
+         order by revision, entity_kind`,
+        [ownerId]
+      );
+
+    await lists.remove(ownerId, withCatalog.id);
+    const [listDelete, catalogDelete, ...others] = await deletes();
+    expect(others).toEqual([]);
+    expect(listDelete).toEqual(
+      expect.objectContaining({ entityKind: "list", entityId: withCatalog.id })
+    );
+    // One revision group: the catalog goes in the List delete's own revision.
+    expect(catalogDelete).toEqual({
+      revision: listDelete!.revision,
+      entityKind: "status-catalog",
+      entityId: listCatalog!.id
+    });
+
+    // A List that never had a catalog row records only its own delete.
+    await lists.remove(ownerId, withoutCatalog.id);
+    expect((await deletes()).map(({ entityKind, entityId }) => [entityKind, entityId])).toEqual([
+      ["list", withCatalog.id],
+      ["status-catalog", listCatalog!.id],
+      ["list", withoutCatalog.id]
+    ]);
+
+    // A client with the kind on receives the catalog delete.
+    const after = await sync({
+      cursor: before.body.cursor,
+      anchor: before.anchor,
+      entities: "status-catalog"
+    });
+    expect(after.body.changes.filter(({ kind }) => kind.startsWith("entity-"))).toEqual([
+      {
+        kind: "entity-delete",
+        revision: listDelete!.revision,
+        entityKind: "status-catalog",
+        entityId: listCatalog!.id
+      }
+    ]);
+  });
 });

@@ -11,6 +11,7 @@ import {
   taskOrganization,
   taskRecurrenceSeries,
   taskSavedViews,
+  taskStatusCatalogs,
   tasks,
   type TaskList,
   type TaskListCustomIcon
@@ -1026,6 +1027,14 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
             .where(and(eq(taskLabels.ownerId, ownerId), eq(taskLabels.listId, listId)));
         }
 
+        // The List's own status catalog goes with it through the foreign-key cascade, so its
+        // removal is recorded here (ADR 0032, 2026-11-08 amendment).
+        const listCatalogs = await taskDatabase
+          .select({ id: taskStatusCatalogs.id })
+          .from(taskStatusCatalogs)
+          .where(
+            and(eq(taskStatusCatalogs.ownerId, ownerId), eq(taskStatusCatalogs.listId, listId))
+          );
         const [removed] = await taskDatabase
           .delete(taskLists)
           .where(
@@ -1051,7 +1060,12 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
               entityId: id,
               changeKind: "delete" as const
             })),
-            { entityKind: "list", entityId: listId, changeKind: "delete" }
+            { entityKind: "list", entityId: listId, changeKind: "delete" },
+            ...listCatalogs.map(({ id }) => ({
+              entityKind: "status-catalog" as const,
+              entityId: id,
+              changeKind: "delete" as const
+            }))
           ],
           { revision }
         );

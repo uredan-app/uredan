@@ -1082,8 +1082,10 @@ before `set-status`, whose picker reads the cached catalog.
   - `setListSettings`, for the global catalog and for a List (creating the List's row on first
     use).
 
-  Reads record nothing, including `getForTasks` and `readForTasks`. A status assignment is a task
-  change, not a catalog change. `task-change-log-contract.test.ts` guards both catalog tables.
+  Deleting a List removes its own catalog row through the foreign-key cascade, so the List
+  delete in `task-lists.ts` records that row's `delete` in its own revision. Reads record
+  nothing, including `getForTasks` and `readForTasks`. A status assignment is a task change, not
+  a catalog change. `task-change-log-contract.test.ts` guards both catalog tables.
 
 - **Replica.** Rows go to `statusCatalogs` (schema 6) with `listId` set to the List, or an
   empty string for the global catalog, for the `[ownerId+listId]` index.
