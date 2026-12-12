@@ -11,8 +11,8 @@ import {
   broadcastActiveReplicaSession,
   entityStoreOwners,
   ownerEntityStoreRows,
-  REPLICA_ENTITY_STORES,
-  replicaEntityStoreTables,
+  REPLICA_OWNER_STORES,
+  replicaOwnerStoreTables,
   replicaChannelName,
   sessionActivationMeta,
   sessionEndingMeta,
@@ -31,15 +31,18 @@ import {
   transactionTables
 } from "./storage";
 
-/** The entity stores (ADR 0055) that sign-out and session fences clear with tasks. */
+/**
+ * The registered owner stores, entity stores (ADR 0055) and owner data stores (ADR 0056) alike,
+ * with staged entity pages: sign-out and session fences clear them with tasks.
+ */
 function entityStoreTables(database: ReplicaDatabase) {
-  return [...replicaEntityStoreTables(database), database.entityStages];
+  return [...replicaOwnerStoreTables(database), database.entityStages];
 }
 
 /**
- * Deletes entity rows (ADR 0055) whose owner has no replica metadata or is ending its session. A
- * build that predates the entity stores clears only the stores it knows at sign-out or account
- * switch, so their rows would otherwise outlive the session fence.
+ * Deletes registered owner-store rows (ADR 0055, ADR 0056) whose owner has no replica metadata or
+ * is ending its session. A build that predates a store clears only the stores it knows at
+ * sign-out or account switch, so their rows would otherwise outlive the session fence.
  */
 async function sweepOrphanedEntityRows(tables: ReplicaTransactionTables): Promise<void> {
   const live = new Set(
@@ -48,7 +51,7 @@ async function sweepOrphanedEntityRows(tables: ReplicaTransactionTables): Promis
       .map((meta) => meta.ownerId)
   );
   const owners = new Set<string>();
-  for (const store of REPLICA_ENTITY_STORES) {
+  for (const store of REPLICA_OWNER_STORES) {
     for (const owner of await entityStoreOwners(tables, store)) owners.add(owner);
   }
   for (const owner of await tables.entityStages.orderBy("ownerId").uniqueKeys()) {
@@ -59,13 +62,13 @@ async function sweepOrphanedEntityRows(tables: ReplicaTransactionTables): Promis
   }
 }
 
-/** An owner's rows across the registered entity stores and staged entity pages. */
+/** An owner's rows across the registered owner stores and staged entity pages. */
 async function countOwnerEntityRows(
   tables: ReplicaTransactionTables,
   ownerId: string
 ): Promise<number> {
   const counts = await Promise.all([
-    ...REPLICA_ENTITY_STORES.map((store) => ownerEntityStoreRows(tables, store, ownerId).count()),
+    ...REPLICA_OWNER_STORES.map((store) => ownerEntityStoreRows(tables, store, ownerId).count()),
     tables.entityStages.where("ownerId").equals(ownerId).count()
   ]);
   return counts.reduce((total, count) => total + count, 0);
@@ -76,7 +79,7 @@ async function deleteOwnerEntityRows(
   ownerId: string
 ): Promise<void> {
   await Promise.all([
-    ...REPLICA_ENTITY_STORES.map((store) => ownerEntityStoreRows(tables, store, ownerId).delete()),
+    ...REPLICA_OWNER_STORES.map((store) => ownerEntityStoreRows(tables, store, ownerId).delete()),
     tables.entityStages.where("ownerId").equals(ownerId).delete()
   ]);
 }
@@ -189,7 +192,7 @@ export async function clearReplicaForSessionEnd(
           conflictCount > 0 ||
           calendarRangeCount > 0 ||
           attachmentThumbnailCount > 0 ||
-          // An owner whose only rows left are entity rows still had a replica to purge.
+          // An owner whose only rows left are owner-store rows still had a replica to purge.
           entityRowCount > 0,
         fenced: fenceBinding !== undefined
       };

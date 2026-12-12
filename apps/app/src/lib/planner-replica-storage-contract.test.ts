@@ -152,14 +152,16 @@ describe("planner replica storage contract", () => {
     );
   });
 
-  it("keeps schema version 6 store and index declarations stable", async () => {
+  it("keeps schema version 7 store and index declarations stable", async () => {
     const databaseName = `replica-storage-contract-${crypto.randomUUID()}`;
     const database = new ReplicaDatabase(databaseName, indexedDB, IDBKeyRange);
     try {
       await database.open();
-      expect(database.verno).toBe(6);
+      expect(database.verno).toBe(7);
       expect(database.tables.map(({ name }) => name).sort()).toEqual([
+        "attachmentBlobs",
         "attachmentThumbnails",
+        "attachments",
         "calendarEventRanges",
         "conflicts",
         "entityStages",
@@ -221,6 +223,13 @@ describe("planner replica storage contract", () => {
         "ownerId",
         "[ownerId+listId]"
       ]);
+      expect(database.attachments.schema.primKey.src).toBe("[ownerId+id]");
+      expect(database.attachments.schema.indexes.map(({ src }) => src)).toEqual([
+        "ownerId",
+        "[ownerId+taskId]"
+      ]);
+      expect(database.attachmentBlobs.schema.primKey.src).toBe("[ownerId+attachmentId]");
+      expect(database.attachmentBlobs.schema.indexes.map(({ src }) => src)).toEqual(["ownerId"]);
     } finally {
       database.close();
       await indexedDB.deleteDatabase(databaseName);
@@ -228,7 +237,7 @@ describe("planner replica storage contract", () => {
   });
 
   it.each([1, 2] as const)(
-    "preserves durable records while upgrading schema version %s to version 6",
+    "preserves durable records while upgrading schema version %s to version 7",
     async (legacyVersion) => {
       const factory = new IDBFactory();
       const databaseName = `replica-storage-upgrade-v${legacyVersion}-${crypto.randomUUID()}`;
@@ -251,7 +260,7 @@ describe("planner replica storage contract", () => {
       try {
         await upgraded.open();
 
-        expect(upgraded.verno).toBe(6);
+        expect(upgraded.verno).toBe(7);
         expect(await upgraded.tasks.toArray()).toEqual([legacyRecords.task]);
         // Schema 5 backfills the entity key of queued work and conflicts (ADR 0055).
         expect(await upgraded.outbox.toArray()).toEqual([
@@ -263,6 +272,8 @@ describe("planner replica storage contract", () => {
         ]);
         expect(await upgraded.lists.count()).toBe(0);
         expect(await upgraded.statusCatalogs.count()).toBe(0);
+        expect(await upgraded.attachments.count()).toBe(0);
+        expect(await upgraded.attachmentBlobs.count()).toBe(0);
         expect(await upgraded.calendarEventRanges.count()).toBe(0);
         expect(await upgraded.attachmentThumbnails.count()).toBe(0);
       } finally {
@@ -326,9 +337,76 @@ describe("planner replica storage contract", () => {
     const upgraded = new ReplicaDatabase(databaseName, factory, IDBKeyRange);
     try {
       await upgraded.open();
-      expect(upgraded.verno).toBe(6);
-      // Nothing from another store or owner is copied into the new store.
+      expect(upgraded.verno).toBe(7);
+      // Nothing from another store or owner is copied into the new stores.
       expect(await upgraded.statusCatalogs.count()).toBe(0);
+      expect(await upgraded.attachments.count()).toBe(0);
+      expect(await upgraded.attachmentBlobs.count()).toBe(0);
+      for (const [table, records] of Object.entries(rows)) {
+        expect(await upgraded.table(table).toArray()).toEqual(records);
+      }
+      expect(await upgraded.meta.toArray()).toEqual([legacyRecords.meta]);
+    } finally {
+      upgraded.close();
+      await factory.deleteDatabase(databaseName);
+    }
+  });
+
+  it("upgrades version 6 with empty attachment stores and every row kept", async () => {
+    const factory = new IDBFactory();
+    const databaseName = `replica-storage-upgrade-v6-${crypto.randomUUID()}`;
+    const legacy = new Dexie(databaseName, { indexedDB: factory, IDBKeyRange });
+    legacy.version(6).stores({
+      tasks: "[ownerId+id], ownerId",
+      outbox:
+        "[ownerId+mutationId], ownerId, [ownerId+sequenceKey], [ownerId+taskId], [ownerId+entityKey]",
+      meta: "ownerId",
+      conflicts: "[ownerId+mutationId], ownerId, [ownerId+taskId], [ownerId+entityKey]",
+      calendarEventRanges: "[ownerId+startDate+endDate], ownerId, [ownerId+startDate]",
+      attachmentThumbnails: "[ownerId+attachmentId], ownerId, [ownerId+cachedAt]",
+      lists: "[ownerId+id], ownerId",
+      labels: "[ownerId+id], ownerId, [ownerId+listId]",
+      savedViews: "[ownerId+id], ownerId",
+      plannerPreferences: "ownerId",
+      trashedTasks: "[ownerId+id], ownerId",
+      entityStages: "[ownerId+entityKind+id], ownerId, [ownerId+entityKind]",
+      statusCatalogs: "[ownerId+id], ownerId, [ownerId+listId]"
+    });
+    await legacy.open();
+    const rows = {
+      tasks: [legacyRecords.task],
+      outbox: [{ ...legacyRecords.outbox, entityKey: "task:task-one" }],
+      conflicts: [{ ...legacyRecords.conflict, entityKey: "task:task-one" }],
+      attachmentThumbnails: [
+        {
+          ownerId: "owner-one",
+          attachmentId: "attachment-one",
+          dataUrl: "data:image/png;base64,AA==",
+          cachedAt: "2026-07-28T12:00:00.000Z"
+        }
+      ],
+      lists: [{ ownerId: "owner-one", id: "list-one", entity: { name: "Errands" }, revision: "3" }],
+      statusCatalogs: [
+        { ownerId: "owner-two", id: "catalog-one", listId: "", entity: {}, revision: "4" }
+      ]
+    };
+    try {
+      await legacy.table("meta").put(legacyRecords.meta);
+      for (const [table, records] of Object.entries(rows)) {
+        await legacy.table(table).bulkPut(records);
+      }
+    } finally {
+      legacy.close();
+    }
+
+    const upgraded = new ReplicaDatabase(databaseName, factory, IDBKeyRange);
+    try {
+      await upgraded.open();
+      expect(upgraded.verno).toBe(7);
+      // Nothing from another store or owner is copied into the new stores: the thumbnail cache
+      // and the queued work stay where they are.
+      expect(await upgraded.attachments.count()).toBe(0);
+      expect(await upgraded.attachmentBlobs.count()).toBe(0);
       for (const [table, records] of Object.entries(rows)) {
         expect(await upgraded.table(table).toArray()).toEqual(records);
       }
@@ -373,7 +451,9 @@ describe("planner replica storage contract", () => {
         upgraded.plannerPreferences,
         upgraded.trashedTasks,
         upgraded.entityStages,
-        upgraded.statusCatalogs
+        upgraded.statusCatalogs,
+        upgraded.attachments,
+        upgraded.attachmentBlobs
       ]) {
         expect(await table.count()).toBe(0);
       }
