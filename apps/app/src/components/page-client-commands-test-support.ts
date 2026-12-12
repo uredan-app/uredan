@@ -368,6 +368,14 @@ export class FakeTaskServer {
   readonly uploads: Record<string, unknown>[] = [];
   private revision = 1;
   private readonly changed = new Set<string>();
+  /**
+   * The `x-uredan-sync-features` value each sync answer carries, or null (the default) for none:
+   * the server then advertises no entity or mutation kind, so a status choice keeps its online
+   * path and needs a connection offline.
+   */
+  features: string | null = null;
+  /** Entity snapshots for the next sync answer only, as a server sends them once requested. */
+  entitySnapshots: unknown[] | null = null;
 
   constructor(seed: readonly SyncTask[]) {
     for (const seeded of seed) this.tasks.set(seeded.id, seeded);
@@ -432,8 +440,11 @@ export class FakeTaskServer {
     const revision = String(this.revision);
     const changed = firstPull ? [...this.tasks.keys()] : [...this.changed];
     this.changed.clear();
-    return jsonResponse(
+    const entitySnapshots = this.entitySnapshots;
+    this.entitySnapshots = null;
+    const answer = jsonResponse(
       response({
+        ...(entitySnapshots ? { entitySnapshots: entitySnapshots as never } : {}),
         results: body.mutations.map(({ mutationId }) => ({
           mutationId,
           status: "applied" as const,
@@ -447,6 +458,8 @@ export class FakeTaskServer {
         cursor: revision
       })
     );
+    if (this.features) answer.headers.set("x-uredan-sync-features", this.features);
+    return answer;
   }) as typeof fetch & ReturnType<typeof vi.fn>;
 }
 
@@ -482,4 +495,42 @@ export function assignListLabelsResponse(
       .filter((label) => updated.labels.some(({ id }) => id === label.id))
       .map((label) => ({ ...label, normalizedName: label.name.toLocaleLowerCase() }))
   });
+}
+
+/** A server that advertises Status choices through sync, with the workflows they resolve against. */
+export const fixtureStatusFeatures = ["v1", "entity:status-catalog", "mutation:set-status"].join(
+  ", "
+);
+
+/**
+ * The status workflows as sync delivers them: the global workflow, with Statuses on and assigned
+ * by default, and the fixture List inheriting it. Each status is one of `statuses`.
+ */
+export function fixtureStatusCatalogSnapshots(statuses: readonly unknown[]): unknown[] {
+  const catalog = (id: string, listId: string | null, inherited: boolean) => ({
+    entityId: id,
+    revision: "2",
+    entity: {
+      id,
+      listId,
+      inherited,
+      enabled: true,
+      assignByDefault: !inherited,
+      version: 1,
+      statuses: inherited ? [] : statuses,
+      createdAt: instant,
+      updatedAt: instant
+    }
+  });
+  return [
+    {
+      entityKind: "status-catalog",
+      revision: "2",
+      entities: [
+        catalog("00000000-0000-4000-8000-0000000000c1", null, false),
+        catalog("00000000-0000-4000-8000-0000000000c2", fixtureIds.list, true)
+      ],
+      next: null
+    }
+  ];
 }
