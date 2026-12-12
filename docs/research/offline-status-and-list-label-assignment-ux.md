@@ -119,7 +119,9 @@ Online step counts are unchanged.
   task kept there. A move between Lists that inherit the global workflow keeps
   the same Status, and a move into a List with its own workflow shows that
   workflow's earlier selection, else its default when it assigns one, else none.
-  The replica cannot know which before sync. Rejected: keeping the old Status
+  The replica cannot know which before sync. Until that move syncs, a Status
+  choice for the task takes the online path, and needs a connection offline, so
+  no choice is skipped or sent against a guess. Rejected: keeping the old Status
   until sync, which the online move already clears and which is wrong whenever
   the target shows another workflow or has Statuses off; and computing the
   target's Status on the card, which needs that List's cached workflow and the
