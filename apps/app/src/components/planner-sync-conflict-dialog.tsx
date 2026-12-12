@@ -6,6 +6,7 @@ import type {
   PlannerReplicaTaskMetadataCatalog
 } from "@/lib/planner-replica";
 import { PlannerQueueRecoveryError } from "@/lib/planner-queue-recovery-error";
+import { planStatusRetry } from "@/lib/planner-sync-protocol/status";
 import {
   Button,
   Dialog,
@@ -102,47 +103,54 @@ function quotedNames(names: readonly string[]): string {
 /**
  * Review for Status and List-label changes (ADR 0032 and ADR 0026, 2026-11-08 amendments): why
  * the server refused the change, and whether Retry can rebuild it (`CONFLICT_RETRY_REBUILDERS`).
- * The server task carries its current workflow, so each reason is told from the conflict alone.
- * Null leaves the conflict to the general wording and Retry rule.
+ * The server task carries its current workflow and the conflict names an archived List or label,
+ * so each reason is told from the conflict alone. A Status change runs the rebuild's own plan
+ * (`planStatusRetry`) against that workflow, so Review offers Retry exactly where the rebuild
+ * queues. Null leaves the conflict to the general wording and Retry rule.
  */
 function statusOrListLabelReview(
-  conflict: PlannerReplicaConflict
+  conflict: PlannerReplicaConflict,
+  catalog: ConflictReferenceCatalog | null
 ): { summary: string; retry: boolean } | null {
   const mutation = conflict.mutation;
   const server = conflict.serverTask;
   if (conflict.status !== "conflict" || server === null) return null;
   const retained = "Your attempted change is retained below.";
   if (mutation.kind === "set-status") {
+    const plan = planStatusRetry(server, mutation, {
+      catalogId: mutation.catalogId,
+      // The server task carries the workflow's statuses only while Statuses are on for it.
+      enabled: server.statusOptions !== undefined,
+      assignByDefault: false,
+      statuses: server.statusOptions ?? []
+    });
+    const retry = plan.kind === "queue" || plan.kind === "unchanged";
     // Sync refuses reopening a completed recurring occurrence through a status; Retry reopens it
     // through its Reopen action first.
-    if (conflict.fields.includes("completion")) {
+    if (plan.kind === "queue" && plan.reopen) {
       return {
         summary: `This recurring task was completed on another device. Retry reopens it, then sets the status. ${retained}`,
-        retry: true
+        retry
       };
+    }
+    if (conflict.localTask !== null && conflict.localTask.listId !== server.listId) {
+      return { summary: `The task moved to another List. ${retained}`, retry };
+    }
+    if (plan.kind === "refused" || plan.kind === "unresolved") {
+      const reason = plan.kind === "refused" ? plan.reason : "missing";
+      const summary =
+        reason === "disabled"
+          ? "Statuses are turned off for this task's List."
+          : reason === "recurring-complete"
+            ? "Complete this recurring task with its Complete action."
+            : "This status no longer exists.";
+      return { summary: `${summary} ${retained}`, retry: false };
     }
     const definition = server.statusOptions?.find(({ id }) => id === mutation.statusId);
-    if (conflict.localTask !== null && conflict.localTask.listId !== server.listId) {
-      return {
-        summary: `The task moved to another List. ${retained}`,
-        retry: definition !== undefined
-      };
+    if (definition && definition.category !== mutation.expectedCategory) {
+      return { summary: `This status now means something else. ${retained}`, retry };
     }
-    if (!definition) return { summary: `This status no longer exists. ${retained}`, retry: false };
-    if (
-      definition.category === "complete" &&
-      server.recurrenceStatus !== null &&
-      server.completedAt === null
-    ) {
-      return {
-        summary: `Complete this recurring task with its Complete action. ${retained}`,
-        retry: false
-      };
-    }
-    if (definition.category !== mutation.expectedCategory) {
-      return { summary: `This status now means something else. ${retained}`, retry: true };
-    }
-    return { summary: `Status changed on another device. ${retained}`, retry: true };
+    return { summary: `Status changed on another device. ${retained}`, retry };
   }
   if (mutation.kind === "set-list-labels") {
     if (conflict.fields.includes("listId") || server.listId !== mutation.listId) {
@@ -154,6 +162,32 @@ function statusOrListLabelReview(
         retry: false
       };
     }
+    // Resending an archived List or a newly added archived label conflicts again, so these stay
+    // for Discard until the owner restores what was archived.
+    if (conflict.fields.includes("archivedList")) {
+      const name = catalog?.archivedLists.get(mutation.listId);
+      return {
+        summary: `${
+          name === undefined
+            ? "This change used a List that was archived on another device."
+            : `This change used the List ${quotedNames([name])}, which was archived on another device.`
+        } Restore the List to try the change again. ${retained}`,
+        retry: false
+      };
+    }
+    if (conflict.fields.includes("archivedLabel")) {
+      // With one newly added label, that label is the archived one.
+      const previous = new Set(mutation.previousLabelIds);
+      const added = mutation.labels.filter(({ id }) => !previous.has(id));
+      return {
+        summary: `${
+          added.length === 1
+            ? `This change added the label ${quotedNames([added[0]!.name])}, which was archived on another device.`
+            : "This change added a label that was archived on another device."
+        } Restore the label to try the change again. ${retained}`,
+        retry: false
+      };
+    }
   }
   return null;
 }
@@ -162,7 +196,7 @@ function conflictSummary(
   conflict: PlannerReplicaConflict,
   catalog: ConflictReferenceCatalog | null
 ): string {
-  const review = statusOrListLabelReview(conflict);
+  const review = statusOrListLabelReview(conflict, catalog);
   if (review) return review.summary;
   const archived = archivedReference(conflict, catalog);
   if (archived?.field === "listId") {
@@ -309,7 +343,7 @@ function canRetry(
     // A retry would send the archived List or label again and conflict again.
     archivedReference(conflict, catalog) === null &&
     // A Status or List-label change Retry cannot rebuild stays for Discard.
-    (statusOrListLabelReview(conflict)?.retry ?? true) &&
+    (statusOrListLabelReview(conflict, catalog)?.retry ?? true) &&
     conflict.serverTask !== null &&
     conflict.mutation.kind !== "create" &&
     conflict.mutation.kind !== "delete"

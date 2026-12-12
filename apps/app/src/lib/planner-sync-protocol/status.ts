@@ -117,47 +117,128 @@ export type StatusChoiceTask = {
  * - `unresolved`: no global workflow is cached, so nothing can be resolved;
  * - `online-only`: a non-Complete status on a completed recurring occurrence would reopen it,
  *   trashing the generated next occurrence and rewriting the series, which sync refuses;
- * - `refused`: the server would refuse it, with the message the online path shows.
+ * - `refused`: the server would refuse it, with the message the online path shows and the
+ *   `reason`: Statuses are off for the List, the definition is gone, or a Complete status was
+ *   chosen for an open recurring occurrence.
  */
 export type StatusChoice =
   | { kind: "queue"; mutation: SetStatusMutationInput }
   | { kind: "unchanged" }
   | { kind: "unresolved" }
   | { kind: "online-only" }
-  | { kind: "refused"; message: string };
+  | { kind: "refused"; reason: StatusRefusal; message: string };
+
+/** Why the server would refuse a status choice. */
+export type StatusRefusal = "disabled" | "missing" | "recurring-complete";
 
 export function resolveStatusChoice(
   task: StatusChoiceTask,
   statusId: string,
   catalogs: readonly StatusCatalogRecord[]
 ): StatusChoice {
-  const effective = effectiveStatusCatalog(catalogs, task.listId);
+  return resolveStatusChoiceIn(task, statusId, effectiveStatusCatalog(catalogs, task.listId));
+}
+
+/** `resolveStatusChoice` against an already resolved workflow, or null when none is known. */
+export function resolveStatusChoiceIn(
+  task: StatusChoiceTask,
+  statusId: string,
+  effective: EffectiveStatusCatalog | null
+): StatusChoice {
   if (!effective) return { kind: "unresolved" };
   if (!effective.enabled) {
-    return { kind: "refused", message: "Statuses are not enabled for this task's List." };
+    return {
+      kind: "refused",
+      reason: "disabled",
+      message: "Statuses are not enabled for this task's List."
+    };
   }
   const status = effective.statuses.find(({ id }) => id === statusId);
-  if (!status) return { kind: "refused", message: "The status was not found." };
+  if (!status) return { kind: "refused", reason: "missing", message: "The status was not found." };
   if (task.status?.id === status.id) return { kind: "unchanged" };
   const completing = status.category === "complete";
   if (task.recurrenceStatus !== null && completing !== (task.completedAt !== null)) {
     // Completing a recurring occurrence generates the next one through its Complete action.
     return completing
-      ? { kind: "refused", message: "Complete this recurring task with its Complete action." }
+      ? {
+          kind: "refused",
+          reason: "recurring-complete",
+          message: "Complete this recurring task with its Complete action."
+        }
       : { kind: "online-only" };
   }
+  return { kind: "queue", mutation: statusMutation(task, effective, status) };
+}
+
+function statusMutation(
+  task: StatusChoiceTask,
+  effective: EffectiveStatusCatalog,
+  status: SyncTaskStatus
+): SetStatusMutationInput {
   return {
-    kind: "queue",
-    mutation: {
-      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
-      taskId: task.id,
-      baseRevision: task.revision,
-      kind: "set-status",
-      catalogId: effective.catalogId,
-      statusId: status.id,
-      previousStatusId: task.status?.id ?? null,
-      expectedCategory: status.category,
-      status
-    }
+    schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+    taskId: task.id,
+    baseRevision: task.revision,
+    kind: "set-status",
+    catalogId: effective.catalogId,
+    statusId: status.id,
+    previousStatusId: task.status?.id ?? null,
+    expectedCategory: status.category,
+    status
   };
+}
+
+/**
+ * The status the server shows for a recurring occurrence once it is reopened, given the status
+ * the owner last saw on it while it was open. The server shows the owner's stored non-Complete
+ * choice again (`getForTasks`), which completing the occurrence leaves alone. Without one, it
+ * shows the workflow's non-Complete default when the workflow assigns by default, and nothing
+ * otherwise. A status changed on another device since then differs, and `set-status` conflicts
+ * on it as it should.
+ */
+export function statusShownAfterReopen(
+  previousStatusId: string | null,
+  effective: EffectiveStatusCatalog
+): SyncTaskStatus | null {
+  const previous = effective.statuses.find(({ id }) => id === previousStatusId);
+  if (previous && previous.category !== "complete") return previous;
+  if (!effective.assignByDefault) return null;
+  return (
+    effective.statuses.find(({ category, isDefault }) => category !== "complete" && isDefault) ??
+    null
+  );
+}
+
+/**
+ * Conflict Retry for a `set-status` change: what Retry queues for the task as it stands now.
+ * The rebuild runs it against the cached workflow, and Review against the workflow the server
+ * task carries, so Review offers Retry exactly where the rebuild queues.
+ *
+ * - `queue`: the `set-status` to queue. With `reopen`, the task is a completed recurring
+ *   occurrence that Retry first reopens through `set-completion`, which owns recurrence, and the
+ *   change expects the status the server shows after that reopen (`statusShownAfterReopen`).
+ *   A reopen always queues the status, even one the reopen already shows, so the row shows it
+ *   before the next pull.
+ * - `unchanged`, `unresolved`, and `refused`: as `resolveStatusChoice`.
+ */
+export type StatusRetryPlan =
+  | { kind: "queue"; reopen: boolean; mutation: SetStatusMutationInput }
+  | Exclude<StatusChoice, { kind: "queue" } | { kind: "online-only" }>;
+
+export function planStatusRetry(
+  task: StatusChoiceTask,
+  change: { statusId: string; previousStatusId: string | null },
+  effective: EffectiveStatusCatalog | null
+): StatusRetryPlan {
+  const choice = resolveStatusChoiceIn(task, change.statusId, effective);
+  if (choice.kind === "queue") return { kind: "queue", reopen: false, mutation: choice.mutation };
+  if (choice.kind !== "online-only") return choice;
+  // `online-only` follows the workflow and definition checks, so both are known here.
+  const status = effective!.statuses.find(({ id }) => id === change.statusId)!;
+  const reopened = {
+    ...task,
+    completedAt: null,
+    status: statusShownAfterReopen(change.previousStatusId, effective!)
+  };
+  return { kind: "queue", reopen: true, mutation: statusMutation(reopened, effective!, status) };
 }

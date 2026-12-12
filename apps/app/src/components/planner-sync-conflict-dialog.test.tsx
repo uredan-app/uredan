@@ -706,7 +706,10 @@ describe("PlannerSyncConflictDialog Status and List-label changes", () => {
   }
 
   /** The Review text and whether Retry is offered, for one conflict on its own. */
-  async function review(item: PlannerReplicaConflict) {
+  async function review(
+    item: PlannerReplicaConflict,
+    referenceCatalog: ConflictReferenceCatalog | null = null
+  ) {
     await act(async () =>
       root.render(
         <PlannerSyncConflictDialog
@@ -716,6 +719,7 @@ describe("PlannerSyncConflictDialog Status and List-label changes", () => {
           onDiscard={vi.fn()}
           onRetry={vi.fn()}
           canRetryReadOnly
+          referenceCatalog={referenceCatalog}
         />
       )
     );
@@ -783,6 +787,30 @@ describe("PlannerSyncConflictDialog Status and List-label changes", () => {
       true
     ],
     [
+      // Review runs the rebuild's plan, which checks the definition before it reopens anything.
+      "a completed recurring occurrence refused the reopen and the status was removed since",
+      {
+        fields: ["completion"],
+        serverTask: server({
+          listId: listA,
+          status: done,
+          statusOptions: [todo, done],
+          recurrenceStatus: "active",
+          completedAt: "2026-08-27T12:00:00.000Z"
+        })
+      },
+      undefined,
+      "This status no longer exists.",
+      false
+    ],
+    [
+      "Statuses were turned off for the task's List",
+      { serverTask: server({ listId: listA }) },
+      undefined,
+      "Statuses are turned off for this task's List.",
+      false
+    ],
+    [
       "a Complete status reached an open recurring occurrence",
       {
         serverTask: server({
@@ -834,4 +862,44 @@ describe("PlannerSyncConflictDialog Status and List-label changes", () => {
     expect(shown.text).not.toContain("This task was removed on another device.");
     expect(shown.retry).toBe(retry);
   });
+  it.each([
+    [
+      "its List was archived, named from this device's catalog",
+      { archivedLists: new Map([[listA, "Clients"]]), activeLabelIds: new Set<string>() },
+      ["listLabels", "archivedList"],
+      [],
+      "This change used the List “Clients”, which was archived on another device. Restore the List to try the change again."
+    ],
+    [
+      "its List was archived, unknown to this device's catalog",
+      null,
+      ["listLabels", "archivedList"],
+      [],
+      "This change used a List that was archived on another device. Restore the List to try the change again."
+    ],
+    [
+      "the one label it added was archived",
+      null,
+      ["listLabels", "archivedLabel"],
+      [],
+      "This change added the label “Client”, which was archived on another device. Restore the label to try the change again."
+    ],
+    [
+      "one of the labels it added was archived",
+      null,
+      ["listLabels", "archivedLabel"],
+      [{ id: "77777777-7777-4777-8777-777777777772", name: "Waiting" }],
+      "This change added a label that was archived on another device. Restore the label to try the change again."
+    ]
+  ] as const)(
+    "keeps a List-label change for Discard when %s, since resending it conflicts again",
+    async (_case, catalog, fields, moreLabels, summary) => {
+      const item = listLabelConflict({ fields: [...fields] });
+      const mutation = item.mutation as unknown as { labels: { id: string; name: string }[] };
+      mutation.labels = [...mutation.labels, ...moreLabels];
+      const shown = await review(item, catalog);
+      expect(shown.text).toContain(`${summary} ${retained}`);
+      expect(shown.retry).toBe(false);
+    }
+  );
 });

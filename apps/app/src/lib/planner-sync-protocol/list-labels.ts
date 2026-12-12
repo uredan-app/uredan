@@ -59,8 +59,9 @@ export type ListLabelAssignmentTask = {
  * - `unchanged`: the task already has exactly those labels from the List;
  * - `unavailable`: the task left the List, whose labels it can no longer carry.
  *
- * A chosen label that was removed or archived since stays in the change, so the server answers
- * with the conflict that names it instead of the change silently losing a label.
+ * A chosen label that was removed or archived since stays in the change rather than the change
+ * silently losing it. Review offers no Retry where the server named that refusal (`deleted`,
+ * `archivedList`, or `archivedLabel`), so the same change is never resent into the same conflict.
  */
 export type ListLabelRebuild =
   | { kind: "queue"; mutation: SetListLabelsMutationInput }

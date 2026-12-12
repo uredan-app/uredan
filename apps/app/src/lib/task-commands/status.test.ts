@@ -11,6 +11,7 @@ import {
   type StatusCatalogRecord,
   type SyncTaskStatus
 } from "./status";
+import { planStatusRetry, statusShownAfterReopen } from "../planner-sync-protocol/status";
 
 const instant = "2026-12-12T10:00:00.000Z";
 const GLOBAL = "00000000-0000-4000-8000-0000000000a1";
@@ -248,5 +249,83 @@ describe("chooseTaskStatus", () => {
     await expect(
       chooseTaskStatus(offline.context, { taskId: TASK, statusId: doing.id })
     ).rejects.toBeInstanceOf(TaskCommandNeedsConnectionError);
+  });
+});
+
+describe("planStatusRetry", () => {
+  const global = effectiveStatusCatalog(catalogs, null)!;
+  const completed = syncTask({
+    status: done,
+    statusOptions: [todo, doing, done],
+    recurrenceStatus: "active",
+    completedAt: instant,
+    revision: "4"
+  });
+
+  it("expects the status the server shows once a completed recurring occurrence reopens", () => {
+    for (const [previousStatusId, assignByDefault, shown] of [
+      // The owner's stored choice, which completing the occurrence left alone.
+      [doing.id, false, doing.id],
+      // No choice: the non-Complete default, or nothing without assign by default.
+      [null, true, todo.id],
+      [null, false, null],
+      // A choice removed from the workflow since is no longer shown.
+      [UNSET, true, todo.id],
+      // The server never shows a Complete status on an open task.
+      [done.id, true, todo.id]
+    ] as const) {
+      expect(
+        statusShownAfterReopen(previousStatusId, { ...global, assignByDefault })?.id ?? null
+      ).toBe(shown);
+      const plan = planStatusRetry(
+        completed,
+        { statusId: doing.id, previousStatusId },
+        { ...global, assignByDefault }
+      );
+      expect(plan).toEqual({
+        kind: "queue",
+        reopen: true,
+        mutation: expect.objectContaining({
+          baseRevision: "4",
+          catalogId: GLOBAL,
+          statusId: doing.id,
+          previousStatusId: shown
+        })
+      });
+    }
+  });
+
+  it("checks the workflow and the definition before it reopens anything", () => {
+    expect(
+      planStatusRetry(
+        completed,
+        { statusId: doing.id, previousStatusId: todo.id },
+        { ...global, statuses: [todo, done] }
+      )
+    ).toMatchObject({ kind: "refused", reason: "missing" });
+    expect(
+      planStatusRetry(
+        completed,
+        { statusId: doing.id, previousStatusId: todo.id },
+        { ...global, enabled: false }
+      )
+    ).toMatchObject({ kind: "refused", reason: "disabled" });
+    expect(
+      planStatusRetry(completed, { statusId: doing.id, previousStatusId: todo.id }, null)
+    ).toEqual({ kind: "unresolved" });
+  });
+
+  it("queues an open task's change without a reopen, from the status it shows now", () => {
+    const open = syncTask({ status: doing, statusOptions: [todo, doing, done], revision: "4" });
+    expect(
+      planStatusRetry(open, { statusId: todo.id, previousStatusId: doing.id }, global)
+    ).toEqual({
+      kind: "queue",
+      reopen: false,
+      mutation: expect.objectContaining({ statusId: todo.id, previousStatusId: doing.id })
+    });
+    expect(
+      planStatusRetry(open, { statusId: doing.id, previousStatusId: todo.id }, global)
+    ).toEqual({ kind: "unchanged" });
   });
 });

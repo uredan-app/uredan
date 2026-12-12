@@ -2145,6 +2145,18 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       await this.setAsideEntityDependents(conflict);
       return true;
     }
+    if (action === "retry") {
+      // A kind registered in `CONFLICT_RETRY_REBUILDERS`, task- or entity-addressed, is rebuilt
+      // there and never reaches the built-in kinds below.
+      const registered = await retryRegisteredConflict(conflict.mutation, this);
+      if (registered === "unavailable") return false;
+      if (registered !== null) {
+        await this.db.conflicts.delete(taskKey(this.options.ownerId, mutationId));
+        await this.refresh();
+        this.announceLocalChange([conflict.taskId]);
+        return true;
+      }
+    }
     // An entity create is retried by its own command (Track B), not from here.
     if (entityCreate) return false;
     if (action === "discard") {
@@ -2165,8 +2177,6 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     }
     const record = await this.db.tasks.get(taskKey(this.options.ownerId, conflict.taskId));
     if (!record?.task) return false;
-    // A kind registered in `CONFLICT_RETRY_REBUILDERS` is rebuilt there; the others continue below.
-    if ((await retryRegisteredConflict(conflict.mutation, this)) === "unavailable") return false;
     const values = conflict.mutation.kind === "patch" ? conflict.mutation.values : undefined;
     if (values) await this.patch(conflict.taskId, values);
     else if (conflict.mutation.kind === "set-completion") {

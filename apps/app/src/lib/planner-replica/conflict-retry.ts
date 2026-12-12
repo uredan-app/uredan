@@ -1,6 +1,12 @@
-import type { SyncEntityKind, SyncMutation } from "../planner-sync-protocol";
+import type {
+  PlannerSyncMutation,
+  SyncEntityKind,
+  SyncEntityMutation,
+  SyncMutation
+} from "../planner-sync-protocol";
+import type { SyncEntityMutationKind } from "../planner-sync-protocol/entity-sync";
 import { rebuildListLabelAssignment } from "../planner-sync-protocol/list-labels";
-import { resolveStatusChoice } from "../planner-sync-protocol/status";
+import { effectiveStatusCatalog, planStatusRetry } from "../planner-sync-protocol/status";
 import type { ProjectedEntityRecord } from "./entity-projection";
 import type {
   PlannerReplicaMutationInput,
@@ -29,19 +35,30 @@ export type ConflictRetryReplica = {
  */
 export type ConflictRetryOutcome = "queued" | "unchanged" | "unavailable";
 
-type RetryKind = SyncMutation["kind"];
+/** A task- or entity-addressed mutation kind (ADR 0055). */
+type RetryKind = SyncMutation["kind"] | SyncEntityMutationKind;
 
-/** Rebuilds one conflicted change over the task as this device shows it now, in one write. */
+/**
+ * The mutation a kind's rebuilder receives: a task kind's own shape, or the entity-addressed
+ * shape, whose kind's own schema validates the rest.
+ */
+type RetryMutation<Kind extends RetryKind> = Kind extends SyncMutation["kind"]
+  ? Extract<SyncMutation, { kind: Kind }>
+  : SyncEntityMutation;
+
+/** Rebuilds one conflicted change over what this device shows now, in one write. */
 export type ConflictRetryRebuilder<Kind extends RetryKind = RetryKind> = (
-  mutation: Extract<SyncMutation, { kind: Kind }>,
+  mutation: RetryMutation<Kind>,
   replica: ConflictRetryReplica
 ) => Promise<ConflictRetryOutcome>;
 
 /**
- * Conflict Retry for mutation kinds the replica has no command of its own for. `resolveConflict`
- * consults this before its built-in kinds; a kind without an entry keeps the built-in path. Each
- * entry rebuilds the change from the owner's intent and the replica's current state, like the
- * built-in kinds do, rather than resending the rejected expectations.
+ * Conflict Retry for mutation kinds the replica has no command of its own for, task- or
+ * entity-addressed. `resolveConflict` consults this first, before it needs a task row, and a
+ * registered kind never reaches the built-in kinds, so no change is applied twice. A kind
+ * without an entry keeps the built-in path. Each entry rebuilds the change from the owner's
+ * intent and the replica's current state, like the built-in kinds do, rather than resending the
+ * rejected expectations.
  *
  * Later protocol tracks register their kinds here (append-only), keeping each rebuild pure in
  * their protocol module.
@@ -50,33 +67,23 @@ export const CONFLICT_RETRY_REBUILDERS: {
   readonly [Kind in RetryKind]?: ConflictRetryRebuilder<Kind>;
 } = {
   // ADR 0032, 2026-11-08 amendment: the same status definition, resolved again against the
-  // cached workflow, with the catalog, category, and previous status the task has now.
+  // cached workflow, with the catalog, category, and previous status the task has now
+  // (`planStatusRetry`, which Review also runs).
   "set-status": async (mutation, replica) => {
     const catalogs = await replica.readProjectedEntities("status-catalog");
     if (!catalogs) return "unavailable";
     const { result } = await replica.write(async (write): Promise<ConflictRetryOutcome> => {
       const task = await write.get(mutation.taskId);
       if (!task) return "unavailable";
-      let choice = resolveStatusChoice(task, mutation.statusId, catalogs);
-      let reopened = false;
-      if (choice.kind === "online-only") {
-        // A non-Complete status on a completed recurring occurrence reopens it. Sync refuses
-        // that through `set-status` (the `completion` conflict), so Retry reopens through
-        // `set-completion`, which owns recurrence, and then chooses the status, in one write.
-        // The workflow checks already passed, so the second choice queues or is unchanged.
-        choice = resolveStatusChoice(
-          await write.setCompletion(task.id, false),
-          mutation.statusId,
-          catalogs
-        );
-        reopened = true;
-      }
-      if (choice.kind === "queue") {
-        await write.append(choice.mutation as PlannerReplicaMutationInput);
-        return "queued";
-      }
-      if (reopened) return "queued";
-      return choice.kind === "unchanged" ? "unchanged" : "unavailable";
+      const plan = planStatusRetry(task, mutation, effectiveStatusCatalog(catalogs, task.listId));
+      if (plan.kind === "unchanged") return "unchanged";
+      if (plan.kind !== "queue") return "unavailable";
+      // A non-Complete status on a completed recurring occurrence reopens it. Sync refuses that
+      // through `set-status` (the `completion` conflict), so Retry reopens through
+      // `set-completion`, which owns recurrence, and then chooses the status, in one write.
+      if (plan.reopen) await write.setCompletion(task.id, false);
+      await write.append(plan.mutation as PlannerReplicaMutationInput);
+      return "queued";
     });
     return result;
   },
@@ -102,12 +109,18 @@ export const CONFLICT_RETRY_REBUILDERS: {
  * its kind has none.
  */
 export async function retryRegisteredConflict(
-  mutation: { kind: string },
+  mutation: PlannerSyncMutation,
   replica: ConflictRetryReplica
 ): Promise<ConflictRetryOutcome | null> {
   if (!Object.hasOwn(CONFLICT_RETRY_REBUILDERS, mutation.kind)) return null;
-  const rebuild = (CONFLICT_RETRY_REBUILDERS as Record<string, ConflictRetryRebuilder>)[
-    mutation.kind
-  ]!;
-  return await rebuild(mutation as SyncMutation, replica);
+  const rebuild = (
+    CONFLICT_RETRY_REBUILDERS as Record<
+      string,
+      (
+        mutation: PlannerSyncMutation,
+        replica: ConflictRetryReplica
+      ) => Promise<ConflictRetryOutcome>
+    >
+  )[mutation.kind]!;
+  return await rebuild(mutation, replica);
 }

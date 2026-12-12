@@ -251,7 +251,12 @@ describe("conflict Retry for set-status (ADR 0032, 2026-11-08 amendment)", () =>
       expect.objectContaining({ kind: "set-completion", completed: false, baseRevision: "4" }),
       expect.objectContaining({
         kind: "set-status",
+        baseRevision: "4",
+        catalogId: globalCatalog,
         statusId: doing.id,
+        // The server shows the owner's stored To do again once the occurrence reopens, never
+        // the Done it showed while completed, which would conflict as `status_changed`.
+        previousStatusId: todo.id,
         expectedCategory: "in_progress"
       })
     ]);
