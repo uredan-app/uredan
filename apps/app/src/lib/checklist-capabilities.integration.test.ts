@@ -1121,5 +1121,91 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
         tickets!.taskId
       ]);
     });
+
+    it("replays an applied checklist-reorder without moving the item again", async () => {
+      const parentTaskId = await createTask("Trip", { plannedDate: day });
+      const [a, b, c] = await addChildren(parentTaskId, ["A", "B", "C"]);
+      const parent = required(await pullAll(), parentTaskId);
+      const raw = {
+        schemaVersion: 1,
+        mutationId: randomUUID(),
+        clientId: randomUUID(),
+        clientSequence: "1",
+        taskId: parentTaskId,
+        baseRevision: parent.revision,
+        kind: "checklist-reorder",
+        childTaskId: c!,
+        afterId: itemOf(parent, a!),
+        beforeId: itemOf(parent, b!),
+        previousAfterId: itemOf(parent, b!),
+        previousBeforeId: null,
+        affectedTaskIds: []
+      };
+      const persistence = createPostgresSyncPersistence(harness.database);
+      const send = () =>
+        persistence.applyMutation({
+          ownerId,
+          mutation: syncMutationSchema.parse(raw),
+          rawMutation: raw,
+          canWrite: true,
+          now
+        });
+
+      const first = await send();
+      const moved = required(await pullAll(), parentTaskId);
+      const resent = await send();
+
+      expect(first).toMatchObject({ status: "applied", revision: moved.revision });
+      expect(resent).toEqual({ ...first, status: "duplicate" });
+      const current = required(await pullAll(), parentTaskId);
+      expect(current.revision).toBe(moved.revision);
+      expect(childOrder(current)).toEqual([a, c, b]);
+    });
+
+    // Retry sends the move again under a new mutation ID, so no receipt settles it: the anchors
+    // put the item where it already is, and a child that left the checklist has nothing to move.
+    it("keeps the order of a reorder re-sent under a new mutation ID", async () => {
+      const parentTaskId = await createTask("Trip", { plannedDate: day });
+      const [a, b, c] = await addChildren(parentTaskId, ["A", "B", "C"]);
+      const parent = required(await pullAll(), parentTaskId);
+      const persistence = createPostgresSyncPersistence(harness.database);
+      const send = async (childTaskId: string) => {
+        const raw = {
+          schemaVersion: 1,
+          mutationId: randomUUID(),
+          clientId: randomUUID(),
+          clientSequence: "1",
+          taskId: parentTaskId,
+          baseRevision: required(await pullAll(), parentTaskId).revision,
+          kind: "checklist-reorder",
+          childTaskId,
+          afterId: itemOf(parent, a!),
+          beforeId: itemOf(parent, b!),
+          previousAfterId: itemOf(parent, b!),
+          previousBeforeId: null,
+          affectedTaskIds: []
+        };
+        return persistence.applyMutation({
+          ownerId,
+          mutation: syncMutationSchema.parse(raw),
+          rawMutation: raw,
+          canWrite: true,
+          now
+        });
+      };
+
+      expect(await send(c!)).toMatchObject({ status: "applied" });
+      expect(childOrder(required(await pullAll(), parentTaskId))).toEqual([a, c, b]);
+      expect(await send(c!)).toMatchObject({ status: "applied" });
+      expect(childOrder(required(await pullAll(), parentTaskId))).toEqual([a, c, b]);
+
+      // A child that is not on the checklist applies with nothing to move.
+      const before = required(await pullAll(), parentTaskId);
+      expect(await send(randomUUID())).toMatchObject({
+        status: "applied",
+        revision: before.revision
+      });
+      expect(childOrder(required(await pullAll(), parentTaskId))).toEqual([a, c, b]);
+    });
   });
 });
