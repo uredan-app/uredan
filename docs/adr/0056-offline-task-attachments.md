@@ -54,6 +54,15 @@ for offline use in this decision. Offline, opening it shows the existing
 "available when online" state; the thumbnail cache still shows previews it
 already holds.
 
+(Clarified on 2026-12-12 during the schema 7 review. Like every ADR 0055
+entity store, `attachments` holds only rows the server sent: a history reset
+marks them provisional, and a complete snapshot removes the ones it does not
+contain. A file still waiting to upload therefore has no row there. Its
+descriptor is its queued `attachment-add` record, which already carries every
+descriptor field, and the inspector and **Files** view fold queued records over
+the stored rows. A local row would be deleted by the next complete snapshot
+and leave its blob orphaned. No decision below changes.)
+
 A descriptor has one local state that the server never sees:
 
 - `pending`: the file is stored on this device and not yet uploaded;
@@ -71,15 +80,15 @@ A descriptor has one local state that the server never sees:
   SHA-256. They are never written to Cache Storage.
 - **Two-step write.** Writing a file is separate from the task command:
   1. One transaction writes the blob with state `staged`.
-  2. One transaction writes the descriptor, the outbox record, and the task's
-     preview fields.
+  2. One transaction writes the `attachment-add` outbox record, which carries
+     the descriptor, and the task's preview fields.
 
   A quota failure in step 1 therefore affects only that file. It shows a
   field-scoped error, "Not enough space on this device to keep this file until
   it uploads". It does not set the replica-wide unsafe-storage state, because
   tasks and the outbox are still safe. A failure in step 2 uses the existing
-  storage-failure mapping. A startup sweep deletes staged blobs that have no
-  descriptor.
+  storage-failure mapping. A startup sweep deletes blobs that no queued
+  `attachment-add` record refers to.
 
 - **Budget.** ADR 0024's bounds still apply: 25 MB per file and 20 attachments
   per task. Files waiting to upload may use at most 200 MB, or 20% of the quota
