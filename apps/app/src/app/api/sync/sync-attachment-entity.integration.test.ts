@@ -20,7 +20,7 @@ import { POST } from "./route";
  * so a revision-3 client that lists it receives nothing until the deployment switches it on.
  * Once on, the client receives a snapshot of the owner's descriptors, then changes for an add, a
  * removal, and a task deleted forever. Every payload parses with the strict wire schema and
- * carries no storage pathname.
+ * carries no storage pathname, and another owner's attachments never appear.
  */
 const integrationEnabled = process.env.UREDAN_RUN_DB_INTEGRATION === "1";
 const describePostgres = integrationEnabled ? describe.sequential : describe.skip;
@@ -28,10 +28,13 @@ const applicationOrigin = "https://app.uredan.test";
 const authSecret = "sync-attachment-entity-auth-secret-at-least-32";
 const rateLimitSecret = "sync-attachment-entity-rate-limit-secret-32";
 const ownerId = "10000000-0000-4000-8000-0000000000e2";
+const otherOwnerId = "10000000-0000-4000-8000-0000000000e3";
 const sessionId = "session-sync-attachment-entity";
 const firstId = "20000000-0000-4000-8000-0000000000b1";
 const secondId = "20000000-0000-4000-8000-0000000000b2";
 const thirdId = "20000000-0000-4000-8000-0000000000b3";
+const otherFirstId = "20000000-0000-4000-8000-0000000000c1";
+const otherSecondId = "20000000-0000-4000-8000-0000000000c2";
 const now = new Date("2026-11-28T10:00:00.000Z");
 const scopeToken = createPlannerSyncScopeToken(ownerId, sessionId, rateLimitSecret);
 
@@ -158,13 +161,29 @@ describePostgres("the attachment entity kind", () => {
   beforeEach(async () => {
     vi.stubEnv("UREDAN_SYNC_ENTITY_KINDS", "");
     await harness.reset();
-    await harness.seedAuthUsers([ownerId]);
-    await createProfileRepository(harness.database).ensure({
-      userId: ownerId,
-      timezone: "UTC",
-      now
-    });
+    await harness.seedAuthUsers([ownerId, otherOwnerId]);
+    for (const userId of [ownerId, otherOwnerId]) {
+      await createProfileRepository(harness.database).ensure({ userId, timezone: "UTC", now });
+    }
   });
+
+  /** Another owner's task and file, which the signed-in owner must never receive. */
+  async function otherOwnerFile(id: string) {
+    const task = await createTaskRepository(harness.database).create(otherOwnerId, {
+      title: "Someone else's task",
+      plannedDate: "2026-11-28",
+      backlogWeekStart: null,
+      sortKey: 512
+    });
+    await createTaskAttachmentRepository(harness.database).create(otherOwnerId, {
+      id,
+      taskId: task.id,
+      filename: "private.pdf",
+      contentType: "application/pdf",
+      sizeBytes: 10,
+      pathname: `task-attachments/${otherOwnerId}/${task.id}/${id}/private.pdf`
+    });
+  }
 
   async function taskWithFile() {
     const tasks = createTaskRepository(harness.database);
@@ -195,6 +214,7 @@ describePostgres("the attachment entity kind", () => {
 
   it("serves a snapshot of descriptors, then their adds, removals, and deletion with the task", async () => {
     vi.stubEnv("UREDAN_SYNC_ENTITY_KINDS", "attachment");
+    await otherOwnerFile(otherFirstId);
     const task = await taskWithFile();
     const tasks = createTaskRepository(harness.database);
     const attachments = createTaskAttachmentRepository(harness.database);
@@ -216,7 +236,9 @@ describePostgres("the attachment entity kind", () => {
       next: null
     });
     expect(JSON.stringify(page)).not.toContain("task-attachments/");
+    expect(JSON.stringify(bootstrap)).not.toContain(otherFirstId);
 
+    await otherOwnerFile(otherSecondId);
     await attachments.create(ownerId, {
       id: secondId,
       taskId: task.id,
@@ -246,6 +268,7 @@ describePostgres("the attachment entity kind", () => {
       }
     ]);
     expect(JSON.stringify(changed.changes)).not.toContain("task-attachments/");
+    expect(JSON.stringify(changed)).not.toContain(otherSecondId);
 
     // Deleting the task forever deletes its remaining descriptors in the same revision.
     await attachments.create(ownerId, {
