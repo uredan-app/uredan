@@ -299,7 +299,10 @@ import {
   catalogGlobalLabels,
   labelChangeScope,
   orderedLabels,
-  setTaskGlobalLabels
+  setTaskDueDate,
+  setTaskGlobalLabels,
+  setTaskPlannedStart,
+  updateTaskFields
 } from "@/lib/task-commands/fields";
 import {
   placeTask,
@@ -308,6 +311,8 @@ import {
   sameDayReorderPersists,
   type PlannedDayOrder
 } from "@/lib/task-commands/placement";
+import { TaskCommandNeedsConnectionError } from "@/lib/task-commands";
+import { chooseTaskStatus, taskStatusRoute } from "@/lib/task-commands/status";
 import { afterReplicaSync, partialBulkChangeMessage } from "./task-client/task-client-sync";
 import {
   catalogRefreshFailureNotice,
@@ -1711,6 +1716,7 @@ export function TasksClient({
         onTaskCreated={mergeChecklistCreatedTask}
         onOpenTask={openTaskInspector}
         onChecklistTaskChange={mergeTaskLocally}
+        checklistReplica={quickAddReplica}
         onTaskMetadataChange={updateTaskMetadata}
         checklistTaskPersistence={{
           update: (child, values) => updateInspectedTask(child, values, false),
@@ -6067,19 +6073,10 @@ export function TasksClient({
             }
           : task;
       if (mode === "live") {
-        const patch = {
-          ...(values.title !== undefined ? { title: values.title } : {}),
-          ...(values.notes !== undefined ? { notes: values.notes } : {}),
-          ...(values.plannedMinutes !== undefined ? { plannedMinutes: values.plannedMinutes } : {}),
-          ...(values.priority !== undefined ? { priority: values.priority } : {})
-        };
-        if (Object.keys(patch).length > 0) {
-          await quickAddReplica.initialize();
-          updated = await quickAddReplica.patch(task.id, patch);
-        }
-        if (values.completed !== undefined) {
-          updated = await quickAddReplica.setCompletion(task.id, values.completed);
-        }
+        await quickAddReplica.initialize();
+        updated =
+          (await updateTaskFields({ replica: quickAddReplica }, { taskId: task.id, values })) ??
+          updated;
       }
       mergeTaskLocally(updated);
       setError(null);
@@ -6110,7 +6107,10 @@ export function TasksClient({
             }
           : await (async () => {
               await quickAddReplica.initialize();
-              return quickAddReplica.patch(task.id, { plannedStartMinutes });
+              return setTaskPlannedStart(
+                { replica: quickAddReplica },
+                { taskId: task.id, plannedStartMinutes }
+              );
             })();
       mergeTaskLocally(updated);
       setError(null);
@@ -6198,7 +6198,6 @@ export function TasksClient({
                 taskId: currentTask.id,
                 listId: label.listId,
                 expectedTaskVersion: authoritative.version,
-                previousLabelIds: authoritative.labelIds.filter(inLabelList),
                 labelIds: nextLabelIds.filter(inLabelList)
               }
             );
@@ -6326,10 +6325,10 @@ export function TasksClient({
               dueTime: normalizedDueTime,
               version: (task.version ?? 0) + 1
             }
-          : await quickAddReplica.patch(task.id, {
-              dueDate,
-              dueTime: normalizedDueTime
-            });
+          : await setTaskDueDate(
+              { replica: quickAddReplica },
+              { taskId: task.id, dueDate, dueTime }
+            );
       mergeTaskLocally(updated);
       setError(null);
       if (mode === "live") void offlineQuickAdd.drain();
@@ -6347,7 +6346,17 @@ export function TasksClient({
     if (viewScoped ? taskViewReadOnly : readOnly) {
       throw new Error("Statuses are unavailable while Tasks is read-only.");
     }
-    if (mode === "live" && !offlineQuickAdd.online) {
+    // ADR 0032 (2026-11-08 amendment): while the server advertises `set-status`, the choice is
+    // queued in the replica and works offline; otherwise it keeps the online path.
+    const statusContext = offlineCaptureEnabled
+      ? { replica: quickAddReplica, online: offlineQuickAdd.online }
+      : null;
+    if (
+      mode === "live" &&
+      (statusContext
+        ? taskStatusRoute(statusContext, task.id) === "needs-connection"
+        : !offlineQuickAdd.online)
+    ) {
       throw new Error("Connect to the internet to change status.");
     }
     const currentTask =
@@ -6372,6 +6381,9 @@ export function TasksClient({
       completedAt: completed ? (currentTask.completedAt ?? new Date().toISOString()) : null
     });
     try {
+      const choice = statusContext
+        ? await chooseTaskStatus(statusContext, { taskId: currentTask.id, statusId: status.id })
+        : null;
       const saved =
         mode === "mock"
           ? {
@@ -6384,10 +6396,12 @@ export function TasksClient({
               status,
               version: (currentTask.version ?? 0) + 1
             }
-          : await assignCanonicalTaskStatus(
-              await synchronizeTaskLibraryCanonicalTask(currentTask, quickAddReplica),
-              status
-            );
+          : choice?.route === "outbox"
+            ? (choice.task ?? currentTask)
+            : await assignCanonicalTaskStatus(
+                await synchronizeTaskLibraryCanonicalTask(currentTask, quickAddReplica),
+                status
+              );
       if (taskStatusMutationRevisionRef.current.get(task.id) === revision) {
         mergeTaskLocally(saved);
         if (becameCompleted) playTaskCompletionSound();
@@ -6407,6 +6421,9 @@ export function TasksClient({
         mergeTaskLocally({ ...latest, ...previous });
       }
       reconcileTaskSystemConflict(error, { draftPreserved: true });
+      if (error instanceof TaskCommandNeedsConnectionError) {
+        throw new Error("Connect to the internet to change status.");
+      }
       throw error;
     }
   }
@@ -6483,9 +6500,6 @@ export function TasksClient({
             taskId: currentTask.id,
             listId: effectiveScopeListId,
             expectedTaskVersion: currentTask.version ?? 0,
-            previousLabelIds: (currentTask.labelIds ?? []).filter(
-              (labelId) => allLabelsById.get(labelId)?.listId === effectiveScopeListId
-            ),
             labelIds: nextLabels
               .filter((label) => label.listId === effectiveScopeListId)
               .map(({ id }) => id)
@@ -10763,6 +10777,7 @@ export function TasksClient({
               labelOptions={allActiveLabels}
               onSetLabels={setInspectedTaskLabels}
               onAdvancedMetadataChange={updateTaskMetadata}
+              checklistReplica={quickAddReplica}
               onTaskCreated={mergeChecklistCreatedTask}
               onSplitDuration={splitInspectedTaskDuration}
               onOpenTask={openTaskInspector}
