@@ -1,15 +1,21 @@
 import { ApplicationError } from "@uredan/application";
-import type { Task } from "@uredan/db";
+import type { Task, TaskChange } from "@uredan/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { syncMutationSchema, type SyncMutation } from "../planner-sync-protocol";
 import type { TaskMutationContext } from "./context";
 import { SYNC_MUTATION_HANDLERS } from "./registry";
 
-const repository = vi.hoisted(() => ({ get: vi.fn() }));
+const repository = vi.hoisted(() => ({
+  get: vi.fn(),
+  fileState: vi.fn(),
+  enqueueCleanup: vi.fn()
+}));
 vi.mock("@uredan/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@uredan/db")>()),
-  createTaskAttachmentRepository: vi.fn(() => repository)
+  createTaskAttachmentRepository: vi.fn(() => repository),
+  taskAttachmentFileState: repository.fileState,
+  enqueueTaskAttachmentCleanup: repository.enqueueCleanup
 }));
 
 /**
@@ -46,7 +52,7 @@ const add = (pathname: string | null) =>
   });
 const remove = mutation("remove-attachment", { attachmentId });
 
-function contextFor() {
+function contextFor(view: { revision: bigint } | null = { revision: 9n }) {
   const application = { addAttachmentV2: vi.fn(), removeAttachmentV2: vi.fn() };
   const settled = {
     mutationId: "settled",
@@ -60,7 +66,7 @@ function contextFor() {
     ownerId: "66666666-6666-4666-8666-666666666666",
     canonical: { application, principal: { ownerId: "owner" } },
     // After the write the task is at revision 9, as a moved preview would leave it.
-    currentTaskView: vi.fn(async () => ({ ...current, revision: 9n })),
+    currentTaskView: vi.fn(async () => (view ? { ...current, ...view } : null)),
     canonicalConflict,
     storeResult
   } as unknown as TaskMutationContext;
@@ -74,8 +80,27 @@ async function apply(context: TaskMutationContext, value: SyncMutation) {
   return handler.apply(context, value, current);
 }
 
+/** The handler's answer for a task that is no longer active: in Trash, or deleted forever. */
+async function settleMissing(
+  context: TaskMutationContext,
+  value: SyncMutation,
+  latestChange: TaskChange | null = null
+) {
+  const handler = SYNC_MUTATION_HANDLERS[value.kind] as {
+    whenMissing?(
+      context: TaskMutationContext,
+      mutation: SyncMutation,
+      latestChange: TaskChange | null
+    ): Promise<unknown>;
+  };
+  return handler.whenMissing!(context, value, latestChange);
+}
+
 beforeEach(() => {
   repository.get.mockReset();
+  repository.fileState.mockReset();
+  repository.fileState.mockResolvedValue(null);
+  repository.enqueueCleanup.mockReset();
 });
 
 describe("add-attachment", () => {
@@ -102,6 +127,41 @@ describe("add-attachment", () => {
         }
       }
     );
+  });
+
+  it('adds to a task in Trash, after the same base check (ADR 0056, "Task in Trash")', async () => {
+    const { context, application } = contextFor();
+    const value = add(`task-attachments/owner/${taskId}/${attachmentId}/receipt-x7Q2.png`);
+
+    await expect(settleMissing(context, value)).resolves.toEqual({
+      mutationId: value.mutationId,
+      status: "applied",
+      revision: "9"
+    });
+    expect(context.currentTaskView).toHaveBeenCalledWith(true);
+    expect(application.addAttachmentV2).toHaveBeenCalledTimes(1);
+
+    // A base above the task in Trash came from a restored history.
+    const restored = contextFor({ revision: 4n });
+    await expect(settleMissing(restored.context, value)).resolves.toMatchObject({
+      status: "rejected",
+      reason: "invalid"
+    });
+    expect(restored.application.addAttachmentV2).not.toHaveBeenCalled();
+  });
+
+  it("refuses an add to a task deleted forever as not-found, and queues its upload", async () => {
+    const { context, application } = contextFor(null);
+    const pathname = `task-attachments/${context.ownerId}/${taskId}/${attachmentId}/receipt-x7Q2.png`;
+    const value = add(pathname);
+
+    await expect(
+      settleMissing(context, value, { revision: 12n, changeKind: "delete" } as TaskChange)
+    ).resolves.toEqual({ mutationId: value.mutationId, status: "rejected", reason: "not-found" });
+    expect(application.addAttachmentV2).not.toHaveBeenCalled();
+    expect(repository.enqueueCleanup).toHaveBeenCalledWith(context.transaction, [pathname], {
+      ownerId: context.ownerId
+    });
   });
 
   it("refuses a file that has not uploaded without calling the application", async () => {
@@ -138,6 +198,39 @@ describe("remove-attachment", () => {
     repository.get.mockResolvedValueOnce(null);
     await expect(apply(context, remove)).resolves.toMatchObject({ status: "applied" });
     expect(application.removeAttachmentV2).not.toHaveBeenCalled();
+  });
+
+  it("removes from a task in Trash, which keeps its attachments until then", async () => {
+    const { context, application } = contextFor();
+    repository.get.mockResolvedValueOnce({ id: attachmentId, taskId });
+
+    await expect(settleMissing(context, remove)).resolves.toMatchObject({
+      status: "applied",
+      revision: "9"
+    });
+    expect(application.removeAttachmentV2).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies a removal from a task deleted forever as a no-op at its deletion", async () => {
+    const { context, application } = contextFor(null);
+    const deletion = { revision: 12n, changeKind: "delete" } as TaskChange;
+    repository.get.mockResolvedValueOnce(null);
+
+    await expect(settleMissing(context, remove, deletion)).resolves.toEqual({
+      mutationId: remove.mutationId,
+      status: "applied",
+      revision: "12"
+    });
+    expect(application.removeAttachmentV2).not.toHaveBeenCalled();
+
+    // An attachment still recorded belongs to another task.
+    repository.get.mockResolvedValueOnce({ id: attachmentId, taskId: otherTaskId });
+    await expect(settleMissing(context, remove, deletion)).resolves.toMatchObject({
+      status: "rejected",
+      reason: "invalid"
+    });
+    // A task that never reached the server keeps the shared answer.
+    await expect(settleMissing(context, remove, null)).resolves.toBeNull();
   });
 
   it("refuses to remove another task's attachment", async () => {

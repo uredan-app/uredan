@@ -801,7 +801,11 @@ export function createBrowserTaskApplication(
       },
       async add(ownerId, input, observer) {
         assertOwner(ownerId);
-        const task = await activeRepositories.taskRepository.getById(ownerId, input.taskId);
+        // A task in Trash keeps its attachments and can take more (ADR 0056, "Task in Trash").
+        const task = await activeRepositories.taskRepository.getByIdIncludingTrash(
+          ownerId,
+          input.taskId
+        );
         if (!task) throw new TaskNotFoundError(input.taskId);
         let stored: Awaited<ReturnType<typeof ingestRemoteTaskImage>> | undefined;
         try {
@@ -833,7 +837,7 @@ export function createBrowserTaskApplication(
             ...created,
             taskTitle: task.title,
             taskCompletedAt: task.completedAt,
-            taskDeletedAt: null
+            taskDeletedAt: "deletedAt" in task ? task.deletedAt : null
           });
         } catch (error) {
           if (stored) await deletePrivateTaskAttachment(stored.pathname).catch(() => undefined);

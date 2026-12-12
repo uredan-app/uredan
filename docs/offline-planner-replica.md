@@ -1298,18 +1298,32 @@ attachment commands ship.
   canonical sync application, whose attachments port is `createSyncAttachmentPort`
   (`planner-sync-server/attachment-port.ts`). It differs from the browser port because its writes
   commit with the sync transaction:
-  - The add checks the uploaded object under the owner lock, with a 5-second deadline
-    (`SYNC_ATTACHMENT_VERIFY_TIMEOUT_MS`). A missing object, or one whose path, size, or type does
-    not match its upload, is `invalid`. A storage request that fails or times out fails the whole
-    request without a receipt, so the device retries it later.
+  - The add checks the uploaded object under the owner lock, and gives storage 5 seconds
+    (`SYNC_ATTACHMENT_VERIFY_TIMEOUT_MS`). The deadline aborts a plain `AbortController` and also
+    races the request: `@vercel/blob` retries a failed request up to ten times with a growing
+    backoff, stops early only on an `AbortError` (`AbortSignal.timeout` raises a `TimeoutError`,
+    which it keeps retrying), and an abort does not cut short a backoff already under way. A
+    storage request that fails or times out fails the whole request without a receipt, so the
+    device retries it later.
   - Sync never deletes a stored object itself. A removal queues its file in
-    `task_attachment_cleanup` in the same transaction, and the cleanup job deletes it after
-    commit. A refused upload keeps its object, like any upload that was never finalized, and the
-    device keeps its own copy for Review.
-- **Results.** An applied change reports its task's revision, which the device adopts as its
-  base. The task's revision moves only when its preview changed. The attachment itself arrives
-  with the `attachment` entity kind. A task already at 20 files, or an attachment ID used before
-  with other values, is a `changed-field` conflict on `attachments` that carries the task.
-  Removing a file that is already gone applies, because removal is idempotent; removing another
-  task's file is `invalid`, because its gate held only its own task.
+    `task_attachment_cleanup` in the same transaction, and so does an add that refuses an object
+    in the attachment's own path prefix (one that does not match its upload, a task already at 20
+    files, a reused attachment ID, or a task deleted forever), unless an attachment records that
+    file. The cleanup job deletes the file after commit; the device keeps its own copy for
+    Review. A file already queued for cleanup is never finalized again.
+- **Task in Trash.** A task in Trash keeps its attachments and can take more (ADR 0056, "Task in
+  Trash"), so both kinds settle it themselves (`whenMissing`): they run against the task in Trash
+  after the same base check. The browser and MCP `attachments.add`, the upload token route, and
+  the repository's `create` accept a task in Trash too.
+- **Results.** These follow ADR 0056's "Conflicts and recovery" table. An applied change reports
+  its task's revision, which the device adopts as its base. The task's revision moves only when
+  its preview changed. The attachment itself arrives with the `attachment` entity kind.
+  - A missing object, one whose path, size, or type does not match its upload, or a task already
+    at 20 files is `invalid`.
+  - An attachment ID used before with other values, or whose file is queued for cleanup, is a
+    `changed-field` conflict on `attachments` that carries the task.
+  - Adding to a task deleted forever is `not-found`.
+  - Removing a file that is already gone applies, because removal is idempotent, and so does
+    removing one from a task deleted forever, at the deletion's revision. Removing another task's
+    file is `invalid`, because its gate held only its own task.
 - **Receipts.** Both record the legacy receipt kind `patch`. Logs name no file, type, or path.

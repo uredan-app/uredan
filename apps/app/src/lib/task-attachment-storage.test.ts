@@ -129,6 +129,27 @@ describe("task attachment storage", () => {
     ).rejects.toThrow("path was invalid");
   });
 
+  it("refuses an object storage reports at another path, even under the same prefix", async () => {
+    const pathname = `task-attachments/${ownerId}/${taskId}/${attachmentId}/garden-random.jpg`;
+    // Storage resolves the requested path to a different object, which matches in every other way.
+    storageMocks.head.mockResolvedValue({
+      pathname: `task-attachments/${ownerId}/${taskId}/${attachmentId}/garden-other.jpg`,
+      size: 2048,
+      contentType: "image/jpeg"
+    });
+    await expect(
+      verifyUploadedTaskAttachment({
+        ownerId,
+        taskId,
+        attachmentId,
+        pathname,
+        filename: "garden.jpg",
+        contentType: "image/jpeg",
+        sizeBytes: 2048
+      })
+    ).rejects.toThrow("did not match its authorization");
+  });
+
   it("names an upload that can never finalize, and forwards a deadline to storage", async () => {
     const pathname = `task-attachments/${ownerId}/${taskId}/${attachmentId}/garden-random.jpg`;
     const input = {

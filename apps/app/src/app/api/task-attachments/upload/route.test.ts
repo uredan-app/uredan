@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const routeMocks = vi.hoisted(() => ({
-  getById: vi.fn(),
+  getByIdIncludingTrash: vi.fn(),
   prepareTaskSystemMutation: vi.fn()
 }));
 
@@ -49,9 +49,9 @@ describe("task attachment upload token route", () => {
     vi.stubEnv("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_teststore_0123456789abcdef");
     routeMocks.prepareTaskSystemMutation.mockResolvedValue({
       ownerId,
-      taskRepository: { getById: routeMocks.getById }
+      taskRepository: { getByIdIncludingTrash: routeMocks.getByIdIncludingTrash }
     });
-    routeMocks.getById.mockResolvedValue({ id: taskId });
+    routeMocks.getByIdIncludingTrash.mockResolvedValue({ id: taskId });
   });
 
   afterEach(() => {
@@ -63,11 +63,23 @@ describe("task attachment upload token route", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ clientToken: expect.any(String) });
-    expect(routeMocks.getById).toHaveBeenCalledWith(ownerId, taskId);
+    expect(routeMocks.getByIdIncludingTrash).toHaveBeenCalledWith(ownerId, taskId);
   });
 
-  it("answers 404 when the task no longer exists", async () => {
-    routeMocks.getById.mockResolvedValue(null);
+  it("issues a client token for a task in Trash, which can take attachments (ADR 0056)", async () => {
+    routeMocks.getByIdIncludingTrash.mockResolvedValue({
+      id: taskId,
+      deletedAt: new Date("2026-12-01T00:00:00.000Z")
+    });
+
+    const response = await POST(tokenRequest());
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ clientToken: expect.any(String) });
+  });
+
+  it("answers 404 when the task was deleted forever", async () => {
+    routeMocks.getByIdIncludingTrash.mockResolvedValue(null);
 
     const response = await POST(tokenRequest());
 

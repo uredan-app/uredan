@@ -1,4 +1,6 @@
 import { createHmac, randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 
 import {
   createProfileRepository,
@@ -12,6 +14,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { TEST_NOW_HEADER } from "@/lib/clock";
 import { PLANNER_SYNC_ENTITY_CLIENT_REVISION } from "@/lib/planner-sync-protocol";
 import { createPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
+import { SYNC_ATTACHMENT_VERIFY_TIMEOUT_MS } from "@/lib/planner-sync-server/attachment-port";
 import { TEST_SESSION_HEADER, TEST_SESSION_SIGNATURE_HEADER } from "@/lib/runtime";
 
 import { POST } from "./route";
@@ -26,9 +29,11 @@ vi.mock("@vercel/blob", async (importOriginal) => ({
 /**
  * Track E's attachment kinds through `/api/sync` against a disposable PostgreSQL (ADR 0056,
  * "Upload queue"). `add-attachment` finalizes an uploaded file through `attachments.add`, which
- * checks the object in storage (stubbed here); `remove-attachment` removes one through
- * `attachments.remove`, and its file is deleted later by the cleanup queue, never inside the sync
- * transaction. Both wait behind `UREDAN_SYNC_MUTATION_KINDS`.
+ * checks the object in storage (stubbed here, except for the deadline case); `remove-attachment`
+ * removes one through `attachments.remove`. A removed file, and an uploaded one the server
+ * refuses, is deleted later by the cleanup queue, never inside the sync transaction. Both kinds
+ * reach a task in Trash and settle as ADR 0056's "Conflicts and recovery" table decides, and both
+ * wait behind `UREDAN_SYNC_MUTATION_KINDS`.
  */
 const integrationEnabled = process.env.UREDAN_RUN_DB_INTEGRATION === "1";
 const describePostgres = integrationEnabled ? describe.sequential : describe.skip;
@@ -207,9 +212,26 @@ async function attachmentRow(id: string) {
 }
 
 async function cleanupRows() {
-  return harness.queryRows<{ pathname: string; ready: boolean }>(
-    `select pathname, ready_at is not null as ready from task_attachment_cleanup order by pathname`
+  return harness.queryRows<{ pathname: string; owner_id: string | null; ready: boolean }>(
+    `select pathname, owner_id, ready_at is not null as ready
+       from task_attachment_cleanup order by pathname`
   );
+}
+
+/** The task's revision as stored, active or in Trash. */
+async function storedRevision(taskId: string): Promise<string> {
+  const [row] = await harness.queryRows<{ revision: string }>(
+    `select revision::text as revision from tasks where id = $1`,
+    [taskId]
+  );
+  if (!row) throw new Error("The task is missing.");
+  return row.revision;
+}
+
+async function moveToTrash(taskId: string) {
+  const tasks = createTaskRepository(harness.database);
+  const current = await tasks.getById(ownerId, taskId);
+  return tasks.trash(ownerId, taskId, { expectedVersion: current!.version });
 }
 
 describePostgres("add-attachment and remove-attachment through /api/sync", () => {
@@ -320,7 +342,7 @@ describePostgres("add-attachment and remove-attachment through /api/sync", () =>
     });
   });
 
-  it("refuses an upload that can never finalize, and keeps every file", async () => {
+  it("refuses an upload that can never finalize, and queues only its own object", async () => {
     vi.stubEnv("UREDAN_SYNC_MUTATION_KINDS", BOTH_KINDS);
     const task = await createTask("Expenses");
     const other = await createTask("Elsewhere");
@@ -346,9 +368,12 @@ describePostgres("add-attachment and remove-attachment through /api/sync", () =>
     expect(blob.head).toHaveBeenCalledTimes(2);
     expect(await count("task_attachments")).toBe(0);
     expect(await count("sync_mutation_receipts")).toBe(4);
-    // The device keeps its copy for Review; sync deletes no stored object either.
+    // The device keeps its copy for Review. The resized object, in this attachment's own prefix,
+    // is queued for cleanup after the commit; another task's path and a missing object are not.
     expect(blob.del).not.toHaveBeenCalled();
-    expect(await cleanupRows()).toEqual([]);
+    expect(await cleanupRows()).toEqual([
+      { pathname: resized.pathname, owner_id: ownerId, ready: true }
+    ]);
   });
 
   it("fails the request without a receipt when storage cannot answer, so a resend applies", async () => {
@@ -362,6 +387,7 @@ describePostgres("add-attachment and remove-attachment through /api/sync", () =>
     expect(failed.status).toBeGreaterThanOrEqual(500);
     expect(await count("sync_mutation_receipts")).toBe(0);
     expect(await count("task_attachments")).toBe(0);
+    expect(await cleanupRows()).toEqual([]);
 
     storageHas(add);
     const { body } = await sync([add]);
@@ -369,7 +395,7 @@ describePostgres("add-attachment and remove-attachment through /api/sync", () =>
     expect(await count("task_attachments")).toBe(1);
   });
 
-  it("settles a file past a task's limit as a changed-field conflict on attachments", async () => {
+  it("refuses a file past a task's limit as invalid, and queues its object (ADR 0056)", async () => {
     vi.stubEnv("UREDAN_SYNC_MUTATION_KINDS", BOTH_KINDS);
     const task = await createTask("Full");
     const attachments = createTaskAttachmentRepository(harness.database);
@@ -390,17 +416,47 @@ describePostgres("add-attachment and remove-attachment through /api/sync", () =>
 
     const { body } = await sync([add]);
     expect(body.results).toEqual([
-      {
-        mutationId: add.mutationId,
-        status: "conflict",
-        reason: "changed-field",
-        fields: ["attachments"],
-        serverTask: expect.objectContaining({ id: task.id, revision })
-      }
+      { mutationId: add.mutationId, status: "rejected", reason: "invalid" }
     ]);
     expect(await count("task_attachments")).toBe(20);
+    // The refused write rolled back, but its object's cleanup commits with the receipt.
     expect(blob.del).not.toHaveBeenCalled();
+    expect(await cleanupRows()).toEqual([
+      { pathname: add.pathname, owner_id: ownerId, ready: true }
+    ]);
   });
+
+  it("fails at the deadline when real storage never answers, without a receipt", async () => {
+    vi.stubEnv("UREDAN_SYNC_MUTATION_KINDS", BOTH_KINDS);
+    const task = await createTask("Expenses");
+    const { revision } = await pulledTask(task.id);
+    const add = attachmentAdd(task.id, revision, { contentType: "application/pdf" });
+    // The real `head`, against a storage API that accepts the request and never answers.
+    const actual = await vi.importActual<typeof import("@vercel/blob")>("@vercel/blob");
+    blob.head.mockImplementationOnce(actual.head);
+    const storage = createServer(() => undefined);
+    await new Promise<void>((resolve) => storage.listen(0, "127.0.0.1", resolve));
+    vi.stubEnv(
+      "VERCEL_BLOB_API_URL",
+      `http://127.0.0.1:${(storage.address() as AddressInfo).port}`
+    );
+    vi.stubEnv("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_teststore_0123456789abcdef");
+    try {
+      const startedAt = performance.now();
+      const failed = await post([add]);
+      const elapsedMs = performance.now() - startedAt;
+
+      expect(failed.status).toBeGreaterThanOrEqual(500);
+      expect(elapsedMs).toBeGreaterThanOrEqual(SYNC_ATTACHMENT_VERIFY_TIMEOUT_MS - 50);
+      expect(elapsedMs).toBeLessThan(SYNC_ATTACHMENT_VERIFY_TIMEOUT_MS + 4_000);
+      expect(await count("sync_mutation_receipts")).toBe(0);
+      expect(await count("task_attachments")).toBe(0);
+      expect(await cleanupRows()).toEqual([]);
+    } finally {
+      storage.closeAllConnections();
+      await new Promise<void>((resolve) => storage.close(() => resolve()));
+    }
+  }, 20_000);
 
   it("removes through the cleanup queue, and a second removal is already done", async () => {
     vi.stubEnv("UREDAN_SYNC_MUTATION_KINDS", BOTH_KINDS);
@@ -425,7 +481,7 @@ describePostgres("add-attachment and remove-attachment through /api/sync", () =>
     expect(await attachmentRow(add.attachmentId)).toBeNull();
     // The file waits for the cleanup job, which deletes it only after this commit.
     expect(blob.del).not.toHaveBeenCalled();
-    expect(await cleanupRows()).toEqual([{ pathname: add.pathname, ready: true }]);
+    expect(await cleanupRows()).toEqual([{ pathname: add.pathname, owner_id: null, ready: true }]);
 
     const again = attachmentRemove(task.id, after.revision, add.attachmentId);
     const misdirected = attachmentRemove(task.id, after.revision, elsewhere.attachmentId);
@@ -437,6 +493,85 @@ describePostgres("add-attachment and remove-attachment through /api/sync", () =>
     ]);
     expect(await attachmentRow(elsewhere.attachmentId)).not.toBeNull();
     expect(await cleanupRows()).toHaveLength(1);
+  });
+
+  it("never finalizes a removed file again before the cleanup job deletes it", async () => {
+    vi.stubEnv("UREDAN_SYNC_MUTATION_KINDS", BOTH_KINDS);
+    const task = await createTask("Expenses");
+    const before = await pulledTask(task.id);
+    const add = attachmentAdd(task.id, before.revision, { contentType: "application/pdf" });
+    storageHas(add);
+    await sync([add]);
+    await sync([attachmentRemove(task.id, before.revision, add.attachmentId)]);
+    expect(await cleanupRows()).toHaveLength(1);
+
+    // The same attachment and file again, as a rebuilt Retry would send them.
+    const again = { ...add, ...base(task.id, before.revision) };
+    const { body } = await sync([again]);
+    expect(body.results).toEqual([
+      {
+        mutationId: again.mutationId,
+        status: "conflict",
+        reason: "changed-field",
+        fields: ["attachments"],
+        serverTask: expect.objectContaining({ id: task.id })
+      }
+    ]);
+    expect(await attachmentRow(add.attachmentId)).toBeNull();
+    // Storage was not asked: the queued file is about to be deleted either way.
+    expect(blob.head).toHaveBeenCalledTimes(1);
+    expect(await cleanupRows()).toHaveLength(1);
+  });
+
+  it('adds to and removes from a task in Trash (ADR 0056, "Task in Trash")', async () => {
+    vi.stubEnv("UREDAN_SYNC_MUTATION_KINDS", BOTH_KINDS);
+    const task = await createTask("Expenses");
+    const before = await pulledTask(task.id);
+    await moveToTrash(task.id);
+    const trashedRevision = await storedRevision(task.id);
+    const add = attachmentAdd(task.id, before.revision);
+    storageHas(add);
+
+    const added = await sync([add]);
+    // The image becomes the preview of the task in Trash, which moves it there.
+    const withPreview = await storedRevision(task.id);
+    expect(BigInt(withPreview)).toBeGreaterThan(BigInt(trashedRevision));
+    expect(added.body.results).toEqual([
+      { mutationId: add.mutationId, status: "applied", revision: withPreview }
+    ]);
+    expect(await attachmentRow(add.attachmentId)).toMatchObject({ task_id: task.id });
+
+    const remove = attachmentRemove(task.id, withPreview, add.attachmentId);
+    const removed = await sync([remove]);
+    expect(removed.body.results).toEqual([
+      { mutationId: remove.mutationId, status: "applied", revision: await storedRevision(task.id) }
+    ]);
+    expect(await attachmentRow(add.attachmentId)).toBeNull();
+    expect(await cleanupRows()).toEqual([{ pathname: add.pathname, owner_id: null, ready: true }]);
+  });
+
+  it("refuses an add to a task deleted forever as not-found, and removing is a no-op", async () => {
+    vi.stubEnv("UREDAN_SYNC_MUTATION_KINDS", BOTH_KINDS);
+    const task = await createTask("Expenses");
+    const before = await pulledTask(task.id);
+    const trashed = await moveToTrash(task.id);
+    await createTaskRepository(harness.database).permanentlyDelete(ownerId, task.id, {
+      expectedVersion: trashed.version
+    });
+    const add = attachmentAdd(task.id, before.revision);
+    const remove = attachmentRemove(task.id, before.revision, randomUUID());
+
+    const { body } = await sync([add, remove]);
+    expect(body.results).toEqual([
+      { mutationId: add.mutationId, status: "rejected", reason: "not-found" },
+      { mutationId: remove.mutationId, status: "applied", revision: expect.any(String) }
+    ]);
+    expect(BigInt(body.results[1]!.revision!)).toBeGreaterThan(BigInt(before.revision));
+    expect(blob.head).not.toHaveBeenCalled();
+    // Nothing will ever finalize the upload, so its object is cleaned up too.
+    expect(await cleanupRows()).toEqual([
+      { pathname: add.pathname, owner_id: ownerId, ready: true }
+    ]);
   });
 
   it("never reaches another owner's attachment", async () => {

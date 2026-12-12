@@ -145,6 +145,15 @@ A descriptor has one local state that the server never sees:
   again. A failed upload to Blob storage also retries, honouring the wait Blob
   storage asks for. No decision changes.)
 
+  (Clarified on 2026-12-12 while finalizing through sync: there is no cleanup
+  sweep, here or in Context. Nothing lists stored objects, so the earlier object
+  of a retried upload stays in storage, unreferenced. Sync queues an object in
+  `task_attachment_cleanup` only when its add refuses it: an object that does
+  not match its upload, a task already at 20 files, a reused attachment ID, or a
+  task deleted forever. The queue row commits with the rejection, and a queued
+  object is never finalized again. Removing the unreferenced object of a retried
+  upload needs a sweep, which is not built yet. No decision changes.)
+
 - **Background Sync** is not used for uploads. ADR 0057 limits the background
   drain to small mutations.
 

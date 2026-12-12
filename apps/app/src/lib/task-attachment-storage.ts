@@ -42,13 +42,22 @@ export function sanitizeTaskAttachmentFilename(value: string): string {
   return normalized || "attachment";
 }
 
+/** Every stored path of one attachment starts with this, before its random suffix. */
+export function taskAttachmentPathPrefix(input: {
+  ownerId: string;
+  taskId: string;
+  attachmentId: string;
+}): string {
+  return `task-attachments/${input.ownerId}/${input.taskId}/${input.attachmentId}/`;
+}
+
 export function taskAttachmentUploadPath(input: {
   ownerId: string;
   taskId: string;
   attachmentId: string;
   filename: string;
 }): string {
-  return `task-attachments/${input.ownerId}/${input.taskId}/${input.attachmentId}/${sanitizeTaskAttachmentFilename(input.filename)}`;
+  return `${taskAttachmentPathPrefix(input)}${sanitizeTaskAttachmentFilename(input.filename)}`;
 }
 
 export function taskAttachmentContentTypeAllowed(contentType: string): boolean {
@@ -277,8 +286,7 @@ export async function verifyUploadedTaskAttachment(
   },
   options: { abortSignal?: AbortSignal } = {}
 ): Promise<StoredTaskAttachment> {
-  const expectedPrefix = `task-attachments/${input.ownerId}/${input.taskId}/${input.attachmentId}/`;
-  if (!input.pathname.startsWith(expectedPrefix)) {
+  if (!input.pathname.startsWith(taskAttachmentPathPrefix(input))) {
     throw new UploadedTaskAttachmentInvalidError("The uploaded attachment path was invalid.");
   }
   if (
