@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import type { SyncEntityPayloads } from "./entity-sync";
 import { mutationBase } from "./mutation-base";
+import { PLANNER_SYNC_SCHEMA_VERSION } from "./primitives";
 import { syncTaskStatusSchema } from "./task";
 
 /**
@@ -86,4 +87,77 @@ export function effectiveStatusCatalog(
 
 function sortedStatuses(statuses: readonly SyncTaskStatus[]): SyncTaskStatus[] {
   return [...statuses].sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+}
+
+/** A `set-status` mutation before the replica assigns its identity. */
+export type SetStatusMutationInput = Omit<
+  z.output<typeof setStatusMutationSchema>,
+  "mutationId" | "clientId" | "clientSequence"
+>;
+
+/** The task fields a status choice reads. */
+export type StatusChoiceTask = {
+  id: string;
+  revision: string | null;
+  listId: string | null;
+  completedAt: string | null;
+  recurrenceStatus: string | null;
+  status?: SyncTaskStatus | null;
+};
+
+/**
+ * What choosing `statusId` for a task means against the cached workflows, with the rules the
+ * server applies, so neither the Status command nor conflict Retry queues a choice the server
+ * would refuse:
+ *
+ * - `queue`: the `set-status` to queue, naming the resolved catalog (the global one for an
+ *   inheriting List), the status the task shows as the previous one, and the definition as the
+ *   workflow has it now;
+ * - `unchanged`: the task already shows that status;
+ * - `unresolved`: no global workflow is cached, so nothing can be resolved;
+ * - `online-only`: a non-Complete status on a completed recurring occurrence would reopen it,
+ *   trashing the generated next occurrence and rewriting the series, which sync refuses;
+ * - `refused`: the server would refuse it, with the message the online path shows.
+ */
+export type StatusChoice =
+  | { kind: "queue"; mutation: SetStatusMutationInput }
+  | { kind: "unchanged" }
+  | { kind: "unresolved" }
+  | { kind: "online-only" }
+  | { kind: "refused"; message: string };
+
+export function resolveStatusChoice(
+  task: StatusChoiceTask,
+  statusId: string,
+  catalogs: readonly StatusCatalogRecord[]
+): StatusChoice {
+  const effective = effectiveStatusCatalog(catalogs, task.listId);
+  if (!effective) return { kind: "unresolved" };
+  if (!effective.enabled) {
+    return { kind: "refused", message: "Statuses are not enabled for this task's List." };
+  }
+  const status = effective.statuses.find(({ id }) => id === statusId);
+  if (!status) return { kind: "refused", message: "The status was not found." };
+  if (task.status?.id === status.id) return { kind: "unchanged" };
+  const completing = status.category === "complete";
+  if (task.recurrenceStatus !== null && completing !== (task.completedAt !== null)) {
+    // Completing a recurring occurrence generates the next one through its Complete action.
+    return completing
+      ? { kind: "refused", message: "Complete this recurring task with its Complete action." }
+      : { kind: "online-only" };
+  }
+  return {
+    kind: "queue",
+    mutation: {
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      taskId: task.id,
+      baseRevision: task.revision,
+      kind: "set-status",
+      catalogId: effective.catalogId,
+      statusId: status.id,
+      previousStatusId: task.status?.id ?? null,
+      expectedCategory: status.category,
+      status
+    }
+  };
 }
