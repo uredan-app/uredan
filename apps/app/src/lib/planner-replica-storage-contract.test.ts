@@ -479,6 +479,8 @@ describe("planner replica storage contract", () => {
       attachmentId: "attachment-one",
       taskId: "task-one",
       blob: new Blob(["waiting bytes"], { type: "application/pdf" }),
+      filename: "waiting.pdf",
+      contentType: "application/pdf",
       sizeBytes: 13,
       sha256: "0".repeat(64),
       state: "stored" as const,

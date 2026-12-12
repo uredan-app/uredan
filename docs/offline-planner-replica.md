@@ -1172,6 +1172,50 @@ review and read rules of the entity-store section above.
   `replica.readEntities(kind)` returns the stored rows, ungated and without queued changes, for
   tests and diagnostics.
 
+## The attachment upload transfer (ADR 0056, "Transfer")
+
+`createAttachmentTransfer()` in `planner-replica/attachment-transfer.ts` builds the
+`PlannerReplicaAttachmentTransfer` the sync engine runs in the leader. Nothing registers it yet,
+and nothing writes `attachmentBlobs`, so it changes no behaviour until the `attachment-add`
+command ships.
+
+- **Which files.** `stored` files, oldest first, at most two at once. A file waits while its task
+  was created here and is not yet acknowledged (its row has no `serverTask`), because the token
+  route checks that the task exists. A file whose task has no row, because it was trashed or
+  deleted here or elsewhere and synced away, is sent: the route's 404 marks it `not-found` for
+  Review instead of leaving it waiting forever. `staged` files, `uploaded` ones, and those marked
+  `needsAttention` are skipped.
+- **One upload.** A fresh token from `/api/task-attachments/upload`, with the same path and
+  payload as the online upload (`taskAttachmentUploadPathname`), then `put` from
+  `@vercel/blob/client`, in parts from 5 MB as online. One fenced transaction then moves the file
+  to `uploaded` with the returned `pathname`, unless the file was removed or changed meanwhile.
+- **Cancellation.** The run's `signal` goes to the token request and to `put`, and the run checks
+  it before each step. The context's reads and writes refuse once it aborts. A cancelled upload
+  records nothing and starts no backoff.
+- **Retry.** A network failure, a 5xx, a 401, 408, 425, or 429, or a token response without a
+  token waits in memory with ADR 0010's equal-jitter backoff from 1 s to 5 minutes, on the
+  monotonic clock, and honours `Retry-After`, as seconds or an HTTP date, up to 10 minutes. A
+  failed `put` is retried the same way, honouring the `retryAfter` of `@vercel/blob`'s
+  rate-limit error. ADR 0056 records 401, 408, 425, and 429 as the retried 4xx. While any file waits to retry, the run rejects with a count and no file names
+  ("2 files could not upload yet. They retry automatically."), which the engine reports as
+  `attachmentTransferError`. The report clears once those uploads succeed or the files are
+  removed. A reload starts again from the beginning, because the bytes are still local.
+- **Refusal.** Any other 4xx from the token route is permanent: the file stays `stored` and
+  records `needsAttention: { reason, at }`, where `reason` is `not-found` (404), `read-only`
+  (403 `read_only`), or `refused`. That is reviewable state for Review, not a transfer failure.
+  The token route now answers 404 for a missing task and 400 (`upload_refused`) for an
+  unsupported type or a mismatched path; both used to fall through to a 500.
+- **The engine's report** (`replica.attachmentTransferError`) also clears when a run is
+  cancelled because this tab stopped leading, when this tab stops leading between runs, when the
+  transfer is removed, and on close and purge.
+- **Not yet.** Releasing the held `attachment-add` record, and holding it until its file
+  uploads, ship with that mutation kind. Turning `needsAttention` into a Review item ships with
+  the Review actions. Registering the transfer ships with the app wiring.
+- **Tests.** `planner-replica-attachment-upload.test.ts` drives the transfer against a real
+  replica database with the token route and Blob storage faked.
+  `planner-replica-attachment-transfer.test.ts` covers the engine and its report, and
+  `api/task-attachments/upload/route.test.ts` covers the route's statuses.
+
 ## The status-catalog entity kind
 
 Added on 2026-12-12 for Track C (C2b) of the
