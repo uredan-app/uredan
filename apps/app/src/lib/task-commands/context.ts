@@ -1,6 +1,6 @@
 import type { PlannerReplica } from "../planner-replica";
 import { SYNC_MUTATION_GATES, type SyncMutationGates } from "../planner-sync-protocol";
-import { syncQueuedRecordKeys, taskCommandRoute, type TaskCommandRoute } from "./routing";
+import { taskCommandRoute, type TaskCommandRoute } from "./routing";
 
 /**
  * What every shared task command receives (ADR 0055, LF-38): the tab's replica and whether the
@@ -26,8 +26,8 @@ export type TaskCommandContext = {
 
 /**
  * The route of a command under the replica's last feature advertisement. `records` lists every
- * record the command writes or references (`taskRecordKey`, `entityRecordKey`): a closed kind
- * waits for their queued changes instead of overtaking them online.
+ * record the command writes or references (`taskRecordKey`, `entityRecordKey`). A kind that is
+ * not queued runs online while the browser is online, whatever is queued (`taskCommandRoute`).
  */
 export function commandRoute(
   context: TaskCommandContext,
@@ -35,23 +35,15 @@ export function commandRoute(
   records: readonly string[],
   gates: SyncMutationGates = SYNC_MUTATION_GATES
 ): TaskCommandRoute {
-  const snapshot = context.replica.getSnapshot();
   return taskCommandRoute(
     kind,
-    {
-      features: snapshot.syncFeatures,
-      online: context.online,
-      queuedRecordKeys: syncQueuedRecordKeys(snapshot.queuedChanges, gates)
-    },
+    { features: context.replica.getSnapshot().syncFeatures, online: context.online },
     records,
     gates
   );
 }
 
-/**
- * Thrown by a command whose kind is not advertised, while it is offline or while queued changes
- * of a record it touches still wait to sync.
- */
+/** Thrown by a command whose kind is not advertised, while the browser is offline. */
 export class TaskCommandNeedsConnectionError extends Error {
   constructor(readonly kind: string) {
     super("This change needs a connection.");

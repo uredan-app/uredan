@@ -20,6 +20,8 @@ const ERRANDS_ROW = "00000000-0000-4000-8000-0000000000a3";
 const LAUNCH = "00000000-0000-4000-8000-0000000000b1";
 const ERRANDS = "00000000-0000-4000-8000-0000000000b2";
 const UNSET = "00000000-0000-4000-8000-0000000000b3";
+const OFF = "00000000-0000-4000-8000-0000000000b4";
+const OFF_ROW = "00000000-0000-4000-8000-0000000000a4";
 
 function status(
   id: string,
@@ -64,7 +66,9 @@ const catalogs: StatusCatalogRecord[] = [
   catalog(GLOBAL, null),
   // Launch has its own workflow; Errands inherits the global one but turned it on.
   catalog(LAUNCH_ROW, LAUNCH, { statuses: [draft, shipped], assignByDefault: false }),
-  catalog(ERRANDS_ROW, ERRANDS, { inherited: true, statuses: [], assignByDefault: false })
+  catalog(ERRANDS_ROW, ERRANDS, { inherited: true, statuses: [], assignByDefault: false }),
+  // Off keeps Statuses turned off.
+  catalog(OFF_ROW, OFF, { inherited: true, statuses: [], enabled: false, assignByDefault: false })
 ];
 
 describe("effectiveStatusCatalog", () => {
@@ -88,13 +92,12 @@ describe("effectiveStatusCatalog", () => {
       assignByDefault: false,
       statuses: [todo, doing, done]
     });
-    // A List without a row inherits with both settings off.
-    expect(effectiveStatusCatalog(catalogs, UNSET)).toEqual({
+    expect(effectiveStatusCatalog(catalogs, OFF)).toMatchObject({
       catalogId: GLOBAL,
-      enabled: false,
-      assignByDefault: false,
-      statuses: [todo, doing, done]
+      enabled: false
     });
+    // A List without a cached row resolves nothing: the row may not have been pulled yet.
+    expect(effectiveStatusCatalog(catalogs, UNSET)).toBeNull();
   });
 
   it("resolves nothing before the global catalog is cached", () => {
@@ -207,7 +210,7 @@ describe("chooseTaskStatus", () => {
   });
 
   it("refuses what the server would refuse, before queuing", async () => {
-    const disabled = harness({ task: { listId: UNSET } });
+    const disabled = harness({ task: { listId: OFF } });
     await expect(
       chooseTaskStatus(disabled.context, { taskId: TASK, statusId: doing.id })
     ).rejects.toThrow(new TaskStatusChoiceError("Statuses are not enabled for this task's List."));
@@ -222,22 +225,66 @@ describe("chooseTaskStatus", () => {
     expect([...disabled.appended, ...other.appended, ...recurring.appended]).toEqual([]);
   });
 
-  it("reopens a completed recurring occurrence online only, behind the task's queued changes", async () => {
+  it("reopens a completed recurring occurrence online only, whatever is queued", async () => {
     const completed = { recurrenceStatus: "active" as const, completedAt: instant, status: done };
-    const online = harness({ task: completed });
+    // Online, the page's online command runs as it always has, queued changes or not.
+    for (const online of [
+      harness({ task: completed }),
+      harness({ task: completed, queuedTaskIds: [TASK] })
+    ]) {
+      expect(await chooseTaskStatus(online.context, { taskId: TASK, statusId: doing.id })).toEqual({
+        route: "online"
+      });
+      expect(online.appended).toEqual([]);
+    }
+    const offline = harness({ task: completed, online: false });
+    await expect(
+      chooseTaskStatus(offline.context, { taskId: TASK, statusId: doing.id })
+    ).rejects.toBeInstanceOf(TaskCommandNeedsConnectionError);
+    expect(offline.appended).toEqual([]);
+  });
+
+  it("keeps the online path for an unadvertised kind while the task has queued changes", async () => {
+    const queued = harness({ advertised: false, queuedTaskIds: [TASK] });
+    expect(await chooseTaskStatus(queued.context, { taskId: TASK, statusId: doing.id })).toEqual({
+      route: "online"
+    });
+    expect(queued.appended).toEqual([]);
+  });
+
+  it("takes the online path for a List the cache holds no row for", async () => {
+    const online = harness({ task: { listId: UNSET } });
     expect(await chooseTaskStatus(online.context, { taskId: TASK, statusId: doing.id })).toEqual({
       route: "online"
     });
-    for (const blocked of [
-      harness({ task: completed, online: false }),
-      harness({ task: completed, queuedTaskIds: [TASK] })
-    ]) {
-      await expect(
-        chooseTaskStatus(blocked.context, { taskId: TASK, statusId: doing.id })
-      ).rejects.toBeInstanceOf(TaskCommandNeedsConnectionError);
-      expect(blocked.appended).toEqual([]);
-    }
-    expect(online.appended).toEqual([]);
+    const offline = harness({ task: { listId: UNSET }, online: false });
+    await expect(
+      chooseTaskStatus(offline.context, { taskId: TASK, statusId: doing.id })
+    ).rejects.toBeInstanceOf(TaskCommandNeedsConnectionError);
+    expect([...online.appended, ...offline.appended]).toEqual([]);
+  });
+
+  it("expects the status the server shows in the task's current workflow", async () => {
+    // Moved into Launch from a List using the global workflow, before the move synced: the row
+    // still shows To do, which Launch does not have, and Launch assigns nothing by default.
+    const intoLaunch = harness({ task: { listId: LAUNCH, status: todo } });
+    await chooseTaskStatus(intoLaunch.context, { taskId: TASK, statusId: draft.id });
+    expect(intoLaunch.appended).toEqual([
+      expect.objectContaining({ catalogId: LAUNCH_ROW, statusId: draft.id, previousStatusId: null })
+    ]);
+    // Moved out of Launch: the global workflow assigns its default, To do.
+    const outOfLaunch = harness({ task: { listId: null, status: draft } });
+    await chooseTaskStatus(outOfLaunch.context, { taskId: TASK, statusId: doing.id });
+    expect(outOfLaunch.appended).toEqual([
+      expect.objectContaining({ catalogId: GLOBAL, statusId: doing.id, previousStatusId: todo.id })
+    ]);
+    // A capture that has not synced shows the default too, so choosing it changes nothing.
+    const captured = harness({ task: { listId: null, status: undefined } });
+    expect(await chooseTaskStatus(captured.context, { taskId: TASK, statusId: todo.id })).toEqual({
+      route: "outbox",
+      task: null
+    });
+    expect(captured.appended).toEqual([]);
   });
 
   it("falls back to the online path until the workflows are cached", async () => {

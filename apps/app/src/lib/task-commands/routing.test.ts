@@ -33,12 +33,8 @@ const gates: SyncMutationGates = {
 const taskA = "00000000-0000-4000-8000-00000000000a";
 const taskB = "00000000-0000-4000-8000-00000000000b";
 
-function state(
-  features: SyncFeatures | null,
-  online: boolean,
-  queuedRecordKeys: ReadonlySet<string> = new Set()
-): TaskCommandRouteState {
-  return { features, online, queuedRecordKeys };
+function state(features: SyncFeatures | null, online: boolean): TaskCommandRouteState {
+  return { features, online };
 }
 
 describe("task command routing", () => {
@@ -112,22 +108,16 @@ describe("task command routing", () => {
     );
   });
 
-  it("keeps a closed kind behind queued changes of a record it touches", () => {
+  it("keeps a closed kind's online command while the browser is online, whatever is queued", () => {
+    // The online command treats the task's queued changes as it always has, so a kind that is
+    // not advertised changes nothing in production (#833 review).
     const off = { entityKinds: [], mutationKinds: [] };
-    const queued = new Set([taskRecordKey(taskA)]);
-    // Online, the command would otherwise overtake the queued change of task A.
-    expect(
-      taskCommandRoute("restore", state(off, true, queued), [taskRecordKey(taskA)], gates)
-    ).toBe("needs-connection");
-    // Another record's queue does not hold it.
-    expect(
-      taskCommandRoute("restore", state(off, true, queued), [taskRecordKey(taskB)], gates)
-    ).toBe("online");
-    // An open kind joins the queue behind them, in order.
-    const on = { entityKinds: [], mutationKinds: ["restore"] };
-    expect(
-      taskCommandRoute("restore", state(on, true, queued), [taskRecordKey(taskA)], gates)
-    ).toBe("outbox");
+    expect(taskCommandRoute("restore", state(off, true), [taskRecordKey(taskA)], gates)).toBe(
+      "online"
+    );
+    expect(taskCommandRoute("restore", state(off, false), [taskRecordKey(taskA)], gates)).toBe(
+      "needs-connection"
+    );
   });
 
   it("derives queued records from every record a queued change writes", () => {
@@ -144,7 +134,7 @@ describe("task command routing", () => {
     );
   });
 
-  it("reads the advertisement and the queue from the replica snapshot", () => {
+  it("reads the advertisement from the replica snapshot", () => {
     const snapshot = {
       syncFeatures: { entityKinds: [], mutationKinds: ["restore"] },
       queuedChanges: [{ mutation: { kind: "patch", taskId: taskA } }]
@@ -154,10 +144,8 @@ describe("task command routing", () => {
       replica: { getSnapshot: () => snapshot }
     } as unknown as Parameters<typeof commandRoute>[0];
     expect(commandRoute(context, "restore", [taskRecordKey(taskA)], gates)).toBe("outbox");
+    // Task A's queued change does not hold a closed kind's online command.
     expect(commandRoute(context, "set-organization-order", [taskRecordKey(taskA)], gates)).toBe(
-      "needs-connection"
-    );
-    expect(commandRoute(context, "set-organization-order", [taskRecordKey(taskB)], gates)).toBe(
       "online"
     );
     expect(commandRoute(context, "patch", [taskRecordKey(taskA)])).toBe("outbox");
