@@ -830,4 +830,19 @@ describe("Background Sync in the worker (ADR 0057 B)", () => {
       storage.close();
     }
   });
+
+  // Review's Retry rebuilders never run in the worker: the drain builds its replica with
+  // `retryConflict: null`. Pulling them back in would spend the size budget on code the drain
+  // cannot reach.
+  it("leaves Review's Retry rebuilders out of the worker with the drain", async () => {
+    const { metafile } = await buildServiceWorker({
+      write: false,
+      metafile: true,
+      define: { "globalThis.__UREDAN_BACKGROUND_SYNC_ENABLED__": "true" }
+    });
+    const modules = Object.keys(metafile!.inputs);
+    expect(modules).toContain("src/lib/planner-replica/replica.ts");
+    expect(modules).not.toContain("src/lib/planner-replica/conflict-retry.ts");
+    expect(modules).not.toContain("src/lib/planner-replica/page-replica.ts");
+  });
 });
