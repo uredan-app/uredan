@@ -369,8 +369,12 @@ export class FakeTaskServer {
   private revision = 1;
   private readonly changed = new Set<string>();
 
-  constructor(seed: readonly SyncTask[]) {
+  /** The `x-uredan-sync-features` each sync answers with; none unless a case advertises a kind. */
+  private readonly features: string | null;
+
+  constructor(seed: readonly SyncTask[], options: { features?: string } = {}) {
     for (const seeded of seed) this.tasks.set(seeded.id, seeded);
+    this.features = options.features ?? null;
   }
 
   /** The tasks a Task Library page lists. */
@@ -418,6 +422,24 @@ export class FakeTaskServer {
           completedAt: mutation.completedAt as string
         }));
         return taskId;
+      case "split-duration": {
+        // As `tasks.split_duration_v2` applies it: the source keeps its share, the copy is new.
+        const createdTaskId = String(mutation.createdTaskId);
+        this.update(taskId, () => ({ plannedMinutes: Number(mutation.originalPlannedMinutes) }));
+        this.tasks.set(
+          createdTaskId,
+          task({
+            ...(mutation.created as Partial<SyncTask>),
+            id: createdTaskId,
+            plannedMinutes: Number(mutation.createdPlannedMinutes),
+            version: 1,
+            createdAt: instant,
+            updatedAt: instant
+          })
+        );
+        this.changed.add(createdTaskId);
+        return taskId;
+      }
       default:
         return null;
     }
@@ -432,7 +454,7 @@ export class FakeTaskServer {
     const revision = String(this.revision);
     const changed = firstPull ? [...this.tasks.keys()] : [...this.changed];
     this.changed.clear();
-    return jsonResponse(
+    const answer = jsonResponse(
       response({
         results: body.mutations.map(({ mutationId }) => ({
           mutationId,
@@ -447,6 +469,8 @@ export class FakeTaskServer {
         cursor: revision
       })
     );
+    if (this.features) answer.headers.set("x-uredan-sync-features", this.features);
+    return answer;
   }) as typeof fetch & ReturnType<typeof vi.fn>;
 }
 

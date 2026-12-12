@@ -27,6 +27,7 @@ import {
   removeChecklistItemCommand,
   reorderChecklistItemCommand,
   restoreChecklistItemCommand,
+  splitTaskDurationCommand,
   type ChecklistCommandContext
 } from "./checklist";
 import { TaskCommandNeedsConnectionError } from "./context";
@@ -78,7 +79,7 @@ function rows(): SyncTask[] {
   ];
 }
 
-async function harness(features: string | null, online = true) {
+async function harness(features: string | null, online = true, initialTasks = rows()) {
   installTabCoordination(new TestLockManager());
   const uploads: PlannerSyncRequest["mutations"][] = [];
   const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -91,7 +92,7 @@ async function harness(features: string | null, online = true) {
     ...options(`checklist-commands-${crypto.randomUUID()}`, {
       indexedDB: new IDBFactory(),
       IDBKeyRange,
-      initialTasks: rows(),
+      initialTasks,
       cursor: "10",
       fetch: fetcher as typeof fetch,
       sessionVerificationFetch: networkSessionVerification("owner-one")
@@ -283,6 +284,144 @@ describe("checklist item commands", () => {
     try {
       await expect(
         removeChecklistItemCommand(offline.context, { parentId: id(99), childTaskId: id(30) })
+      ).rejects.toBeInstanceOf(TaskCommandNeedsConnectionError);
+      expect(offline.replica.getSnapshot().pendingCount).toBe(0);
+    } finally {
+      offline.replica.close();
+    }
+  });
+});
+
+describe("split duration command", () => {
+  const sourceId = id(40);
+  const nextId = id(41);
+  const day = "2026-07-29";
+
+  function splitRows(): SyncTask[] {
+    return [
+      ...rows(),
+      task({
+        id: sourceId,
+        title: "Write",
+        notes: "Draft first",
+        priority: "high",
+        plannedDate: day,
+        plannedMinutes: 90,
+        plannedStartMinutes: 600,
+        positionKey: positionKeyFromLegacySortKey(1024),
+        organizationSortKey: 5000,
+        dueDate: "2026-07-30",
+        revision: "6",
+        version: 6
+      }),
+      task({
+        id: nextId,
+        title: "Review",
+        plannedDate: day,
+        positionKey: positionKeyFromLegacySortKey(2048),
+        organizationSortKey: 7000,
+        revision: "2"
+      })
+    ];
+  }
+
+  it("splits in one local write that queues one mutation, the copy right after the source", async () => {
+    const { replica, createId } = await harness("v1, mutation:split-duration", true, splitRows());
+    try {
+      const result = await splitTaskDurationCommand(
+        { replica, online: true },
+        { taskId: sourceId, originalPlannedMinutes: 60, createdPlannedMinutes: 30, createId }
+      );
+      expect(result.route).toBe("outbox");
+      if (result.route !== "outbox") return;
+      expect(result.source).toMatchObject({ id: sourceId, plannedMinutes: 60 });
+      expect(result.created).toMatchObject({
+        id: id(100),
+        title: "Write",
+        notes: "Draft first",
+        priority: "high",
+        plannedDate: day,
+        plannedMinutes: 30,
+        plannedStartMinutes: 660,
+        dueDate: "2026-07-30"
+      });
+      expect(
+        replica.getGroupTasks({ plannedDate: day, backlogWeekStart: null }).map(({ id }) => id)
+      ).toEqual([sourceId, id(100), nextId]);
+      const queued = replica.getSnapshot().queuedChanges;
+      expect(queued).toHaveLength(1);
+      const mutation = queued[0]?.mutation as Record<string, unknown> & {
+        created: { positionKey: string };
+      };
+      expect(mutation).toMatchObject({
+        kind: "split-duration",
+        taskId: sourceId,
+        baseRevision: "6",
+        createdTaskId: id(100),
+        originalPlannedMinutes: 60,
+        createdPlannedMinutes: 30,
+        expectedPlannedMinutes: 90,
+        created: { plannedStartMinutes: 660, organizationSortKey: 6000, listId: null },
+        affectedTaskIds: [id(100)]
+      });
+      const key = BigInt(mutation.created.positionKey);
+      expect(key > BigInt(positionKeyFromLegacySortKey(1024))).toBe(true);
+      expect(key < BigInt(positionKeyFromLegacySortKey(2048))).toBe(true);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("refuses a source the server would refuse, writing nothing", async () => {
+    const { replica, createId } = await harness("v1, mutation:split-duration", true, splitRows());
+    try {
+      await expect(
+        splitTaskDurationCommand(
+          { replica, online: true },
+          { taskId: nextId, originalPlannedMinutes: 10, createdPlannedMinutes: 10, createId }
+        )
+      ).rejects.toBeInstanceOf(ChecklistRuleError);
+      await expect(
+        splitTaskDurationCommand(
+          { replica, online: true },
+          { taskId: id(30), originalPlannedMinutes: 10, createdPlannedMinutes: 10, createId }
+        )
+      ).rejects.toBeInstanceOf(ChecklistRuleError);
+      expect(replica.getSnapshot().pendingCount).toBe(0);
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("sends an unadvertised split online, and needs a connection for it offline", async () => {
+    const online = await harness("v1", true, splitRows());
+    try {
+      await expect(
+        splitTaskDurationCommand(
+          { replica: online.replica, online: true },
+          {
+            taskId: sourceId,
+            originalPlannedMinutes: 60,
+            createdPlannedMinutes: 30,
+            createId: online.createId
+          }
+        )
+      ).resolves.toEqual({ route: "online" });
+    } finally {
+      online.replica.close();
+    }
+    const offline = await harness("v1", false, splitRows());
+    try {
+      await expect(
+        splitTaskDurationCommand(
+          { replica: offline.replica, online: false },
+          {
+            taskId: sourceId,
+            originalPlannedMinutes: 60,
+            createdPlannedMinutes: 30,
+            createId: offline.createId
+          }
+        )
       ).rejects.toBeInstanceOf(TaskCommandNeedsConnectionError);
       expect(offline.replica.getSnapshot().pendingCount).toBe(0);
     } finally {

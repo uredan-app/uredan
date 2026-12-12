@@ -6,6 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import type { PlannerTask } from "@/lib/planner";
+import type { SyncFeatures } from "@/lib/planner-sync-protocol";
+import type { ChecklistCommandReplica } from "@/lib/task-commands/checklist";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -759,6 +761,54 @@ describe("TaskInspector AI suggestions", () => {
       await act(async () => create?.click());
 
       expect(onSplitDuration).toHaveBeenCalledWith(task, 30, 15);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it("keeps Split enabled offline only while a split saves on this device", async () => {
+    const replicaWith = (features: SyncFeatures | null, held: PlannerTask | undefined) =>
+      ({
+        getSnapshot: () => ({ syncFeatures: features, queuedChanges: [] }),
+        getTask: (taskId: string) => (taskId === task.id ? held : undefined),
+        subscribe: () => () => undefined,
+        write: vi.fn(),
+        readProjectedEntities: vi.fn()
+      }) as unknown as ChecklistCommandReplica;
+    const advertised: SyncFeatures = { entityKinds: [], mutationKinds: ["split-duration"] };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const splitDisabled = async (checklistReplica?: ChecklistCommandReplica) => {
+      await act(async () => {
+        root.render(
+          cloneElement(
+            inspectorElement(
+              false,
+              task,
+              false,
+              vi.fn(async () => undefined),
+              false,
+              vi.fn(async () => undefined),
+              vi.fn(async () => undefined),
+              vi.fn(),
+              "live"
+            ),
+            { checklistReplica }
+          )
+        );
+      });
+      return container.querySelector<HTMLButtonElement>('button[aria-label="Split task"]')
+        ?.disabled;
+    };
+
+    try {
+      expect(await splitDisabled()).toBe(true);
+      const closed: SyncFeatures = { entityKinds: [], mutationKinds: [] };
+      expect(await splitDisabled(replicaWith(closed, task))).toBe(true);
+      expect(await splitDisabled(replicaWith(advertised, undefined))).toBe(true);
+      expect(await splitDisabled(replicaWith(advertised, task))).toBe(false);
     } finally {
       await act(async () => root.unmount());
       container.remove();

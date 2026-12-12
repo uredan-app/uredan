@@ -22,7 +22,7 @@ import {
   type ClientTaskAttachment,
   type ClientTaskAttachmentItem
 } from "@/lib/task-attachments-client";
-import type { ChecklistCommandReplica } from "@/lib/task-commands/checklist";
+import { splitSavesLocally, type ChecklistCommandReplica } from "@/lib/task-commands/checklist";
 import { readTaskSystemJson, taskSystemConflictMessage } from "@/lib/task-system-request";
 import {
   Button,
@@ -90,7 +90,8 @@ import {
   useEffect,
   useId,
   useRef,
-  useState
+  useState,
+  useSyncExternalStore
 } from "react";
 
 import type { UpdateTaskInput } from "./planner-types";
@@ -143,7 +144,10 @@ type TaskInspectorProps = {
   onSetDue: (task: PlannerTask, dueDate: string | null, dueTime: string | null) => Promise<void>;
   onSetStatus: (task: PlannerTask, status: NonNullable<PlannerTask["status"]>) => Promise<void>;
   onAssignList: (task: PlannerTask, listId: string | null) => Promise<void>;
-  /** The tab's replica, where checklist changes save while their kinds are advertised. */
+  /**
+   * The tab's replica, where checklist changes and a split save while their kinds are advertised.
+   * Split stays enabled offline only then.
+   */
   checklistReplica?: ChecklistCommandReplica;
   onAdvancedMetadataChange: (
     taskId: string,
@@ -331,6 +335,19 @@ function TaskInspector({
     task.plannedMinutes ?? 30
   );
   const [splitSaving, setSplitSaving] = useState(false);
+  const subscribeToReplica = useCallback(
+    (listener: () => void) => checklistReplica?.subscribe(listener) ?? (() => undefined),
+    [checklistReplica]
+  );
+  /** Whether a split saves on this device (`task-commands/checklist.ts`), online or offline. */
+  const splitSavesOffline = useSyncExternalStore(
+    subscribeToReplica,
+    () =>
+      mode === "live" &&
+      checklistReplica !== undefined &&
+      splitSavesLocally({ replica: checklistReplica }, task.id),
+    () => false
+  );
   const [splitError, setSplitError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const deletePendingRef = useRef(false);
@@ -1431,7 +1448,7 @@ function TaskInspector({
                         variant="ghost"
                         disabled={
                           readOnly ||
-                          !online ||
+                          (!online && !splitSavesOffline) ||
                           task.completed ||
                           Boolean(task.parentTaskId) ||
                           Boolean(task.origin)
