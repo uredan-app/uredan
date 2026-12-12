@@ -166,6 +166,15 @@ Online step counts are unchanged.
   connection until that completion syncs. Regression: the `chooseTaskStatus`
   queued-completion, queued-reopen and capture cases, each with automatic
   assignment on and off.
+- **Workflow edits.** After a workflow edit, in Settings on this device or on
+  another, the cards and pickers show the new Status names, defaults, and
+  options with the next sync, as online (2026-12-12). Before, the offline
+  replica kept the old ones until the task itself changed, and once Status
+  choices save offline, choosing the Status a stale card showed would have been
+  skipped as unchanged and lost. No control or step changes. Rejected: treating
+  every task as unknown after a workflow edit, which would make offline Status
+  choices need a connection after any rename. Regression:
+  `sync-status-workflow-refresh.integration.test.ts`.
 - **Error and rollback.** A local write failure rolls back only the Status and
   completion fields, or only the List-label partition. ADR 0032's field-scoped
   failure reopens an actionable error, as today.
