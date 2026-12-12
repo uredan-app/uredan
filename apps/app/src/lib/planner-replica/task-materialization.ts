@@ -339,6 +339,9 @@ export function mutationFields(mutation: SyncMutation): string[] {
       return ["checklist"];
     case "split-duration":
       return ["plannedMinutes"];
+    case "add-attachment":
+    case "remove-attachment":
+      return ["attachments"];
     default:
       // A kind a newer build queued on this database.
       return [];
@@ -418,6 +421,11 @@ export function applyMutation(
       // Track D (ADR 0034 amendment): these write more than one row, so they project through
       // `MULTI_ROW_MUTATION_EFFECTS` (`checklist-effects.ts`), which `applyMutationToRow`
       // consults first.
+      return task;
+    case "add-attachment":
+    case "remove-attachment":
+      // Track E (ADR 0056): no client queues these yet. The task's preview fields project with
+      // the attachment commands; the descriptors themselves fold in the Files view and inspector.
       return task;
   }
 }

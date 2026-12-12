@@ -149,7 +149,7 @@ foreground for the create acknowledgement.
   - upload gating behind the create;
   - local cancel of never-uploaded files and Undo of a queued removal;
   - purging at the session fence.
-- **Server integration:** `attachment-add` and `attachment-remove` receipts and
+- **Server integration:** `add-attachment` and `remove-attachment` receipts and
   duplicates; a deleted task; the 20-file overflow; read-only; a missing
   object; orphan cleanup after a retried upload.
 - **Playwright, one worker, live mode:** offline, capture a task with a pasted
@@ -168,7 +168,7 @@ The shared `TaskComposer` and `QuickAddPanel` gain one opt-in prop each,
 enabled. Each component applies it only through its explicit offline input
 (`attachmentsOffline` on `TaskComposer`, `offline` on `QuickAddPanel`), so
 online behavior is unchanged, including image-URL chips (ADR 0024). The app
-sets the prop only once `attachment-add` is advertised (ADR 0055 feature
+sets the prop only once `add-attachment` is advertised (ADR 0055 feature
 advertisement). Until then both keep today's behavior: files are blocked
 offline with the existing "Reconnect to upload or remove attachments" message.
 
@@ -236,7 +236,7 @@ offline with the existing "Reconnect to upload or remove attachments" message.
 `DayColumn` and `BraindumpPanel` gain `composerAttachmentsSavedOnDevice` and pass it to
 their composer as `attachmentsSavedOnDevice`, beside the existing
 `composerAttachmentsOffline`. No app code passes it yet: the Planner and Tasks clients set it
-with the `attachment-add` command, once that kind is advertised. Until then both surfaces keep
+with the `add-attachment` command, once that kind is advertised. Until then both surfaces keep
 today's offline block. Nothing is added to the journey: the composer is the same, in the same
 place.
 

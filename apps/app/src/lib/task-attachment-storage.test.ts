@@ -35,6 +35,7 @@ import {
   createPrivateTaskAttachmentThumbnail,
   ingestRemoteTaskImage,
   taskAttachmentContentTypeAllowed,
+  UploadedTaskAttachmentInvalidError,
   verifyUploadedTaskAttachment
 } from "./task-attachment-storage";
 
@@ -126,6 +127,34 @@ describe("task attachment storage", () => {
         sizeBytes: 2048
       })
     ).rejects.toThrow("path was invalid");
+  });
+
+  it("names an upload that can never finalize, and forwards a deadline to storage", async () => {
+    const pathname = `task-attachments/${ownerId}/${taskId}/${attachmentId}/garden-random.jpg`;
+    const input = {
+      ownerId,
+      taskId,
+      attachmentId,
+      pathname,
+      filename: "garden.jpg",
+      contentType: "image/jpeg",
+      sizeBytes: 2048
+    };
+    storageMocks.head.mockResolvedValue({ pathname, size: 1024, contentType: "image/jpeg" });
+    const deadline = new AbortController();
+    await expect(
+      verifyUploadedTaskAttachment(input, { abortSignal: deadline.signal })
+    ).rejects.toBeInstanceOf(UploadedTaskAttachmentInvalidError);
+    expect(storageMocks.head).toHaveBeenLastCalledWith(pathname, {
+      abortSignal: deadline.signal
+    });
+    await expect(
+      verifyUploadedTaskAttachment({ ...input, pathname: `task-attachments/${ownerId}/x.jpg` })
+    ).rejects.toBeInstanceOf(UploadedTaskAttachmentInvalidError);
+    // A storage failure is not a verdict on the upload: it stays the storage error.
+    storageMocks.head.mockRejectedValueOnce(new Error("storage unavailable"));
+    const failure = await verifyUploadedTaskAttachment(input).catch((error: unknown) => error);
+    expect(failure).not.toBeInstanceOf(UploadedTaskAttachmentInvalidError);
   });
 
   it("ingests only bounded image responses into private Blob storage", async () => {

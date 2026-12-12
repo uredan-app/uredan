@@ -141,6 +141,7 @@ type TaskApplicationAuthority = Partial<
     | "advanced"
     | "advancedIdempotency"
     | "clock"
+    | "attachments"
   >
 >;
 
@@ -225,7 +226,9 @@ function iso(value: Date): string {
   return value.toISOString();
 }
 
-function canonicalAttachment(attachment: TaskAttachmentLibraryItem): ApplicationTaskAttachment {
+export function canonicalAttachment(
+  attachment: TaskAttachmentLibraryItem
+): ApplicationTaskAttachment {
   return {
     id: attachment.id,
     taskId: attachment.taskId,
@@ -778,7 +781,9 @@ export function createBrowserTaskApplication(
           return catalogs.flat().map(({ id, name }) => ({ id, name }));
         }
       }),
-    attachments: {
+    // Sync supplies its own port, which leaves file deletion to the cleanup queue: its writes
+    // commit with the sync transaction, after any deletion here would already have run.
+    attachments: authority?.attachments ?? {
       async list(ownerId, input) {
         assertOwner(ownerId);
         const page = await activeRepositories.taskAttachmentRepository.list(ownerId, {

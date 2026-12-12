@@ -242,7 +242,7 @@ export type PlannerReplicaAttachmentTransferContext = {
  * - **When.** The sync engine runs it only in the tab that holds sync leadership, under the sync
  *   Web Lock, once a sync has uploaded every releasable outbox record and reached the server head,
  *   so the tasks those files belong to are acknowledged. A follower tab, or a browser without Web
- *   Locks, never runs it. A finished run releases held `attachment-add` records, and the engine
+ *   Locks, never runs it. A finished run releases held `add-attachment` records, and the engine
  *   uploads them in one more exchange.
  * - **Bounds.** The engine races the run against its `signal` (close, purge, leadership loss, and
  *   the deadline) and never starts a second run while an abandoned one is still settling. The
@@ -251,7 +251,7 @@ export type PlannerReplicaAttachmentTransferContext = {
  *   `attachmentTransferError` property and an "Attachments" entry in sync details. It is not a
  *   task-sync failure: it writes no `lastError` and starts no backoff. The transfer marks the files
  *   it gives up on itself, so they can be reviewed.
- * - **Pending work.** Every file waiting to upload keeps a queued `attachment-add` outbox record,
+ * - **Pending work.** Every file waiting to upload keeps a queued `add-attachment` outbox record,
  *   held until its upload finishes and released for the add to settle. The snapshot's
  *   `pendingCount`, the sync cadence, and the service worker's background drain read the outbox,
  *   so they see waiting files without calling the transfer.

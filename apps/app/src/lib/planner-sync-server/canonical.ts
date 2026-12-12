@@ -23,6 +23,7 @@ import type { SyncMutation } from "../planner-sync-protocol";
 import { createTaskReminderRepository } from "../reminder-wakeup";
 import { createBrowserTaskApplication } from "../task-application-server";
 import type { TaskSystemContext } from "../task-system-server";
+import { createSyncAttachmentPort } from "./attachment-port";
 
 /**
  * The canonical `@uredan/application` capabilities that sync mutations call,
@@ -135,7 +136,9 @@ export function createCanonicalSyncApplication(
           }
           return canonicalSyncTaskProfile(timezone);
         }
-      }
+      },
+      // Track E (ADR 0056): attachment writes commit with the sync transaction.
+      attachments: createSyncAttachmentPort(database, ownerId)
     }
   );
 }

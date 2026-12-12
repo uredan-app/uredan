@@ -75,7 +75,9 @@ describe("sync mutation handler registry", () => {
       "checklist-remove": "patch",
       "checklist-restore": "patch",
       "split-duration": "patch",
-      "group-as-checklist": "patch"
+      "group-as-checklist": "patch",
+      "add-attachment": "patch",
+      "remove-attachment": "patch"
     });
   });
 });
@@ -110,7 +112,9 @@ describe("sync mutation dispatch targets", () => {
       "checklist-remove": "active-task",
       "checklist-restore": "active-task",
       "split-duration": "active-task",
-      "group-as-checklist": "new-task"
+      "group-as-checklist": "new-task",
+      "add-attachment": "active-task",
+      "remove-attachment": "active-task"
     });
   });
 });

@@ -260,7 +260,7 @@ export type ReplicaStatusCatalogRecord = {
  * `attachment` entity, with its task for the task index. Like every entity store, it holds only
  * server rows. A history reset marks them provisional, and the next complete snapshot of the
  * kind removes any it does not contain. So a file still waiting on this device never gets a row
- * here: its queued `attachment-add` record carries its descriptor until the add is acknowledged,
+ * here: its queued `add-attachment` record carries its descriptor until the add is acknowledged,
  * and surfaces fold that record over these rows.
  */
 export type ReplicaAttachmentRecord = ReplicaEntityRecord<"attachment"> & { taskId: string };
@@ -268,11 +268,11 @@ export type ReplicaAttachmentRecord = ReplicaEntityRecord<"attachment"> & { task
 /**
  * A file kept on this device until it uploads (ADR 0056, "Local file storage"). Nothing writes the
  * store until the upload queue ships.
- * - `staged`: the file is written, but no `attachment-add` record refers to it yet. The startup
- *   sweep deletes only `staged` files that no `attachment-add` record refers to, in either the
+ * - `staged`: the file is written, but no `add-attachment` record refers to it yet. The startup
+ *   sweep deletes only `staged` files that no `add-attachment` record refers to, in either the
  *   outbox or `conflicts`. It never looks for a descriptor row, which a waiting file does not
  *   have.
- * - `stored`: its `attachment-add` record, which carries the descriptor, was committed.
+ * - `stored`: its `add-attachment` record, which carries the descriptor, was committed.
  * - `uploaded`: the object is in Blob storage at `pathname`, and the add can be sent.
  *
  * A rejected, conflicting, or set-aside add moves from the outbox to `conflicts`, and its

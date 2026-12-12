@@ -198,6 +198,10 @@ function attemptedChange(conflict: Pick<PlannerReplicaConflict, "mutation">): st
       return `Split into ${mutation.originalPlannedMinutes} and ${mutation.createdPlannedMinutes} minutes`;
     case "group-as-checklist":
       return `Group ${mutation.sources.length} tasks as “${mutation.title}”`;
+    case "add-attachment":
+      return `Attach “${mutation.filename}”`;
+    case "remove-attachment":
+      return "Remove attachment";
     default:
       return entityAttemptedChange(mutation);
   }
