@@ -156,7 +156,8 @@ Online step counts are unchanged.
 - **Destructive.** Removing a child stays recoverable through Trash and Undo.
   Nothing new is permanent, except what a deleted unsynced capture made, below.
 - **Deleting an unsynced capture.** Deleting a device-local capture from
-  Quick Add's offline captures discards every change queued for it, as before.
+  Quick Add's offline captures discards every change queued for it, as before,
+  and any of its own changes in Set aside, which could never sync without it.
   A split copy or checklist children made from it offline exist only through
   those changes, so they are removed with it, and Quick Add's Undo restores
   only the capture. If another change still uses the capture or one of those

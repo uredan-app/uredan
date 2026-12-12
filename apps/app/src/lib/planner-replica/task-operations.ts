@@ -25,6 +25,7 @@ import {
   PositionCompactionRequiredError,
   syncLockName,
   type PlannerReplicaCompletedTimelineCorrection,
+  type PlannerReplicaConflict,
   type PlannerReplicaCreateInput,
   type PlannerReplicaLabel,
   type PlannerReplicaPatch,
@@ -659,6 +660,7 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
         let discarded: PlannerReplicaCreateInput | null = null;
         let removedMutationIds: string[] = [];
         let rows = new Map<string, ReplicaTaskRecord | null>();
+        let conflicts: PlannerReplicaConflict[] | undefined;
         let meta: ReplicaMetaRecord | null = null;
         let nextMeta: ReplicaMetaRecord | null = null;
         try {
@@ -689,15 +691,30 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
               const remaining = (
                 await tables.outbox.where("ownerId").equals(ownerId).toArray()
               ).filter(({ mutationId }) => !removedIds.has(mutationId));
-              const removedRows = await unsyncedCreatedRows(tables, ownerId, mutations);
+              // The capture's own set-aside changes, such as one held for a List create that was
+              // discarded, go with it: Restore could never send them without the capture.
+              const storedConflicts = await tables.conflicts
+                .where("ownerId")
+                .equals(ownerId)
+                .toArray();
+              const ownSetAside = storedConflicts.filter(
+                (conflict) => conflict.taskId === taskId && conflict.queuedRecord
+              );
+              const removedRecords = [
+                ...mutations,
+                ...ownSetAside.flatMap(({ queuedRecord }) => (queuedRecord ? [queuedRecord] : []))
+              ];
+              const removedRows = await unsyncedCreatedRows(tables, ownerId, removedRecords);
               removedRows.add(taskId);
               if (remaining.some((item) => usesAnyRow(item, removedRows))) {
                 throw new PlannerQueueRecoveryError(
                   "Another queued change uses this capture or a task made from it. Delete it after it syncs."
                 );
               }
-              // A set-aside change returns to the queue through Restore, so it counts too.
-              const setAside = (await tables.conflicts.where("ownerId").equals(ownerId).toArray())
+              // A set-aside change of another task returns to the queue through Restore, so it
+              // counts too.
+              const setAside = storedConflicts
+                .filter((conflict) => conflict.taskId !== taskId)
                 .flatMap(({ queuedRecord }) => (queuedRecord ? [queuedRecord] : []))
                 .filter(({ mutationId }) => !removedIds.has(mutationId));
               if (setAside.some((item) => usesAnyRow(item, removedRows))) {
@@ -716,9 +733,15 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
               };
               removedMutationIds = mutations.map(({ mutationId }) => mutationId);
               await tables.outbox.where("[ownerId+taskId]").equals([ownerId, taskId]).delete();
+              if (ownSetAside.length > 0) {
+                await tables.conflicts.bulkDelete(
+                  ownSetAside.map(({ mutationId }) => taskKey(ownerId, mutationId))
+                );
+                conflicts = storedConflicts.filter((conflict) => !ownSetAside.includes(conflict));
+              }
               await tables.tasks.bulkDelete([...removedRows].map((id) => taskKey(ownerId, id)));
               const rebuiltRows = new Set(
-                [...writtenRowIds(mutations)].filter((id) => !removedRows.has(id))
+                [...writtenRowIds(removedRecords)].filter((id) => !removedRows.has(id))
               );
               rows = new Map<string, ReplicaTaskRecord | null>([
                 ...[...removedRows].map((id) => [id, null] as const),
@@ -738,6 +761,7 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
         const applied: ReplicaCommittedWrite = {
           rows,
           outboxDeleted: removedMutationIds,
+          ...(conflicts ? { conflicts } : {}),
           meta: nextMeta,
           metaBefore: meta
         };

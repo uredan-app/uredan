@@ -412,6 +412,16 @@ export class FakeTaskServer {
       case "patch":
         this.update(taskId, () => mutation.values as Partial<SyncTask>);
         return taskId;
+      case "set-completion":
+        this.update(taskId, () => ({ completedAt: mutation.completed ? instant : null }));
+        return taskId;
+      case "correct-completed-timeline":
+        this.update(taskId, () => ({
+          plannedStartMinutes: mutation.plannedStartMinutes as number,
+          plannedMinutes: mutation.plannedMinutes as number,
+          completedAt: mutation.completedAt as string
+        }));
+        return taskId;
       case "split-duration": {
         // As `tasks.split_duration_v2` applies it: the source keeps its share, the copy is new.
         const createdTaskId = String(mutation.createdTaskId);
