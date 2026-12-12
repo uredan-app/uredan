@@ -4119,6 +4119,51 @@ describe("Tasks Split", () => {
     `);
   });
 
+  it("splits through the server route while the server does not advertise it and the replica cannot open", async () => {
+    await mount([fixtureSourceTask()]);
+    failOnlineSplit();
+    vi.spyOn(replica(), "initialize").mockRejectedValue(new Error("The replica could not open."));
+
+    const outcome = await split(30, 15);
+    await settled();
+
+    // The POST is sent; its 503 answer, not the replica, is the outcome's error.
+    expect(trace({ outcome })).toMatchInlineSnapshot(`
+      {
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "error": "unavailable",
+        },
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "createdPlannedMinutes": 15,
+              "createdTaskId": "<new:2>",
+              "expectedVersion": 4,
+              "idempotencyKey": "<new:1>",
+              "originalPlannedMinutes": 30,
+            },
+            "method": "POST",
+            "path": "/api/task-system/tasks/<source>/split-duration",
+          },
+        ],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+
   it("refuses a split offline while the server does not advertise it, changing nothing", async () => {
     await mount([fixtureSourceTask()]);
     await goOffline();

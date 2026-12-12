@@ -7021,22 +7021,20 @@ export function TasksClient({
   ): Promise<void> {
     // Saved on this device while the server advertises `split-duration` (ADR 0034, 2026-11-08
     // amendment); otherwise the online split, which needs a connection.
-    let local: Awaited<ReturnType<typeof splitTaskDurationCommand>> = { route: "online" };
-    if (mode === "live") await quickAddReplica.initialize();
-    if (
-      mode === "live" &&
-      (offlineQuickAdd.online || splitSavesLocally({ replica: quickAddReplica }, task.id))
-    ) {
-      local = await splitTaskDurationCommand(
-        { replica: quickAddReplica, online: offlineQuickAdd.online },
-        {
-          taskId: task.id,
-          originalPlannedMinutes,
-          createdPlannedMinutes,
-          createId: createMutationId
-        }
-      );
-    }
+    // Only a split that saves on this device touches the replica; any other split keeps the
+    // online route, as before, even when the replica cannot open.
+    const local =
+      mode === "live" && splitSavesLocally({ replica: quickAddReplica }, task.id)
+        ? await splitTaskDurationCommand(
+            { replica: quickAddReplica, online: offlineQuickAdd.online },
+            {
+              taskId: task.id,
+              originalPlannedMinutes,
+              createdPlannedMinutes,
+              createId: createMutationId
+            }
+          )
+        : { route: "online" as const };
     if (mode === "live" && local.route === "online" && !offlineQuickAdd.online) {
       throw new Error("Task splitting is unavailable while offline.");
     }
