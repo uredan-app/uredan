@@ -12,7 +12,6 @@ import {
   type TaskPriority
 } from "@/lib/planner";
 import {
-  adoptedTaskVersion,
   attachDraftsToTask,
   pendingTaskAttachmentItem,
   reconcilePendingTaskAttachments,
@@ -475,7 +474,7 @@ function TaskInspector({
       const result = await attachDraftsToTask(ownerId, task.id, drafts);
       updateAttachments(
         (current) => reconcilePendingTaskAttachments(current, draftIds, result.attachments),
-        adoptedTaskVersion(taskVersionRef.current, result.taskVersions)
+        result.adoptTaskVersion(taskVersionRef.current)
       );
       if (result.attachments.length > 0) setHasSaved(true);
       if (result.failures.length > 0) {
@@ -556,9 +555,9 @@ function TaskInspector({
     updateAttachments((current) => current.filter(({ id }) => id !== attachment.id));
     setAttachmentError(null);
     try {
-      const versions = await removeTaskAttachment(attachment.id);
+      const adoptTaskVersion = await removeTaskAttachment(attachment.id);
       // The removal already showed the next preview; store it with the version it left.
-      const taskVersion = adoptedTaskVersion(taskVersionRef.current, versions ? [versions] : []);
+      const taskVersion = adoptTaskVersion(taskVersionRef.current);
       if (taskVersion !== null) updateAttachmentPreview(attachmentsRef.current, taskVersion);
       removeCachedThumbnail(attachment.id);
       setHasSaved(true);
