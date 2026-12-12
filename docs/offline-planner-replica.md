@@ -947,6 +947,10 @@ changes.
   - None is turned on before the client projects it through `MULTI_ROW_MUTATION_EFFECTS`. Until
     then no client queues them. The Review dialog and the replica's single-row projection
     already name them, so a later turn-on changes no copy.
+  - None is turned on before Review's Retry can rebuild it through `CONFLICT_RETRY_REBUILDERS`.
+    Without a rebuilder, Retry deletes the conflicted change instead of queuing it again.
+    `task-commands/checklist.test.ts` lists the kinds still waiting, and each kind's turn-on
+    change registers its rebuilder and removes the kind from that list.
 
 ## Entity-store registry and schema 6
 

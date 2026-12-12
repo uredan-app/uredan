@@ -440,6 +440,49 @@ export class FakeTaskServer {
         this.changed.add(createdTaskId);
         return taskId;
       }
+      case "group-as-checklist": {
+        // As `tasks.group_as_checklist_v4` applies it: a new parent, each source an item in it.
+        const parent = mutation.parent as Partial<SyncTask>;
+        const sources = mutation.sources as Array<{
+          taskId: string;
+          itemId: string;
+          title: string;
+          completed: boolean;
+        }>;
+        this.tasks.set(
+          taskId,
+          task({
+            ...parent,
+            id: taskId,
+            title: String(mutation.title),
+            checklistProgress: {
+              completed: sources.filter(({ completed }) => completed).length,
+              total: sources.length
+            },
+            checklistItems: sources.map((source) => ({
+              id: source.itemId,
+              taskId: source.taskId,
+              title: source.title,
+              completed: source.completed,
+              version: 1
+            })),
+            version: 1,
+            createdAt: instant,
+            updatedAt: instant
+          })
+        );
+        this.changed.add(taskId);
+        for (const source of sources) {
+          this.update(source.taskId, () => ({
+            parentTaskId: taskId,
+            listId: parent.listId ?? null,
+            plannedDate: null,
+            backlogWeekStart: null,
+            plannedStartMinutes: null
+          }));
+        }
+        return taskId;
+      }
       default:
         return null;
     }

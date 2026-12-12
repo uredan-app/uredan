@@ -27,6 +27,7 @@ import {
   type TaskActionsDropdownMenuProps,
   type TaskAttachmentDraft,
   type TaskCardProps,
+  type TaskGroupingDialogProps,
   type TaskLabelOption
 } from "@uredan/ui";
 import { DEFAULT_PLANNER_TASK_STATUSES } from "@/lib/planner";
@@ -77,7 +78,15 @@ const injected = vi.hoisted(() => ({
   quickAddShell: null as { onActivate: (trigger: HTMLButtonElement | null) => void } | null,
   quickAdd: null as QuickAddPanelProps | null,
   sortableMoves: new Map<string, (sourceId: string, targetId: string) => Promise<boolean>>(),
-  contextMenus: new Map<string, { open: () => void; content: ReactNode }>(),
+  contextMenus: new Map<
+    string,
+    {
+      open: () => void;
+      content: ReactNode;
+      group?: { disabled?: boolean; onSelect: () => void };
+    }
+  >(),
+  grouping: null as TaskGroupingDialogProps | null,
   finePointer: false,
   selects: new Map<string, (value: string | null) => void>(),
   inspector: null as {
@@ -202,11 +211,20 @@ vi.mock("@uredan/ui", async (importOriginal) => {
     // its content's submenus are their entry points.
     ContextMenu: (props: { onOpenChange?: (open: boolean) => void; children?: ReactNode }) => {
       for (const child of Children.toArray(props.children)) {
-        if (!isValidElement<{ taskTitle?: string; children?: ReactNode }>(child)) continue;
+        if (
+          !isValidElement<{
+            taskTitle?: string;
+            children?: ReactNode;
+            group?: { disabled?: boolean; onSelect: () => void };
+          }>(child)
+        ) {
+          continue;
+        }
         if (!child.props.taskTitle) continue;
         injected.contextMenus.set(child.props.taskTitle, {
           open: () => props.onOpenChange?.(true),
-          content: child.props.children
+          content: child.props.children,
+          group: child.props.group
         });
       }
       return props.children;
@@ -216,6 +234,11 @@ vi.mock("@uredan/ui", async (importOriginal) => {
       render ? cloneElement(render, undefined, children) : children,
     // The Quick Add panel's submit callback is the Task Library's Quick Add command.
     QuickAddPopup: ({ children }: { children: ReactNode }) => children,
+    // Its submit callback is the Task Library's Group as checklist command.
+    TaskGroupingDialog: (props: TaskGroupingDialogProps) => {
+      injected.grouping = props;
+      return null;
+    },
     QuickAddPanel: (props: QuickAddPanelProps) => {
       injected.quickAdd = props;
       return null;
@@ -367,6 +390,7 @@ async function mount(
   injected.contextMenus.clear();
   injected.selects.clear();
   injected.inspector = null;
+  injected.grouping = null;
   injected.finePointer = props.finePointer ?? false;
   injected.sortableMoves.clear();
   injected.replicas = [];
@@ -4124,11 +4148,15 @@ describe("Tasks Split", () => {
   it("splits through the server route while the server does not advertise it and the replica cannot open", async () => {
     await mount([fixtureSourceTask()]);
     failOnlineSplit();
-    vi.spyOn(replica(), "initialize").mockRejectedValue(new Error("The replica could not open."));
+    const initialize = vi
+      .spyOn(replica(), "initialize")
+      .mockRejectedValue(new Error("The replica could not open."));
 
     const outcome = await split(30, 15);
     await settled();
 
+    // The split never opens the replica: its check reads the snapshot synchronously.
+    expect(initialize).not.toHaveBeenCalled();
     // The POST is sent; its 503 answer, not the replica, is the outcome's error.
     expect(trace({ outcome })).toMatchInlineSnapshot(`
       {
@@ -4198,6 +4226,401 @@ describe("Tasks Split", () => {
         "queued": [],
         "requests": [],
         "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+});
+
+describe("Tasks Group as checklist", () => {
+  const advertised = "v1, mutation:group-as-checklist";
+  const sameDay = () => [fixtureSourceTask(), fixtureOtherTask({ plannedDate: "2026-07-28" })];
+
+  type Outcome = { result: unknown } | { error: string };
+
+  async function settle(run: () => Promise<unknown>): Promise<Outcome> {
+    let outcome: Outcome = { result: undefined };
+    await act(async () => {
+      try {
+        outcome = { result: await run() };
+      } catch (error) {
+        outcome = { error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    return outcome;
+  }
+
+  /** The source's context menu after Command-clicking both tasks. */
+  async function selectBoth() {
+    for (const taskId of [fixtureIds.source, fixtureIds.other]) {
+      await act(async () => {
+        card(taskId).onEdit?.(card(taskId).task, {
+          metaKey: true,
+          ctrlKey: false,
+          shiftKey: false,
+          preventDefault() {}
+        } as never);
+      });
+    }
+    const title = card(fixtureIds.source).task.title;
+    await act(async () => {
+      injected.contextMenus.get(title)!.open();
+    });
+    return injected.contextMenus.get(title)!;
+  }
+
+  /** Opens Group as checklist from the selection's context menu and submits a title. */
+  async function group(
+    title: string,
+    menu?: Awaited<ReturnType<typeof selectBoth>>
+  ): Promise<Outcome> {
+    menu ??= await selectBoth();
+    await act(async () => {
+      menu.group!.onSelect();
+    });
+    await until(() => expect(injected.grouping?.open).toBe(true));
+    const dialog = injected.grouping!;
+    return settle(async () => dialog.onSubmit(title));
+  }
+
+  async function goOffline() {
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+  }
+
+  /** What the grouping dialog shows once the command has ended. */
+  function dialog() {
+    return { open: injected.grouping?.open ?? false, error: injected.grouping?.error ?? null };
+  }
+
+  /** Answers the online group route with a failure, so a case shows the route was taken. */
+  function failOnlineGroup() {
+    route = (method, path) =>
+      method === "POST" && path === "/api/task-system/tasks/group-as-checklist-tasks-v3"
+        ? errorResponse(503)
+        : undefined;
+  }
+
+  it("groups on this device while the server advertises it, then uploads the group", async () => {
+    await mount(sameDay(), { syncFeatures: advertised, finePointer: true });
+
+    const outcome = await group("Brief prep");
+    await settled();
+
+    // After the sync the page reloads, and the fake page lists every task, so the sources show
+    // beside their parent. Offline, the list comes from the replica and shows the parent alone.
+
+    expect(trace({ outcome, dialog: dialog() })).toMatchInlineSnapshot(`
+      {
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": null,
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+          {
+            "id": "<new:1>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Brief prep",
+          },
+        ],
+        "dialog": {
+          "error": null,
+          "open": false,
+        },
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [],
+        "requests": [],
+        "status": "Created Brief prep with 2 checklist items.",
+        "uploaded": [
+          {
+            "affectedTaskIds": [
+              "<source>",
+              "<other>",
+            ],
+            "baseRevision": null,
+            "clientId": "<new:2>",
+            "clientSequence": "1",
+            "kind": "group-as-checklist",
+            "parent": {
+              "backlogWeekStart": null,
+              "listId": null,
+              "organizationSortKey": 0,
+              "plannedDate": "2026-07-28",
+              "positionKey": "0000000000000000000000001024000000000000",
+            },
+            "schemaVersion": 1,
+            "sources": [
+              {
+                "backlogWeekStart": null,
+                "baseRevision": "2",
+                "completed": false,
+                "itemId": "<new:3>",
+                "listId": "<list>",
+                "plannedDate": "2026-07-28",
+                "taskId": "<source>",
+                "title": "Draft the brief",
+              },
+              {
+                "backlogWeekStart": null,
+                "baseRevision": "2",
+                "completed": false,
+                "itemId": "<new:4>",
+                "listId": null,
+                "plannedDate": "2026-07-28",
+                "taskId": "<other>",
+                "title": "Book the venue",
+              },
+            ],
+            "taskId": "<new:1>",
+            "title": "Brief prep",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("groups on this device while offline when the server advertises it", async () => {
+    await mount(sameDay(), { syncFeatures: advertised, finePointer: true });
+    await goOffline();
+
+    const menu = await selectBoth();
+    const groupingDisabled = menu.group?.disabled;
+    const outcome = await group("Brief prep", menu);
+    await settled({ queued: true });
+
+    expect(trace({ outcome, dialog: dialog(), groupingDisabled })).toMatchInlineSnapshot(`
+      {
+        "cards": [
+          {
+            "id": "<new:1>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Brief prep",
+          },
+        ],
+        "dialog": {
+          "error": null,
+          "open": false,
+        },
+        "groupingDisabled": false,
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [
+          {
+            "affectedTaskIds": [
+              "<source>",
+              "<other>",
+            ],
+            "baseRevision": null,
+            "clientId": "<new:4>",
+            "clientSequence": "1",
+            "kind": "group-as-checklist",
+            "parent": {
+              "backlogWeekStart": null,
+              "listId": null,
+              "organizationSortKey": 0,
+              "plannedDate": "2026-07-28",
+              "positionKey": "0000000000000000000000001024000000000000",
+            },
+            "schemaVersion": 1,
+            "sources": [
+              {
+                "backlogWeekStart": null,
+                "baseRevision": "2",
+                "completed": false,
+                "itemId": "<new:2>",
+                "listId": "<list>",
+                "plannedDate": "2026-07-28",
+                "taskId": "<source>",
+                "title": "Draft the brief",
+              },
+              {
+                "backlogWeekStart": null,
+                "baseRevision": "2",
+                "completed": false,
+                "itemId": "<new:3>",
+                "listId": null,
+                "plannedDate": "2026-07-28",
+                "taskId": "<other>",
+                "title": "Book the venue",
+              },
+            ],
+            "taskId": "<new:1>",
+            "title": "Brief prep",
+          },
+        ],
+        "requests": [],
+        "status": "Created Brief prep with 2 checklist items.",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("shows the rule a source breaks in the dialog and changes nothing", async () => {
+    await mount(
+      [
+        fixtureSourceTask({
+          checklistProgress: { completed: 0, total: 1 },
+          // A checklist item created before task cards, as the server lists it.
+          checklistItems: [
+            {
+              id: "00000000-0000-4000-8000-0000000000f1",
+              taskId: null,
+              title: "Outline",
+              completed: false,
+              version: 1
+            }
+          ]
+        }),
+        fixtureOtherTask({ plannedDate: "2026-07-28" })
+      ],
+      { syncFeatures: advertised, finePointer: true }
+    );
+
+    const outcome = await group("Brief prep");
+    await settled();
+
+    expect(trace({ outcome, dialog: dialog() })).toMatchInlineSnapshot(`
+      {
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "dialog": {
+          "error": "A task with checklist items cannot become a checklist task.",
+          "open": true,
+        },
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [],
+        "requests": [],
+        "status": "2 tasks selected.",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("groups through the server route while the server does not advertise it", async () => {
+    await mount(sameDay(), { finePointer: true });
+    failOnlineGroup();
+
+    const outcome = await group("Brief prep");
+    await settled();
+
+    expect(trace({ outcome, dialog: dialog() })).toMatchInlineSnapshot(`
+      {
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "dialog": {
+          "error": "The tasks could not be grouped. Refresh and try again.",
+          "open": true,
+        },
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "expectedVersions": {
+                "00000000-0000-4000-8000-0000000000a1": 4,
+                "00000000-0000-4000-8000-0000000000a2": 2,
+              },
+              "idempotencyKey": "<new:1>",
+              "parentTaskId": "<new:2>",
+              "sourceTaskIds": [
+                "<source>",
+                "<other>",
+              ],
+              "title": "Brief prep",
+            },
+            "method": "POST",
+            "path": "/api/task-system/tasks/group-as-checklist-tasks-v3",
+          },
+        ],
+        "status": "2 tasks selected.",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("keeps grouping disabled offline while the server does not advertise it", async () => {
+    await mount(sameDay(), { finePointer: true });
+    await goOffline();
+
+    const groupingDisabled = (await selectBoth()).group?.disabled;
+    await settled({ queued: true });
+
+    expect(trace({ groupingDisabled })).toMatchInlineSnapshot(`
+      {
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "groupingDisabled": true,
+        "notifications": [],
+        "queued": [],
+        "requests": [],
+        "status": "2 tasks selected.",
         "uploaded": [],
       }
     `);
