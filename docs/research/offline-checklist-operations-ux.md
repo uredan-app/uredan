@@ -131,6 +131,22 @@ Online step counts are unchanged.
   `OfflineSavesOnDeviceKeyboardReorder`, `OfflineSavesOnDeviceTaskCards`,
   `OfflineSavesOnDeviceNarrow`, and `OfflineUndoNeedsConnection`.
 
+- **Split.** Task details keeps **Split task** enabled offline only while the
+  server advertises `split-duration` and the replica holds the task. The same
+  dialog then saves both tasks on this device: the source keeps the reviewed
+  estimate, and the copy appears directly after it with the source's details,
+  labels, and the fixed start after its remaining time. Otherwise the button
+  stays disabled offline, and online the split goes to the server as before.
+- **Group as checklist.** Multi-select keeps **Group as checklist** enabled
+  offline in Planner and Tasks while the server advertises
+  `group-as-checklist`. The same dialog then saves the parent and moves every
+  source inside it on this device, all or nothing, planned as the server plans
+  it. A source the replica does not hold shows "This change needs a
+  connection." in the dialog, and a source grouping refuses shows the server's
+  message, each changing nothing.
+- **An unadvertised kind.** Online, every command keeps today's online path,
+  including how that path waits for the task's queued changes. Offline, the
+  control stays disabled.
 - **A task the replica does not hold.** While online, the command pulls first.
   While offline, it shows "needs a connection" and changes nothing.
 - **Conflict.** Review shows one item per operation:
@@ -176,7 +192,15 @@ Online step counts are unchanged.
   placement transfer; split adjacency and fixed start; local Undo cancel;
   `affectedTaskIds` ordering; refusing to write to a task that is not in the
   replica; deleting an unsynced capture after each kind, and its refusal, with
-  the refusal shown in Quick Add's alert.
+  the refusal shown in Quick Add's alert; every kind of the family has a
+  projection, a command, and, before it is turned on, a Retry rebuilder.
+- **Page clients:** Planner and Tasks split through task details, advertised
+  online and offline (saved on this device), and unadvertised online (the
+  server route) and offline (refused, nothing changed). Planner and Tasks group
+  two selected tasks, advertised online and offline (saved on this device) and
+  with a source the rules refuse (its message in the dialog, nothing changed),
+  and unadvertised online (the server route) and offline (refused in Planner,
+  disabled in Tasks).
 - **Server integration:** each conflict rule; group all-or-nothing when one
   source changed its List, placement, or recurrence, or was trashed; split with
   a changed estimate; add overflow at 100; `checklists.apply_v3`,

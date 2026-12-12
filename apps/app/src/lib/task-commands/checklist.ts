@@ -3,9 +3,16 @@ import {
   checklistAddViolation,
   checklistAnchorAt,
   checklistChildListId,
+  checklistPosition,
   checklistRestoreViolation,
   checklistRuleTask,
+  groupParentPosition,
+  groupSourceViolation,
+  planChecklistGroup,
   removeChecklistItem,
+  splitCreatedPosition,
+  splitCreatedStartMinutes,
+  splitSourceViolation,
   type ChecklistAnchor,
   type ChecklistRuleItem,
   type ChecklistRuleViolation
@@ -17,6 +24,7 @@ import {
   SYNC_MUTATION_GATES,
   syncMutationKindQueueable,
   taskRecordKey,
+  type SyncMutation,
   type SyncTask
 } from "../planner-sync-protocol";
 import {
@@ -283,4 +291,242 @@ export async function restoreChecklistItemCommand(
       };
     }
   );
+}
+
+// Split duration
+
+/** The replica a split reads: the commands' replica plus its placement and List orders. */
+export type SplitCommandReplica = ChecklistCommandReplica &
+  Pick<PlannerReplica, "getGroupTasks" | "getListTasks">;
+
+export type SplitCommandContext = { replica: SplitCommandReplica; online: boolean };
+
+/**
+ * Whether a split of this task saves on this device: the server advertises `split-duration` and
+ * the replica holds the task. Task details keep Split enabled offline only then.
+ */
+export function splitSavesLocally(
+  context: { replica: Pick<ChecklistCommandReplica, "getSnapshot" | "getTask"> },
+  taskId: string
+): boolean {
+  return (
+    context.replica.getTask(taskId) !== undefined &&
+    syncMutationKindQueueable(
+      "split-duration",
+      context.replica.getSnapshot().syncFeatures,
+      SYNC_MUTATION_GATES
+    )
+  );
+}
+
+type SplitDurationInput = Omit<
+  Extract<SyncMutation, { kind: "split-duration" }>,
+  "mutationId" | "clientId" | "clientSequence"
+>;
+
+function compareRows(
+  left: SyncTask,
+  right: SyncTask,
+  key: (task: SyncTask) => string | number
+): number {
+  const [a, b] = [key(left), key(right)];
+  if (a !== b) return a < b ? -1 : 1;
+  if (left.createdAt !== right.createdAt) return left.createdAt < right.createdAt ? -1 : 1;
+  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+}
+
+/** The rows of `tasks`, read in this write, ordered as the server orders them. */
+async function rowsInOrder(
+  write: { get(taskId: string): Promise<SyncTask | null> },
+  tasks: readonly Pick<PlannerTask, "id">[],
+  key: (task: SyncTask) => string | number
+): Promise<SyncTask[]> {
+  const rows = await Promise.all(tasks.map(({ id }) => write.get(id)));
+  return rows
+    .filter((row): row is SyncTask => row !== null)
+    .sort((left, right) => compareRows(left, right, key));
+}
+
+/**
+ * Splits a task's estimate between it and a new copy directly after it (ADR 0036;
+ * `split-duration`, which `tasks.split_duration_v2` applies). The copy takes the source's
+ * details and labels, the source's place in Planner and List order plus one, and the fixed start
+ * right after the source's remaining time. The server orders placements by position key and
+ * Lists by List sort key, each then by creation time and ID; this reads the replica's rows in
+ * the same orders.
+ */
+export async function splitTaskDurationCommand(
+  context: SplitCommandContext,
+  input: {
+    taskId: string;
+    originalPlannedMinutes: number;
+    createdPlannedMinutes: number;
+    createId: () => string;
+  }
+): Promise<{ route: "online" } | { route: "outbox"; source: PlannerTask; created: PlannerTask }> {
+  const createdTaskId = input.createId();
+  const records = [taskRecordKey(input.taskId), taskRecordKey(createdTaskId)];
+  if (!savesLocally(context, "split-duration", records)) return { route: "online" };
+  const { result, tasks } = await context.replica.write(async (write) => {
+    const source = await write.get(input.taskId);
+    if (!source) return null;
+    refuse(splitSourceViolation(checklistRuleTask(source)));
+    const placementOrder = await rowsInOrder(
+      write,
+      context.replica.getGroupTasks({
+        plannedDate: source.plannedDate,
+        backlogWeekStart: source.backlogWeekStart
+      }),
+      (row) => row.positionKey
+    );
+    const listOrder = await rowsInOrder(
+      write,
+      context.replica.getListTasks(source.listId),
+      (row) => checklistPosition(row).organizationSortKey
+    );
+    const position = splitCreatedPosition(
+      checklistPosition(source),
+      placementOrder.map(checklistPosition),
+      listOrder.map(checklistPosition)
+    );
+    const mutation: SplitDurationInput = {
+      schemaVersion: 1,
+      taskId: source.id,
+      baseRevision: source.revision,
+      kind: "split-duration",
+      createdTaskId,
+      originalPlannedMinutes: input.originalPlannedMinutes,
+      createdPlannedMinutes: input.createdPlannedMinutes,
+      // `split-without-duration` refused a source without an estimate.
+      expectedPlannedMinutes: source.plannedMinutes!,
+      created: {
+        title: source.title,
+        notes: source.notes,
+        priority: source.priority,
+        plannedDate: source.plannedDate,
+        backlogWeekStart: source.backlogWeekStart,
+        plannedStartMinutes: splitCreatedStartMinutes(
+          source.plannedStartMinutes ?? null,
+          input.originalPlannedMinutes
+        ),
+        positionKey: position.positionKey,
+        organizationSortKey: position.organizationSortKey,
+        listId: source.listId,
+        dueDate: source.dueDate,
+        dueTime: source.dueTime,
+        labels: source.labels
+      },
+      affectedTaskIds: [createdTaskId]
+    };
+    // `PlannerReplicaMutationInput` omits identity from the whole union, so it names no kind.
+    await write.append(mutation as Parameters<typeof write.append>[0]);
+    return true;
+  });
+  const source = tasks.get(input.taskId);
+  const created = tasks.get(createdTaskId);
+  if (result === null || !source || !created) {
+    if (context.online) return { route: "online" };
+    throw new TaskCommandNeedsConnectionError("split-duration");
+  }
+  return { route: "outbox", source, created };
+}
+
+// Group as checklist
+
+/**
+ * Whether grouping saves on this device: the server advertises `group-as-checklist`. The
+ * sources are read when the command runs; one the replica does not hold needs a connection.
+ */
+export function groupSavesLocally(context: {
+  replica: Pick<ChecklistCommandReplica, "getSnapshot">;
+}): boolean {
+  return syncMutationKindQueueable(
+    "group-as-checklist",
+    context.replica.getSnapshot().syncFeatures,
+    SYNC_MUTATION_GATES
+  );
+}
+
+type GroupAsChecklistInput = Omit<
+  Extract<SyncMutation, { kind: "group-as-checklist" }>,
+  "mutationId" | "clientId" | "clientSequence"
+>;
+
+/**
+ * Groups tasks, in visible order, as the checklist of a new parent (ADR 0034;
+ * `group-as-checklist`, which `tasks.group_as_checklist_v4` applies), all or nothing. The parent
+ * takes the sources' shared placement and the first source's place in it, else the top of the
+ * unplaced tasks; and their shared List and the first source's List sort key, else the top of
+ * the tasks in no List. Each source becomes an item and moves inside the parent.
+ */
+export async function groupAsChecklistCommand(
+  context: SplitCommandContext,
+  input: { sourceIds: readonly string[]; title: string; createId: () => string }
+): Promise<{ route: "online" } | { route: "outbox"; parent: PlannerTask; sources: PlannerTask[] }> {
+  const parentId = input.createId();
+  const itemIds = input.sourceIds.map(() => input.createId());
+  const records = [parentId, ...input.sourceIds].map(taskRecordKey);
+  if (!savesLocally(context, "group-as-checklist", records)) return { route: "online" };
+  const { result, tasks } = await context.replica.write(async (write) => {
+    const rows = await Promise.all(input.sourceIds.map((taskId) => write.get(taskId)));
+    if (rows.some((row) => row === null)) return null;
+    const sources = rows as SyncTask[];
+    for (const source of sources) refuse(groupSourceViolation(checklistRuleTask(source)));
+    const plan = planChecklistGroup(sources);
+    const unplacedOrder = plan.placement
+      ? []
+      : await rowsInOrder(
+          write,
+          context.replica.getGroupTasks({ plannedDate: null, backlogWeekStart: null }),
+          (row) => row.positionKey
+        );
+    const braindumpOrder = plan.sharesList
+      ? []
+      : await rowsInOrder(
+          write,
+          context.replica.getListTasks(null),
+          (row) => checklistPosition(row).organizationSortKey
+        );
+    const position = groupParentPosition(
+      checklistPosition(sources[0]!),
+      plan,
+      unplacedOrder.map(checklistPosition),
+      braindumpOrder.map(checklistPosition)
+    );
+    const mutation: GroupAsChecklistInput = {
+      schemaVersion: 1,
+      taskId: parentId,
+      baseRevision: null,
+      kind: "group-as-checklist",
+      title: input.title,
+      parent: {
+        listId: plan.listId,
+        plannedDate: plan.placement?.plannedDate ?? null,
+        backlogWeekStart: plan.placement?.backlogWeekStart ?? null,
+        positionKey: position.positionKey,
+        organizationSortKey: position.organizationSortKey
+      },
+      sources: sources.map((source, index) => ({
+        taskId: source.id,
+        baseRevision: source.revision,
+        itemId: itemIds[index]!,
+        title: source.title,
+        completed: source.completedAt !== null,
+        listId: source.listId,
+        plannedDate: source.plannedDate,
+        backlogWeekStart: source.backlogWeekStart
+      })),
+      affectedTaskIds: [...input.sourceIds]
+    };
+    // `PlannerReplicaMutationInput` omits identity from the whole union, so it names no kind.
+    await write.append(mutation as Parameters<typeof write.append>[0]);
+    return true;
+  });
+  const parent = tasks.get(parentId);
+  const sources = input.sourceIds.map((taskId) => tasks.get(taskId));
+  if (result === null || !parent || sources.some((source) => !source)) {
+    if (context.online) return { route: "online" };
+    throw new TaskCommandNeedsConnectionError("group-as-checklist");
+  }
+  return { route: "outbox", parent, sources: sources as PlannerTask[] };
 }

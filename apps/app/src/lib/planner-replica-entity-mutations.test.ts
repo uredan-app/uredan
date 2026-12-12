@@ -784,6 +784,42 @@ describe("set-aside entity creates and their dependents (ADR 0055)", () => {
     replica.close();
   });
 
+  it("keeps another task's set-aside change when it deletes a capture", async () => {
+    vi.stubGlobal("navigator", { locks: new TestLockManager(), onLine: true });
+    const { replica, database } = await replicaWith();
+    const otherId = "d0000000-0000-4000-8000-0000000000d2";
+    for (const id of [taskId, otherId]) {
+      await replica.create({
+        id,
+        title: id === taskId ? "Capture" : "Other capture",
+        plannedDate: "2026-07-28",
+        backlogWeekStart: null
+      });
+    }
+    await database.conflicts.put(listCreateConflict("paused"));
+    await replica.assignList(taskId, listA, 1);
+    await replica.assignList(otherId, listA, 1);
+    await replica.initialize();
+    expect(await replica.resolveConflict(createMutationId, "discard")).toBe(true);
+    const otherChange = replica
+      .getSnapshot()
+      .conflicts.find((conflict) => conflict.taskId === otherId);
+    expect(otherChange).toMatchObject({ status: "paused", mutation: { kind: "assign-list" } });
+
+    await expect(replica.discardPendingCreate(taskId)).resolves.toMatchObject({ id: taskId });
+    // Only the deleted capture's own set-aside change goes; the other one waits to be restored.
+    expect(replica.getSnapshot().conflicts).toEqual([
+      expect.objectContaining({ mutationId: otherChange!.mutationId, taskId: otherId })
+    ]);
+    expect((await database.conflicts.toArray()).map(({ mutationId }) => mutationId)).toEqual([
+      otherChange!.mutationId
+    ]);
+    expect(replica.getSnapshot().queuedChanges).toMatchObject([
+      { taskId: otherId, mutation: { kind: "create" } }
+    ]);
+    replica.close();
+  });
+
   it("restores a set-aside entity create to the queue without writing a task row", async () => {
     vi.stubGlobal("navigator", { locks: new TestLockManager(), onLine: true });
     const { replica, database } = await replicaWith();
