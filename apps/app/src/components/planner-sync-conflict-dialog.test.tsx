@@ -903,3 +903,128 @@ describe("PlannerSyncConflictDialog Status and List-label changes", () => {
     }
   );
 });
+
+describe("PlannerSyncConflictDialog checklist changes", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  const item = (index: number, title: string) => ({
+    id: `88888888-8888-4888-8888-88888888888${index}`,
+    taskId: `99999999-9999-4999-8999-99999999999${index}`,
+    title,
+    completed: false,
+    version: 1
+  });
+  const first = item(1, "Passport");
+  const second = item(2, "Tickets");
+  const added = {
+    itemId: "88888888-8888-4888-8888-888888888889",
+    taskId: "99999999-9999-4999-8999-999999999999",
+    title: "Charger"
+  };
+
+  /** A conflicted add of Charger between Passport and Tickets, against `server`'s parent. */
+  function addConflict(server: Parameters<typeof syncTask>[0]): PlannerReplicaConflict {
+    return {
+      ...conflict,
+      mutation: {
+        ...conflict.mutation,
+        kind: "checklist-add",
+        items: [added],
+        afterId: first.id,
+        beforeId: second.id,
+        childListId: null,
+        affectedTaskIds: [added.taskId]
+      } as unknown as PlannerReplicaConflict["mutation"],
+      fields: ["checklist"],
+      localTask: syncTask({ id: conflict.taskId, checklistItems: [first, second] }),
+      serverTask: syncTask({ id: conflict.taskId, revision: "5", ...server })
+    };
+  }
+
+  /** The Review text and whether Retry is offered, for one conflict on its own. */
+  async function review(item: PlannerReplicaConflict) {
+    await act(async () =>
+      root.render(
+        <PlannerSyncConflictDialog
+          open
+          conflicts={[item]}
+          onOpenChange={vi.fn()}
+          onDiscard={vi.fn()}
+          onRetry={vi.fn()}
+          canRetryReadOnly
+        />
+      )
+    );
+    const buttons = [...document.querySelectorAll("button")].map(({ textContent }) => textContent);
+    return {
+      text: document.body.textContent ?? "",
+      retry: buttons.includes("Try my change again")
+    };
+  }
+
+  const retained = "Your attempted change is retained below.";
+
+  it.each([
+    [
+      "the checklist changed and a neighbour remains",
+      { checklistItems: [second, item(3, "Cash")] },
+      "The checklist changed on another device.",
+      true
+    ],
+    [
+      // Retry places the item as a first sync of the change would, so Review says where.
+      "both of the item's neighbours are gone",
+      { checklistItems: [item(3, "Cash")] },
+      "The checklist changed on another device, and the items next to it are gone. Retry adds it at the end of the checklist.",
+      true
+    ],
+    [
+      "the checklist already has the item",
+      {
+        checklistItems: [
+          first,
+          {
+            id: added.itemId,
+            taskId: added.taskId,
+            title: "Charger",
+            completed: false,
+            version: 1
+          },
+          second
+        ]
+      },
+      "The checklist already has this item.",
+      true
+    ],
+    [
+      // Retry never adds fewer items than the owner did, so a rule the parent now breaks stays
+      // for Discard, with the rule's own message.
+      "the parent became recurring",
+      { checklistItems: [first, second], recurrenceStatus: "active" as const },
+      "A recurring task cannot contain checklist tasks.",
+      false
+    ],
+    [
+      "the parent became a checklist task",
+      { checklistItems: [first, second], parentTaskId: "77777777-7777-4777-8777-777777777777" },
+      "A checklist task cannot contain another checklist.",
+      false
+    ]
+  ])("adding an item when %s", async (_case, server, summary, retry) => {
+    const shown = await review(addConflict(server));
+    expect(shown.text).toContain(`${summary} ${retained}`);
+    expect(shown.retry).toBe(retry);
+  });
+});
