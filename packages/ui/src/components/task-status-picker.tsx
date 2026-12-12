@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckIcon, ChevronDownIcon, CircleDotIcon, CircleIcon } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { cn } from "../lib/utils";
 import { buttonVariants } from "./button";
@@ -208,12 +208,16 @@ function TaskStatusPicker({
   const [open, setOpen] = useState(false);
   const [actionPending, setActionPending] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const disabled = loading || pending || actionPending || readOnly || offline;
+  const offlineReasonId = useId();
+  // Offline keeps the trigger available, so its reason can be read and the popover can show it;
+  // only the choices are disabled.
+  const disabled = loading || pending || actionPending || readOnly;
+  const choicesDisabled = disabled || offline;
   const label = loading ? "Loading status…" : (value?.name ?? "Add status");
   const showLabel = trigger === "field" || value !== null || loading;
 
   async function selectStatus(status: TaskStatusOption) {
-    if (disabled || status.id === value?.id) {
+    if (choicesDisabled || status.id === value?.id) {
       setOpen(false);
       return;
     }
@@ -242,6 +246,7 @@ function TaskStatusPicker({
       <PopoverTrigger
         disabled={disabled}
         aria-label={`Status for ${taskTitle}: ${label}`}
+        aria-describedby={offline && !disabled ? offlineReasonId : undefined}
         data-task-status-trigger
         className={cn(
           buttonVariants({
@@ -272,6 +277,11 @@ function TaskStatusPicker({
           <ChevronDownIcon aria-hidden="true" className="size-4 text-muted-foreground" />
         ) : null}
       </PopoverTrigger>
+      {offline && !disabled ? (
+        <span id={offlineReasonId} className="sr-only">
+          Connect to the internet to change status.
+        </span>
+      ) : null}
       <PopoverContent
         align="start"
         aria-label={`Choose status for ${taskTitle}`}
@@ -293,7 +303,7 @@ function TaskStatusPicker({
                 <button
                   key={status.id}
                   type="button"
-                  disabled={disabled}
+                  disabled={choicesDisabled}
                   aria-pressed={status.id === value?.id}
                   className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 motion-reduce:transition-none md:min-h-8"
                   onClick={() => void selectStatus(status)}

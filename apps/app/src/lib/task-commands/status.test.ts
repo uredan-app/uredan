@@ -7,6 +7,7 @@ import { TaskCommandNeedsConnectionError, type TaskCommandContext } from "./cont
 import {
   chooseTaskStatus,
   effectiveStatusCatalog,
+  statusChoiceNeedsConnection,
   TaskStatusChoiceError,
   type StatusCatalogRecord,
   type SyncTaskStatus
@@ -508,5 +509,125 @@ describe("planStatusRetry", () => {
     expect(
       planStatusRetry(open, { statusId: doing.id, previousStatusId: todo.id }, global)
     ).toEqual({ kind: "unchanged" });
+  });
+});
+
+describe("statusChoiceNeedsConnection", () => {
+  type Case = {
+    name: string;
+    input: Parameters<typeof harness>[0];
+    /** A status to choose that the task does not show. */
+    choose: string;
+    needsConnection: boolean;
+  };
+  const cases: Case[] = [
+    {
+      name: "offline before the kind is advertised",
+      input: { advertised: false, online: false },
+      choose: doing.id,
+      needsConnection: true
+    },
+    {
+      name: "online before the kind is advertised",
+      input: { advertised: false },
+      choose: doing.id,
+      needsConnection: false
+    },
+    {
+      name: "online before the workflows are cached",
+      input: { catalogs: null },
+      choose: doing.id,
+      needsConnection: false
+    },
+    {
+      name: "offline before the workflows are cached",
+      input: { online: false, catalogs: null },
+      choose: doing.id,
+      needsConnection: true
+    },
+    {
+      name: "offline in a List whose workflow is not cached",
+      input: { online: false, task: { listId: UNSET } },
+      choose: doing.id,
+      needsConnection: true
+    },
+    {
+      name: "offline, showing its own status",
+      input: { online: false, task: { status: todo } },
+      choose: doing.id,
+      needsConnection: false
+    },
+    {
+      name: "offline in a List with its own workflow that assigns nothing",
+      input: { online: false, task: { listId: LAUNCH } },
+      choose: shipped.id,
+      needsConnection: false
+    },
+    {
+      name: "offline with a completion change queued",
+      input: { online: false, task: { status: todo }, queuedTaskIds: [TASK] },
+      choose: doing.id,
+      needsConnection: true
+    },
+    {
+      name: "offline with a List move queued",
+      input: { online: false, task: { status: todo }, queued: [assignList] },
+      choose: doing.id,
+      needsConnection: true
+    },
+    {
+      name: "offline for a capture with a completion change queued",
+      input: {
+        online: false,
+        task: { status: todo },
+        queuedTaskIds: [TASK],
+        pendingCreateIds: [TASK]
+      },
+      choose: doing.id,
+      needsConnection: false
+    },
+    {
+      name: "offline, open with a Complete status, which shows its last non-Complete choice",
+      input: { online: false, task: { status: done } },
+      choose: doing.id,
+      needsConnection: true
+    },
+    {
+      name: "offline, showing a status its workflow no longer has",
+      input: { online: false, task: { status: draft } },
+      choose: doing.id,
+      needsConnection: true
+    },
+    {
+      name: "offline in a List with Statuses off, which the server refuses either way",
+      input: { online: false, task: { listId: OFF } },
+      choose: doing.id,
+      needsConnection: false
+    }
+  ];
+
+  it.each(cases)("$name", async ({ input, choose, needsConnection }) => {
+    const { context } = harness(input);
+    const row = syncTask({ id: TASK, listId: null, ...input.task });
+    const cached = input.catalogs === undefined ? catalogs : input.catalogs;
+    expect(
+      statusChoiceNeedsConnection(
+        context,
+        {
+          id: row.id,
+          listId: row.listId,
+          completed: row.completedAt !== null,
+          completedAt: row.completedAt,
+          status: row.status ?? undefined
+        },
+        cached
+      )
+    ).toBe(needsConnection);
+    // The picker says what the command does: a choice needs a connection exactly then.
+    const chosen = await chooseTaskStatus(context, { taskId: TASK, statusId: choose }).then(
+      () => "chosen",
+      (error: unknown) => error
+    );
+    expect(chosen instanceof TaskCommandNeedsConnectionError).toBe(needsConnection);
   });
 });
