@@ -10,36 +10,40 @@ import {
   requireTaskRevision
 } from "./results";
 
-type ListLabelConflict = { reason: ConflictMutationResult["reason"]; field: string };
+type ListLabelConflict = { reason: ConflictMutationResult["reason"]; fields: string[] };
 
 /**
  * How `list_labels.assign_v2` failures settle (ADR 0026, 2026-11-08
  * amendment): a task that left the List conflicts on `listId`, a removed
- * label is `deleted`, and a newly added archived label, an archived List, or
- * assignments that changed since the client read them conflict on
- * `listLabels`. An archived label the task already has may stay.
+ * label is `deleted`, and assignments that changed since the client read them
+ * conflict on `listLabels`. An archived List or a newly added archived label
+ * also conflicts on `listLabels`, naming `archivedList` or `archivedLabel`:
+ * resending the change cannot succeed until it is restored, so Review offers
+ * no Retry for it. An archived label the task already has may stay.
  */
 function listLabelConflict(error: unknown): ListLabelConflict | null {
   if (error instanceof ApplicationError) {
     switch (error.details?.reason) {
       case "list_changed":
-        return { reason: "changed-field", field: "listId" };
+        return { reason: "changed-field", fields: ["listId"] };
       case "label_missing":
-        return { reason: "deleted", field: "listLabels" };
+        return { reason: "deleted", fields: ["listLabels"] };
       case "list_archived":
-      case "list_labels_changed":
+        return { reason: "changed-field", fields: ["listLabels", "archivedList"] };
       case "label_archived":
-        return { reason: "changed-field", field: "listLabels" };
+        return { reason: "changed-field", fields: ["listLabels", "archivedLabel"] };
+      case "list_labels_changed":
+        return { reason: "changed-field", fields: ["listLabels"] };
       default:
         return null;
     }
   }
   // The checks run before the repository does, so these only follow a change that raced them.
   if (error instanceof AdvancedEntityNotFoundError) {
-    return { reason: "deleted", field: "listLabels" };
+    return { reason: "deleted", fields: ["listLabels"] };
   }
   if (error instanceof AdvancedEntityConflictError) {
-    return { reason: "changed-field", field: "listLabels" };
+    return { reason: "changed-field", fields: ["listLabels"] };
   }
   return null;
 }
@@ -73,7 +77,7 @@ export const listLabelMutationHandlers: SyncMutationHandlers<"set-list-labels"> 
             metadataConflictResult(
               mutation.mutationId,
               conflict.reason,
-              [conflict.field],
+              conflict.fields,
               serverTask
             )
           );

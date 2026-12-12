@@ -564,4 +564,63 @@ describePostgres("set-status and set-list-labels through /api/sync", () => {
     // The first List's assignments stay with the task, dormant.
     expect(assignments?.count).toBe(2);
   });
+  it("names an archived List or a newly added archived label, which resending cannot fix", async () => {
+    vi.stubEnv("UREDAN_SYNC_MUTATION_KINDS", "set-list-labels");
+    const { list, task, listLabels, lists } = await seed();
+    const [copy, design, legal] = listLabels;
+    const labels = createTaskLabelRepository(harness.database);
+    const assign = setListLabels(
+      task.id,
+      (await pulledTask(task.id)).revision,
+      list.id,
+      [copy!, design!],
+      []
+    );
+    expect((await sync(null, [assign])).body.results).toEqual([
+      expect.objectContaining({ status: "applied" })
+    ]);
+
+    // Online, the owner archives "Design", which the task has, and "Legal", which it has not.
+    await labels.setArchived(ownerId, design!.id, true, 1);
+    await labels.setArchived(ownerId, legal!.id, true, 1);
+    const held = await pulledTask(task.id);
+    // ADR 0026 step 2: the task may keep the archived label it already has.
+    const keep = setListLabels(task.id, held.revision, list.id, [design!], [copy!.id, design!.id]);
+    expect((await sync(null, [keep])).body.results).toEqual([
+      expect.objectContaining({ mutationId: keep.mutationId, status: "applied" })
+    ]);
+    const current = await pulledTask(task.id);
+    const addArchived = setListLabels(
+      task.id,
+      current.revision,
+      list.id,
+      [design!, legal!],
+      [design!.id]
+    );
+    expect((await sync(null, [addArchived])).body.results).toEqual([
+      expect.objectContaining({
+        mutationId: addArchived.mutationId,
+        status: "conflict",
+        reason: "changed-field",
+        fields: ["listLabels", "archivedLabel"]
+      })
+    ]);
+
+    await lists.archive(ownerId, list.id);
+    const inArchivedList = setListLabels(
+      task.id,
+      (await pulledTask(task.id)).revision,
+      list.id,
+      [copy!, design!],
+      [design!.id]
+    );
+    expect((await sync(null, [inArchivedList])).body.results).toEqual([
+      expect.objectContaining({
+        mutationId: inArchivedList.mutationId,
+        status: "conflict",
+        reason: "changed-field",
+        fields: ["listLabels", "archivedList"]
+      })
+    ]);
+  });
 });
