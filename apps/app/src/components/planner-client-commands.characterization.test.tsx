@@ -1797,10 +1797,10 @@ describe("Planner List assignment", () => {
     `);
   });
 
-  it("shows the old List's status after an offline move to another List", async () => {
-    // The replica row holds the Work List's status, as a status set on this device does. The
-    // command's result drops it, but the replica keeps it on the row (assign-list changes only
-    // the List), and the card follows the replica until a sync brings the server's row.
+  it("clears the old List's status after an offline move to another List", async () => {
+    // The replica row holds the Work List's status, as a status set on this device does. The move
+    // clears it on the row as well as in the command's result, since it belongs to Work's
+    // workflow; a sync brings the server's row with the new List's status.
     await mount([
       fixtureSourceTask({
         status: DEFAULT_PLANNER_TASK_STATUSES[1],
@@ -1824,7 +1824,7 @@ describe("Planner List assignment", () => {
       after: statusOf()
     }).toMatchInlineSnapshot(`
       {
-        "after": "To Do",
+        "after": null,
         "before": "To Do",
         "listId": "00000000-0000-4000-8000-0000000000b2",
         "outcome": {
