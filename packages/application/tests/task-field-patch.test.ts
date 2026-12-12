@@ -76,6 +76,38 @@ describe("task field patch comparison (ADR 0055)", () => {
     ).toEqual({ conflictingFields: ["dueDate", "dueTime"], alreadyApplied: false });
   });
 
+  it("compares a title like every other field", () => {
+    expect(
+      compareTaskFieldPatch(task, { values: { title: "Mine" }, expected: { title: "Theirs" } })
+    ).toEqual({ conflictingFields: ["title"], alreadyApplied: false });
+    expect(
+      compareTaskFieldPatch(task, { values: { title: "Mine" }, expected: { title: "Draft final" } })
+    ).toEqual({ conflictingFields: [], alreadyApplied: false });
+  });
+
+  it("compares the due time on the same date, not only the date", () => {
+    const due = { dueDate: "2026-12-10", dueTime: "10:00" };
+
+    expect(
+      compareTaskDuePatch(due, {
+        values: { dueDate: "2026-12-10", dueTime: "11:00" },
+        expected: { dueDate: "2026-12-10", dueTime: "10:00" }
+      })
+    ).toEqual({ conflictingFields: [], alreadyApplied: false });
+    expect(
+      compareTaskDuePatch(due, {
+        values: { dueDate: "2026-12-10", dueTime: "10:00" },
+        expected: { dueDate: "2026-12-10", dueTime: "08:00" }
+      })
+    ).toEqual({ conflictingFields: [], alreadyApplied: true });
+    expect(
+      compareTaskDuePatch(due, {
+        values: { dueDate: "2026-12-10", dueTime: "11:00" },
+        expected: { dueDate: "2026-12-10", dueTime: "09:00" }
+      })
+    ).toEqual({ conflictingFields: ["dueDate", "dueTime"], alreadyApplied: false });
+  });
+
   it("leaves a due patch to the write when the task's due date cannot be read", () => {
     expect(
       compareTaskDuePatch(null, {
