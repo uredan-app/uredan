@@ -6195,7 +6195,6 @@ export function TasksClient({
                 taskId: currentTask.id,
                 listId: label.listId,
                 expectedTaskVersion: authoritative.version,
-                previousLabelIds: authoritative.labelIds.filter(inLabelList),
                 labelIds: nextLabelIds.filter(inLabelList)
               }
             );
@@ -6480,9 +6479,6 @@ export function TasksClient({
             taskId: currentTask.id,
             listId: effectiveScopeListId,
             expectedTaskVersion: currentTask.version ?? 0,
-            previousLabelIds: (currentTask.labelIds ?? []).filter(
-              (labelId) => allLabelsById.get(labelId)?.listId === effectiveScopeListId
-            ),
             labelIds: nextLabels
               .filter((label) => label.listId === effectiveScopeListId)
               .map(({ id }) => id)

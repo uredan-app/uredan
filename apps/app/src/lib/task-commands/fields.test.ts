@@ -219,7 +219,6 @@ describe("task label commands", () => {
         taskId: FIRST,
         listId: WORK,
         expectedTaskVersion: 6,
-        previousLabelIds: [],
         labelIds: [CLIENT.id]
       }
     );

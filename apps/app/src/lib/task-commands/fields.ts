@@ -153,9 +153,7 @@ export type TaskListLabelsPayload<Label> = {
 
 /**
  * Replace a task's labels from one List through the server, online. List labels are not replica
- * fields yet, so this is the one label change that is not a local write. `previousLabelIds` are
- * the task's labels from that List as this device knows them: the request does not send them yet,
- * and an outbox route for List labels (Track C) needs them.
+ * fields yet, so this is the one label change that is not a local write.
  */
 export async function assignTaskListLabelsOnline<Label>(
   context: {
@@ -168,7 +166,6 @@ export async function assignTaskListLabelsOnline<Label>(
     taskId: string;
     listId: string;
     expectedTaskVersion: number;
-    previousLabelIds: readonly string[];
     labelIds: readonly string[];
   }
 ): Promise<TaskListLabelsPayload<Label>> {

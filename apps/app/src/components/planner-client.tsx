@@ -4414,7 +4414,6 @@ export function PlannerClient({
               taskId: persistedTaskId,
               listId: label.listId,
               expectedTaskVersion: selectedTask.version ?? 0,
-              previousLabelIds: currentLabelIds.filter(inLabelList),
               labelIds: nextLabelIds.filter(inLabelList)
             }
           );
@@ -4551,9 +4550,6 @@ export function PlannerClient({
           taskId: persistedTaskId,
           listId: effectiveScopeListId,
           expectedTaskVersion: selectedTask.version ?? 0,
-          previousLabelIds: (selectedTask.labelIds ?? []).filter(
-            (labelId) => allTaskLabelsById.get(labelId)?.listId === effectiveScopeListId
-          ),
           labelIds: nextLabels
             .filter((label) => label.listId === effectiveScopeListId)
             .map(({ id }) => id)
