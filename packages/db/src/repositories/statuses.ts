@@ -29,8 +29,13 @@ import {
   normalizeAdvancedName,
   requireOwnedTask
 } from "./advanced-task-helpers";
-import { recordOwnerEntityWrite } from "../task-sync";
 import {
+  allocateOwnerTaskRevision,
+  recordOwnerEntityWrite,
+  recordOwnerTaskChanges
+} from "../task-sync";
+import {
+  activeTaskCondition,
   lockTaskOwner,
   runTaskTransaction,
   taskVersion,
@@ -191,6 +196,98 @@ async function createDefaultGlobalCatalog<TQueryResult extends PgQueryResultHKT>
     { entityKind: "status-catalog", entityId: catalog.id, changeKind: "upsert" }
   ]);
   return catalog;
+}
+
+/**
+ * The tasks whose rows a workflow write changes: Braindump tasks, and tasks in the given Lists.
+ * Only scopes with Statuses on before or after the write belong here, because a task whose
+ * workflow is off shows no status and carries no options.
+ */
+type StatusRowScope = { braindump: boolean; listIds: readonly string[] };
+
+/**
+ * A task row a pull sends embeds the status the task shows and its workflow's options
+ * (`getForTasks`), which a workflow write changes without touching the task. So that a pull,
+ * and the offline replica after it, gets the new projection (ADR 0032, 2026-11-08 amendment), the
+ * write moves each affected active task to one new owner revision and records a task change
+ * there, and the caller records its `status-catalog` change at the same revision, one revision
+ * group. The task's `version` stays: nothing the owner edited changed, so an online edit already
+ * in flight still applies, and a queued change's base revision stays valid because conflicts
+ * compare the values a change expects. Returns that revision, or undefined when no task is in
+ * scope.
+ */
+async function refreshStatusRows<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  scope: StatusRowScope
+): Promise<bigint | undefined> {
+  const conditions = [];
+  if (scope.braindump) {
+    conditions.push(sql`not exists (
+      select 1
+      from ${taskOrganization}
+      where ${taskOrganization.taskId} = ${tasks.id}
+        and ${taskOrganization.ownerId} = ${ownerId}
+        and ${taskOrganization.listId} is not null
+    )`);
+  }
+  if (scope.listIds.length > 0) {
+    conditions.push(sql`exists (
+      select 1
+      from ${taskOrganization}
+      where ${taskOrganization.taskId} = ${tasks.id}
+        and ${taskOrganization.ownerId} = ${ownerId}
+        and ${inArray(taskOrganization.listId, [...scope.listIds])}
+    )`);
+  }
+  if (conditions.length === 0) return undefined;
+  const revision = await allocateOwnerTaskRevision(database, ownerId);
+  const changedAt = new Date();
+  const refreshed = await database
+    .update(tasks)
+    .set({ revision })
+    .where(and(activeTaskCondition(ownerId), or(...conditions)))
+    .returning({ id: tasks.id });
+  if (refreshed.length === 0) return undefined;
+  await recordOwnerTaskChanges(
+    database,
+    ownerId,
+    revision,
+    refreshed.map(({ id }) => ({ taskId: id, changeKind: "upsert" as const, changedAt }))
+  );
+  return revision;
+}
+
+/**
+ * Whether new Statuses settings change what the scope's tasks show: turning Statuses on or off,
+ * or changing automatic assignment, which a write stores as off whenever Statuses are off.
+ */
+function statusSettingsChangeRows(
+  before: Pick<TaskStatusCatalog, "enabled" | "assignByDefault">,
+  after: Pick<TaskStatusCatalog, "enabled" | "assignByDefault">
+): boolean {
+  return (
+    (before.enabled ?? false) !== (after.enabled ?? false) ||
+    (before.assignByDefault ?? false) !== (after.assignByDefault ?? false)
+  );
+}
+
+/** The Lists that show the global workflow with Statuses on: inheriting, and enabled. */
+async function enabledInheritingListIds<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string
+): Promise<string[]> {
+  const rows = await database
+    .select({ listId: taskStatusCatalogs.listId })
+    .from(taskStatusCatalogs)
+    .where(
+      and(
+        eq(taskStatusCatalogs.ownerId, ownerId),
+        eq(taskStatusCatalogs.inherited, true),
+        eq(taskStatusCatalogs.enabled, true)
+      )
+    );
+  return rows.flatMap(({ listId }) => (listId === null ? [] : [listId]));
 }
 
 async function requireGlobalCatalog<TQueryResult extends PgQueryResultHKT>(
@@ -559,9 +656,23 @@ export function createTaskStatusRepository<
           )
           .returning();
         if (!updated) throw new AdvancedEntityConflictError("The status catalog changed.");
-        await recordOwnerEntityWrite(transaction, ownerId, [
-          { entityKind: "status-catalog", entityId: updated.id, changeKind: "upsert" }
-        ]);
+        // Every task in this workflow's scope embeds its statuses as options.
+        const revision = await refreshStatusRows(
+          transaction,
+          ownerId,
+          listId === null
+            ? {
+                braindump: updated.enabled ?? false,
+                listIds: await enabledInheritingListIds(transaction, ownerId)
+              }
+            : { braindump: false, listIds: updated.enabled ? [listId] : [] }
+        );
+        await recordOwnerEntityWrite(
+          transaction,
+          ownerId,
+          [{ entityKind: "status-catalog", entityId: updated.id, changeKind: "upsert" }],
+          { revision }
+        );
         return {
           id: updated.id,
           listId,
@@ -664,9 +775,17 @@ export function createTaskStatusRepository<
             .returning();
           catalog = updated!;
         }
-        await recordOwnerEntityWrite(transaction, ownerId, [
-          { entityKind: "status-catalog", entityId: catalog.id, changeKind: "upsert" }
-        ]);
+        // The List's tasks now show the other workflow, when its Statuses are on.
+        const revision = await refreshStatusRows(transaction, ownerId, {
+          braindump: false,
+          listIds: catalog.enabled ? [listId] : []
+        });
+        await recordOwnerEntityWrite(
+          transaction,
+          ownerId,
+          [{ entityKind: "status-catalog", entityId: catalog.id, changeKind: "upsert" }],
+          { revision }
+        );
         const effective = inherited ? global : catalog;
         return {
           id: effective.id,
@@ -716,9 +835,17 @@ export function createTaskStatusRepository<
             )
             .returning();
           if (!updated) throw new AdvancedEntityConflictError("The status catalog changed.");
-          await recordOwnerEntityWrite(transaction, ownerId, [
-            { entityKind: "status-catalog", entityId: updated.id, changeKind: "upsert" }
-          ]);
+          // Only Braindump uses the global settings; an inheriting List keeps its own.
+          const revision = await refreshStatusRows(transaction, ownerId, {
+            braindump: statusSettingsChangeRows(catalog, updated),
+            listIds: []
+          });
+          await recordOwnerEntityWrite(
+            transaction,
+            ownerId,
+            [{ entityKind: "status-catalog", entityId: updated.id, changeKind: "upsert" }],
+            { revision }
+          );
           return {
             id: updated.id,
             listId: null,
@@ -733,6 +860,8 @@ export function createTaskStatusRepository<
         await requireOwnedList(transaction, ownerId, listId, true);
         const global = await requireGlobalCatalog(transaction, ownerId);
         let catalog = await loadOwnCatalog(transaction, ownerId, listId, true);
+        // A List without its own row has Statuses off.
+        const before = catalog ?? { enabled: false, assignByDefault: false };
         const now = new Date();
         if (!catalog) {
           if (expectedVersion !== global.version) {
@@ -780,9 +909,16 @@ export function createTaskStatusRepository<
           if (!updated) throw new AdvancedEntityConflictError("The status catalog changed.");
           catalog = updated;
         }
-        await recordOwnerEntityWrite(transaction, ownerId, [
-          { entityKind: "status-catalog", entityId: catalog.id, changeKind: "upsert" }
-        ]);
+        const revision = await refreshStatusRows(transaction, ownerId, {
+          braindump: false,
+          listIds: statusSettingsChangeRows(before, catalog) ? [listId] : []
+        });
+        await recordOwnerEntityWrite(
+          transaction,
+          ownerId,
+          [{ entityKind: "status-catalog", entityId: catalog.id, changeKind: "upsert" }],
+          { revision }
+        );
         const effective = catalog.inherited ? global : catalog;
         return {
           id: effective.id,
