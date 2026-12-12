@@ -1028,5 +1028,49 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
       expect(resent).toEqual(first);
       expect((await pullAll()).has(createdTaskId)).toBe(false);
     });
+
+    it("replays an applied checklist-add without adding its items twice", async () => {
+      const parentTaskId = await createTask("Trip", { plannedDate: day });
+      const parent = required(await pullAll(), parentTaskId);
+      const items = ["Passport", "Tickets"].map((title) => ({
+        itemId: randomUUID(),
+        taskId: randomUUID(),
+        title
+      }));
+      const raw = {
+        schemaVersion: 1,
+        mutationId: randomUUID(),
+        clientId: randomUUID(),
+        clientSequence: "1",
+        taskId: parentTaskId,
+        baseRevision: parent.revision,
+        kind: "checklist-add",
+        items,
+        afterId: null,
+        beforeId: null,
+        childListId: null,
+        affectedTaskIds: items.map(({ taskId }) => taskId)
+      };
+      const persistence = createPostgresSyncPersistence(harness.database);
+      const send = () =>
+        persistence.applyMutation({
+          ownerId,
+          mutation: syncMutationSchema.parse(raw),
+          rawMutation: raw,
+          canWrite: true,
+          now
+        });
+
+      const first = await send();
+      const added = required(await pullAll(), parentTaskId);
+      const resent = await send();
+
+      expect(first).toMatchObject({ status: "applied", revision: added.revision });
+      // The receipt settles the resend at the revision the add first applied, writing nothing.
+      expect(resent).toEqual({ ...first, status: "duplicate" });
+      const current = required(await pullAll(), parentTaskId);
+      expect(current.revision).toBe(added.revision);
+      expect(childOrder(current)).toEqual(items.map(({ taskId }) => taskId));
+    });
   });
 });
