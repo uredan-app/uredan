@@ -185,6 +185,9 @@ Online step counts are unchanged.
   `affectedTaskIds` ordering; refusing to write to a task that is not in the
   replica; deleting an unsynced capture after each kind, and its refusal, with
   the refusal shown in Quick Add's alert.
+- **Page clients:** Planner and Tasks split through task details, advertised
+  online and offline (saved on this device), and unadvertised online (the
+  server route) and offline (refused, nothing changed).
 - **Server integration:** each conflict rule; group all-or-nothing when one
   source changed its List, placement, or recurrence, or was trashed; split with
   a changed estimate; add overflow at 100; `checklists.apply_v3`,

@@ -73,6 +73,11 @@ const injected = vi.hoisted(() => ({
     onUpdate: (task: PlannerTask, values: UpdateTaskInput) => Promise<void>;
     onSetDue: (task: PlannerTask, dueDate: string | null, dueTime: string | null) => Promise<void>;
     onSetScheduledTime: (task: PlannerTask, plannedStartMinutes: number | null) => Promise<void>;
+    onSplitDuration?: (
+      task: PlannerTask,
+      originalPlannedMinutes: number,
+      createdPlannedMinutes: number
+    ) => Promise<void>;
   } | null
 }));
 
@@ -258,14 +263,24 @@ async function settled({ queued = false }: { queued?: boolean } = {}): Promise<v
   }
 }
 
-async function mount(seed: SyncTask[], props: { aiTaskSuggestionsEnabled?: boolean } = {}) {
+async function mount(
+  seed: SyncTask[],
+  {
+    syncFeatures,
+    ...props
+  }: {
+    aiTaskSuggestionsEnabled?: boolean;
+    /** The sync features the server advertises, such as a `mutation:` kind. */
+    syncFeatures?: string;
+  } = {}
+) {
   injected.cards.clear();
   injected.replicas = [];
   injected.quickAddShell = null;
   injected.quickAdd = null;
   injected.attachmentUploads = [];
   injected.inspector = null;
-  server = new FakeTaskServer(seed);
+  server = new FakeTaskServer(seed, { features: syncFeatures });
   // A distinct owner per case keeps a replica left open by a failed case out of the next one.
   owner = `owner-${crypto.randomUUID()}`;
   injected.owner = owner;
@@ -2829,6 +2844,312 @@ describe("Planner status", () => {
             "path": "/api/task-system/tasks/<source>/status",
           },
         ],
+        "uploaded": [],
+      }
+    `);
+  });
+});
+
+describe("Planner Split", () => {
+  const advertised = "v1, mutation:split-duration";
+
+  type Outcome = { result: unknown } | { error: string };
+
+  async function settle(run: () => Promise<unknown>): Promise<Outcome> {
+    let outcome: Outcome = { result: undefined };
+    await act(async () => {
+      try {
+        outcome = { result: await run() };
+      } catch (error) {
+        outcome = { error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    return outcome;
+  }
+
+  async function split(original: number, created: number): Promise<Outcome> {
+    await act(async () => {
+      card(fixtureIds.source).onEdit(card(fixtureIds.source).task);
+    });
+    await until(() => expect(injected.inspector?.task.id).toBe(fixtureIds.source));
+    const inspector = injected.inspector!;
+    return settle(() => inspector.onSplitDuration!(inspector.task, original, created));
+  }
+
+  async function goOffline() {
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+  }
+
+  /** Each visible card's estimate, in card order. */
+  function estimates() {
+    return visibleCards().map((id) => ({ id, plannedMinutes: card(id).task.plannedMinutes }));
+  }
+
+  /** Answers the online split route with a failure, so a case shows the route was taken. */
+  function failOnlineSplit() {
+    route = (method, path) =>
+      method === "POST" && path === `/api/task-system/tasks/${fixtureIds.source}/split-duration`
+        ? errorResponse(503)
+        : undefined;
+  }
+
+  it("saves a split on this device while the server advertises it, then uploads it", async () => {
+    await mount([fixtureSourceTask()], { syncFeatures: advertised });
+
+    const outcome = await split(30, 15);
+    await settled();
+
+    expect(trace({ outcome, estimates: estimates() })).toMatchInlineSnapshot(`
+      {
+        "announcement": "Split Draft the brief into 30 and 15 minutes.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "durationPending": false,
+            "id": "<new:1>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "estimates": [
+          {
+            "id": "<source>",
+            "plannedMinutes": 30,
+          },
+          {
+            "id": "<new:1>",
+            "plannedMinutes": 15,
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [],
+        "requests": [],
+        "uploaded": [
+          {
+            "affectedTaskIds": [
+              "<new:1>",
+            ],
+            "baseRevision": "2",
+            "clientId": "<new:2>",
+            "clientSequence": "1",
+            "created": {
+              "backlogWeekStart": null,
+              "dueDate": "2026-07-30",
+              "dueTime": "09:30",
+              "labels": [
+                {
+                  "id": "<globalLabel>",
+                  "name": "Focus",
+                },
+              ],
+              "listId": "<list>",
+              "notes": "Keep it short",
+              "organizationSortKey": 2048,
+              "plannedDate": "2026-07-28",
+              "plannedStartMinutes": null,
+              "positionKey": "0000000000000000000000002048000000000000",
+              "priority": "high",
+              "title": "Draft the brief",
+            },
+            "createdPlannedMinutes": 15,
+            "createdTaskId": "<new:1>",
+            "expectedPlannedMinutes": 45,
+            "kind": "split-duration",
+            "originalPlannedMinutes": 30,
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("saves a split on this device while offline when the server advertises it", async () => {
+    await mount([fixtureSourceTask()], { syncFeatures: advertised });
+    await goOffline();
+
+    const outcome = await split(30, 15);
+    await settled({ queued: true });
+
+    expect(trace({ outcome, estimates: estimates() })).toMatchInlineSnapshot(`
+      {
+        "announcement": "Split Draft the brief into 30 and 15 minutes.",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "durationPending": false,
+            "id": "<new:1>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "estimates": [
+          {
+            "id": "<source>",
+            "plannedMinutes": 30,
+          },
+          {
+            "id": "<new:1>",
+            "plannedMinutes": 15,
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [
+          {
+            "affectedTaskIds": [
+              "<new:1>",
+            ],
+            "baseRevision": "2",
+            "clientId": "<new:2>",
+            "clientSequence": "1",
+            "created": {
+              "backlogWeekStart": null,
+              "dueDate": "2026-07-30",
+              "dueTime": "09:30",
+              "labels": [
+                {
+                  "id": "<globalLabel>",
+                  "name": "Focus",
+                },
+              ],
+              "listId": "<list>",
+              "notes": "Keep it short",
+              "organizationSortKey": 2048,
+              "plannedDate": "2026-07-28",
+              "plannedStartMinutes": null,
+              "positionKey": "0000000000000000000000002048000000000000",
+              "priority": "high",
+              "title": "Draft the brief",
+            },
+            "createdPlannedMinutes": 15,
+            "createdTaskId": "<new:1>",
+            "expectedPlannedMinutes": 45,
+            "kind": "split-duration",
+            "originalPlannedMinutes": 30,
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+        "requests": [],
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("splits through the server route while the server does not advertise it", async () => {
+    await mount([fixtureSourceTask()]);
+    failOnlineSplit();
+
+    const outcome = await split(30, 15);
+    await settled();
+
+    expect(trace({ outcome, estimates: estimates() })).toMatchInlineSnapshot(`
+      {
+        "announcement": "",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "estimates": [
+          {
+            "id": "<source>",
+            "plannedMinutes": 45,
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "error": "unavailable",
+        },
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "createdPlannedMinutes": 15,
+              "createdTaskId": "<new:2>",
+              "expectedVersion": 4,
+              "idempotencyKey": "<new:1>",
+              "originalPlannedMinutes": 30,
+            },
+            "method": "POST",
+            "path": "/api/task-system/tasks/<source>/split-duration",
+          },
+        ],
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("refuses a split offline while the server does not advertise it, changing nothing", async () => {
+    await mount([fixtureSourceTask()]);
+    await goOffline();
+
+    const outcome = await split(30, 15);
+    await settled({ queued: true });
+
+    expect(trace({ outcome, estimates: estimates() })).toMatchInlineSnapshot(`
+      {
+        "announcement": "",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "estimates": [
+          {
+            "id": "<source>",
+            "plannedMinutes": 45,
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "error": "Task splitting is unavailable while offline.",
+        },
+        "queued": [],
+        "requests": [],
         "uploaded": [],
       }
     `);
