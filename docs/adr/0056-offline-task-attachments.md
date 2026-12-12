@@ -130,6 +130,13 @@ A descriptor has one local state that the server never sees:
   sweep removes the other. A 4xx from the token route is permanent and moves
   the descriptor to `needs-attention`. That covers a deleted task, a refused
   content type, a full task, and read-only access.
+
+  (Clarified on 2026-12-12 while building the transfer: 401, 408, 425, and 429
+  are the exceptions to "permanent" and retry with the same backoff. A 401 is a
+  session the next sync renews, and 408, 425, and 429 ask the client to try
+  again. A failed upload to Blob storage also retries, honouring the wait Blob
+  storage asks for. No decision changes.)
+
 - **Background Sync** is not used for uploads. ADR 0057 limits the background
   drain to small mutations.
 
