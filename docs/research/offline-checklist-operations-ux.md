@@ -119,7 +119,8 @@ Online step counts are unchanged.
     Move up and down alike, because a legacy row stays a drop target;
   - an Undo that restores through the online route, such as one for an item
     deleted before the checklist saved on this device, stays disabled
-    (`undoNeedsConnection`);
+    (`undoNeedsConnection`), and the Undo row reads "Connect to the internet to
+    undo.", which also describes the button;
   - when legacy rows exist, the section reads "Connect to the internet to
     change items created before task cards." instead of "Connect to the
     internet to change checklist items."; without legacy rows it shows

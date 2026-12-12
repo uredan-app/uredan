@@ -369,6 +369,7 @@ function TaskChecklist({
 }: TaskChecklistProps) {
   const formId = useId();
   const instructionsId = useId();
+  const undoReasonId = useId();
   const sectionRef = useRef<HTMLElement>(null);
   const addInputRef = useRef<HTMLTextAreaElement>(null);
   const focusAfterUpgradeRef = useRef(false);
@@ -692,12 +693,23 @@ function TaskChecklist({
           role="status"
           className="flex items-center justify-between gap-3 rounded-md border border-border px-2 py-1.5 text-xs"
         >
-          <span className="min-w-0 truncate">Deleted “{undoLabel}”.</span>
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate">Deleted “{undoLabel}”.</span>
+            {/* Without savesOffline, the section message above already gives the reason. */}
+            {offline && savesOffline && undoNeedsConnection ? (
+              <span id={undoReasonId} className="text-muted-foreground">
+                Connect to the internet to undo.
+              </span>
+            ) : null}
+          </span>
           <Button
             type="button"
             variant="ghost"
             size="xs"
             disabled={undoNeedsConnection ? connectionDisabled : structureDisabled}
+            aria-describedby={
+              offline && savesOffline && undoNeedsConnection ? undoReasonId : undefined
+            }
             onClick={() => {
               void Promise.resolve(onUndo()).catch(() => undefined);
             }}

@@ -309,6 +309,7 @@ export const OfflineSavesOnDevice: Story = {
     await expect(args.onDelete).toHaveBeenCalledWith(linkedItems[1]);
     await userEvent.click(canvas.getByRole("button", { name: "Undo" }));
     await expect(args.onUndo).toHaveBeenCalled();
+    await expect(canvas.queryByText("Connect to the internet to undo.")).toBeNull();
     await expect(
       canvas.queryByText("Connect to the internet to change checklist items.")
     ).toBeNull();
@@ -459,7 +460,10 @@ export const OfflineUndoNeedsConnection: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: "Undo" })).toBeDisabled();
+    const undo = canvas.getByRole("button", { name: "Undo" });
+    await expect(undo).toBeDisabled();
+    await expect(undo).toHaveAccessibleDescription("Connect to the internet to undo.");
+    await expect(canvas.getByText("Connect to the internet to undo.")).toBeVisible();
     await expect(canvas.getByRole("button", { name: "Reorder Confirm the agenda" })).toBeEnabled();
   }
 };
