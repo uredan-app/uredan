@@ -1052,6 +1052,21 @@ lists them. Each turns on in its own change.
   `/api/sync` against PostgreSQL. It covers the switch off (unsettled, no receipt), the switch
   on (applied, then `duplicate` on resend), the conflicts above, and completion: a Complete
   status completes the task and a later non-complete status reopens it.
+- **Conflict Retry.** `resolveConflict` consults `CONFLICT_RETRY_REBUILDERS`
+  (`planner-replica/conflict-retry.ts`) before its built-in kinds. Other tracks append an entry
+  for a kind that has no replica command of its own. Both kinds rebuild the owner's change over
+  the task the server returned, in one write:
+  - `set-status` resolves the same definition again against the cached `status-catalog`, with
+    the task's current catalog, category, and previous status (`resolveStatusChoice`, which the
+    Status command also uses). After the `completion` refusal it reopens the occurrence through
+    `set-completion` first.
+  - `set-list-labels` queues the same labels for the same List, from the task's current
+    assignments from that List (`rebuildListLabelAssignment`). A label removed or archived since
+    stays in the change, so the server's conflict names it.
+  - A change it cannot rebuild keeps its conflict, and `resolveConflict` returns false. That
+    covers a missing cached catalog, a task that left the List, and a refused status. Review
+    (`planner-sync-conflict-dialog.tsx`) offers Retry only where the rebuild can succeed, and
+    gives each reason in the UX brief its own wording.
 
 ## Entity-addressed mutations in the outbox (Track B, B0)
 
