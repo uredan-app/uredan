@@ -137,6 +137,13 @@ Online step counts are unchanged.
   estimate, and the copy appears directly after it with the source's details,
   labels, and the fixed start after its remaining time. Otherwise the button
   stays disabled offline, and online the split goes to the server as before.
+- **Group as checklist.** Multi-select keeps **Group as checklist** enabled
+  offline in Planner and Tasks while the server advertises
+  `group-as-checklist`. The same dialog then saves the parent and moves every
+  source inside it on this device, all or nothing, planned as the server plans
+  it. A source the replica does not hold shows "This change needs a
+  connection." in the dialog, and a source grouping refuses shows the server's
+  message, each changing nothing.
 - **An unadvertised kind.** Online, every command keeps today's online path,
   including how that path waits for the task's queued changes. Offline, the
   control stays disabled.

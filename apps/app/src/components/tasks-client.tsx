@@ -291,7 +291,13 @@ import {
   type DuplicateMetadataFailure,
   type LocalTaskDetailsResult
 } from "@/lib/task-commands/capture";
-import { splitSavesLocally, splitTaskDurationCommand } from "@/lib/task-commands/checklist";
+import {
+  ChecklistRuleError,
+  groupAsChecklistCommand,
+  groupSavesLocally,
+  splitSavesLocally,
+  splitTaskDurationCommand
+} from "@/lib/task-commands/checklist";
 import {
   addGlobalLabelToTasks,
   assignTaskList,
@@ -1288,6 +1294,9 @@ export function TasksClient({
     quickAddReplica.getSnapshot,
     quickAddReplica.getSnapshot
   );
+  /** Whether grouping saves on this device; the snapshot re-renders when that changes. */
+  const groupingSavesLocally =
+    mode === "live" && groupSavesLocally({ replica: { getSnapshot: () => localReplicaSnapshot } });
   const mergeSyncedOfflineTask = useCallback(
     (task: PlannerTask) => {
       setTasks((current) =>
@@ -4140,13 +4149,41 @@ export function TasksClient({
 
   async function submitTaskGrouping(title: string) {
     if (groupingTasks.length < 2 || groupingSaving) return;
-    if (mode === "mock" || !offlineQuickAdd.online) {
+    if (mode === "mock" || (!offlineQuickAdd.online && !groupingSavesLocally)) {
       setGroupingError("Grouping tasks is unavailable while offline.");
       return;
     }
     setGroupingSaving(true);
     setGroupingError(null);
     try {
+      // Saved on this device while the server advertises `group-as-checklist` (ADR 0034,
+      // 2026-11-08 amendment); otherwise the online group, which needs a connection.
+      const local = groupingSavesLocally
+        ? await groupAsChecklistCommand(
+            { replica: quickAddReplica, online: offlineQuickAdd.online },
+            { sourceIds: groupingTasks.map(({ id }) => id), title, createId: createMutationId }
+          )
+        : { route: "online" as const };
+      if (local.route === "outbox") {
+        const groupedById = new Map(local.sources.map((source) => [source.id, source]));
+        setTasks((current) => [
+          local.parent,
+          ...current
+            .filter((task) => task.id !== local.parent.id)
+            .map((task) => groupedById.get(task.id) ?? task)
+        ]);
+        for (const source of groupingTasks) removeBraindumpTaskLocally(source.id);
+        mergeBraindumpTaskLocally(local.parent);
+        clearTaskSelection();
+        setGroupingDialogOpen(false);
+        setGroupingTasks([]);
+        setStatusMessage(
+          `Created ${local.parent.title} with ${groupingTasks.length} checklist items.`
+        );
+        void offlineQuickAdd.drain();
+        openTaskInspector(local.parent);
+        return;
+      }
       const result = await readJson<{
         parentTaskId: string;
         parentListId: string | null;
@@ -4200,8 +4237,12 @@ export function TasksClient({
       setStatusMessage(`Created ${parent.title} with ${groupingTasks.length} checklist items.`);
       setRefreshRevision((current) => current + 1);
       openTaskInspector(parent);
-    } catch {
-      setGroupingError("The tasks could not be grouped. Refresh and try again.");
+    } catch (error) {
+      setGroupingError(
+        error instanceof ChecklistRuleError || error instanceof TaskCommandNeedsConnectionError
+          ? error.message
+          : "The tasks could not be grouped. Refresh and try again."
+      );
     } finally {
       setGroupingSaving(false);
     }
@@ -7435,7 +7476,7 @@ export function TasksClient({
             contextMutationDisabled ||
             contextTasks.some(({ parentTaskId }) => Boolean(parentTaskId)) ||
             mode === "mock" ||
-            !offlineQuickAdd.online,
+            (!offlineQuickAdd.online && !groupingSavesLocally),
           onSelect: openGroupingDialog
         }}
         onCopyForAssistant={() => copyTaskForAssistant(task)}
