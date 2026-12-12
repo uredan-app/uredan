@@ -240,7 +240,8 @@ export const OWNER_ENTITY_KINDS = [
   "saved-view",
   "planner-preferences",
   "trashed-task",
-  "attachment"
+  "attachment",
+  "status-catalog"
 ] as const;
 export type OwnerEntityKind = (typeof OWNER_ENTITY_KINDS)[number];
 
@@ -251,7 +252,8 @@ export const PLANNER_PREFERENCES_ENTITY_ID = "00000000-0000-0000-0000-0000000000
  * Records one catalog, preference, Trash, or attachment write at a new owner
  * revision (ADR 0055, Release B; ADR 0056). Every writer of `task_lists`,
  * `task_labels`, `task_saved_views`, the planning-preference columns of
- * `profiles`, `task_trash`, or `task_attachments` calls it in the same
+ * `profiles`, `task_trash`, `task_attachments`, or the status catalogs
+ * (`task_status_catalogs` and `task_status_definitions`) calls it in the same
  * transaction, which must be READ COMMITTED and hold the owner lock. When one
  * write touches an entity twice, its last change wins. Writers that already
  * allocated a task revision in the same transaction pass it as `revision`, so

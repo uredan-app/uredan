@@ -925,8 +925,10 @@ changes.
   every record the command writes or references. A later kind joins the outbox only while the
   advertisement opens its gate. Otherwise the command takes the online path, or shows the "needs
   a connection" state offline.
-  - While queued changes of any of those records wait, a closed kind also shows "needs a
-    connection" online, instead of overtaking them.
+  - Online, a kind outside the outbox takes the online path whatever is queued (#833 review). The
+    page's online command keeps its own behaviour toward the task's queued changes, so a kind that
+    is not advertised changes nothing in production. The outbox keeps each record's queued
+    changes in order.
 - **Outbox guard.** `ReplicaWriteTransaction.append` refuses a closed kind with
   `PlannerReplicaClosedKindError`. It reads the advertisement inside the write transaction, so a
   command that skips `commandRoute`, or races a new advertisement, cannot queue it.
@@ -953,20 +955,28 @@ Added on 2026-12-08 for Track C of the
 amendment). Track E's attachment store takes schema 7 the same way.
 
 - **Registry.** `REPLICA_ENTITY_STORES` (`planner-replica/storage.ts`) lists every entity store.
-  Owner discovery reads each store's `ownerId` key path: an index, or the primary key for
-  `plannerPreferences`. These paths iterate it, and name no store:
-  - sign-out and the session fence;
-  - the orphan sweep at session activation;
+  Since [schema 7](#schema-7-attachment-descriptors-and-waiting-files), a second list,
+  `REPLICA_OWNER_DATA_STORES`, holds owner-scoped stores of this device's own data, and
+  `REPLICA_OWNER_STORES` is both lists together. Owner discovery reads each store's `ownerId`
+  key path: an index, or the primary key for `plannerPreferences`. No path names a store:
+  - sign-out, the session fence, the purge report, and the orphan sweep at session activation
+    iterate `REPLICA_OWNER_STORES`;
   - history resets, which mark rows provisional after a cursor reset or a projection-version
-    change;
-  - the transactions that apply, reset, or read entity state.
+    change, and the transactions that apply, reset, or read entity state iterate only
+    `REPLICA_ENTITY_STORES`.
 - **Adding a store.**
   1. Declare a new Dexie version with the full schema.
-  2. Register the store.
+  2. Register the store in one list:
+     - `REPLICA_ENTITY_STORES` when it holds an entity kind's server rows, which a history reset
+       may mark provisional and a complete snapshot may replace;
+     - `REPLICA_OWNER_DATA_STORES` when it holds the owner's own data that no snapshot can bring
+       back, such as files waiting to upload.
   3. Add its `ReplicaTransactionTables` entry.
 
-  `planner-replica-entity-store-registry.test.ts` fails if a declared entity store is not
-  registered, or is neither keyed nor indexed by `ownerId`.
+  `planner-replica-entity-store-registry.test.ts` fails if a declared store is in neither list
+  and not named by the clearing paths, or is neither keyed nor indexed by `ownerId`. It also
+  derives the owner-scoped stores from the declared schema and fails if sign-out leaves any of
+  them holding the signed-out owner's rows.
 
 - **Schema 6** adds `statusCatalogs` (`[ownerId+id], ownerId, [ownerId+listId]`). The global
   catalog's `listId` is an empty string.
@@ -976,6 +986,82 @@ amendment). Track E's attachment store takes schema 7 the same way.
     Track C registers that kind.
   - An older tab closes on `versionchange`, as for schema 5.
 
+## Schema 7: attachment descriptors and waiting files
+
+Added on 2026-12-12 for Track E of the
+[offline coverage plan](./local-first-offline-coverage-plan.md)
+([ADR 0056](./adr/0056-offline-task-attachments.md)). Both stores start empty, with no upgrade
+step. Nothing from another store or owner is copied into them, and nothing writes them until
+their features ship. An older tab closes on `versionchange`, as for schema 6.
+
+- **`attachments`** (`[ownerId+id], ownerId, [ownerId+taskId]`) holds attachment descriptors.
+  - It is an entity store, registered in `REPLICA_ENTITY_STORES` like `statusCatalogs`.
+  - Only snapshots and changes of the advertised `attachment` kind fill it; see
+    [the attachment entity kind](#the-attachment-entity-kind).
+  - A history reset marks its rows provisional, and the next complete snapshot removes any it
+    does not contain. So it never holds the descriptor of a file still waiting to upload.
+- **`attachmentBlobs`** (`[ownerId+attachmentId], ownerId`) holds the files this device keeps
+  until they upload: the `Blob`, its size, SHA-256, state (`staged`, `stored`, `uploaded`), and
+  the uploaded `pathname`.
+  - Its rows are the owner's own unsynced data, not a copy of server history. It is
+    registered in a second list, `REPLICA_OWNER_DATA_STORES`.
+- **Two lists, one registry.** `REPLICA_OWNER_STORES` is both lists together.
+  - Sign-out, the session fence, the purge report, and the orphan sweep at session activation
+    iterate `REPLICA_OWNER_STORES`. So they clear waiting files in the same transaction as
+    tasks and the outbox.
+  - History resets and the transactions that apply, reset, or read entity state iterate only
+    `REPLICA_ENTITY_STORES`. So a cursor reset or projection re-pull never marks a waiting file
+    provisional, and entity transactions never lock the file store.
+  - A sign-out that is blocked by queued work keeps the files too: every waiting file keeps
+    its queued `attachment-add` record until the add settles.
+- **Tests.**
+  - `planner-replica-entity-store-registry.test.ts` derives the owner-scoped stores from the
+    declared schema. It fails if purge or the session-ending fence leaves any of them holding
+    the signed-out owner's rows, or touches another owner's.
+  - It also checks, with real file bytes, sign-out, the blocked sign-out, the sweep, and that
+    resets skip waiting files.
+- **Rollback.** A build on schema 6 can open a schema 7 database. Dexie 4 catches the
+  `VersionError`, reopens at the version on disk, and accepts it, because schema 6's
+  declarations are a subset of 7's. The queue stays readable and writable, and the new stores
+  are kept for when schema 7 returns. `planner-replica-storage-contract.test.ts` pins this.
+
+## The attachment entity kind
+
+Added on 2026-12-12 for Track E ([ADR 0056](./adr/0056-offline-task-attachments.md),
+"Descriptors"). The `attachment` kind is registered on both sides and **off by default**:
+`UREDAN_SYNC_ENTITY_KINDS` must list `attachment` before a server serves or advertises it.
+
+- **Payload.** `id`, `taskId`, `filename`, `contentType`, `sizeBytes`, and `createdAt`, with
+  the bounds of `attachments.list` (ADR 0024). The storage `pathname` stays on the server, and a
+  strict parse refuses it. Revision 3 changes and snapshot pages carry it, as for every kind.
+- **Writers.** Every writer of `task_attachments` records its change (#800): add, remove, and
+  permanent deletion of a task, a generated recurring occurrence included. A task deleted
+  forever deletes its descriptors in the task's revision. Account deletion removes the owner's
+  whole log with its rows.
+- **Replica.** Rows go to the `attachments` store with their `taskId`, for the task index.
+  `readProjectedEntities("attachment")` returns null until the kind is advertised and its first
+  snapshot completes, so the Files view and the inspector keep their online reads.
+- **Files waiting to upload are not entity rows.** An entity store holds only the server's rows:
+  a history reset marks them provisional, and a complete snapshot removes the ones it does not
+  contain. So a waiting file's descriptor is its queued `attachment-add` record, which carries
+  `attachmentId`, the task, `filename`, `contentType`, `sizeBytes`, and `sha256`.
+  - `attachment-add` is task-addressed (ADR 0056, "Upload queue"), so `projectEntities`, which
+    folds entity-addressed mutations, does not fold it. The surfaces that read descriptors
+    offline fold queued `attachment-add` and `attachment-remove` records over the stored rows
+    themselves.
+  - The startup sweep deletes only `staged` files that no `attachment-add` record refers to, in
+    either the outbox or `conflicts`. It never looks for a descriptor row, which a waiting file
+    does not have.
+  - A rejected, conflicting, or set-aside add moves from the outbox to `conflicts`. Its
+    `stored` or `uploaded` file stays, so Review's **Save file** and **Upload again** still
+    have the bytes, and a restored add still has its file. The sweep's tests must show that a
+    rejected add's file survives it.
+- **Tests.** `planner-sync-attachment-entity.test.ts` covers the wire schema, the switch, and
+  the environment contract. `planner-replica-attachment-entities.test.ts` covers the replica:
+  snapshot, add, removal, and a complete snapshot that removes a stale descriptor without
+  touching a waiting file. `sync-attachment-entity.integration.test.ts` covers `/api/sync`
+  against PostgreSQL.
+
 ## Status and List-label mutation kinds
 
 Added on 2026-12-08 for Track C of the [offline coverage plan](./local-first-offline-coverage-plan.md).
@@ -983,18 +1069,39 @@ Both kinds declare the `mutation-switch` gate, so they stay off until `UREDAN_SY
 lists them. Each turns on in its own change.
 
 - **`set-status`** (`planner-sync-protocol/status.ts`) carries the effective `catalogId`, the
-  chosen `statusId` with its `expectedCategory`, the `previousStatusId` the owner saw (or null),
-  and the chosen definition as a `status` snapshot. The server calls `statuses.assign_v4`
-  (ADR 0032, 2026-11-08 amendment):
+  chosen `statusId` with its `expectedCategory`, the `previousStatusId` the task shows in that
+  workflow (or null), and the chosen definition as a `status` snapshot. The client takes
+  `previousStatusId` from `shownStatus`, which mirrors `getForTasks` as far as the replica can:
+  - the row's own status, while the workflow has it and its category matches completion;
+  - for an unsynced capture, whose state the replica knows, what the server will show: the
+    workflow's default for the task's completion when it assigns by default, else none; or, for a
+    completed capture still showing the non-Complete status it chose, the Complete default, whatever
+    the assignment setting, since the server stores that choice. Choosing a derived status is still
+    queued, since the server stores a status it showed only as a default;
+  - unknown after a queued List move or completion change of a task the server already has
+    (`queuedShownStatusChange`), after a capture's List move that follows a queued status choice,
+    for a row status the workflow does not have, and for a Complete status on an open task. The
+    server's answer then depends on a selection only it holds (one per task and effective catalog,
+    and the last non-Complete choice), so the choice takes the online path, and needs a connection
+    offline.
+
+  A List the `status-catalog` cache holds no row for also resolves nothing and takes the online
+  path.
+
+  The server calls `statuses.assign_v4` (ADR 0032, 2026-11-08 amendment):
   - a rename or colour change since the client read the catalog still applies;
   - a different catalog, a disabled scope, a removed definition, a changed category, or a
     different current status settles as a conflict that carries the server task;
   - choosing the status the owner already chose, while the task shows it, writes nothing. A
     status the task shows only as a default is stored, as in v3;
   - a non-complete status on a completed recurring occurrence is refused as `changed-field` on
-    `completedAt`, before the capability runs. Reopening would trash the generated next
-    occurrence and rewrite the series, records the mutation cannot name, so a closed gate could
-    not hold their later changes. Reopen goes through `set-completion`, which owns recurrence.
+    `completion`, the field every completion conflict uses, before the capability runs.
+    Reopening would trash the generated next occurrence and rewrite the series, records the
+    mutation cannot name, so a closed gate could not hold their later changes. Reopen goes
+    through `set-completion`, which owns recurrence. The refusal never pre-empts the no-op: a
+    completed task shows a complete-category status or none, so a non-complete choice is never
+    the one it shows, and re-choosing the shown status applies as a no-op.
+
 - **`set-list-labels`** (`planner-sync-protocol/list-labels.ts`) replaces only the labels from
   the task's current List, given `listId`, the chosen `labels`, and `previousLabelIds`. The server
   calls `list_labels.assign_v2` (ADR 0026, 2026-11-08 amendment):
@@ -1011,6 +1118,15 @@ lists them. Each turns on in its own change.
   sets `completedAt`, and any other category clears it. `applyListLabelAssignment` replaces the
   previous List partition and leaves global labels alone. It changes nothing when the task is no
   longer in the named List.
+- **List moves.** A queued `assign-list` to another List clears the row's `status` and
+  `statusOptions`, as the online command does (`withoutListStatus`). The server keeps one selection
+  per task and effective catalog (`getForTasks`), so the status after a move depends on the target's
+  workflow, its Statuses setting, and any selection the task kept there. A move between Braindump
+  and Lists that inherit the global workflow keeps the same status, while a move into a List with
+  its own workflow shows that workflow's earlier selection, else its default when it assigns one,
+  else none. The replica cannot know which before sync, so it shows no status until the server's row
+  arrives. A move to the task's own List keeps both. `sync-list-move-status.integration.test.ts`
+  pins the server's side.
 - **Evidence.** `sync-status-list-labels.integration.test.ts` runs both kinds through
   `/api/sync` against PostgreSQL. It covers the switch off (unsettled, no receipt), the switch
   on (applied, then `duplicate` on resend), the conflicts above, and completion: a Complete
@@ -1052,6 +1168,89 @@ review and read rules of the entity-store section above.
   `replica.readProjectedEntities(kind)` only: `TaskCommandReplica` exposes nothing else.
   `replica.readEntities(kind)` returns the stored rows, ungated and without queued changes, for
   tests and diagnostics.
+
+## The attachment upload transfer (ADR 0056, "Transfer")
+
+`createAttachmentTransfer()` in `planner-replica/attachment-transfer.ts` builds the
+`PlannerReplicaAttachmentTransfer` the sync engine runs in the leader. Nothing registers it yet,
+and nothing writes `attachmentBlobs`, so it changes no behaviour until the `attachment-add`
+command ships.
+
+- **Which files.** `stored` files, oldest first, at most two at once. A file waits while its task
+  was created here and is not yet acknowledged (its row has no `serverTask`), because the token
+  route checks that the task exists. A file whose task has no row, because it was trashed or
+  deleted here or elsewhere and synced away, is sent: the route's 404 marks it `not-found` for
+  Review instead of leaving it waiting forever. `staged` files, `uploaded` ones, and those marked
+  `needsAttention` are skipped.
+- **One upload.** A fresh token from `/api/task-attachments/upload`, with the same path and
+  payload as the online upload (`taskAttachmentUploadPathname`), then `put` from
+  `@vercel/blob/client`, in parts from 5 MB as online. One fenced transaction then moves the file
+  to `uploaded` with the returned `pathname`, unless the file was removed or changed meanwhile.
+- **Cancellation.** The run's `signal` goes to the token request and to `put`, and the run checks
+  it before each step. The context's reads and writes refuse once it aborts. A cancelled upload
+  records nothing and starts no backoff.
+- **Retry.** A network failure, a 5xx, a 401, 408, 425, or 429, or a token response without a
+  token waits in memory with ADR 0010's equal-jitter backoff from 1 s to 5 minutes, on the
+  monotonic clock, and honours `Retry-After`, as seconds or an HTTP date, up to 10 minutes. A
+  failed `put` is retried the same way, honouring the `retryAfter` of `@vercel/blob`'s
+  rate-limit error. ADR 0056 records 401, 408, 425, and 429 as the retried 4xx. While any file waits to retry, the run rejects with a count and no file names
+  ("2 files could not upload yet. They retry automatically."), which the engine reports as
+  `attachmentTransferError`. The report clears once those uploads succeed or the files are
+  removed. A reload starts again from the beginning, because the bytes are still local.
+- **Refusal.** Any other 4xx from the token route is permanent: the file stays `stored` and
+  records `needsAttention: { reason, at }`, where `reason` is `not-found` (404), `read-only`
+  (403 `read_only`), or `refused`. That is reviewable state for Review, not a transfer failure.
+  The token route now answers 404 for a missing task and 400 (`upload_refused`) for an
+  unsupported type or a mismatched path; both used to fall through to a 500.
+- **The engine's report** (`replica.attachmentTransferError`) also clears when a run is
+  cancelled because this tab stopped leading, when this tab stops leading between runs, when the
+  transfer is removed, and on close and purge.
+- **Not yet.** Releasing the held `attachment-add` record, and holding it until its file
+  uploads, ship with that mutation kind. Turning `needsAttention` into a Review item ships with
+  the Review actions. Registering the transfer ships with the app wiring.
+- **Tests.** `planner-replica-attachment-upload.test.ts` drives the transfer against a real
+  replica database with the token route and Blob storage faked.
+  `planner-replica-attachment-transfer.test.ts` covers the engine and its report, and
+  `api/task-attachments/upload/route.test.ts` covers the route's statuses.
+
+## The status-catalog entity kind
+
+Added on 2026-12-12 for Track C (C2b) of the
+[offline coverage plan](./local-first-offline-coverage-plan.md), under the
+[ADR 0032 amendment](./adr/0032-task-status-workflows.md#2026-11-08-amendment-offline-status-assignment).
+It is read only and stays off until `UREDAN_SYNC_ENTITY_KINDS` lists `status-catalog`. Turn it on
+before `set-status`, whose picker reads the cached catalog.
+
+- **Entity.** One per `task_status_catalogs` row, addressed by the catalog ID: the owner's
+  global catalog (`listId` null) and each List's own row. The payload
+  (`planner-sync-protocol/entity-sync.ts`) carries `inherited`, `enabled`, `assignByDefault`,
+  `version`, and `statuses`, the row's own definitions in order, in the shape of a task's
+  `status`.
+- **Effective catalog.** The client resolves it as `statuses.ts` does on the server:
+  - a task without a List uses the global catalog;
+  - a List with no row, or an `inherited` row, shows the global catalog's definitions and
+    `catalogId`, with the List row's `enabled` and `assignByDefault` (both off without a row);
+  - otherwise the List row is the catalog.
+
+  An inheriting row keeps any definitions it had before; they apply again only if the List
+  returns to its own workflow.
+
+- **Writers.** Each records one `upsert` in its own transaction, under the owner lock:
+  - the lazy creation of the default global catalog;
+  - `replaceCatalog` (definitions);
+  - `setListMode`;
+  - `setListSettings`, for the global catalog and for a List (creating the List's row on first
+    use).
+
+  Deleting a List removes its own catalog row through the foreign-key cascade, so the List
+  delete in `task-lists.ts` records that row's `delete` in its own revision. Reads record
+  nothing, including `getForTasks` and `readForTasks`. A status assignment is a task change, not
+  a catalog change. `task-change-log-contract.test.ts` guards both catalog tables.
+
+- **Replica.** Rows go to `statusCatalogs` (schema 6) with `listId` set to the List, or an
+  empty string for the global catalog, for the `[ownerId+listId]` index.
+- **Tolerant parse.** An unknown colour token degrades to `stone`. An unknown category makes
+  the response incompatible, because a category decides completion and is never guessed.
 
 ## List mutation kinds (Track B, B1)
 

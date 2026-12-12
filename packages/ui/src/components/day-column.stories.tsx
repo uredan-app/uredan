@@ -414,3 +414,50 @@ export const WithRolloverCoachingNotice: Story = {
     ).toBe(true);
   }
 };
+
+async function pasteFile(input: HTMLElement, file: File) {
+  const clipboard = new DataTransfer();
+  clipboard.items.add(file);
+  await userEvent.click(input);
+  await userEvent.paste(clipboard);
+}
+
+/** Offline without queued attachments, the composer blocks files and still adds the task. */
+export const OfflineAttachmentsBlocked: Story = {
+  args: { composerAttachmentsOffline: true },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole("textbox", { name: "Add task to Monday, July 27, 2026" });
+    await userEvent.type(input, "Plan the trip");
+
+    await expect(canvas.getByRole("button", { name: "Attach files" })).toBeDisabled();
+    await userEvent.keyboard("{Enter}");
+    await expect(args.onAddTask).toHaveBeenCalledWith(
+      "Plan the trip",
+      expect.objectContaining({ attachments: [] }),
+      expect.any(Object)
+    );
+  }
+};
+
+/** Offline with queued attachments (ADR 0056), a file is kept on this device to upload later. */
+export const OfflineFilesSavedOnDevice: Story = {
+  args: { composerAttachmentsOffline: true, composerAttachmentsSavedOnDevice: true },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole("textbox", { name: "Add task to Monday, July 27, 2026" });
+    await pasteFile(input, new File(["image-data"], "receipt.png", { type: "image/png" }));
+
+    await waitFor(() => expect(canvas.getByText("receipt.png")).toBeVisible());
+    await expect(canvas.getByText("Uploads when online")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Attach files" })).toBeEnabled();
+    await userEvent.type(input, "Plan the trip{Enter}");
+    await expect(args.onAddTask).toHaveBeenCalledWith(
+      "Plan the trip",
+      expect.objectContaining({
+        attachments: [expect.objectContaining({ kind: "file" })]
+      }),
+      expect.any(Object)
+    );
+  }
+};

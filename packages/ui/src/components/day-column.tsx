@@ -51,6 +51,11 @@ export type DayColumnProps = {
   composerMetadataOffline?: boolean;
   composerListLabelsOffline?: boolean;
   composerAttachmentsOffline?: boolean;
+  /**
+   * While offline, the composer keeps chosen files on this device to upload later instead of
+   * blocking them (ADR 0056). Pass it only once queued attachments are accepted.
+   */
+  composerAttachmentsSavedOnDevice?: boolean;
   composerValue?: TaskComposerProps["value"];
   onComposerDraftChange?: TaskComposerProps["onDraftChange"];
   composerOperation?: TaskComposerProps["operation"];
@@ -115,6 +120,7 @@ function DayColumn({
   composerMetadataOffline,
   composerListLabelsOffline,
   composerAttachmentsOffline,
+  composerAttachmentsSavedOnDevice,
   composerValue,
   onComposerDraftChange,
   composerOperation,
@@ -314,6 +320,7 @@ function DayColumn({
             metadataOffline={composerMetadataOffline}
             listLabelsOffline={composerListLabelsOffline}
             attachmentsOffline={composerAttachmentsOffline}
+            attachmentsSavedOnDevice={composerAttachmentsSavedOnDevice}
             value={composerValue}
             onDraftChange={onComposerDraftChange}
             operation={composerOperation}

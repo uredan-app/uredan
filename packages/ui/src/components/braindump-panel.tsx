@@ -36,6 +36,11 @@ export type BraindumpPanelProps = {
   composerMetadataOffline?: boolean;
   composerListLabelsOffline?: boolean;
   composerAttachmentsOffline?: boolean;
+  /**
+   * While offline, the composer keeps chosen files on this device to upload later instead of
+   * blocking them (ADR 0056). Pass it only once queued attachments are accepted.
+   */
+  composerAttachmentsSavedOnDevice?: boolean;
   composerValue?: TaskComposerProps["value"];
   onComposerDraftChange?: TaskComposerProps["onDraftChange"];
   composerOperation?: TaskComposerProps["operation"];
@@ -68,6 +73,7 @@ function BraindumpPanel({
   composerMetadataOffline,
   composerListLabelsOffline,
   composerAttachmentsOffline,
+  composerAttachmentsSavedOnDevice,
   composerValue,
   onComposerDraftChange,
   composerOperation,
@@ -131,6 +137,7 @@ function BraindumpPanel({
           metadataOffline={composerMetadataOffline}
           listLabelsOffline={composerListLabelsOffline}
           attachmentsOffline={composerAttachmentsOffline}
+          attachmentsSavedOnDevice={composerAttachmentsSavedOnDevice}
           value={composerValue}
           onDraftChange={onComposerDraftChange}
           operation={composerOperation}

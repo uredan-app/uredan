@@ -230,3 +230,18 @@ offline with the existing "Reconnect to upload or remove attachments" message.
   unchanged. Unit tests cover not staging image URLs, finding a link in the
   title, refusing only image-URL drafts offline, scoping a draft error to
   still-staged files, and recognizing the error.
+
+### Planner day column and Braindump forward the state (2026-12-12)
+
+`DayColumn` and `BraindumpPanel` gain `composerAttachmentsSavedOnDevice` and pass it to
+their composer as `attachmentsSavedOnDevice`, beside the existing
+`composerAttachmentsOffline`. No app code passes it yet: the Planner and Tasks clients set it
+with the `attachment-add` command, once that kind is advertised. Until then both surfaces keep
+today's offline block. Nothing is added to the journey: the composer is the same, in the same
+place.
+
+- **Coverage.** Each component gains two interaction stories:
+  - `OfflineAttachmentsBlocked`: Attach files is disabled and the task is still added with no
+    files.
+  - `OfflineFilesSavedOnDevice`: a pasted file shows "Uploads when online", and the task is
+    added with it. Without the forwarding, this story fails.

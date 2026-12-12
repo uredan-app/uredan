@@ -13,12 +13,16 @@ import {
   taskLists,
   taskOrganization,
   taskSavedViews,
+  taskStatusCatalogs,
+  taskStatusDefinitions,
   taskTrash,
   tasks,
   type TaskAttachment,
   type TaskLabel,
   type TaskList,
-  type TaskSavedView
+  type TaskSavedView,
+  type TaskStatusCatalog,
+  type TaskStatusDefinition
 } from "../schema";
 import { PLANNER_PREFERENCES_ENTITY_ID, type OwnerEntityKind } from "../task-sync";
 import { taskViewSelection, type TaskRepositoryDatabase, type TaskView } from "./task-helpers";
@@ -45,6 +49,12 @@ export type SyncEntityRows = {
     TaskAttachment,
     "id" | "taskId" | "filename" | "contentType" | "sizeBytes" | "createdAt"
   >;
+  /**
+   * The global catalog or one List's (ADR 0032, 2026-11-08 amendment), with its own definitions in
+   * order. An inheriting List catalog keeps the definitions it had, if any; the global catalog's
+   * definitions apply to it.
+   */
+  "status-catalog": TaskStatusCatalog & { statuses: TaskStatusDefinition[] };
 };
 export type SyncEntityRowKind = keyof SyncEntityRows & OwnerEntityKind;
 
@@ -150,6 +160,33 @@ export function createSyncEntityRepository<TQueryResult extends PgQueryResultHKT
     return limit === undefined ? await query : await query.limit(limit);
   }
 
+  async function statusCatalogs(ownerId: string, where: SQL | undefined, limit?: number) {
+    const query = database
+      .select()
+      .from(taskStatusCatalogs)
+      .where(and(eq(taskStatusCatalogs.ownerId, ownerId), where))
+      .orderBy(asc(taskStatusCatalogs.id));
+    const catalogs = limit === undefined ? await query : await query.limit(limit);
+    if (catalogs.length === 0) return [];
+    const definitions = await database
+      .select()
+      .from(taskStatusDefinitions)
+      .where(
+        and(
+          eq(taskStatusDefinitions.ownerId, ownerId),
+          inArray(
+            taskStatusDefinitions.catalogId,
+            catalogs.map(({ id }) => id)
+          )
+        )
+      )
+      .orderBy(asc(taskStatusDefinitions.position), asc(taskStatusDefinitions.id));
+    return catalogs.map((catalog) => ({
+      ...catalog,
+      statuses: definitions.filter(({ catalogId }) => catalogId === catalog.id)
+    }));
+  }
+
   return {
     /** Current rows of one kind by ID, in ID order; IDs with no row are absent. */
     async getMany<Kind extends SyncEntityRowKind>(
@@ -174,6 +211,8 @@ export function createSyncEntityRepository<TQueryResult extends PgQueryResultHKT
           return (await trashedTasks(ownerId, inArray(tasks.id, unique))) as never;
         case "attachment":
           return (await attachments(ownerId, inArray(taskAttachments.id, unique))) as never;
+        case "status-catalog":
+          return (await statusCatalogs(ownerId, inArray(taskStatusCatalogs.id, unique))) as never;
       }
       throw new Error("Unknown sync entity kind.");
     },
@@ -247,6 +286,12 @@ export function createSyncEntityRepository<TQueryResult extends PgQueryResultHKT
           return (await attachments(
             ownerId,
             afterId === null ? undefined : gt(taskAttachments.id, afterId),
+            limit
+          )) as never;
+        case "status-catalog":
+          return (await statusCatalogs(
+            ownerId,
+            afterId === null ? undefined : gt(taskStatusCatalogs.id, afterId),
             limit
           )) as never;
       }

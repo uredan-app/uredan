@@ -29,6 +29,7 @@ import {
   normalizeAdvancedName,
   requireOwnedTask
 } from "./advanced-task-helpers";
+import { recordOwnerEntityWrite } from "../task-sync";
 import {
   lockTaskOwner,
   runTaskTransaction,
@@ -184,6 +185,11 @@ async function createDefaultGlobalCatalog<TQueryResult extends PgQueryResultHKT>
       )
       .onConflictDoNothing();
   }
+  // ADR 0032 (2026-11-08 amendment): creating the default catalog is a `status-catalog` write.
+  // Only an owner without a global catalog gets here, under the owner lock.
+  await recordOwnerEntityWrite(database, ownerId, [
+    { entityKind: "status-catalog", entityId: catalog.id, changeKind: "upsert" }
+  ]);
   return catalog;
 }
 
@@ -553,6 +559,9 @@ export function createTaskStatusRepository<
           )
           .returning();
         if (!updated) throw new AdvancedEntityConflictError("The status catalog changed.");
+        await recordOwnerEntityWrite(transaction, ownerId, [
+          { entityKind: "status-catalog", entityId: updated.id, changeKind: "upsert" }
+        ]);
         return {
           id: updated.id,
           listId,
@@ -655,6 +664,9 @@ export function createTaskStatusRepository<
             .returning();
           catalog = updated!;
         }
+        await recordOwnerEntityWrite(transaction, ownerId, [
+          { entityKind: "status-catalog", entityId: catalog.id, changeKind: "upsert" }
+        ]);
         const effective = inherited ? global : catalog;
         return {
           id: effective.id,
@@ -704,6 +716,9 @@ export function createTaskStatusRepository<
             )
             .returning();
           if (!updated) throw new AdvancedEntityConflictError("The status catalog changed.");
+          await recordOwnerEntityWrite(transaction, ownerId, [
+            { entityKind: "status-catalog", entityId: updated.id, changeKind: "upsert" }
+          ]);
           return {
             id: updated.id,
             listId: null,
@@ -765,6 +780,9 @@ export function createTaskStatusRepository<
           if (!updated) throw new AdvancedEntityConflictError("The status catalog changed.");
           catalog = updated;
         }
+        await recordOwnerEntityWrite(transaction, ownerId, [
+          { entityKind: "status-catalog", entityId: catalog.id, changeKind: "upsert" }
+        ]);
         const effective = catalog.inherited ? global : catalog;
         return {
           id: effective.id,

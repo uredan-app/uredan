@@ -292,12 +292,27 @@ import {
   type LocalTaskDetailsResult
 } from "@/lib/task-commands/capture";
 import {
+  addGlobalLabelToTasks,
+  assignTaskList,
+  assignTaskListLabelsOnline,
+  assignTasksToList,
+  catalogGlobalLabels,
+  labelChangeScope,
+  orderedLabels,
+  setTaskDueDate,
+  setTaskGlobalLabels,
+  setTaskPlannedStart,
+  updateTaskFields
+} from "@/lib/task-commands/fields";
+import {
   placeTask,
   placementInsertionIndex,
   reorderTaskWithinDay,
   sameDayReorderPersists,
   type PlannedDayOrder
 } from "@/lib/task-commands/placement";
+import { TaskCommandNeedsConnectionError } from "@/lib/task-commands";
+import { chooseTaskStatus, taskStatusRoute } from "@/lib/task-commands/status";
 import { afterReplicaSync, partialBulkChangeMessage } from "./task-client/task-client-sync";
 import {
   catalogRefreshFailureNotice,
@@ -4325,21 +4340,16 @@ export function TasksClient({
           );
           assignedTasks.push(...payload.tasks.map(taskSystemTaskToPlannerTask));
         }
-        // Every replica task's assignment commits in one write: all of them, or none.
-        const local = await quickAddReplica.write(async (write) => {
-          const assignedIds: string[] = [];
-          for (const task of selectedTasks) {
-            if (!replicaTaskIds.has(task.id) || (task.listId ?? null) === listId) continue;
-            await write.assignList(task.id, listId, targetList?.version);
-            assignedIds.push(task.id);
-          }
-          return assignedIds;
-        });
-        for (const id of local.result) {
-          const assigned = local.tasks.get(id);
-          if (assigned)
-            assignedTasks.push({ ...assigned, status: undefined, statusOptions: undefined });
-        }
+        assignedTasks.push(
+          ...(await assignTasksToList(
+            { replica: quickAddReplica },
+            {
+              tasks: selectedTasks.filter((task) => replicaTaskIds.has(task.id)),
+              listId,
+              listVersion: targetList?.version
+            }
+          ))
+        );
       }
       for (const assignedTask of assignedTasks) mergeTaskLocally(assignedTask);
       clearTaskSelection();
@@ -4479,16 +4489,8 @@ export function TasksClient({
         const replicaTasksById = new Map(
           quickAddReplica.getSnapshot().tasks.map((task) => [task.id, task] as const)
         );
-        const replicaGlobalLabels = (task: PlannerTask | undefined) => {
-          if (!task) return null;
-          const labels: Array<{ id: string; name: string }> = [];
-          for (const id of task.labelIds ?? []) {
-            const option = allLabelsById.get(id);
-            if (!option) return null;
-            if (!option.listId) labels.push({ id, name: option.name });
-          }
-          return labels;
-        };
+        const replicaGlobalLabels = (task: PlannerTask | undefined) =>
+          task ? catalogGlobalLabels(task.labelIds ?? [], allLabelsById) : null;
         const canonicalTasks = selectedTasks.filter(
           (task) => replicaGlobalLabels(replicaTasksById.get(task.id)) === null
         );
@@ -4528,20 +4530,19 @@ export function TasksClient({
         committedLabeled.push(
           ...results.map((result) => (result as PromiseFulfilledResult<PlannerTask>).value)
         );
-        // Every replica task's label change commits in one write: all of them, or none.
-        const local = await quickAddReplica.write(async (write) => {
-          const labeledIds: string[] = [];
-          for (const task of selectedTasks) {
-            const globalLabels = replicaGlobalLabels(replicaTasksById.get(task.id));
-            if (!globalLabels || globalLabels.some(({ id }) => id === labelId)) continue;
-            await write.setLabels(task.id, [...globalLabels, { id: label.id, name: label.name }]);
-            labeledIds.push(task.id);
+        const labeled = await addGlobalLabelToTasks(
+          { replica: quickAddReplica },
+          {
+            tasks: selectedTasks.flatMap((task) => {
+              const globalLabels = replicaGlobalLabels(replicaTasksById.get(task.id));
+              return globalLabels ? [{ taskId: task.id, globalLabels }] : [];
+            }),
+            label: { id: label.id, name: label.name }
           }
-          return labeledIds;
-        });
+        );
         for (const task of selectedTasks) {
-          if (!local.result.includes(task.id)) continue;
-          const saved = local.tasks.get(task.id);
+          if (!labeled.has(task.id)) continue;
+          const saved = labeled.get(task.id);
           const projectedIds = [...(task.labelIds ?? []), labelId];
           committedLabeled.push({
             ...task,
@@ -6071,19 +6072,10 @@ export function TasksClient({
             }
           : task;
       if (mode === "live") {
-        const patch = {
-          ...(values.title !== undefined ? { title: values.title } : {}),
-          ...(values.notes !== undefined ? { notes: values.notes } : {}),
-          ...(values.plannedMinutes !== undefined ? { plannedMinutes: values.plannedMinutes } : {}),
-          ...(values.priority !== undefined ? { priority: values.priority } : {})
-        };
-        if (Object.keys(patch).length > 0) {
-          await quickAddReplica.initialize();
-          updated = await quickAddReplica.patch(task.id, patch);
-        }
-        if (values.completed !== undefined) {
-          updated = await quickAddReplica.setCompletion(task.id, values.completed);
-        }
+        await quickAddReplica.initialize();
+        updated =
+          (await updateTaskFields({ replica: quickAddReplica }, { taskId: task.id, values })) ??
+          updated;
       }
       mergeTaskLocally(updated);
       setError(null);
@@ -6114,7 +6106,10 @@ export function TasksClient({
             }
           : await (async () => {
               await quickAddReplica.initialize();
-              return quickAddReplica.patch(task.id, { plannedStartMinutes });
+              return setTaskPlannedStart(
+                { replica: quickAddReplica },
+                { taskId: task.id, plannedStartMinutes }
+              );
             })();
       mergeTaskLocally(updated);
       setError(null);
@@ -6194,53 +6189,40 @@ export function TasksClient({
             };
           }
           if (label.listId) {
-            const scopedLabelIds = nextLabelIds.filter(
-              (labelId) => allLabelsById.get(labelId)?.listId === label.listId
-            );
-            const payload = await readJson<{
-              taskId: string;
-              taskVersion: number;
-              labels: TaskLibraryLabel[];
-            }>(
-              await serverFetch(
-                `/api/task-system/tasks/${encodeURIComponent(currentTask.id)}/list-labels`,
-                {
-                  method: "PUT",
-                  headers: { "content-type": "application/json" },
-                  body: JSON.stringify({
-                    idempotencyKey: createMutationId(),
-                    expectedTaskVersion: authoritative.version,
-                    listId: label.listId,
-                    labelIds: scopedLabelIds
-                  })
-                }
-              )
-            );
-            const authoritativeById = new Map(
-              [
-                ...nextLabelIds.flatMap((labelId) => {
-                  const option = allLabelsById.get(labelId);
-                  return option ? [option] : [];
-                }),
-                ...payload.labels
-              ].map((option) => [option.id, option] as const)
+            const inLabelList = (labelId: string) =>
+              allLabelsById.get(labelId)?.listId === label.listId;
+            const payload = await assignTaskListLabelsOnline<TaskLibraryLabel>(
+              { request: serverFetch, createId: createMutationId, readJson },
+              {
+                taskId: currentTask.id,
+                listId: label.listId,
+                expectedTaskVersion: authoritative.version,
+                labelIds: nextLabelIds.filter(inLabelList)
+              }
             );
             return {
               taskId: payload.taskId,
               taskVersion: payload.taskVersion,
-              labels: nextLabelIds.flatMap((labelId) => {
-                const option = authoritativeById.get(labelId);
-                return option ? [option] : [];
-              })
+              labels: orderedLabels(
+                nextLabelIds,
+                nextLabelIds.flatMap((labelId) => {
+                  const option = allLabelsById.get(labelId);
+                  return option ? [option] : [];
+                }),
+                payload.labels
+              )
             };
           }
           await quickAddReplica.initialize();
-          const saved = await quickAddReplica.setLabels(
-            currentTask.id,
-            nextLabelIds.flatMap((labelId) => {
-              const option = allLabelsById.get(labelId);
-              return option && !option.listId ? [{ id: option.id, name: option.name }] : [];
-            })
+          const saved = await setTaskGlobalLabels(
+            { replica: quickAddReplica },
+            {
+              taskId: currentTask.id,
+              labels: nextLabelIds.flatMap((labelId) => {
+                const option = allLabelsById.get(labelId);
+                return option ? [option] : [];
+              })
+            }
           );
           void offlineQuickAdd.drain();
           return {
@@ -6342,10 +6324,10 @@ export function TasksClient({
               dueTime: normalizedDueTime,
               version: (task.version ?? 0) + 1
             }
-          : await quickAddReplica.patch(task.id, {
-              dueDate,
-              dueTime: normalizedDueTime
-            });
+          : await setTaskDueDate(
+              { replica: quickAddReplica },
+              { taskId: task.id, dueDate, dueTime }
+            );
       mergeTaskLocally(updated);
       setError(null);
       if (mode === "live") void offlineQuickAdd.drain();
@@ -6363,7 +6345,17 @@ export function TasksClient({
     if (viewScoped ? taskViewReadOnly : readOnly) {
       throw new Error("Statuses are unavailable while Tasks is read-only.");
     }
-    if (mode === "live" && !offlineQuickAdd.online) {
+    // ADR 0032 (2026-11-08 amendment): while the server advertises `set-status`, the choice is
+    // queued in the replica and works offline; otherwise it keeps the online path.
+    const statusContext = offlineCaptureEnabled
+      ? { replica: quickAddReplica, online: offlineQuickAdd.online }
+      : null;
+    if (
+      mode === "live" &&
+      (statusContext
+        ? taskStatusRoute(statusContext, task.id) === "needs-connection"
+        : !offlineQuickAdd.online)
+    ) {
       throw new Error("Connect to the internet to change status.");
     }
     const currentTask =
@@ -6388,6 +6380,9 @@ export function TasksClient({
       completedAt: completed ? (currentTask.completedAt ?? new Date().toISOString()) : null
     });
     try {
+      const choice = statusContext
+        ? await chooseTaskStatus(statusContext, { taskId: currentTask.id, statusId: status.id })
+        : null;
       const saved =
         mode === "mock"
           ? {
@@ -6400,10 +6395,12 @@ export function TasksClient({
               status,
               version: (currentTask.version ?? 0) + 1
             }
-          : await assignCanonicalTaskStatus(
-              await synchronizeTaskLibraryCanonicalTask(currentTask, quickAddReplica),
-              status
-            );
+          : choice?.route === "outbox"
+            ? (choice.task ?? currentTask)
+            : await assignCanonicalTaskStatus(
+                await synchronizeTaskLibraryCanonicalTask(currentTask, quickAddReplica),
+                status
+              );
       if (taskStatusMutationRevisionRef.current.get(task.id) === revision) {
         mergeTaskLocally(saved);
         if (becameCompleted) playTaskCompletionSound();
@@ -6423,6 +6420,9 @@ export function TasksClient({
         mergeTaskLocally({ ...latest, ...previous });
       }
       reconcileTaskSystemConflict(error, { draftPreserved: true });
+      if (error instanceof TaskCommandNeedsConnectionError) {
+        throw new Error("Connect to the internet to change status.");
+      }
       throw error;
     }
   }
@@ -6449,11 +6449,10 @@ export function TasksClient({
               statusOptions: listId ? DEFAULT_PLANNER_TASK_STATUSES : undefined,
               version: (task.version ?? 0) + 1
             }
-          : {
-              ...(await quickAddReplica.assignList(task.id, listId, targetList?.version)),
-              status: undefined,
-              statusOptions: undefined
-            };
+          : await assignTaskList(
+              { replica: quickAddReplica },
+              { taskId: task.id, listId, listVersion: targetList?.version }
+            );
       mergeTaskLocally(updated);
       setError(null);
       if (mode === "live") refreshListStatusesAfterSync([updated], listId);
@@ -6476,16 +6475,12 @@ export function TasksClient({
       braindumpTasksRef.current.find((candidate) => candidate.id === task.id) ??
       task;
     try {
-      const previousIds = new Set(currentTask.labelIds ?? []);
-      const nextIds = new Set(nextLabels.map(({ id }) => id));
-      const changedLabelId = [...new Set([...previousIds, ...nextIds])].find(
-        (labelId) => previousIds.has(labelId) !== nextIds.has(labelId)
+      const effectiveScopeListId = labelChangeScope(
+        currentTask.labelIds ?? [],
+        nextLabels,
+        allLabelsById,
+        changedScopeListId
       );
-      const changedLabel = changedLabelId
-        ? (nextLabels.find(({ id }) => id === changedLabelId) ?? allLabelsById.get(changedLabelId))
-        : undefined;
-      const effectiveScopeListId =
-        changedScopeListId === undefined ? (changedLabel?.listId ?? null) : changedScopeListId;
       let saved: PlannerTask;
       if (mode === "mock") {
         saved = {
@@ -6498,34 +6493,22 @@ export function TasksClient({
         if (effectiveScopeListId !== currentTask.listId) {
           throw new Error("That label belongs to a different List.");
         }
-        const payload = await readJson<{
-          taskId: string;
-          taskVersion: number;
-          labels: TaskLibraryLabel[];
-        }>(
-          await serverFetch(
-            `/api/task-system/tasks/${encodeURIComponent(currentTask.id)}/list-labels`,
-            {
-              method: "PUT",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({
-                idempotencyKey: createMutationId(),
-                expectedTaskVersion: currentTask.version ?? 0,
-                listId: effectiveScopeListId,
-                labelIds: nextLabels
-                  .filter((label) => label.listId === effectiveScopeListId)
-                  .map(({ id }) => id)
-              })
-            }
-          )
+        const payload = await assignTaskListLabelsOnline<TaskLibraryLabel>(
+          { request: serverFetch, createId: createMutationId, readJson },
+          {
+            taskId: currentTask.id,
+            listId: effectiveScopeListId,
+            expectedTaskVersion: currentTask.version ?? 0,
+            labelIds: nextLabels
+              .filter((label) => label.listId === effectiveScopeListId)
+              .map(({ id }) => id)
+          }
         );
-        const authoritativeById = new Map(
-          [...nextLabels, ...payload.labels].map((label) => [label.id, label] as const)
+        const authoritativeLabels = orderedLabels<TaskLabelOption>(
+          nextLabels.map(({ id }) => id),
+          nextLabels,
+          payload.labels
         );
-        const authoritativeLabels = nextLabels.flatMap(({ id }) => {
-          const label = authoritativeById.get(id);
-          return label ? [label] : [];
-        });
         saved = {
           ...currentTask,
           version: payload.taskVersion,
@@ -6534,9 +6517,9 @@ export function TasksClient({
         };
       } else {
         await quickAddReplica.initialize();
-        const globallySaved = await quickAddReplica.setLabels(
-          currentTask.id,
-          nextLabels.filter((label) => !label.listId).map(({ id, name }) => ({ id, name }))
+        const globallySaved = await setTaskGlobalLabels(
+          { replica: quickAddReplica },
+          { taskId: currentTask.id, labels: nextLabels }
         );
         saved = {
           ...globallySaved,

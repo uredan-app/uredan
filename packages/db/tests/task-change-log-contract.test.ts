@@ -184,14 +184,17 @@ function scannedFiles(): { file: string; source: string }[] {
  * Replicated entity tables (ADR 0055, "Every writer records a change"), by
  * Drizzle name and SQL name. Trash is both a task change and a
  * `trashed-task` entity change. Attachments are `attachment` entities
- * (ADR 0056).
+ * (ADR 0056). Status catalogs and their definitions are `status-catalog`
+ * entities (ADR 0032, 2026-11-08 amendment).
  */
 const ENTITY_TABLES = [
   { drizzle: "taskLists", sql: "task_lists" },
   { drizzle: "taskLabels", sql: "task_labels" },
   { drizzle: "taskSavedViews", sql: "task_saved_views" },
   { drizzle: "taskTrash", sql: "task_trash" },
-  { drizzle: "taskAttachments", sql: "task_attachments" }
+  { drizzle: "taskAttachments", sql: "task_attachments" },
+  { drizzle: "taskStatusCatalogs", sql: "task_status_catalogs" },
+  { drizzle: "taskStatusDefinitions", sql: "task_status_definitions" }
 ];
 const ENTITY_WRITE_RECORDER = /\brecordOwnerEntityWrite\(/;
 /**
@@ -374,6 +377,7 @@ describe("task change-log contract", () => {
         "packages/db/src/repositories/labels.ts",
         "packages/db/src/repositories/profiles.ts",
         "packages/db/src/repositories/saved-views.ts",
+        "packages/db/src/repositories/statuses.ts",
         "packages/db/src/repositories/task-lists.ts",
         "packages/db/src/repositories/tasks.ts"
       ])

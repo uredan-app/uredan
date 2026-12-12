@@ -407,6 +407,61 @@ describe("planner replica attachment transfer", () => {
     replica.close();
   });
 
+  it("clears an earlier failure report when a later run is cancelled", async () => {
+    const { fetcher } = acknowledgingServer();
+    const { replica } = await leaderReplica(fetcher as typeof fetch);
+    replica.setAttachmentTransfer(async () => {
+      throw new Error("A file could not upload yet. It retries automatically.");
+    });
+    await replica.sync();
+    expect(replica.attachmentTransferError).toBe(
+      "A file could not upload yet. It retries automatically."
+    );
+
+    const { transfer, open, running } = gatedTransfer(async () => undefined);
+    replica.setAttachmentTransfer(transfer);
+    const syncing = replica.sync();
+    await running;
+    stopLeadership(replica);
+
+    await expect(syncing).resolves.toMatchObject({ syncError: null });
+    // A follower does not move files, so the leader's old report no longer applies.
+    expect(replica.attachmentTransferError).toBeNull();
+    open();
+    replica.close();
+  });
+
+  it("clears the failure report when the transfer is removed", async () => {
+    const { fetcher } = acknowledgingServer();
+    const { replica } = await leaderReplica(fetcher as typeof fetch);
+    replica.setAttachmentTransfer(async () => {
+      throw new Error("A file could not upload yet. It retries automatically.");
+    });
+    await replica.sync();
+    expect(replica.attachmentTransferError).not.toBeNull();
+
+    replica.setAttachmentTransfer(null);
+
+    expect(replica.attachmentTransferError).toBeNull();
+    replica.close();
+  });
+
+  it("clears the failure report when this tab stops leading between runs", async () => {
+    const { fetcher } = acknowledgingServer();
+    const { replica } = await leaderReplica(fetcher as typeof fetch);
+    replica.setAttachmentTransfer(async () => {
+      throw new Error("A file could not upload yet. It retries automatically.");
+    });
+    await replica.sync();
+    expect(replica.attachmentTransferError).not.toBeNull();
+
+    stopLeadership(replica);
+
+    await vi.waitFor(() => expect(replica.isSyncLeader).toBe(false));
+    expect(replica.attachmentTransferError).toBeNull();
+    replica.close();
+  });
+
   it("fences a transfer's writes to the owner's active session", async () => {
     const { fetcher } = acknowledgingServer();
     const { replica, storage, held } = await leaderWithHeldRecord(fetcher as typeof fetch, [

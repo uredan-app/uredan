@@ -1,0 +1,98 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const routeMocks = vi.hoisted(() => ({
+  getById: vi.fn(),
+  prepareTaskSystemMutation: vi.fn()
+}));
+
+vi.mock("@/lib/task-system-server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/task-system-server")>()),
+  prepareTaskSystemMutation: routeMocks.prepareTaskSystemMutation
+}));
+
+import { POST } from "./route";
+
+const ownerId = "99999999-9999-4999-8999-999999999999";
+const taskId = "11111111-1111-4111-8111-111111111111";
+const attachmentId = "22222222-2222-4222-8222-222222222222";
+
+function tokenRequest(overrides: { contentType?: string; pathname?: string } = {}): Request {
+  const contentType = overrides.contentType ?? "application/pdf";
+  return new Request("https://app.uredan.test/api/task-attachments/upload", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      type: "blob.generate-client-token",
+      payload: {
+        pathname:
+          overrides.pathname ?? `task-attachments/${ownerId}/${taskId}/${attachmentId}/brief.pdf`,
+        multipart: false,
+        clientPayload: JSON.stringify({
+          taskId,
+          attachmentId,
+          filename: "brief.pdf",
+          contentType,
+          sizeBytes: 2048
+        })
+      }
+    })
+  });
+}
+
+/**
+ * The token route's statuses decide whether the offline transfer retries an upload (ADR 0056,
+ * "Retry"): a refusal must be a 4xx, never a 500 the transfer would keep retrying.
+ */
+describe("task attachment upload token route", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_teststore_0123456789abcdef");
+    routeMocks.prepareTaskSystemMutation.mockResolvedValue({
+      ownerId,
+      taskRepository: { getById: routeMocks.getById }
+    });
+    routeMocks.getById.mockResolvedValue({ id: taskId });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("issues a client token for the owner's task", async () => {
+    const response = await POST(tokenRequest());
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ clientToken: expect.any(String) });
+    expect(routeMocks.getById).toHaveBeenCalledWith(ownerId, taskId);
+  });
+
+  it("answers 404 when the task no longer exists", async () => {
+    routeMocks.getById.mockResolvedValue(null);
+
+    const response = await POST(tokenRequest());
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ code: "task_not_found" });
+  });
+
+  it("answers 400 for an unsupported file type", async () => {
+    const response = await POST(tokenRequest({ contentType: "text/html" }));
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: "The selected file type is not supported.",
+      code: "upload_refused"
+    });
+  });
+
+  it("answers 400 for a path that does not match the payload", async () => {
+    const response = await POST(
+      tokenRequest({
+        pathname: `task-attachments/${ownerId}/${taskId}/${attachmentId}/other.pdf`
+      })
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "upload_refused" });
+  });
+});

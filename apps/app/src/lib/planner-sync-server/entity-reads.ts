@@ -145,6 +145,40 @@ async function payloadsFor<Kind extends SyncEntityKind>(
       }
       break;
     }
+    case "attachment":
+      for (const row of rows as unknown as EntityRow<"attachment">[]) {
+        payloads.set(row.id, {
+          id: row.id,
+          taskId: row.taskId,
+          filename: row.filename,
+          contentType: row.contentType,
+          sizeBytes: row.sizeBytes,
+          createdAt: row.createdAt.toISOString()
+        } as SyncEntityPayloads[Kind]);
+      }
+      break;
+    case "status-catalog":
+      for (const row of rows as unknown as EntityRow<"status-catalog">[]) {
+        payloads.set(row.id, {
+          id: row.id,
+          listId: row.listId,
+          inherited: row.inherited,
+          enabled: row.enabled ?? false,
+          assignByDefault: row.assignByDefault ?? false,
+          version: row.version,
+          statuses: row.statuses.map(({ id, name, colorToken, category, isDefault, position }) => ({
+            id,
+            name,
+            colorToken,
+            category,
+            isDefault,
+            position
+          })),
+          createdAt: row.createdAt.toISOString(),
+          updatedAt: row.updatedAt.toISOString()
+        } as SyncEntityPayloads[Kind]);
+      }
+      break;
   }
   return payloads;
 }

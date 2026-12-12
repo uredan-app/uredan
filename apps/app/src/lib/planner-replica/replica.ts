@@ -326,6 +326,48 @@ export type PlannerReplicaBudgetedSyncAttempt =
   | PlannerReplicaSyncAttempt
   | { status: "incomplete"; reason: "budget" | "yielded"; snapshot: PlannerReplicaSnapshot };
 
+/**
+ * Rebuilds task rows from their server rows and the queued records that still write them, in
+ * queue order. A record writes every row in `queuedRowIds`, not only its own task: a split writes
+ * its copy, a group its sources, and checklist changes their children (ADR 0034). So removing or
+ * restoring a record rebuilds every row it wrote, and a row that another queued record also
+ * writes keeps that record's change. A row with no stored record is left alone.
+ */
+async function rebuildRowsFromQueue(
+  tables: ReplicaTransactionTables,
+  ownerId: string,
+  rowIds: ReadonlySet<string>,
+  outbox: readonly ReplicaOutboxRecord[]
+): Promise<void> {
+  const ids = [...rowIds];
+  const records = await tables.tasks.bulkGet(ids.map((id) => taskKey(ownerId, id)));
+  const queued = [...outbox].sort((left, right) =>
+    left.sequenceKey.localeCompare(right.sequenceKey)
+  );
+  const written: ReplicaTaskRecord[] = [];
+  for (const [index, id] of ids.entries()) {
+    const record = records[index];
+    if (!record) continue;
+    let task = record.serverTask;
+    for (const pending of queued) {
+      if (queuedRowIds(pending.mutation).includes(id)) {
+        task = applyQueuedToRow(task, pending.mutation, pending.createdAt, id);
+      }
+    }
+    written.push({ ...record, task });
+  }
+  if (written.length > 0) await tables.tasks.bulkPut(written);
+}
+
+/** Every task row the records write, their own tasks included. */
+function writtenRowIds(records: readonly ReplicaOutboxRecord[]): Set<string> {
+  const ids = new Set<string>();
+  for (const pending of records) {
+    for (const id of queuedRowIds(pending.mutation)) ids.add(id);
+  }
+  return ids;
+}
+
 function defaultScheduleWakeUp(callback: () => void, delayMs: number): () => void {
   const handle = setTimeout(callback, delayMs);
   // A pending wake-up must not keep a non-browser process alive.
@@ -452,6 +494,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   protected override markPurged(): void {
     this.stopAttachmentTransfer("purged");
     this.attachmentTransfer = null;
+    this.transferError = null;
     this.leadership?.stop();
     this.stopSchedule?.();
     this.stopSchedule = null;
@@ -466,8 +509,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
 
   private handleLeadershipChange(leader: boolean) {
     if (!leader) {
-      // Only the leader moves files; another tab takes over at its next sync.
+      // Only the leader moves files; another tab takes over at its next sync, and reports its own
+      // failures, so this tab's report is stale.
       this.stopAttachmentTransfer("leadership");
+      this.transferError = null;
       return;
     }
     // A sync the previous leader was showing ended with it; this tab now reports its own.
@@ -745,6 +790,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   override close() {
     this.stopAttachmentTransfer("closed");
     this.attachmentTransfer = null;
+    this.transferError = null;
     this.clearWakeUp();
     this.leadership?.stop();
     this.stopSchedule?.();
@@ -1274,14 +1320,18 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   }
 
   /**
-   * Registers the attachment transfer each sync runs (ADR 0056); null removes it. A closed or
-   * purged replica drops its transfer and ignores a new one.
+   * Registers the attachment transfer each sync runs (ADR 0056); null removes it, with its
+   * failure report. A closed or purged replica drops its transfer and ignores a new one.
    */
   setAttachmentTransfer(transfer: PlannerReplicaAttachmentTransfer | null): void {
     this.attachmentTransfer = this.isClosed || this.purged ? null : transfer;
+    if (!this.attachmentTransfer) this.transferError = null;
   }
 
-  /** The latest transfer run's failure, until a later run finishes; never a task-sync error. */
+  /**
+   * The latest transfer run's failure, never a task-sync error. A later run that finishes clears
+   * it, and so do a cancelled run, a lost leadership, and removing the transfer.
+   */
   get attachmentTransferError(): string | null {
     return this.transferError;
   }
@@ -1364,6 +1414,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       }
       if (stopped === "leadership") {
         transferActivity?.finish("cancelled");
+        this.transferError = null;
         return false;
       }
       this.transferError = error instanceof Error ? error.message : "Attachment transfer failed.";
@@ -1944,11 +1995,33 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
               );
             }
             const record = await tables.tasks.get(taskKey(ownerId, taskId));
+            const allQueued = await tables.outbox.where("ownerId").equals(ownerId).toArray();
+            const removedIds = new Set(queued.map(({ mutationId }) => mutationId));
+            const remaining = allQueued.filter(({ mutationId }) => !removedIds.has(mutationId));
+            const rowIds = writtenRowIds(queued);
+            rowIds.add(taskId);
+            // A row these changes create (a split's copy, new checklist children) disappears with
+            // them, so a change still queued for it could never apply.
+            const createdRows = (
+              await tables.tasks.bulkGet(
+                [...rowIds].filter((id) => id !== taskId).map((id) => taskKey(ownerId, id))
+              )
+            ).flatMap((row) => (row && !row.serverTask ? [row.id] : []));
+            if (
+              remaining.some(
+                (item) =>
+                  createdRows.includes(item.taskId) ||
+                  queuedRowIds(item.mutation).some((id) => createdRows.includes(id))
+              )
+            ) {
+              throw new PlannerQueueRecoveryError(
+                "Another queued change uses a task these changes create. Retry sync before removing these changes."
+              );
+            }
             if (
               !record?.serverTask ||
               queued.some((item) => ["create", "place", "delete"].includes(item.mutation.kind))
             ) {
-              const allQueued = await tables.outbox.where("ownerId").equals(ownerId).toArray();
               if (
                 allQueued.some(
                   (item) =>
@@ -1977,10 +2050,8 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
               });
               await tables.outbox.delete(taskKey(ownerId, pending.mutationId));
             }
-            if (record) {
-              await tables.tasks.put({ ...record, task: record.serverTask });
-              await tables.meta.put(withTaskRowsStamp(meta));
-            }
+            await rebuildRowsFromQueue(tables, ownerId, rowIds, remaining);
+            await tables.meta.put(withTaskRowsStamp(meta));
           }
         )
       );
@@ -2050,15 +2121,18 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
               const pending = item.queuedRecord!;
               parseQueuedMutation(pending.mutation);
               await tables.outbox.add({ ...pending, entityKey: outboxEntityKey(pending) });
-              restored.task = applyQueuedToRow(
-                restored.task,
-                pending.mutation,
-                pending.createdAt,
-                taskId
-              );
               await tables.conflicts.delete(taskKey(ownerId, item.mutationId));
             }
             if (!entityGroup || record) await tables.tasks.put(restored);
+            // Every row the restored changes write, rebuilt with every change queued for it.
+            const rowIds = writtenRowIds(retained.map((item) => item.queuedRecord!));
+            rowIds.add(taskId);
+            await rebuildRowsFromQueue(
+              tables,
+              ownerId,
+              rowIds,
+              await tables.outbox.where("ownerId").equals(ownerId).toArray()
+            );
             await tables.meta.put(withTaskRowsStamp(meta));
           }
         )
@@ -2166,7 +2240,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           const dependents = outbox.filter(
             ({ mutationId }) => held.get(mutationId)?.includes(conflict.mutationId) === true
           );
-          const taskIds = new Set<string>();
+          const rowIds = writtenRowIds(dependents);
           for (const pending of dependents) {
             const record = await tables.tasks.get(taskKey(ownerId, pending.taskId));
             await tables.conflicts.put({
@@ -2182,7 +2256,6 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
               queuedRecord: pending
             });
             await tables.outbox.delete(taskKey(ownerId, pending.mutationId));
-            taskIds.add(pending.taskId);
           }
           const discarded =
             conflict.status === "paused"
@@ -2193,21 +2266,11 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           await tables.conflicts.bulkDelete(
             discarded.map(({ mutationId }) => taskKey(ownerId, mutationId))
           );
-          if (taskIds.size === 0) return;
-          const remaining = outbox
-            .filter(({ mutationId }) => !dependents.some((item) => item.mutationId === mutationId))
-            .sort((left, right) => left.sequenceKey.localeCompare(right.sequenceKey));
-          for (const taskId of taskIds) {
-            const record = await tables.tasks.get(taskKey(ownerId, taskId));
-            if (!record) continue;
-            let task = record.serverTask;
-            for (const pending of remaining) {
-              if (queuedRowIds(pending.mutation).includes(taskId)) {
-                task = applyQueuedToRow(task, pending.mutation, pending.createdAt, taskId);
-              }
-            }
-            await tables.tasks.put({ ...record, task });
-          }
+          if (rowIds.size === 0) return;
+          const remaining = outbox.filter(
+            ({ mutationId }) => !dependents.some((item) => item.mutationId === mutationId)
+          );
+          await rebuildRowsFromQueue(tables, ownerId, rowIds, remaining);
           await tables.meta.put(withTaskRowsStamp(meta));
         }
       )

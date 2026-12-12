@@ -105,9 +105,32 @@ Online step counts are unchanged.
   mutation kind. New children appear inside the expanded parent at once and
   count toward its progress. A grouped parent appears where the shared placement
   was, and its sources move inside it.
-- **Legacy items.** Offline, a legacy title-only item is shown read-only with
-  the existing "needs a connection" reason. Promotion runs on the next online
-  open.
+- **Legacy items.** Offline, a legacy title-only item is shown read-only, and
+  the section reads "Connect to the internet to change items created before
+  task cards." Promotion runs on the next online open.
+- **Shared checklist primitive.** `TaskChecklist` (`@uredan/ui`) carries this
+  state through `savesOffline`, which the details panel passes only while all
+  four checklist kinds would queue. Offline with it:
+  - add, the reorder handle, Move up and down, Delete, and Undo stay enabled for
+    linked items;
+  - a legacy row never moves on its own: its handle, its actions (Convert
+    included), and Upgrade stay disabled;
+  - a linked item may still move past a legacy row, by handle, keyboard, or
+    Move up and down alike, because a legacy row stays a drop target;
+  - an Undo that restores through the online route, such as one for an item
+    deleted before the checklist saved on this device, stays disabled
+    (`undoNeedsConnection`), and the Undo row reads "Connect to the internet to
+    undo.", which also describes the button;
+  - when legacy rows exist, the section reads "Connect to the internet to
+    change items created before task cards." instead of "Connect to the
+    internet to change checklist items."; without legacy rows it shows
+    neither.
+
+  Without `savesOffline`, the offline state is unchanged. Stories:
+  `OfflineSavesOnDevice`, `OfflineSavesOnDeviceWithLegacyItems`,
+  `OfflineSavesOnDeviceKeyboardReorder`, `OfflineSavesOnDeviceTaskCards`,
+  `OfflineSavesOnDeviceNarrow`, and `OfflineUndoNeedsConnection`.
+
 - **A task the replica does not hold.** While online, the command pulls first.
   While offline, it shows "needs a connection" and changes nothing.
 - **Conflict.** Review shows one item per operation:

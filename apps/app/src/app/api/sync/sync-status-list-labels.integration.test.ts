@@ -494,7 +494,7 @@ describePostgres("set-status and set-list-labels through /api/sync", () => {
         mutationId: doing.mutationId,
         status: "conflict",
         reason: "changed-field",
-        fields: ["completedAt"],
+        fields: ["completion"],
         serverTask: expect.objectContaining({ id: task.id, completedAt: before.completedAt })
       }
     ]);
@@ -502,6 +502,33 @@ describePostgres("set-status and set-list-labels through /api/sync", () => {
     expect(await pulledTask(nextOccurrenceId)).toEqual(nextBefore);
     const series = await application.getRecurrence(principal, { seriesId });
     expect(series).toMatchObject({ series: { version: completed.series.version } });
+
+    // A complete-category choice never reopens it, so it applies without touching the series.
+    const done = setStatus(task.id, before.revision, catalog.id, status("Done"), null);
+    expect((await sync(null, [done])).body.results).toEqual([
+      expect.objectContaining({ mutationId: done.mutationId, status: "applied" })
+    ]);
+    const chosen = await pulledTask(task.id);
+    expect(chosen.completedAt).toBe(before.completedAt);
+    expect(chosen.status).toMatchObject({ id: status("Done").id, category: "complete" });
+
+    // Re-choosing the status the completed occurrence shows is v4's no-op, not a refusal: a
+    // completed task shows a complete-category status, which a non-complete choice never is.
+    const again = setStatus(
+      task.id,
+      chosen.revision,
+      catalog.id,
+      status("Done"),
+      status("Done").id
+    );
+    expect((await sync(null, [again])).body.results).toEqual([
+      expect.objectContaining({ mutationId: again.mutationId, status: "applied" })
+    ]);
+    expect(await pulledTask(task.id)).toEqual(chosen);
+    expect(await pulledTask(nextOccurrenceId)).toEqual(nextBefore);
+    expect(await application.getRecurrence(principal, { seriesId })).toMatchObject({
+      series: { version: completed.series.version }
+    });
   });
 
   it("applies set-list-labels to the List partition and conflicts once the task leaves the List", async () => {

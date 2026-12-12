@@ -1,3 +1,4 @@
+import { TaskNotFoundError } from "@uredan/db";
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { z } from "zod";
 
@@ -18,6 +19,17 @@ const uploadPayloadSchema = z
   })
   .strict();
 
+/**
+ * An upload this route will never accept as sent: an unsupported type or a path that does not
+ * match the payload. It is a 400, so the offline transfer (ADR 0056, "Retry") stops retrying.
+ */
+class UploadRefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UploadRefusedError";
+  }
+}
+
 export async function POST(request: Request): Promise<Response> {
   try {
     const context = await prepareTaskSystemMutation(request);
@@ -28,17 +40,19 @@ export async function POST(request: Request): Promise<Response> {
       async onBeforeGenerateToken(pathname, clientPayload) {
         const input = uploadPayloadSchema.parse(JSON.parse(clientPayload ?? "null"));
         if (!taskAttachmentContentTypeAllowed(input.contentType)) {
-          throw new Error("The selected file type is not supported.");
+          throw new UploadRefusedError("The selected file type is not supported.");
         }
         const task = await context.taskRepository.getById(context.ownerId, input.taskId);
-        if (!task) throw new Error("The task was not found.");
+        if (!task) throw new TaskNotFoundError(input.taskId);
         const expectedPathname = taskAttachmentUploadPath({
           ownerId: context.ownerId,
           taskId: input.taskId,
           attachmentId: input.attachmentId,
           filename: input.filename
         });
-        if (pathname !== expectedPathname) throw new Error("The upload path was invalid.");
+        if (pathname !== expectedPathname) {
+          throw new UploadRefusedError("The upload path was invalid.");
+        }
         return {
           allowedContentTypes: [input.contentType],
           maximumSizeInBytes: MAX_TASK_ATTACHMENT_BYTES,
@@ -51,6 +65,12 @@ export async function POST(request: Request): Promise<Response> {
     });
     return Response.json(result);
   } catch (error) {
+    if (error instanceof UploadRefusedError) {
+      return Response.json(
+        { error: error.message, code: "upload_refused" },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
+      );
+    }
     return taskSystemRouteError(error);
   }
 }

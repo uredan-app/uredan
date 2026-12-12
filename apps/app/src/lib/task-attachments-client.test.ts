@@ -61,13 +61,16 @@ describe("task attachment client batches", () => {
     const result = await attachDraftsToTask(ownerId, taskId, [first, second]);
 
     expect(result.attachments).toEqual([expect.objectContaining({ id: firstId })]);
-    expect(result.taskVersions).toEqual([{ previousTaskVersion: 3, taskVersion: 4 }]);
+    // Only the adoption is exposed: the client holding 3 adopts 4, one holding 2 keeps its own.
+    expect(result.adoptTaskVersion(3)).toBe(4);
+    expect(result.adoptTaskVersion(2)).toBeNull();
+    expect(result).not.toHaveProperty("taskVersions");
     expect(result.failures).toHaveLength(1);
     expect(result.failures[0]).toMatchObject({ draft: second, error: expect.any(Error) });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("reports the task versions a removal saw, or none when the server sends none", async () => {
+  it("adopts the version a removal left, or nothing when the server sends no start", async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
@@ -86,15 +89,15 @@ describe("task attachment client batches", () => {
       );
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(removeTaskAttachment(firstId)).resolves.toEqual({
-      previousTaskVersion: 6,
-      taskVersion: 7
-    });
+    const adoptAfterFirst = await removeTaskAttachment(firstId);
+    expect(adoptAfterFirst(6)).toBe(7);
+    // Another edit came between (6 to 7 was not this client's): keep the version it holds.
+    expect(adoptAfterFirst(5)).toBeNull();
     expect(fetchMock).toHaveBeenLastCalledWith(`/api/task-attachments/${firstId}`, {
       method: "DELETE"
     });
     // A version without the one it started from cannot be adopted safely.
-    await expect(removeTaskAttachment(secondId)).resolves.toBeNull();
+    expect((await removeTaskAttachment(secondId))(6)).toBeNull();
     await expect(removeTaskAttachment(secondId)).rejects.toThrow("The attachment was not found.");
   });
 
