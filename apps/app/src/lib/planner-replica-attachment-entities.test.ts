@@ -105,6 +105,8 @@ function waitingFile(attachmentId: string, taskId: string): ReplicaAttachmentBlo
     attachmentId,
     taskId,
     blob: new Blob(["waiting bytes"], { type: "application/pdf" }),
+    filename: "waiting.pdf",
+    contentType: "application/pdf",
     sizeBytes: 13,
     sha256: "0".repeat(64),
     state: "stored",

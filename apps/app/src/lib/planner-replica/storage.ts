@@ -242,18 +242,10 @@ export type ReplicaEntityStageRecord = {
 
 /**
  * A `status-catalog` row (ADR 0032, 2026-11-08 amendment): the global catalog or one List's,
- * with its List (an empty string for the global catalog) for the List index. Schema 6 adds the
- * store empty; Track C's `status-catalog` kind fills it from snapshots of an advertised kind and
- * types `entity` with its payload.
+ * with its List (an empty string for the global catalog) for the List index. Schema 6 added the
+ * store empty; the `status-catalog` kind fills it from its snapshots and changes once advertised.
  */
-export type ReplicaStatusCatalogRecord = {
-  ownerId: string;
-  id: string;
-  listId: string;
-  entity: unknown;
-  revision: string;
-  provisional?: true;
-};
+export type ReplicaStatusCatalogRecord = ReplicaEntityRecord<"status-catalog"> & { listId: string };
 
 /**
  * An attachment descriptor row (ADR 0056): one uploaded attachment the server sent as an
@@ -285,14 +277,26 @@ export type ReplicaAttachmentBlobRecord = {
   attachmentId: string;
   taskId: string;
   blob: Blob;
+  /** The sanitized file name; the upload path and the token route's payload need it. */
+  filename: string;
+  contentType: string;
   sizeBytes: number;
   /** Lowercase hex SHA-256 of the file's bytes. */
   sha256: string;
   state: "staged" | "stored" | "uploaded";
   /** The Blob storage path the upload returned; set with state `uploaded`. */
   pathname?: string;
+  /**
+   * Set when the token route refused the upload with a permanent 4xx (ADR 0056, "Retry"): the
+   * file stays `stored` and the transfer no longer tries it, so Review can explain it and offer
+   * Save file. A transient failure is never written here; its backoff lives in the transfer.
+   */
+  needsAttention?: { reason: AttachmentTransferRefusal; at: string };
   createdAt: string;
 };
+
+/** Why the token route refused an upload: deleted task, read-only access, or anything else. */
+export type AttachmentTransferRefusal = "not-found" | "read-only" | "refused";
 
 /**
  * Every entity store (ADR 0055). Each must key its rows' owner by `ownerId`, as an index or as
@@ -339,7 +343,8 @@ export const ENTITY_KIND_TABLES = {
   "saved-view": "savedViews",
   "planner-preferences": "plannerPreferences",
   "trashed-task": "trashedTasks",
-  attachment: "attachments"
+  attachment: "attachments",
+  "status-catalog": "statusCatalogs"
 } as const satisfies Record<SyncEntityKind, string>;
 export type ReplicaEntityTableName = (typeof ENTITY_KIND_TABLES)[SyncEntityKind];
 

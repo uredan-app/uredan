@@ -61,7 +61,23 @@ async function openReplica() {
 }
 
 function catalog(owner: string, id: string, listId = ""): ReplicaStatusCatalogRecord {
-  return { ownerId: owner, id, listId, entity: { name: "Workflow" }, revision: "3" };
+  return {
+    ownerId: owner,
+    id,
+    listId,
+    entity: {
+      id,
+      listId: listId || null,
+      inherited: false,
+      enabled: true,
+      assignByDefault: false,
+      version: 1,
+      statuses: [],
+      createdAt: "2026-12-12T10:00:00.000Z",
+      updatedAt: "2026-12-12T10:00:00.000Z"
+    },
+    revision: "3"
+  };
 }
 
 function descriptor(owner: string, id: string): ReplicaAttachmentRecord {
@@ -92,6 +108,8 @@ function pendingFile(
     attachmentId,
     taskId: "task-one",
     blob: new Blob([bytes], { type: "application/pdf" }),
+    filename: "waiting.pdf",
+    contentType: "application/pdf",
     sizeBytes: bytes.length,
     sha256: "0".repeat(64),
     state: "stored",

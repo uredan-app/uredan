@@ -1139,3 +1139,86 @@ review and read rules of the entity-store section above.
   `replica.readProjectedEntities(kind)` only: `TaskCommandReplica` exposes nothing else.
   `replica.readEntities(kind)` returns the stored rows, ungated and without queued changes, for
   tests and diagnostics.
+
+## The attachment upload transfer (ADR 0056, "Transfer")
+
+`createAttachmentTransfer()` in `planner-replica/attachment-transfer.ts` builds the
+`PlannerReplicaAttachmentTransfer` the sync engine runs in the leader. Nothing registers it yet,
+and nothing writes `attachmentBlobs`, so it changes no behaviour until the `attachment-add`
+command ships.
+
+- **Which files.** `stored` files, oldest first, at most two at once. A file waits while its task
+  was created here and is not yet acknowledged (its row has no `serverTask`), because the token
+  route checks that the task exists. A file whose task has no row, because it was trashed or
+  deleted here or elsewhere and synced away, is sent: the route's 404 marks it `not-found` for
+  Review instead of leaving it waiting forever. `staged` files, `uploaded` ones, and those marked
+  `needsAttention` are skipped.
+- **One upload.** A fresh token from `/api/task-attachments/upload`, with the same path and
+  payload as the online upload (`taskAttachmentUploadPathname`), then `put` from
+  `@vercel/blob/client`, in parts from 5 MB as online. One fenced transaction then moves the file
+  to `uploaded` with the returned `pathname`, unless the file was removed or changed meanwhile.
+- **Cancellation.** The run's `signal` goes to the token request and to `put`, and the run checks
+  it before each step. The context's reads and writes refuse once it aborts. A cancelled upload
+  records nothing and starts no backoff.
+- **Retry.** A network failure, a 5xx, a 401, 408, 425, or 429, or a token response without a
+  token waits in memory with ADR 0010's equal-jitter backoff from 1 s to 5 minutes, on the
+  monotonic clock, and honours `Retry-After`, as seconds or an HTTP date, up to 10 minutes. A
+  failed `put` is retried the same way, honouring the `retryAfter` of `@vercel/blob`'s
+  rate-limit error. ADR 0056 records 401, 408, 425, and 429 as the retried 4xx. While any file waits to retry, the run rejects with a count and no file names
+  ("2 files could not upload yet. They retry automatically."), which the engine reports as
+  `attachmentTransferError`. The report clears once those uploads succeed or the files are
+  removed. A reload starts again from the beginning, because the bytes are still local.
+- **Refusal.** Any other 4xx from the token route is permanent: the file stays `stored` and
+  records `needsAttention: { reason, at }`, where `reason` is `not-found` (404), `read-only`
+  (403 `read_only`), or `refused`. That is reviewable state for Review, not a transfer failure.
+  The token route now answers 404 for a missing task and 400 (`upload_refused`) for an
+  unsupported type or a mismatched path; both used to fall through to a 500.
+- **The engine's report** (`replica.attachmentTransferError`) also clears when a run is
+  cancelled because this tab stopped leading, when this tab stops leading between runs, when the
+  transfer is removed, and on close and purge.
+- **Not yet.** Releasing the held `attachment-add` record, and holding it until its file
+  uploads, ship with that mutation kind. Turning `needsAttention` into a Review item ships with
+  the Review actions. Registering the transfer ships with the app wiring.
+- **Tests.** `planner-replica-attachment-upload.test.ts` drives the transfer against a real
+  replica database with the token route and Blob storage faked.
+  `planner-replica-attachment-transfer.test.ts` covers the engine and its report, and
+  `api/task-attachments/upload/route.test.ts` covers the route's statuses.
+
+## The status-catalog entity kind
+
+Added on 2026-12-12 for Track C (C2b) of the
+[offline coverage plan](./local-first-offline-coverage-plan.md), under the
+[ADR 0032 amendment](./adr/0032-task-status-workflows.md#2026-11-08-amendment-offline-status-assignment).
+It is read only and stays off until `UREDAN_SYNC_ENTITY_KINDS` lists `status-catalog`. Turn it on
+before `set-status`, whose picker reads the cached catalog.
+
+- **Entity.** One per `task_status_catalogs` row, addressed by the catalog ID: the owner's
+  global catalog (`listId` null) and each List's own row. The payload
+  (`planner-sync-protocol/entity-sync.ts`) carries `inherited`, `enabled`, `assignByDefault`,
+  `version`, and `statuses`, the row's own definitions in order, in the shape of a task's
+  `status`.
+- **Effective catalog.** The client resolves it as `statuses.ts` does on the server:
+  - a task without a List uses the global catalog;
+  - a List with no row, or an `inherited` row, shows the global catalog's definitions and
+    `catalogId`, with the List row's `enabled` and `assignByDefault` (both off without a row);
+  - otherwise the List row is the catalog.
+
+  An inheriting row keeps any definitions it had before; they apply again only if the List
+  returns to its own workflow.
+
+- **Writers.** Each records one `upsert` in its own transaction, under the owner lock:
+  - the lazy creation of the default global catalog;
+  - `replaceCatalog` (definitions);
+  - `setListMode`;
+  - `setListSettings`, for the global catalog and for a List (creating the List's row on first
+    use).
+
+  Deleting a List removes its own catalog row through the foreign-key cascade, so the List
+  delete in `task-lists.ts` records that row's `delete` in its own revision. Reads record
+  nothing, including `getForTasks` and `readForTasks`. A status assignment is a task change, not
+  a catalog change. `task-change-log-contract.test.ts` guards both catalog tables.
+
+- **Replica.** Rows go to `statusCatalogs` (schema 6) with `listId` set to the List, or an
+  empty string for the global catalog, for the `[ownerId+listId]` index.
+- **Tolerant parse.** An unknown colour token degrades to `stone`. An unknown category makes
+  the response incompatible, because a category decides completion and is never guessed.
