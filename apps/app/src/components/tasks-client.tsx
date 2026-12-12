@@ -299,7 +299,10 @@ import {
   catalogGlobalLabels,
   labelChangeScope,
   orderedLabels,
-  setTaskGlobalLabels
+  setTaskDueDate,
+  setTaskGlobalLabels,
+  setTaskPlannedStart,
+  updateTaskFields
 } from "@/lib/task-commands/fields";
 import {
   placeTask,
@@ -6067,19 +6070,10 @@ export function TasksClient({
             }
           : task;
       if (mode === "live") {
-        const patch = {
-          ...(values.title !== undefined ? { title: values.title } : {}),
-          ...(values.notes !== undefined ? { notes: values.notes } : {}),
-          ...(values.plannedMinutes !== undefined ? { plannedMinutes: values.plannedMinutes } : {}),
-          ...(values.priority !== undefined ? { priority: values.priority } : {})
-        };
-        if (Object.keys(patch).length > 0) {
-          await quickAddReplica.initialize();
-          updated = await quickAddReplica.patch(task.id, patch);
-        }
-        if (values.completed !== undefined) {
-          updated = await quickAddReplica.setCompletion(task.id, values.completed);
-        }
+        await quickAddReplica.initialize();
+        updated =
+          (await updateTaskFields({ replica: quickAddReplica }, { taskId: task.id, values })) ??
+          updated;
       }
       mergeTaskLocally(updated);
       setError(null);
@@ -6110,7 +6104,10 @@ export function TasksClient({
             }
           : await (async () => {
               await quickAddReplica.initialize();
-              return quickAddReplica.patch(task.id, { plannedStartMinutes });
+              return setTaskPlannedStart(
+                { replica: quickAddReplica },
+                { taskId: task.id, plannedStartMinutes }
+              );
             })();
       mergeTaskLocally(updated);
       setError(null);
@@ -6326,10 +6323,10 @@ export function TasksClient({
               dueTime: normalizedDueTime,
               version: (task.version ?? 0) + 1
             }
-          : await quickAddReplica.patch(task.id, {
-              dueDate,
-              dueTime: normalizedDueTime
-            });
+          : await setTaskDueDate(
+              { replica: quickAddReplica },
+              { taskId: task.id, dueDate, dueTime }
+            );
       mergeTaskLocally(updated);
       setError(null);
       if (mode === "live") void offlineQuickAdd.drain();

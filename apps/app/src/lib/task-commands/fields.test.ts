@@ -12,7 +12,11 @@ import {
   catalogGlobalLabels,
   labelChangeScope,
   orderedLabels,
-  setTaskGlobalLabels
+  setTaskDueDate,
+  setTaskGlobalLabels,
+  setTaskPlannedStart,
+  taskFieldPatch,
+  updateTaskFields
 } from "./fields";
 
 const FIRST = "00000000-0000-4000-8000-000000000001";
@@ -237,6 +241,100 @@ describe("task label commands", () => {
     expect(orderedLabels([CLIENT.id, FOCUS.id, MISSING], [FOCUS, CLIENT], [answered])).toEqual([
       answered,
       FOCUS
+    ]);
+  });
+});
+
+describe("task field patches", () => {
+  function queuedFields(replica: PlannerReplica) {
+    return replica.getSnapshot().queuedChanges.map(({ mutation }) => {
+      const { kind, taskId, values, completed } = mutation as Record<string, unknown>;
+      return {
+        kind,
+        taskId,
+        ...(values ? { values } : {}),
+        ...(completed === undefined ? {} : { completed })
+      };
+    });
+  }
+
+  it("maps an edit's fields to one patch, where null clears notes and duration", () => {
+    expect(
+      taskFieldPatch({ title: "Renamed", notes: null, plannedMinutes: null, priority: "low" })
+    ).toEqual({ title: "Renamed", notes: null, plannedMinutes: null, priority: "low" });
+    // A key given without a value also clears, as the Planner mapping always did.
+    expect(taskFieldPatch({ notes: undefined, plannedMinutes: undefined })).toEqual({
+      notes: null,
+      plannedMinutes: null
+    });
+    expect(taskFieldPatch({ completed: true })).toEqual({});
+  });
+
+  it("saves an edit as one patch and returns the saved task", async () => {
+    const replica = await openReplica();
+
+    const saved = await updateTaskFields(
+      { replica },
+      { taskId: FIRST, values: { title: "Renamed", plannedMinutes: 30 } }
+    );
+
+    expect(saved).toMatchObject({ id: FIRST, title: "Renamed", plannedMinutes: 30 });
+    expect(queuedFields(replica)).toEqual([
+      { kind: "patch", taskId: FIRST, values: { title: "Renamed", plannedMinutes: 30 } }
+    ]);
+  });
+
+  it("writes nothing for an edit without fields or a completion", async () => {
+    const replica = await openReplica();
+
+    await expect(updateTaskFields({ replica }, { taskId: FIRST, values: {} })).resolves.toBeNull();
+    expect(queuedFields(replica)).toEqual([]);
+  });
+
+  it("saves an edit's completion after its fields", async () => {
+    const replica = await openReplica();
+
+    const saved = await updateTaskFields(
+      { replica },
+      { taskId: FIRST, values: { priority: "low", completed: true } }
+    );
+
+    expect(saved).toMatchObject({ id: FIRST, priority: "low", completed: true });
+    expect(queuedFields(replica)).toEqual([
+      { kind: "patch", taskId: FIRST, values: { priority: "low" } },
+      { kind: "set-completion", taskId: FIRST, completed: true }
+    ]);
+  });
+
+  it("keeps a due time only with a due date", async () => {
+    const replica = await openReplica();
+
+    await setTaskDueDate({ replica }, { taskId: FIRST, dueDate: "2026-08-02", dueTime: "14:00" });
+    const cleared = await setTaskDueDate(
+      { replica },
+      { taskId: FIRST, dueDate: null, dueTime: "14:00" }
+    );
+
+    expect(cleared).toMatchObject({ dueDate: null, dueTime: null });
+    expect(queuedFields(replica)).toEqual([
+      { kind: "patch", taskId: FIRST, values: { dueDate: "2026-08-02", dueTime: "14:00" } },
+      { kind: "patch", taskId: FIRST, values: { dueDate: null, dueTime: null } }
+    ]);
+  });
+
+  it("sets and clears a scheduled start", async () => {
+    const replica = await openReplica();
+
+    await setTaskPlannedStart({ replica }, { taskId: FIRST, plannedStartMinutes: 540 });
+    const cleared = await setTaskPlannedStart(
+      { replica },
+      { taskId: FIRST, plannedStartMinutes: null }
+    );
+
+    expect(cleared.plannedStartMinutes ?? null).toBeNull();
+    expect(queuedFields(replica)).toEqual([
+      { kind: "patch", taskId: FIRST, values: { plannedStartMinutes: 540 } },
+      { kind: "patch", taskId: FIRST, values: { plannedStartMinutes: null } }
     ]);
   });
 });
