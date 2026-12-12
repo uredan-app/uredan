@@ -6,6 +6,7 @@ import {
   type SyncTask
 } from "../planner-sync-protocol";
 
+import { CHECKLIST_MUTATION_EFFECTS } from "./checklist-effects";
 import type { PlannerReplicaSnapshot, ReplicaEntitlement } from "./storage";
 
 export const emptySnapshot = (): PlannerReplicaSnapshot => ({
@@ -282,7 +283,10 @@ export type MultiRowMutationEffects = {
   apply(task: SyncTask | null, mutation: SyncMutation, at: string, rowId: string): SyncTask | null;
 };
 
-export const MULTI_ROW_MUTATION_EFFECTS: Partial<Record<string, MultiRowMutationEffects>> = {};
+export const MULTI_ROW_MUTATION_EFFECTS: Partial<Record<string, MultiRowMutationEffects>> = {
+  // Track D (ADR 0034, 2026-11-08 amendment).
+  ...CHECKLIST_MUTATION_EFFECTS
+};
 
 /** Task rows a queued mutation writes. */
 export function mutationRowIds(mutation: SyncMutation): readonly string[] {
@@ -327,6 +331,14 @@ export function mutationFields(mutation: SyncMutation): string[] {
       return ["status"];
     case "set-list-labels":
       return ["listLabels"];
+    case "checklist-add":
+    case "checklist-reorder":
+    case "checklist-remove":
+    case "checklist-restore":
+    case "group-as-checklist":
+      return ["checklist"];
+    case "split-duration":
+      return ["plannedMinutes"];
     default:
       // A kind a newer build queued on this database.
       return [];
@@ -404,8 +416,8 @@ export function applyMutation(
     case "split-duration":
     case "group-as-checklist":
       // Track D (ADR 0034 amendment): these write more than one row, so they project through
-      // `MULTI_ROW_MUTATION_EFFECTS` once a command queues them. Until then no build queues
-      // them, and a row keeps its projection until the server's state arrives.
+      // `MULTI_ROW_MUTATION_EFFECTS` (`checklist-effects.ts`), which `applyMutationToRow`
+      // consults first.
       return task;
   }
 }
