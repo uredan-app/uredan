@@ -953,20 +953,28 @@ Added on 2026-12-08 for Track C of the
 amendment). Track E's attachment store takes schema 7 the same way.
 
 - **Registry.** `REPLICA_ENTITY_STORES` (`planner-replica/storage.ts`) lists every entity store.
-  Owner discovery reads each store's `ownerId` key path: an index, or the primary key for
-  `plannerPreferences`. These paths iterate it, and name no store:
-  - sign-out and the session fence;
-  - the orphan sweep at session activation;
+  Since [schema 7](#schema-7-attachment-descriptors-and-waiting-files), a second list,
+  `REPLICA_OWNER_DATA_STORES`, holds owner-scoped stores of this device's own data, and
+  `REPLICA_OWNER_STORES` is both lists together. Owner discovery reads each store's `ownerId`
+  key path: an index, or the primary key for `plannerPreferences`. No path names a store:
+  - sign-out, the session fence, the purge report, and the orphan sweep at session activation
+    iterate `REPLICA_OWNER_STORES`;
   - history resets, which mark rows provisional after a cursor reset or a projection-version
-    change;
-  - the transactions that apply, reset, or read entity state.
+    change, and the transactions that apply, reset, or read entity state iterate only
+    `REPLICA_ENTITY_STORES`.
 - **Adding a store.**
   1. Declare a new Dexie version with the full schema.
-  2. Register the store.
+  2. Register the store in one list:
+     - `REPLICA_ENTITY_STORES` when it holds an entity kind's server rows, which a history reset
+       may mark provisional and a complete snapshot may replace;
+     - `REPLICA_OWNER_DATA_STORES` when it holds the owner's own data that no snapshot can bring
+       back, such as files waiting to upload.
   3. Add its `ReplicaTransactionTables` entry.
 
-  `planner-replica-entity-store-registry.test.ts` fails if a declared entity store is not
-  registered, or is neither keyed nor indexed by `ownerId`.
+  `planner-replica-entity-store-registry.test.ts` fails if a declared store is in neither list
+  and not named by the clearing paths, or is neither keyed nor indexed by `ownerId`. It also
+  derives the owner-scoped stores from the declared schema and fails if sign-out leaves any of
+  them holding the signed-out owner's rows.
 
 - **Schema 6** adds `statusCatalogs` (`[ownerId+id], ownerId, [ownerId+listId]`). The global
   catalog's `listId` is an empty string.
@@ -986,9 +994,10 @@ their features ship. An older tab closes on `versionchange`, as for schema 6.
 
 - **`attachments`** (`[ownerId+id], ownerId, [ownerId+taskId]`) holds attachment descriptors.
   - It is an entity store, registered in `REPLICA_ENTITY_STORES` like `statusCatalogs`.
-  - Only snapshots and changes of the `attachment` kind will fill it, once that kind is
-    registered and advertised.
-  - A history reset marks its rows provisional.
+  - Only snapshots and changes of the advertised `attachment` kind fill it; see
+    [the attachment entity kind](#the-attachment-entity-kind).
+  - A history reset marks its rows provisional, and the next complete snapshot removes any it
+    does not contain. So it never holds the descriptor of a file still waiting to upload.
 - **`attachmentBlobs`** (`[ownerId+attachmentId], ownerId`) holds the files this device keeps
   until they upload: the `Blob`, its size, SHA-256, state (`staged`, `stored`, `uploaded`), and
   the uploaded `pathname`.
@@ -1009,6 +1018,42 @@ their features ship. An older tab closes on `versionchange`, as for schema 6.
     the signed-out owner's rows, or touches another owner's.
   - It also checks, with real file bytes, sign-out, the blocked sign-out, the sweep, and that
     resets skip waiting files.
+- **Rollback.** A build on schema 6 can open a schema 7 database. Dexie 4 catches the
+  `VersionError`, reopens at the version on disk, and accepts it, because schema 6's
+  declarations are a subset of 7's. The queue stays readable and writable, and the new stores
+  are kept for when schema 7 returns. `planner-replica-storage-contract.test.ts` pins this.
+
+## The attachment entity kind
+
+Added on 2026-12-12 for Track E ([ADR 0056](./adr/0056-offline-task-attachments.md),
+"Descriptors"). The `attachment` kind is registered on both sides and **off by default**:
+`UREDAN_SYNC_ENTITY_KINDS` must list `attachment` before a server serves or advertises it.
+
+- **Payload.** `id`, `taskId`, `filename`, `contentType`, `sizeBytes`, and `createdAt`, with
+  the bounds of `attachments.list` (ADR 0024). The storage `pathname` stays on the server, and a
+  strict parse refuses it. Revision 3 changes and snapshot pages carry it, as for every kind.
+- **Writers.** Every writer of `task_attachments` records its change (#800): add, remove, and
+  permanent deletion of a task, a generated recurring occurrence included. A task deleted
+  forever deletes its descriptors in the task's revision. Account deletion removes the owner's
+  whole log with its rows.
+- **Replica.** Rows go to the `attachments` store with their `taskId`, for the task index.
+  `readProjectedEntities("attachment")` returns null until the kind is advertised and its first
+  snapshot completes, so the Files view and the inspector keep their online reads.
+- **Files waiting to upload are not entity rows.** An entity store holds only the server's rows:
+  a history reset marks them provisional, and a complete snapshot removes the ones it does not
+  contain. So a waiting file's descriptor is its queued `attachment-add` record, which carries
+  `attachmentId`, the task, `filename`, `contentType`, `sizeBytes`, and `sha256`.
+  - `attachment-add` is task-addressed (ADR 0056, "Upload queue"), so `projectEntities`, which
+    folds entity-addressed mutations, does not fold it. The surfaces that read descriptors
+    offline fold queued `attachment-add` and `attachment-remove` records over the stored rows
+    themselves.
+  - The startup sweep deletes a waiting file that no queued `attachment-add` record refers to.
+    It never looks for a descriptor row, which a waiting file does not have.
+- **Tests.** `planner-sync-attachment-entity.test.ts` covers the wire schema, the switch, and
+  the environment contract. `planner-replica-attachment-entities.test.ts` covers the replica:
+  snapshot, add, removal, and a complete snapshot that removes a stale descriptor without
+  touching a waiting file. `sync-attachment-entity.integration.test.ts` covers `/api/sync`
+  against PostgreSQL.
 
 ## Status and List-label mutation kinds
 
