@@ -349,6 +349,7 @@ import {
   setTaskPlannedStart,
   updateTaskFields
 } from "@/lib/task-commands/fields";
+import { splitSavesLocally, splitTaskDurationCommand } from "@/lib/task-commands/checklist";
 import { placeTask, placeTasks, placementInsertionIndex } from "@/lib/task-commands/placement";
 import { TaskCommandNeedsConnectionError } from "@/lib/task-commands";
 import {
@@ -2543,8 +2544,29 @@ export function PlannerClient({
     originalPlannedMinutes: number,
     createdPlannedMinutes: number
   ): Promise<void> {
-    if (quickAddOffline) throw new Error("Task splitting is unavailable while offline.");
-    const result = await splitTaskDuration(task, originalPlannedMinutes, createdPlannedMinutes);
+    // Saved on this device while the server advertises `split-duration` (ADR 0034, 2026-11-08
+    // amendment); otherwise the online split, which needs a connection.
+    const local =
+      usesReplica &&
+      replicaHasTask(task.id) &&
+      (offlineQuickAdd.online || splitSavesLocally({ replica: currentReplica() }, task.id))
+        ? await splitTaskDurationCommand(
+            { replica: currentReplica(), online: offlineQuickAdd.online },
+            {
+              taskId: task.id,
+              originalPlannedMinutes,
+              createdPlannedMinutes,
+              createId: createTaskId
+            }
+          )
+        : { route: "online" as const };
+    if (local.route === "online" && quickAddOffline) {
+      throw new Error("Task splitting is unavailable while offline.");
+    }
+    const result =
+      local.route === "outbox"
+        ? local
+        : await splitTaskDuration(task, originalPlannedMinutes, createdPlannedMinutes);
     setMutationState((current) => ({
       ...current,
       authoritative: applyPlannerChange(
@@ -2552,7 +2574,8 @@ export function PlannerClient({
         { kind: "create", task: result.created }
       )
     }));
-    await persistCanonicalTasks([result.source, result.created]).catch(() => undefined);
+    if (local.route === "outbox") void syncReplica();
+    else await persistCanonicalTasks([result.source, result.created]).catch(() => undefined);
     setActionAnnouncement(
       `Split ${task.title} into ${originalPlannedMinutes} and ${createdPlannedMinutes} minutes.`
     );
