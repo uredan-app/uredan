@@ -60,6 +60,12 @@ export type TaskChecklistProps = {
   pending?: boolean;
   readOnly?: boolean;
   offline?: boolean;
+  /**
+   * While offline, whether adding, reordering, deleting, and restoring linked task items save on
+   * this device and sync later. Items created before task cards, their Upgrade, and Convert still
+   * need a connection. Without it, every structural change needs a connection.
+   */
+  savesOffline?: boolean;
   error?: string | null;
   undoLabel?: string | null;
   onAdd: (titles: string[]) => void | Promise<void>;
@@ -335,6 +341,7 @@ function TaskChecklist({
   pending = false,
   readOnly = false,
   offline = false,
+  savesOffline = false,
   error,
   undoLabel,
   onAdd,
@@ -363,7 +370,9 @@ function TaskChecklist({
     .map((title) => title.trim())
     .filter(Boolean);
   const atLimit = items.length >= 100;
-  const structureDisabled = pending || readOnly || offline;
+  const structureDisabled = pending || readOnly || (offline && !savesOffline);
+  /** Upgrade, Convert, and items created before task cards always need a connection. */
+  const connectionDisabled = pending || readOnly || offline;
   const disabled = pending || readOnly;
   const progress = items.filter((item) => item.completed).length;
   const legacyItems = items.filter((item) => !item.taskId);
@@ -590,7 +599,7 @@ function TaskChecklist({
             type="button"
             variant="outline"
             size="sm"
-            disabled={structureDisabled}
+            disabled={connectionDisabled}
             className="shrink-0"
             onClick={upgradeLegacyItems}
           >
@@ -633,7 +642,7 @@ function TaskChecklist({
                 index={index}
                 itemCount={items.length}
                 disabled={disabled || (offline && !item.taskId)}
-                structureDisabled={structureDisabled}
+                structureDisabled={item.taskId ? structureDisabled : connectionDisabled}
                 instructionsId={instructionsId}
                 onToggle={onToggle}
                 onRename={onRename}
@@ -658,9 +667,13 @@ function TaskChecklist({
           This checklist has reached its 100-item limit.
         </p>
       ) : null}
-      {offline ? (
+      {offline && !savesOffline ? (
         <p className="text-xs text-muted-foreground">
           Connect to the internet to change checklist items.
+        </p>
+      ) : offline && legacyItems.length > 0 ? (
+        <p className="text-xs text-muted-foreground">
+          Connect to the internet to change items created before task cards.
         </p>
       ) : null}
       {undoLabel && onUndo ? (

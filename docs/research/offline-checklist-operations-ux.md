@@ -108,6 +108,15 @@ Online step counts are unchanged.
 - **Legacy items.** Offline, a legacy title-only item is shown read-only with
   the existing "needs a connection" reason. Promotion runs on the next online
   open.
+- **Shared checklist primitive.** `TaskChecklist` (`@uredan/ui`) carries this
+  state through `savesOffline`, which the details panel passes only while all
+  four checklist kinds would queue. Offline with it, add, the reorder handle,
+  Move up and down, Delete, and Undo stay enabled for linked items. Legacy rows,
+  their Convert, and Upgrade stay disabled. When legacy rows exist, the section
+  reads "Connect to the internet to change items created before task cards."
+  instead of "Connect to the internet to change checklist items." Without it,
+  the offline state is unchanged. Stories: `OfflineSavesOnDevice` and
+  `OfflineSavesOnDeviceWithLegacyItems`.
 - **A task the replica does not hold.** While online, the command pulls first.
   While offline, it shows "needs a connection" and changes nothing.
 - **Conflict.** Review shows one item per operation:

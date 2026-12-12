@@ -277,6 +277,69 @@ export const OfflineLinkedTasks: Story = {
   }
 };
 
+const linkedItems = [
+  { id: "item-1", taskId: "task-1", title: "Confirm the agenda", completed: false, version: 1 },
+  { id: "item-2", taskId: "task-2", title: "Share the notes", completed: false, version: 1 }
+];
+
+export const OfflineSavesOnDevice: Story = {
+  args: {
+    offline: true,
+    savesOffline: true,
+    items: linkedItems,
+    undoLabel: "Book the room"
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole("textbox", { name: "Add a task to checklist" });
+    await expect(input).toBeEnabled();
+    await userEvent.type(input, "Send the invite{Enter}");
+    await expect(args.onAdd).toHaveBeenCalledWith(["Send the invite"]);
+    await expect(canvas.getByRole("button", { name: "Reorder Confirm the agenda" })).toBeEnabled();
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: "More actions for Confirm the agenda" })
+    );
+    const menu = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await menu.findByRole("menuitem", { name: "Move down" }));
+    await expect(args.onMove).toHaveBeenCalledWith(linkedItems[0], 1);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Undo" }));
+    await expect(args.onUndo).toHaveBeenCalled();
+    await expect(
+      canvas.queryByText("Connect to the internet to change checklist items.")
+    ).toBeNull();
+    await waitFor(() =>
+      expect(
+        canvasElement.ownerDocument.querySelectorAll('[data-base-ui-focus-guard=""]')
+      ).toHaveLength(0)
+    );
+  }
+};
+
+export const OfflineSavesOnDeviceWithLegacyItems: Story = {
+  args: {
+    offline: true,
+    savesOffline: true,
+    onUpgradeLegacy: fn(),
+    items: [linkedItems[0]!, { ...items[1]!, taskId: null }]
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("textbox", { name: "Add a task to checklist" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Reorder Confirm the agenda" })).toBeEnabled();
+    await expect(canvas.getByRole("button", { name: "Reorder Share the notes" })).toBeDisabled();
+    await expect(
+      canvas.getByRole("checkbox", { name: "Complete: Share the notes" })
+    ).toHaveAttribute("aria-disabled", "true");
+    await expect(canvas.getByRole("textbox", { name: "Checklist item 2" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Upgrade 1 item" })).toBeDisabled();
+    await expect(
+      canvas.getByText("Connect to the internet to change items created before task cards.")
+    ).toBeVisible();
+  }
+};
+
 export const AtLimit: Story = {
   args: {
     items: Array.from({ length: 100 }, (_, index) => ({
