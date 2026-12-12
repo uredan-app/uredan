@@ -218,6 +218,31 @@ describe("the details checklist with the replica", () => {
     expect(checklistRequests().map(([, init]) => init?.method ?? "GET")).toEqual(["GET", "PATCH"]);
   });
 
+  // The item kinds queue only together. With a subset, the panel reads the server, so an add
+  // queued on this device would be fetched from the server before it synced.
+  it("keeps the online checklist while only checklist-add is advertised", async () => {
+    const actual = await vi.importActual<typeof import("@/lib/task-commands/checklist")>(
+      "@/lib/task-commands/checklist"
+    );
+    commands.add.mockImplementation(actual.addChecklistItemsCommand);
+    const { replica } = stubReplica(
+      { entityKinds: [], mutationKinds: ["checklist-add"] },
+      parent()
+    );
+    await render({ replica });
+    await settle(() => expect(controls.checklist?.loading).toBe(false));
+    expect(controls.checklist?.savesOffline).toBe(false);
+
+    await act(async () => {
+      await controls.checklist?.onAdd(["Charge"]);
+    });
+    await expect(commands.add.mock.results[0]?.value).resolves.toEqual({ route: "online" });
+    // Nothing is written to the replica, so no outbox record exists; the server route saves it.
+    expect(replica.write).not.toHaveBeenCalled();
+    expect(checklistRequests().map(([, init]) => init?.method ?? "GET")).toEqual(["GET", "PATCH"]);
+    expect(controls.checklist?.items.map(({ title }) => title)).toEqual(["Pack", "Book", "Charge"]);
+  });
+
   it("reads the replica and saves an add there while every kind is advertised", async () => {
     const { replica } = stubReplica(ALL_KINDS, parent());
     const onChecklistTaskChange = vi.fn();
