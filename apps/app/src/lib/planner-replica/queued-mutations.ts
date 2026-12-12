@@ -65,6 +65,7 @@ export const SYNC_ENTITY_KIND_LABELS: Readonly<Record<SyncEntityKind, string>> =
   "saved-view": "Saved view",
   "planner-preferences": "Planner preferences",
   "trashed-task": "Task in Trash",
+  attachment: "Attachment",
   "status-catalog": "Status workflow"
 };
 
