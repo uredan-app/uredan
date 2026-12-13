@@ -2192,9 +2192,11 @@ until each kind's own turn-on change. The gate rules are in
     - **The daily sweep.** One `route_request` record a day with `job`
       `purge-task-attachments`, `status` 200, and a `durationMs` well under
       the route's 60-second limit. The run lists up to 50 prefixes in Blob
-      storage, so its duration grows with retried and offline uploads. Its
-      counts, including `unmatched` and `changed`, are returned in the
-      response's `retriedUploads`, but no log record carries them yet.
+      storage, so its duration grows with retried and offline uploads. The
+      record carries the run's counts (see
+      [Task attachment cleanup](#task-attachment-cleanup)): watch
+      `unmatchedUploads`, `failedUploads`, and `failedObjects` against zero,
+      and `uploadBacklogLimited` or `backlogLimited` staying true across runs.
     - **The upload ledger** (`task_attachment_uploads`). The token route has
       counted every upload in it since #885, online ones included. An
       operator with read access to the production database can count its rows
@@ -2314,6 +2316,14 @@ count means the sweep is skipping work and should be investigated. Its counts
 are returned under `retriedUploads`. Like the cleanup
 queue, the ledger has no owner foreign key and outlives account deletion until
 the sweep runs.
+
+Each run's `route_request` record also carries those counts, as the
+[observability guide](./observability.md) lists them: `deletedObjects`,
+`failedObjects`, and `backlogLimited` for the cleanup queue, and
+`settledUploads`, `sweptUploads`, `deletedUploadObjects`, `unmatchedUploads`,
+`changedUploads`, `failedUploads`, and `uploadBacklogLimited` for the sweep.
+Watch `failedObjects`, `unmatchedUploads`, and `failedUploads` against zero, and
+either backlog flag staying true across runs.
 
 The sweep also deletes the whole prefix of an attachment that was recorded and
 then removed, directly or with its task, and forgets it. Right before each
