@@ -20,7 +20,7 @@ import {
   DropdownMenuSubTrigger
 } from "./dropdown-menu";
 import { InlineError } from "./inline-error";
-import { Popover, PopoverContent, PopoverTrigger } from "./popover";
+import { Popover, PopoverContent, PopoverDescription, PopoverTrigger } from "./popover";
 import { TASK_LABEL_COLOR_CLASS_NAMES, type TaskLabelColorToken } from "./task-label-picker";
 
 export type TaskStatusCategory = "not_started" | "in_progress" | "complete";
@@ -319,9 +319,10 @@ function TaskStatusPicker({
           );
         })}
         {offline ? (
-          <p className="px-2 py-1 text-xs text-muted-foreground">
+          // The popover's description, so opening it announces why no choice is available.
+          <PopoverDescription className="px-2 py-1">
             Connect to the internet to change status.
-          </p>
+          </PopoverDescription>
         ) : null}
         {(actionError ?? error) ? <InlineError>{actionError ?? error}</InlineError> : null}
       </PopoverContent>

@@ -937,6 +937,32 @@ describe("TaskInspector Status picker offline", () => {
     expect(statusNeedsConnection(false)).toBe(true);
   });
 
+  it("shows the options and Status the page gives a task without its own, such as a capture", () => {
+    const capture: PlannerTask = { ...task, status: undefined, statusOptions: undefined };
+    const element = inspectorElement(
+      false,
+      capture,
+      false,
+      undefined,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      "live"
+    );
+    expect(renderToStaticMarkup(element)).not.toContain("data-task-status-trigger");
+    const fromCache = vi.fn((shown: PlannerTask) => ({
+      ...shown,
+      status: statuses[0],
+      statusOptions: statuses
+    }));
+    const html = renderToStaticMarkup(cloneElement(element, { statusPickerTask: fromCache }));
+    expect(html.match(/<button[^>]*data-task-status-trigger[^>]*>/)?.[0]).toContain(
+      `aria-label="Status for ${task.title}: To do"`
+    );
+    expect(fromCache).toHaveBeenCalledWith(capture);
+  });
+
   it("follows the page's check for the inspected task", () => {
     const check = vi.fn((_task: PlannerTask) => false);
     expect(statusNeedsConnection(false, check)).toBe(false);

@@ -41,6 +41,8 @@ type ChecklistTaskPersistence = {
   setStatus: (task: PlannerTask, status: NonNullable<PlannerTask["status"]>) => Promise<void>;
   /** Whether a Status choice needs a connection now; without it, whenever the page is offline. */
   statusChoiceNeedsConnection?: (task: PlannerTask) => boolean;
+  /** The task as its Status controls show it; without it, its own options and Status. */
+  statusPickerTask?: (task: PlannerTask) => PlannerTask;
   toggleLabel: (task: PlannerTask, label: TaskLabelOption, selected: boolean) => Promise<void>;
   toggleComplete: (task: PlannerTask, completed: boolean) => Promise<void>;
 };
@@ -304,6 +306,9 @@ function ChecklistTaskCard({
     });
   }
 
+  // The Status its picker offers, which for a capture comes from the cached workflow.
+  const statusTask = persistence?.statusPickerTask?.(task) ?? task;
+
   return (
     <TaskCard
       task={{
@@ -373,11 +378,11 @@ function ChecklistTaskCard({
         )
       }
       statusControl={
-        mutationsDisabled || !task.statusOptions ? undefined : (
+        mutationsDisabled || !statusTask.statusOptions ? undefined : (
           <TaskStatusPicker
             taskTitle={task.title}
-            value={task.status ?? null}
-            options={task.statusOptions}
+            value={statusTask.status ?? null}
+            options={statusTask.statusOptions}
             offline={persistence?.statusChoiceNeedsConnection?.(task) ?? !online}
             onSelect={setStatus}
           />

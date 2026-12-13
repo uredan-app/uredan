@@ -52,11 +52,7 @@ import { openCodexTaskHandoff } from "@/lib/codex-task-deep-link";
 import { copyTaskAssistantHandoff } from "@/lib/task-assistant-handoff";
 import { copyTasksToClipboard } from "@/lib/task-copy";
 import { sharedTaskListId, taskLabelSelectionState } from "@/lib/task-label-context";
-import {
-  matchingTaskStatus,
-  sharedTaskStatusOptions,
-  sharedTaskStatusValue
-} from "@/lib/task-status-context";
+import { sharedTaskStatusOptions, sharedTaskStatusValue } from "@/lib/task-status-context";
 import { visibleTaskIds } from "@/lib/task-selection";
 import { useAutomaticDurationProgress } from "@/lib/automatic-duration-progress";
 import {
@@ -325,6 +321,8 @@ import { TaskCommandNeedsConnectionError } from "@/lib/task-commands";
 import {
   chooseTaskStatus,
   statusChoiceNeedsConnection,
+  selectionStatusChanges,
+  statusPickerTask,
   taskStatusRoute
 } from "@/lib/task-commands/status";
 import { afterReplicaSync, partialBulkChangeMessage } from "./task-client/task-client-sync";
@@ -1371,6 +1369,15 @@ export function TasksClient({
         )
       : !offlineQuickAdd.online;
   }
+  /** The task as its Status controls show it: a capture's options come from the cache. */
+  function statusPickerTaskFor(task: PlannerTask): PlannerTask {
+    if (mode !== "live" || !offlineCaptureEnabled) return task;
+    return statusPickerTask(
+      { replica: quickAddReplica, online: offlineQuickAdd.online },
+      task,
+      statusWorkflows
+    );
+  }
   const tomorrowPreferencesRef = useRef<TomorrowInsertionPreferences>(
     DEFAULT_TOMORROW_INSERTION_PREFERENCES
   );
@@ -1789,6 +1796,7 @@ export function TasksClient({
             setInspectedTaskScheduledTime(child, plannedStartMinutes),
           setStatus: (child, status) => setInspectedTaskStatus(child, status, false),
           statusChoiceNeedsConnection: statusChoiceNeedsConnectionFor,
+          statusPickerTask: statusPickerTaskFor,
           toggleLabel: (child, label, selected) =>
             toggleTaskCardLabel(
               child,
@@ -4730,16 +4738,20 @@ export function TasksClient({
     if (batchSaving || taskViewReadOnly || selectedView === "trash") return;
     const selectedTasks = selectedTasksInVisibleOrder();
     if (selectedTasks.length === 0) return;
+    // Every selected task is checked first, as its Status controls show it, so a choice one task
+    // cannot take changes none.
+    const plan = selectionStatusChanges(selectedTasks, status, {
+      shown: statusPickerTaskFor,
+      needsConnection: statusChoiceNeedsConnectionFor
+    });
+    if (plan.kind === "refused") {
+      setError(plan.message);
+      return;
+    }
     setBatchSaving(true);
     try {
-      for (const task of selectedTasks) {
-        const matched = matchingTaskStatus(task, status);
-        if (!matched) {
-          throw new Error("Status is not available for every selected task.");
-        }
-        if (task.status?.id !== matched.id) {
-          await setInspectedTaskStatus(task, matched, false);
-        }
+      for (const change of plan.changes) {
+        await setInspectedTaskStatus(change.task, change.status, false);
       }
       clearTaskSelection();
       setStatusMessage(
@@ -7493,10 +7505,11 @@ export function TasksClient({
       : [];
     const contextLabelsLoading = metadataLoading;
     const contextLabelsAvailable = activeLabels.length + contextListLabels.length > 0;
-    const contextStatusOptions = sharedTaskStatusOptions(contextTasks);
+    const contextStatusTasks = contextTasks.map(statusPickerTaskFor);
+    const contextStatusOptions = sharedTaskStatusOptions(contextStatusTasks);
     const contextStatusValue = multipleTasksSelected
-      ? sharedTaskStatusValue(contextTasks, contextStatusOptions)
-      : (effectivePlannerTaskStatus(task) ?? null);
+      ? sharedTaskStatusValue(contextStatusTasks, contextStatusOptions)
+      : (effectivePlannerTaskStatus(statusPickerTaskFor(task)) ?? null);
 
     const renderLabelChoice = (labelOption: TaskLibraryLabel) => {
       const selectionState = taskLabelSelectionState(contextTasks, labelOption.id);
@@ -7743,8 +7756,8 @@ export function TasksClient({
           onSelect={(priority) => updateInspectedTask(task, { priority }, viewScoped)}
         />
         <TaskStatusDropdownMenu
-          value={effectivePlannerTaskStatus(task) ?? null}
-          options={task.statusOptions ?? []}
+          value={effectivePlannerTaskStatus(statusPickerTaskFor(task)) ?? null}
+          options={statusPickerTaskFor(task).statusOptions ?? []}
           disabled={contextMutationDisabled || statusChoiceNeedsConnectionFor(task)}
           onSelect={(status) => setInspectedTaskStatus(task, status, viewScoped)}
         />
@@ -7838,7 +7851,7 @@ export function TasksClient({
             <TaskCard
               task={{
                 ...plannerTask,
-                status: effectivePlannerTaskStatus(plannerTask),
+                status: effectivePlannerTaskStatus(statusPickerTaskFor(plannerTask)),
                 ...taskListIdentityProps(list),
                 dueLabel: due?.label ?? null,
                 dueState: due?.state ?? null,
@@ -7895,11 +7908,11 @@ export function TasksClient({
                 )
               }
               statusControl={
-                taskCardReadOnly || !plannerTask.statusOptions ? undefined : (
+                taskCardReadOnly || !statusPickerTaskFor(plannerTask).statusOptions ? undefined : (
                   <TaskStatusPicker
                     taskTitle={plannerTask.title}
-                    value={effectivePlannerTaskStatus(plannerTask) ?? null}
-                    options={plannerTask.statusOptions}
+                    value={effectivePlannerTaskStatus(statusPickerTaskFor(plannerTask)) ?? null}
+                    options={statusPickerTaskFor(plannerTask).statusOptions ?? []}
                     offline={statusChoiceNeedsConnectionFor(plannerTask)}
                     onSelect={(status) => setInspectedTaskStatus(plannerTask, status, false)}
                   />
@@ -10581,7 +10594,9 @@ export function TasksClient({
                                     <TaskCard
                                       task={{
                                         ...task,
-                                        status: effectivePlannerTaskStatus(task),
+                                        status: effectivePlannerTaskStatus(
+                                          statusPickerTaskFor(task)
+                                        ),
                                         ...taskListIdentityProps(list),
                                         plannedDateLabel: task.plannedDate
                                           ? format(parseISO(task.plannedDate), "MMM d")
@@ -10680,11 +10695,16 @@ export function TasksClient({
                                         )
                                       }
                                       statusControl={
-                                        taskCardReadOnly || !task.statusOptions ? undefined : (
+                                        taskCardReadOnly ||
+                                        !statusPickerTaskFor(task).statusOptions ? undefined : (
                                           <TaskStatusPicker
                                             taskTitle={task.title}
-                                            value={effectivePlannerTaskStatus(task) ?? null}
-                                            options={task.statusOptions}
+                                            value={
+                                              effectivePlannerTaskStatus(
+                                                statusPickerTaskFor(task)
+                                              ) ?? null
+                                            }
+                                            options={statusPickerTaskFor(task).statusOptions ?? []}
                                             offline={statusChoiceNeedsConnectionFor(task)}
                                             onSelect={(status) =>
                                               setInspectedTaskStatus(task, status)
@@ -10906,6 +10926,7 @@ export function TasksClient({
               onSetDue={setInspectedTaskDue}
               onSetStatus={setInspectedTaskStatus}
               statusChoiceNeedsConnection={statusChoiceNeedsConnectionFor}
+              statusPickerTask={statusPickerTaskFor}
               onAssignList={assignInspectedTaskList}
               labelOptions={allActiveLabels}
               onSetLabels={setInspectedTaskLabels}
