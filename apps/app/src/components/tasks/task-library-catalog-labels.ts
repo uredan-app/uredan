@@ -1,0 +1,60 @@
+import { labelCustomIconUrl } from "@/lib/task-label-custom-icon";
+import type { CatalogLabel } from "@/lib/task-commands/label-catalog";
+import type { TaskLabelColorToken, TaskLabelIconName } from "@uredan/ui";
+
+import { createCatalogOverlay, type CatalogOverlay } from "./task-library-catalog-overlay";
+import type { TaskLibraryLabel } from "./task-library-core";
+
+export type CatalogLabelOverlay = CatalogOverlay<TaskLibraryLabel, CatalogLabel>;
+
+/**
+ * Shows the replica's labels in the Tasks sidebar while label edits save on the device (ADR 0055,
+ * Track B; offline catalog UX amendment "label edits in the Tasks sidebar"), with the rules of
+ * `createCatalogOverlay`. The sidebar passes one scope's labels, active and archived, in the
+ * replica's order.
+ */
+export function createCatalogLabelOverlay(): CatalogLabelOverlay {
+  return createCatalogOverlay(libraryLabelFromCatalog, sameLibraryLabel);
+}
+
+/** One of the replica's labels as the sidebar shows it. */
+export function libraryLabelFromCatalog(
+  label: CatalogLabel,
+  previous: TaskLibraryLabel | undefined,
+  options: { offlineShell: boolean }
+): TaskLibraryLabel {
+  return {
+    id: label.id,
+    name: label.name,
+    normalizedName: label.normalizedName,
+    colorToken: label.colorToken as TaskLabelColorToken,
+    icon: label.icon as TaskLabelIconName | null,
+    // Custom icons are server images; the offline shell shows the built-in icon.
+    customIconUrl:
+      !label.hasCustomIcon || options.offlineShell
+        ? null
+        : previous?.version === label.version && previous.customIconUrl
+          ? previous.customIconUrl
+          : labelCustomIconUrl(label.id, label.version),
+    hasCustomIcon: label.hasCustomIcon,
+    listId: label.listId,
+    archived: label.archivedAt !== null,
+    version: label.version
+  };
+}
+
+function sameLibraryLabel(left: TaskLibraryLabel, right: TaskLibraryLabel): boolean {
+  return (
+    left === right ||
+    (left.id === right.id &&
+      left.name === right.name &&
+      left.normalizedName === right.normalizedName &&
+      left.colorToken === right.colorToken &&
+      (left.icon ?? null) === (right.icon ?? null) &&
+      (left.customIconUrl ?? null) === (right.customIconUrl ?? null) &&
+      (left.hasCustomIcon ?? false) === (right.hasCustomIcon ?? false) &&
+      (left.listId ?? null) === (right.listId ?? null) &&
+      left.archived === right.archived &&
+      left.version === right.version)
+  );
+}
