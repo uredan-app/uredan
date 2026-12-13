@@ -431,6 +431,9 @@ not served), Review offers no List Retry.
   would nest too deeply, says so.
 - **Removed List** (`deleted`, `not-found`). Review says "This List was removed
   on another device." and offers only Discard.
+- **List not synced yet.** A change to a List whose create is still queued has
+  no revision to rebuild on. Review says so and offers only Discard until it
+  syncs.
 - Retry never narrows the change. It keeps every field the owner changed, and
   a change it cannot rebuild stays for Discard.
 - The attempted change gets List wording:

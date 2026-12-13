@@ -90,6 +90,11 @@ describe("planListRetry (ADR 0055, Track B)", () => {
       kind: "refused",
       reason: "removed"
     });
+    // A List whose create is still queued has no revision to base the change on.
+    expect(planListRetry(rename, lists(list(work, { revision: null })))).toEqual({
+      kind: "refused",
+      reason: "not-synced"
+    });
   });
 
   it("moves the List between the same neighbours, from where it is now", () => {

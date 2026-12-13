@@ -1276,6 +1276,14 @@ describe("PlannerSyncConflictDialog List changes (ADR 0055, Track B)", () => {
       expect(shown).toMatchObject({ retry: false, discard: true });
     }
     // A conflict that outlived its List in the projection reads the same.
+    const unsynced = await review(
+      listConflict(rename, { fields: ["name"] }),
+      catalogWith({ ...projected(work, "Work"), revision: null as unknown as string })
+    );
+    expect(unsynced.text).toContain(
+      `This List has not synced yet, so the change can be tried again only once it has. ${retained}`
+    );
+    expect(unsynced.retry).toBe(false);
     const outlived = await review(listConflict(rename, { fields: ["name"] }), catalogWith());
     expect(outlived.text).toContain(`This List was removed on another device. ${retained}`);
     expect(outlived.retry).toBe(false);

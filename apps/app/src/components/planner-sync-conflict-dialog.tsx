@@ -317,7 +317,9 @@ function listReview(
           } Restore that List to try the change again.`
         : plan.reason === "destination-missing"
           ? "This change moved the List into a List that was removed on another device."
-          : "Moving the List there now would put it inside itself or nest Lists more than four levels deep.";
+          : plan.reason === "not-synced"
+            ? "This List has not synced yet, so the change can be tried again only once it has."
+            : "Moving the List there now would put it inside itself or nest Lists more than four levels deep.";
     return { summary: `${summary} ${retained}`, retry: false };
   }
   const retry = plan !== null;

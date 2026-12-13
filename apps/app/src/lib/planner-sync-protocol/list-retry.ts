@@ -50,13 +50,14 @@ export type ListRetryMutation = ListEdit extends infer Edit
  * Why a List edit cannot be rebuilt:
  *
  * - `removed`: the List is gone;
+ * - `not-synced`: the List's create is still queued, so there is no revision to base a change on;
  * - `destination-missing`: a move's destination List is gone;
  * - `destination-archived`: a move's destination List is archived;
  * - `destination-nesting`: the move would put the List inside itself, or nest Lists more than
  *   four levels deep.
  */
 export type ListRetryRefusal =
-  "removed" | "destination-missing" | "destination-archived" | "destination-nesting";
+  "removed" | "not-synced" | "destination-missing" | "destination-archived" | "destination-nesting";
 
 export type ListRetryPlan =
   | { kind: "queue"; mutation: ListRetryMutation }
@@ -110,12 +111,12 @@ export function planListRetry(
 ): ListRetryPlan {
   const list = lists.get(change.entityId);
   if (!list) return { kind: "refused", reason: "removed" };
+  if (list.revision === null) return { kind: "refused", reason: "not-synced" };
   const base = {
     schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
     entityKind: "list" as const,
     entityId: list.id,
-    // A base never above the List's latest change; a List not yet synced has none.
-    baseRevision: list.revision ?? "0"
+    baseRevision: list.revision
   };
   switch (change.kind) {
     case "list-update": {
