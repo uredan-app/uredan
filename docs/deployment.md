@@ -1881,17 +1881,35 @@ until each kind's own turn-on change. The gate rules are in
     tasks. The refresh has been live since 2026-12-12 whatever the switches say,
     so removing `set-status` doesn't shorten it.
   - **Watch** `planner_sync_completed` records whose `mutationKinds` count
-    `set-status`: their `resultStatuses` and `resultReasons` show how many
-    choices apply or conflict, and why. A `durationMs` of several seconds points
-    at a sync that waited behind a workflow edit. The workflow route,
-    `PATCH /api/task-system/statuses`, records no telemetry of its own, so read
-    its duration in Vercel's request logs. Edits or waits of several seconds for
-    large owners are the sign to plan a forward fix that shortens the refresh.
-    Also compare `planner_sync_failed` with the days before.
+    `set-status`. Their `resultStatuses` and `resultReasons` count every change
+    in the request, not only Status choices, so they can't be attributed to
+    `set-status` alone: compare those requests' conflicts with the days before,
+    and look in Review for the reasons. A `durationMs` of several seconds points
+    at a sync that waited behind a workflow edit. Each workflow save emits a
+    `route_request` record with `route` `/api/task-system/statuses` and `method`
+    `PATCH` (#880); its `durationMs` includes the time it held the
+    owner lock. Saves or waits of several seconds for large owners are the sign
+    to plan a forward fix that shortens the refresh. Also compare
+    `planner_sync_failed` with the days before.
   - **Roll back** by removing `set-status` from `UREDAN_SYNC_MUTATION_KINDS`,
-    and leave `status-catalog` listed. Status choices then save through the
+    and leave `status-catalog` listed. New Status choices then save through the
     server online, and offline the picker shows the connection note again.
-    Choices already queued in browsers wait until it is listed again.
+    - **Queued choices hold their tasks.** The server holds a choice already
+      queued in a browser (a `deferred` result, `gate-closed`), and with it
+      every later queued change to the same task, such as an edit, a move, a
+      completion, or a label. Other tasks sync as usual.
+    - **What users see.** On that device those tasks keep the local changes,
+      and the sync status counts them as waiting, with no error and nothing in
+      Review's conflicts. Other devices don't see those changes. They wait
+      until `set-status` is listed again, then apply in order. The only way to
+      release them sooner is for the user to open the sync status's **Review
+      queued changes** and choose **Remove from queue** for the task. That
+      drops the task's whole queue from the upload, the Status choice
+      included, and keeps a copy on the device.
+    - **Watch** `gateHeldMutationCount` on `planner_sync_completed`: the
+      changes each request left held. It stays above zero while any device
+      holds a queued choice, so keep the rollback short and list `set-status`
+      again once the forward fix ships.
 - `SYNC_ENTITY_KINDS` in the same script lists every entity kind that
   `UREDAN_SYNC_ENTITY_KINDS` accepts. `attachment` (Track E, ADR 0056) is
   registered and off until its own turn-on change.
