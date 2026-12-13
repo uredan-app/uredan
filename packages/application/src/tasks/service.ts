@@ -31,6 +31,8 @@ import {
   createTaskListV3InputSchema,
   createTaskListV3OutputSchema,
   createTaskListV4InputSchema,
+  createTaskListV5InputSchema,
+  createTaskListV5OutputSchema,
   createTaskListV4OutputSchema,
   createTaskOutputSchema,
   deleteTaskInputSchema,
@@ -118,6 +120,10 @@ import {
   updateTaskListV3InputSchema,
   updateTaskListV3OutputSchema,
   updateTaskListV4InputSchema,
+  updateTaskListV5InputSchema,
+  updateTaskListV5OutputSchema,
+  moveTaskListInputSchema,
+  moveTaskListOutputSchema,
   updateTaskListV4OutputSchema,
   updateTaskOutputSchema,
   type Task,
@@ -159,6 +165,9 @@ type CreateTaskListV4Input = z.output<typeof createTaskListV4InputSchema>;
 type UpdateTaskListInput = z.output<typeof updateTaskListInputSchema>;
 type UpdateTaskListV4Input = z.output<typeof updateTaskListV4InputSchema>;
 type ReorderTaskListsV4Input = z.output<typeof reorderTaskListsV4InputSchema>;
+type CreateTaskListV5Input = z.output<typeof createTaskListV5InputSchema>;
+type UpdateTaskListV5Input = z.output<typeof updateTaskListV5InputSchema>;
+type MoveTaskListInput = z.output<typeof moveTaskListInputSchema>;
 type ArchiveTaskListInput = z.output<typeof archiveTaskListInputSchema>;
 type RestoreTaskListInput = z.output<typeof restoreTaskListInputSchema>;
 type ReorderTaskListsInput = z.output<typeof reorderTaskListsInputSchema>;
@@ -313,6 +322,19 @@ export type TaskListRepositoryPort = {
     input: WithoutMutationId<RestoreTaskListInput>
   ): Promise<TaskListV4 | null>;
   reorder(ownerId: string, input: ReorderTaskListsPortInput): Promise<TaskListV4[]>;
+  /**
+   * ADR 0055 catalog writes. Each reports a conflict as a `catalogConflictError`, so the sync
+   * adapter and MCP clients learn which fields or references conflicted.
+   */
+  createWithId(
+    ownerId: string,
+    input: WithoutMutationId<CreateTaskListV5Input>
+  ): Promise<TaskListV4>;
+  updateFields(
+    ownerId: string,
+    input: WithoutMutationId<UpdateTaskListV5Input>
+  ): Promise<TaskListV4 | null>;
+  move(ownerId: string, input: WithoutMutationId<MoveTaskListInput>): Promise<TaskListV4 | null>;
   remove(
     ownerId: string,
     input: WithoutMutationId<RemoveTaskListInput>
@@ -1670,6 +1692,48 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
         input,
         async execute(ownerId, payload) {
           return { lists: await ports.lists.reorder(ownerId, payload) };
+        }
+      });
+    },
+
+    createListV5(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "lists.create_v5",
+        schema: createTaskListV5InputSchema,
+        outputSchema: createTaskListV5OutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { list: await ports.lists.createWithId(ownerId, payload) };
+        }
+      });
+    },
+
+    updateListV5(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "lists.update_v5",
+        schema: updateTaskListV5InputSchema,
+        outputSchema: updateTaskListV5OutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { list: requireListV4(await ports.lists.updateFields(ownerId, payload)) };
+        }
+      });
+    },
+
+    moveList(principal: ApplicationPrincipal, input: unknown) {
+      return mutation({
+        principal,
+        scope: "tasks:write",
+        operation: "lists.move",
+        schema: moveTaskListInputSchema,
+        outputSchema: moveTaskListOutputSchema,
+        input,
+        async execute(ownerId, payload) {
+          return { list: requireListV4(await ports.lists.move(ownerId, payload)) };
         }
       });
     },

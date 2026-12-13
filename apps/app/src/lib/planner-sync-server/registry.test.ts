@@ -291,18 +291,41 @@ describe("entity mutation registry (ADR 0055)", () => {
     ).toEqual(["label:label-one", "list:list-a"]);
   });
 
-  it("parses no entity mutation until a family is registered", () => {
-    expect(SYNC_ENTITY_MUTATION_KINDS).toEqual([]);
+  it("parses the registered List kinds (Track B step B1) and no other entity kind", () => {
+    expect(SYNC_ENTITY_MUTATION_KINDS).toEqual([
+      "list-create",
+      "list-update",
+      "list-move",
+      "list-set-archived"
+    ]);
+    const create = {
+      schemaVersion: 1,
+      mutationId: "11111111-1111-4111-8111-111111111111",
+      clientId: "55555555-5555-4555-8555-555555555555",
+      clientSequence: "1",
+      entityKind: "list",
+      entityId: taskId,
+      baseRevision: null,
+      kind: "list-create",
+      list: { name: "Errands", icon: null, colorToken: null, parentListId: null, sortKey: 2048 }
+    };
+    expect(syncEntityMutationSchema.safeParse(create).success).toBe(true);
+    // A create carries no base revision, and its List cannot be its own parent.
+    expect(syncEntityMutationSchema.safeParse({ ...create, baseRevision: "1" }).success).toBe(
+      false
+    );
     expect(
       syncEntityMutationSchema.safeParse({
-        schemaVersion: 1,
-        mutationId: "11111111-1111-4111-8111-111111111111",
-        clientId: "55555555-5555-4555-8555-555555555555",
-        clientSequence: "1",
-        entityKind: "list",
-        entityId: taskId,
-        baseRevision: null,
-        kind: "list-create"
+        ...create,
+        list: { ...create.list, parentListId: taskId }
+      }).success
+    ).toBe(false);
+    // Labels are a later step.
+    expect(
+      syncEntityMutationSchema.safeParse({
+        ...create,
+        entityKind: "label",
+        kind: "label-create"
       }).success
     ).toBe(false);
   });

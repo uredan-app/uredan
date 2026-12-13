@@ -144,7 +144,8 @@ describe("revision-3 synchronization", () => {
     entityKind: "list",
     entityId: listId,
     baseRevision: null,
-    kind: "list-create"
+    // A List kind no build registers; this release registers the B1 List kinds.
+    kind: "list-future-create"
   };
   // A task-addressed kind a later build adds (ADR 0055, LF-05).
   const laterTaskKind = { ...base, taskId, kind: "restore" };

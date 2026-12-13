@@ -1872,6 +1872,9 @@ until each kind's own turn-on change. The gate rules are in
   at once, `/api/sync` uploads one `checklist-add`, and a reload shows them from
   the server. To roll back, remove the four as described below. Changes already
   queued in browsers then wait until they are listed again.
+- Kinds gated by an entity kind, all off: `list-create`, `list-update`,
+  `list-move`, and `list-set-archived` (Track B). Each also needs `list` in
+  `UREDAN_SYNC_ENTITY_KINDS`.
 
 **Turning a kind off.** Removing a kind is the rollback lever:
 
