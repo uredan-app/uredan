@@ -4441,6 +4441,23 @@ describe("Tasks Group as checklist", () => {
     });
   });
 
+  // A checklist task cannot be grouped (ADR 0034), so connecting would not enable it.
+  it("keeps Group as checklist plainly disabled offline for a selection with a checklist task", async () => {
+    await mount(
+      [
+        fixtureSourceTask(),
+        fixtureOtherTask({
+          plannedDate: "2026-07-28",
+          parentTaskId: "00000000-0000-4000-8000-000000000999"
+        })
+      ],
+      { finePointer: true }
+    );
+    await goOffline();
+    const menu = await selectBoth();
+    expect(menu.group).toMatchObject({ disabled: true, disabledReason: undefined });
+  });
+
   it("groups on this device while offline when the server advertises it", async () => {
     await mount(sameDay(), { syncFeatures: advertised, finePointer: true });
     await goOffline();

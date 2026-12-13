@@ -2533,12 +2533,11 @@ export function PlannerClient({
     }
   }
 
-  // Group as checklist says why only when the connection is all that stops it (ADR 0034,
-  // 2026-11-08 amendment): offline, without `group-as-checklist` advertised.
-  const groupingMenu = groupMenuState({
-    unavailable: readOnly || placementControlsDisabled,
-    needsConnection: quickAddOffline && !groupingSavesLocally
-  });
+  // Each card's Group as checklist adds its selection to these through `groupMenuState`, which
+  // says why only when the connection is all that stops it (ADR 0034, 2026-11-08 amendment):
+  // offline, without `group-as-checklist` advertised.
+  const groupingUnavailable = readOnly || placementControlsDisabled;
+  const groupingNeedsConnection = quickAddOffline && !groupingSavesLocally;
 
   function openGroupingDialog() {
     const selectedTasks = selectedTasksInVisibleOrder();
@@ -6267,8 +6266,8 @@ export function PlannerClient({
       onDuplicate: duplicateTask,
       duplicateDisabled: readOnly || (quickAddOffline && !usesReplica) || placementControlsDisabled,
       onGroupSelection: openGroupingDialog,
-      groupingDisabled: groupingMenu.disabled,
-      groupingDisabledReason: groupingMenu.disabledReason,
+      groupingUnavailable,
+      groupingNeedsConnection,
       onToggleSelectionCompletion: toggleSelectedTasksCompletion,
       onToggleFromMenu: async (selectedTask) => {
         await toggleTask(selectedTask);
