@@ -55,7 +55,9 @@ describe("task command routing", () => {
       "checklist-remove",
       "checklist-restore",
       "split-duration",
-      "group-as-checklist"
+      "group-as-checklist",
+      "add-attachment",
+      "remove-attachment"
     ]);
     for (const kind of later) {
       const records = [taskRecordKey(taskA)];
@@ -102,8 +104,8 @@ describe("task command routing", () => {
   });
 
   it("never queues a kind this build has not registered, even if a server advertises it", () => {
-    const features = { entityKinds: ["list"], mutationKinds: ["attachment-add"] };
-    expect(taskCommandRoute("attachment-add", state(features, false), [], gates)).toBe(
+    const features = { entityKinds: ["list"], mutationKinds: ["add-attachment"] };
+    expect(taskCommandRoute("add-attachment", state(features, false), [], gates)).toBe(
       "needs-connection"
     );
   });
