@@ -1,9 +1,25 @@
+import { parseCalendarEventsResponse } from "../calendar-events-client";
 import { syncEntityMutationSchema } from "../planner-sync-protocol/entity-schemas";
 
 import { followAttachmentUploads } from "./attachment-transfer";
+import {
+  assertCalendarEventRange,
+  calendarEventRangeKey,
+  calendarProjectionEpoch,
+  reconcileCalendarProjectionEpochMeta
+} from "./calendar-cache";
 import { retryRegisteredConflict } from "./conflict-retry";
 import { PlannerReplica, type PlannerReplicaSyncOptions } from "./replica";
-import { ACTIVE_REPLICA_META_KEY, syncLockName, transactionTables } from "./storage";
+import {
+  ACTIVE_REPLICA_META_KEY,
+  CALENDAR_EVENT_RETENTION_MILLISECONDS,
+  PLANNER_REPLICA_CALENDAR_EVENT_RANGE_LIMIT,
+  syncLockName,
+  transactionTables,
+  type PlannerReplicaCalendarEventRange,
+  type PlannerReplicaCalendarEventRangeInput,
+  type ReplicaCalendarEventRangeRecord
+} from "./storage";
 import { taskKey } from "./task-materialization";
 
 /**
@@ -20,9 +36,152 @@ export type UnsentAttachmentChangeKind = "add-attachment" | "remove-attachment";
 
 /**
  * A page's replica. Pages are the only callers of the commands below, so they live here, outside
- * the engine the Background Sync worker bundles (ADR 0057 keeps the worker small).
+ * the engine the Background Sync worker bundles (ADR 0057 keeps the worker small). That includes
+ * the calendar range cache, which `use-planner-calendar` fills and reads; the base replica, the
+ * drain's, refuses it.
  */
 class PlannerPageReplica extends PlannerReplica {
+  private async ensureInitializedForCalendarEvents(): Promise<void> {
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized || this.purged) {
+      throw new Error("Planner replica has not been initialized.");
+    }
+  }
+
+  override async cacheCalendarEventRange(
+    input: PlannerReplicaCalendarEventRangeInput
+  ): Promise<PlannerReplicaCalendarEventRange | null> {
+    assertCalendarEventRange(input.startDate, input.endDate);
+    const projectionEpoch = calendarProjectionEpoch(input.projectionEpoch).value;
+    const events = parseCalendarEventsResponse({ events: input.events });
+    await this.ensureInitializedForCalendarEvents();
+    const record: ReplicaCalendarEventRangeRecord = {
+      ownerId: this.options.ownerId,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      projectionEpoch,
+      events,
+      cachedAt: this.now()
+    };
+    const reconciliation = await this.db
+      .transaction("rw", this.db.calendarEventRanges, this.db.meta, async (transaction) => {
+        const tables = transactionTables(transaction);
+        const meta = await this.boundMeta(tables);
+        const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
+        this.assertSessionFence(meta, active);
+        // Adopting the first projection epoch has no cached range to invalidate,
+        // so it must not ask the planner to discard and refetch what it just
+        // loaded. Only a later epoch replacing a known one is a purge.
+        const adoptsFirstEpoch = meta.calendarProjectionEpoch === undefined;
+        const next = reconcileCalendarProjectionEpochMeta(meta, projectionEpoch);
+        if (next.status === "stale") return next.status;
+        if (next.status === "changed") {
+          if (!adoptsFirstEpoch) {
+            await tables.calendarEventRanges.where("ownerId").equals(this.options.ownerId).delete();
+          }
+          await tables.meta.put(next.meta);
+        }
+        await tables.calendarEventRanges.put(record);
+        const ownerRanges = await tables.calendarEventRanges
+          .where("ownerId")
+          .equals(this.options.ownerId)
+          .toArray();
+        const excess = ownerRanges.length - PLANNER_REPLICA_CALENDAR_EVENT_RANGE_LIMIT;
+        if (excess > 0) {
+          const oldestKeys = ownerRanges
+            .toSorted(
+              (left, right) =>
+                left.cachedAt.localeCompare(right.cachedAt) ||
+                left.startDate.localeCompare(right.startDate) ||
+                left.endDate.localeCompare(right.endDate)
+            )
+            .slice(0, excess)
+            .map((range) => calendarEventRangeKey(range.ownerId, range.startDate, range.endDate));
+          await tables.calendarEventRanges.bulkDelete(oldestKeys);
+        }
+        return next.status === "changed" && adoptsFirstEpoch ? "current" : next.status;
+      })
+      .catch(async (error: unknown) => {
+        await this.releaseDerivedCacheOnQuota(error, "calendarEventRanges");
+        throw error;
+      });
+    if (reconciliation === "stale") return null;
+    if (reconciliation === "changed") this.notifyCalendarEventPurged();
+    return {
+      startDate: record.startDate,
+      endDate: record.endDate,
+      projectionEpoch: record.projectionEpoch,
+      events: record.events,
+      cachedAt: record.cachedAt
+    };
+  }
+
+  override async loadCalendarEventRange(
+    startDate: string,
+    endDate: string
+  ): Promise<PlannerReplicaCalendarEventRange | null> {
+    assertCalendarEventRange(startDate, endDate);
+    await this.ensureInitializedForCalendarEvents();
+    return await this.db.transaction(
+      "rw",
+      this.db.calendarEventRanges,
+      this.db.meta,
+      async (transaction) => {
+        const tables = transactionTables(transaction);
+        const meta = await this.boundMeta(tables);
+        const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
+        this.assertSessionFence(meta, active);
+        const key = calendarEventRangeKey(this.options.ownerId, startDate, endDate);
+        const record = await tables.calendarEventRanges.get(key);
+        if (!record || record.projectionEpoch !== meta.calendarProjectionEpoch) return null;
+        const retentionCutoff = Date.parse(this.now()) - CALENDAR_EVENT_RETENTION_MILLISECONDS;
+        const retainedEvents = parseCalendarEventsResponse({ events: record.events }).filter(
+          (event) => Date.parse(event.lastConfirmedAt) >= retentionCutoff
+        );
+        if (retainedEvents.length === 0 && record.events.length > 0) {
+          await tables.calendarEventRanges.delete(key);
+          return null;
+        }
+        if (retainedEvents.length !== record.events.length) {
+          await tables.calendarEventRanges.put({ ...record, events: retainedEvents });
+        }
+        return {
+          startDate: record.startDate,
+          endDate: record.endDate,
+          projectionEpoch: record.projectionEpoch,
+          events: retainedEvents,
+          cachedAt: record.cachedAt
+        };
+      }
+    );
+  }
+
+  override async reconcileCalendarProjectionEpoch(
+    projectionEpochValue: string
+  ): Promise<boolean | null> {
+    const projectionEpoch = calendarProjectionEpoch(projectionEpochValue).value;
+    await this.ensureInitializedForCalendarEvents();
+    const status = await this.db.transaction(
+      "rw",
+      this.db.calendarEventRanges,
+      this.db.meta,
+      async (transaction) => {
+        const tables = transactionTables(transaction);
+        const meta = await this.boundMeta(tables);
+        const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
+        this.assertSessionFence(meta, active);
+        const next = reconcileCalendarProjectionEpochMeta(meta, projectionEpoch);
+        if (next.status !== "changed") return next.status;
+        await tables.calendarEventRanges.where("ownerId").equals(this.options.ownerId).delete();
+        await tables.meta.put(next.meta);
+        return next.status;
+      }
+    );
+    if (status === "stale") return null;
+    if (status === "changed") this.notifyCalendarEventPurged();
+    return status === "changed";
+  }
+
   /**
    * ADR 0056, "Removal": cancels an attachment change that never left this device, under the same
    * lock and fallback as `cancelUnsentDelete`.

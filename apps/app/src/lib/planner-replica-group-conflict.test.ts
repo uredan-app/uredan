@@ -77,8 +77,11 @@ type Change =
       taskId: string;
     };
 
-/** A replica holding two tasks planned for one day, grouped on this device as "Admin". */
-async function groupedOnThisDevice() {
+/**
+ * A replica holding two tasks, planned for one day unless `sources` says otherwise, grouped on
+ * this device as "Admin".
+ */
+async function groupedOnThisDevice(sources: readonly [SyncTask, SyncTask] = [first, second]) {
   let reply: { fields: string[]; changes: Change[] } | null = null;
   const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
     const request = JSON.parse(String(init?.body)) as PlannerSyncRequest;
@@ -106,7 +109,7 @@ async function groupedOnThisDevice() {
   const open = () =>
     createPlannerReplica(
       options(databaseName, {
-        initialTasks: [first, second],
+        initialTasks: [...sources],
         fetch: fetcher as typeof fetch,
         syncLeadership: false
       } as never)
@@ -207,6 +210,42 @@ describe("conflict Group again for group-as-checklist (ADR 0034, 2026-11-08 amen
     expect(grouping(reopened)).toEqual(grouped);
     expect(reopened.getTask(parentId)?.plannedDate).toBe(next);
     reopened.close();
+  });
+
+  // Grouping takes every source off its own day; one another device planned for a new day since
+  // is taken off it too, which Review names.
+  it("groups tasks on different days again, taking a newly planned one off its day", async () => {
+    const later = { ...second, plannedDate: "2026-07-29" };
+    const { replica, conflictOn, reopen } = await groupedOnThisDevice([first, later]);
+    const conflict = await conflictOn(
+      ["placement"],
+      [
+        {
+          kind: "upsert",
+          revision: "6",
+          task: { ...later, plannedDate: "2026-07-31", revision: "6" }
+        }
+      ]
+    );
+    expect(replica.getTask(secondId)?.plannedDate).toBe("2026-07-31");
+
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(true);
+
+    const [queued] = replica.getSnapshot().queuedChanges.map(({ mutation }) => mutation);
+    expect(queued).toMatchObject({
+      kind: "group-as-checklist",
+      taskId: parentId,
+      parent: { listId: null, plannedDate: null, backlogWeekStart: null },
+      sources: [
+        { taskId: firstId, plannedDate: day },
+        { taskId: secondId, baseRevision: "6", plannedDate: "2026-07-31" }
+      ]
+    });
+    for (const shownBy of [replica, await reopen()]) {
+      expect(grouping(shownBy).sourceParents).toEqual([parentId, parentId]);
+      expect(shownBy.getTask(secondId)?.plannedDate ?? null).toBeNull();
+      shownBy.close();
+    }
   });
 
   it.each([

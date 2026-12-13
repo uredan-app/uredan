@@ -3656,11 +3656,28 @@ describe("Planner Group as checklist", () => {
     `);
   });
 
+  // Offline without the advertisement, the menu item says why, as Split task does (#862). The
+  // card turns these into the item's state and reason through `groupMenuState` with its
+  // selection (`planner-task-item-grouping.test.tsx`).
+  it("says Group as checklist needs a connection only while offline without the advertisement", async () => {
+    await mount(sameDay(), { finePointer: true });
+    expect(card(fixtureIds.source)).toMatchObject({
+      groupingUnavailable: false,
+      groupingNeedsConnection: false
+    });
+
+    await goOffline();
+    await until(() => expect(card(fixtureIds.source).groupingNeedsConnection).toBe(true));
+    expect(card(fixtureIds.source).groupingUnavailable).toBe(false);
+  });
+
   it("groups on this device while offline when the server advertises it", async () => {
     await mount(sameDay(), { syncFeatures: advertised, finePointer: true });
     await goOffline();
 
-    const groupingDisabled = card(fixtureIds.source).groupingDisabled;
+    const { groupingUnavailable, groupingNeedsConnection } = card(fixtureIds.source);
+    const groupingDisabled = groupingUnavailable || groupingNeedsConnection;
+    expect(groupingNeedsConnection).toBe(false);
     const outcome = await group("Brief prep");
     await settled({ queued: true });
 
@@ -3860,7 +3877,8 @@ describe("Planner Group as checklist", () => {
     await mount(sameDay(), { finePointer: true });
     await goOffline();
 
-    const groupingDisabled = card(fixtureIds.source).groupingDisabled;
+    const { groupingUnavailable, groupingNeedsConnection } = card(fixtureIds.source);
+    const groupingDisabled = groupingUnavailable || groupingNeedsConnection;
     const outcome = await group("Brief prep");
     await settled({ queued: true });
 

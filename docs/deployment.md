@@ -1948,7 +1948,8 @@ until each kind's own turn-on change. The gate rules are in
   kinds have theirs. It takes effect on its own. Review offers **Group again**
   when the selected tasks only moved to another List or day together: it
   groups the same tasks, in the same order, where they are now, and names that
-  List and day. When they no longer share the day or List they shared, when
+  List and day, and any task it takes out of a List or day another device moved
+  it to. When they no longer share the day or List they shared, when
   one was deleted or moved to Trash, or when a grouping rule now refuses one,
   Review says why and offers only Discard: Group again never groups fewer
   tasks, and never pulls a task out of where another device put it. A resent

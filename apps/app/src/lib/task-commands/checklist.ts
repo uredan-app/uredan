@@ -452,6 +452,32 @@ export function groupSavesLocally(context: {
   );
 }
 
+/** Why Group as checklist is disabled when the connection is all that stops it. */
+export const GROUP_NEEDS_CONNECTION = "Connect to the internet to group these tasks.";
+
+/**
+ * The Group as checklist menu item's state in Planner and Tasks, for the tasks the menu acts on.
+ * A checklist task cannot be grouped (ADR 0034). The item says why only when the connection is
+ * all that stops grouping (offline, without `group-as-checklist` advertised), as Split task does;
+ * read-only, a checklist task in the selection, and the like stay plainly disabled, since
+ * connecting would not enable them.
+ */
+export function groupMenuState(input: {
+  tasks: readonly { parentTaskId?: string | null }[];
+  unavailable: boolean;
+  needsConnection: boolean;
+}): {
+  disabled: boolean;
+  disabledReason: string | undefined;
+} {
+  const unavailable =
+    input.unavailable || input.tasks.some(({ parentTaskId }) => Boolean(parentTaskId));
+  return {
+    disabled: unavailable || input.needsConnection,
+    disabledReason: input.needsConnection && !unavailable ? GROUP_NEEDS_CONNECTION : undefined
+  };
+}
+
 /**
  * Groups tasks, in visible order, as the checklist of a new parent (ADR 0034;
  * `group-as-checklist`, which `tasks.group_as_checklist_v4` applies), all or nothing. The parent
