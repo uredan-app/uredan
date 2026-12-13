@@ -39,11 +39,11 @@ export type TaskAttachmentPage = {
   nextOffset: number | null;
 };
 
-function activeTaskCondition(ownerId: string, taskId: string) {
-  return and(eq(tasks.ownerId, ownerId), eq(tasks.id, taskId), isNull(taskTrash.taskId));
-}
-
-async function requireActiveOwnedTask<TQueryResult extends PgQueryResultHKT>(
+/**
+ * Locks the owner's task, active or in Trash: a task in Trash keeps its attachments and can take
+ * more (ADR 0056, "Task in Trash"). A task deleted forever has no row.
+ */
+async function requireOwnedTask<TQueryResult extends PgQueryResultHKT>(
   database: TaskRepositoryDatabase<TQueryResult>,
   ownerId: string,
   taskId: string
@@ -51,10 +51,9 @@ async function requireActiveOwnedTask<TQueryResult extends PgQueryResultHKT>(
   const [task] = await database
     .select({ id: tasks.id })
     .from(tasks)
-    .leftJoin(taskTrash, eq(taskTrash.taskId, tasks.id))
-    .where(activeTaskCondition(ownerId, taskId))
+    .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, taskId)))
     .limit(1)
-    .for("update", { of: tasks });
+    .for("update");
   if (!task) throw new TaskNotFoundError(taskId);
 }
 
@@ -272,7 +271,12 @@ export function createTaskAttachmentRepository<
       // revision allocator throws `OwnerRevisionIsolationError`.
       return runTaskTransaction(database, async (transaction) => {
         await lockTaskSyncOwner(transaction, ownerId);
-        await requireActiveOwnedTask(transaction, ownerId, input.taskId);
+        await requireOwnedTask(transaction, ownerId, input.taskId);
+        // A file queued for cleanup is about to be deleted, so no attachment may record it,
+        // whichever adapter finalizes it (ADR 0056, "Upload queue").
+        if ((await taskAttachmentFileState(transaction, ownerId, input.pathname)) === "queued") {
+          throw new TaskConflictError(TASK_ATTACHMENT_FILE_QUEUED_MESSAGE);
+        }
         const previousTaskVersion = observer.onTaskVersion
           ? await ownedTaskVersion(transaction, ownerId, input.taskId)
           : null;
@@ -284,7 +288,7 @@ export function createTaskAttachmentRepository<
             and(eq(taskAttachments.ownerId, ownerId), eq(taskAttachments.taskId, input.taskId))
           );
         if ((attachmentCount ?? 0) >= MAX_TASK_ATTACHMENTS) {
-          throw new TaskConflictError("A task can keep at most 20 attachments.");
+          throw new TaskAttachmentLimitError();
         }
         const [created] = await transaction
           .insert(taskAttachments)
@@ -295,13 +299,12 @@ export function createTaskAttachmentRepository<
           const revision = await recordOwnerEntityWrite(transaction, ownerId, [
             { entityKind: "attachment", entityId: created.id, changeKind: "upsert" }
           ]);
-          // A task's first image becomes its preview: other devices need the task too. This
-          // bumps only an active task, which `requireActiveOwnedTask` already ensures; once a
-          // task in Trash can take attachments (ADR 0056, "Trash"), pass `activeOnly: false`
-          // as `remove` does, or this throws for it.
+          // A task's first image becomes its preview: other devices need the task too. A task
+          // in Trash is bumped there, as `remove` does.
           const bumpedVersion =
             (await taskPreviewAttachmentId(transaction, ownerId, input.taskId)) !== previewBefore
               ? await bumpOwnedTaskVersion(transaction, ownerId, input.taskId, undefined, {
+                  activeOnly: false,
                   revision: revision!
                 })
               : null;
@@ -451,4 +454,51 @@ export function createTaskAttachmentCleanupRepository<
         .where(eq(taskAttachmentCleanup.pathname, pathname));
     }
   };
+}
+
+/**
+ * A task already keeps the most attachments ADR 0024 allows. It is a `TaskConflictError`, as it
+ * always was, so browser and MCP callers see no change; sync settles it as `rejected/invalid`
+ * (ADR 0056, "Conflicts and recovery").
+ */
+export class TaskAttachmentLimitError extends TaskConflictError {
+  constructor() {
+    super("A task can keep at most 20 attachments.");
+    this.name = "TaskAttachmentLimitError";
+  }
+}
+
+/** Why `create` refuses a file that is already queued for cleanup. */
+export const TASK_ATTACHMENT_FILE_QUEUED_MESSAGE = "The attachment's file is queued for deletion.";
+
+/**
+ * Whether a stored file is queued for cleanup or recorded by an attachment (ADR 0056, "Upload
+ * queue"). `create` refuses a queued file for every adapter. Sync reads this under the owner lock before it finalizes or discards an upload: a
+ * queued file is about to be deleted, so it is never finalized, and a recorded one belongs to its
+ * attachment, so it is never discarded. A cleanup row's owner is optional, so a row is matched
+ * when it names this owner or none; every stored path also starts with its owner's prefix.
+ */
+export async function taskAttachmentFileState<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  pathname: string
+): Promise<"queued" | "recorded" | null> {
+  // A removal queues its file without an owner, so a row without one counts too.
+  const [queued] = await database
+    .select({ pathname: taskAttachmentCleanup.pathname })
+    .from(taskAttachmentCleanup)
+    .where(
+      and(
+        eq(taskAttachmentCleanup.pathname, pathname),
+        or(isNull(taskAttachmentCleanup.ownerId), eq(taskAttachmentCleanup.ownerId, ownerId))
+      )
+    )
+    .limit(1);
+  if (queued) return "queued";
+  const [recorded] = await database
+    .select({ id: taskAttachments.id })
+    .from(taskAttachments)
+    .where(and(eq(taskAttachments.ownerId, ownerId), eq(taskAttachments.pathname, pathname)))
+    .limit(1);
+  return recorded ? "recorded" : null;
 }

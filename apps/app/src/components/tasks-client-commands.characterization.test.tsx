@@ -5411,3 +5411,99 @@ describe("Tasks command failures stay visible", () => {
     }).toEqual({ commandError: null, retry: true, emptyState: false });
   });
 });
+
+describe("Tasks bulk completion failures", () => {
+  /** Selects the tasks, then presses E on the first, as a keyboard user completes a selection. */
+  async function toggleSelection(taskIds: string[]) {
+    for (const taskId of taskIds) {
+      await act(async () => {
+        card(taskId).onEdit?.(card(taskId).task, {
+          metaKey: true,
+          ctrlKey: false,
+          shiftKey: false,
+          preventDefault() {}
+        } as never);
+      });
+    }
+    const trigger = container.querySelector<HTMLElement>(
+      `[data-task-selection-id="${taskIds[0]}"]`
+    );
+    expect(trigger, "the task's menu trigger").not.toBeNull();
+    // This file's ContextMenuTrigger keeps the rendered element but not the real one's data-slot.
+    trigger!.setAttribute("data-slot", "context-menu-trigger");
+    await act(async () => {
+      trigger!.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true }));
+    });
+    await settled();
+  }
+
+  /** Each command failure the page mounts, as assistive technology announces it. */
+  function watchFailures() {
+    const selector = '[data-slot="task-library-command-error"]';
+    const mounted: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (!(node instanceof Element)) continue;
+          for (const alert of [
+            ...(node.matches(selector) ? [node] : []),
+            ...node.querySelectorAll(selector)
+          ]) {
+            mounted.push(alert.textContent ?? "");
+          }
+        }
+      }
+    });
+    observer.observe(container, { childList: true, subtree: true });
+    return {
+      stop() {
+        observer.disconnect();
+        return mounted;
+      }
+    };
+  }
+
+  function completedTaskIds(): string[] {
+    return replica()
+      .getSnapshot()
+      .tasks.filter(({ completed }) => completed)
+      .map(({ id }) => id);
+  }
+
+  it("reports a failure across the selection once", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()], {
+      finePointer: true,
+      initialCompletion: "any"
+    });
+    vi.spyOn(replica(), "write").mockRejectedValue(new Error("QuotaExceededError"));
+    const failures = watchFailures();
+
+    await toggleSelection([fixtureIds.source, fixtureIds.other]);
+
+    expect({ announced: failures.stop(), completed: completedTaskIds() }).toEqual({
+      announced: ["2 of 2 tasks could not be marked complete: QuotaExceededError"],
+      completed: []
+    });
+  });
+
+  it("keeps an earlier failure when a later task in the selection is saved", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()], {
+      finePointer: true,
+      initialCompletion: "any"
+    });
+    vi.spyOn(replica(), "write").mockRejectedValueOnce(new Error("QuotaExceededError"));
+    const failures = watchFailures();
+
+    await toggleSelection([fixtureIds.source, fixtureIds.other]);
+
+    expect({
+      announced: failures.stop(),
+      shown: container.querySelector('[data-slot="task-library-command-error"]')?.textContent,
+      completed: completedTaskIds().length
+    }).toEqual({
+      announced: ["1 of 2 tasks could not be marked complete: QuotaExceededError"],
+      shown: "1 of 2 tasks could not be marked complete: QuotaExceededError",
+      completed: 1
+    });
+  });
+});

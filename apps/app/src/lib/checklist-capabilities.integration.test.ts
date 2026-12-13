@@ -1122,6 +1122,150 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
       ]);
     });
 
+    it("replays an applied checklist-remove and adds nothing back", async () => {
+      const parentTaskId = await createTask("Trip", { plannedDate: day });
+      const [a, b, c] = await addChildren(parentTaskId, ["A", "B", "C"]);
+      const persistence = createPostgresSyncPersistence(harness.database);
+      const removal = async () => ({
+        schemaVersion: 1,
+        mutationId: randomUUID(),
+        clientId: randomUUID(),
+        clientSequence: "1",
+        taskId: parentTaskId,
+        baseRevision: required(await pullAll(), parentTaskId).revision,
+        kind: "checklist-remove",
+        childTaskId: b!,
+        affectedTaskIds: [b!]
+      });
+      const send = (raw: Awaited<ReturnType<typeof removal>>) =>
+        persistence.applyMutation({
+          ownerId,
+          mutation: syncMutationSchema.parse(raw),
+          rawMutation: raw,
+          canWrite: true,
+          now
+        });
+
+      const raw = await removal();
+      const first = await send(raw);
+      const removed = await pullAll();
+      const revision = required(removed, parentTaskId).revision;
+      expect(first).toMatchObject({ status: "applied", revision });
+      expect(removed.has(b!)).toBe(false);
+      expect(childOrder(required(removed, parentTaskId))).toEqual([a, c]);
+
+      // The same mutation settles from its receipt.
+      expect(await send(raw)).toEqual({ ...first, status: "duplicate" });
+      // Retry's resend under a new ID finds nothing to remove and writes nothing.
+      expect(await send(await removal())).toMatchObject({ status: "applied", revision });
+      const current = await pullAll();
+      expect(current.has(b!)).toBe(false);
+      expect(required(current, parentTaskId).revision).toBe(revision);
+      expect(childOrder(required(current, parentTaskId))).toEqual([a, c]);
+    });
+
+    describe("checklist-restore", () => {
+      /** A parent with children A, B, and C, B removed, and the sync restore of B's Undo. */
+      async function removedB() {
+        const parentTaskId = await createTask("Trip", { plannedDate: day });
+        const [a, b, c] = await addChildren(parentTaskId, ["A", "B", "C"]);
+        const removed = await applyV3(parentTaskId, { kind: "remove", childTaskId: b! });
+        const undo = removed.undo!;
+        const raw = {
+          schemaVersion: 1,
+          mutationId: randomUUID(),
+          clientId: randomUUID(),
+          clientSequence: "1",
+          taskId: parentTaskId,
+          baseRevision: required(await pullAll(), parentTaskId).revision,
+          kind: "checklist-restore",
+          childTaskId: b!,
+          itemId: undo.itemId,
+          itemVersion: undo.itemVersion,
+          title: "B",
+          completed: false,
+          afterId: undo.afterItemId,
+          beforeId: undo.beforeItemId,
+          affectedTaskIds: [b!]
+        };
+        const persistence = createPostgresSyncPersistence(harness.database);
+        const send = () =>
+          persistence.applyMutation({
+            ownerId,
+            mutation: syncMutationSchema.parse(raw),
+            rawMutation: raw,
+            canWrite: true,
+            now
+          });
+        return { parentTaskId, a: a!, b: b!, c: c!, send };
+      }
+
+      it("replays an applied restore without restoring the item twice", async () => {
+        const { parentTaskId, a, b, c, send } = await removedB();
+
+        const first = await send();
+        const restored = await pullAll();
+        expect(first).toMatchObject({
+          status: "applied",
+          revision: required(restored, parentTaskId).revision
+        });
+        expect(childOrder(required(restored, parentTaskId))).toEqual([a, b, c]);
+        expect(required(restored, b).parentTaskId).toBe(parentTaskId);
+
+        expect(await send()).toEqual({ ...first, status: "duplicate" });
+        const current = await pullAll();
+        expect(required(current, parentTaskId).revision).toBe(
+          required(restored, parentTaskId).revision
+        );
+        expect(childOrder(required(current, parentTaskId))).toEqual([a, b, c]);
+      });
+
+      // Review offers only Discard for these, with a summary for each reason.
+      it("answers a child deleted forever with a deleted conflict carrying the parent", async () => {
+        const { parentTaskId, a, b, c, send } = await removedB();
+        const tasks = createTaskRepository(harness.database);
+        const trashed = await tasks.getByIdIncludingTrash(ownerId, b);
+        await tasks.permanentlyDelete(ownerId, b, { expectedVersion: trashed!.version });
+
+        const result = await send();
+
+        expect(result).toMatchObject({
+          status: "conflict",
+          reason: "deleted",
+          fields: ["checklist"],
+          serverTask: { id: parentTaskId }
+        });
+        const current = await pullAll();
+        expect(childOrder(required(current, parentTaskId))).toEqual([a, c]);
+        expect(current.has(b)).toBe(false);
+      });
+
+      it("answers a child that gained items of its own with a changed-field conflict", async () => {
+        const { parentTaskId, a, b, c, send } = await removedB();
+        const { canonical } = applications();
+        const trashed = await createTaskRepository(harness.database).getByIdIncludingTrash(
+          ownerId,
+          b
+        );
+        await canonical.application.restore(canonical.principal, {
+          mutationId: randomUUID(),
+          taskId: b,
+          expectedVersion: trashed!.version
+        });
+        await addChildren(b, ["Nested"]);
+
+        const result = await send();
+
+        expect(result).toMatchObject({
+          status: "conflict",
+          reason: "changed-field",
+          fields: ["checklist"],
+          serverTask: { id: parentTaskId }
+        });
+        expect(childOrder(required(await pullAll(), parentTaskId))).toEqual([a, c]);
+      });
+    });
+
     it("replays an applied checklist-reorder without moving the item again", async () => {
       const parentTaskId = await createTask("Trip", { plannedDate: day });
       const [a, b, c] = await addChildren(parentTaskId, ["A", "B", "C"]);

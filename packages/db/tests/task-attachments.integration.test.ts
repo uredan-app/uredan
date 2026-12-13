@@ -5,6 +5,7 @@ import {
   createSyncEntityRepository,
   createTaskAttachmentCleanupRepository,
   createTaskAttachmentRepository,
+  TASK_ATTACHMENT_FILE_QUEUED_MESSAGE,
   createTaskRepository,
   listOwnerChanges,
   readOwnerTaskSyncPosition,
@@ -487,7 +488,12 @@ describePostgres("task attachments with disposable PostgreSQL", () => {
     await expect(
       reportsOf((observer) => attachmentRepository.remove(ownerId, brief.id, observer))
     ).resolves.toEqual(unchanged(afterPhoto!.taskVersion));
-    await attachmentRepository.create(ownerId, brief);
+    // The removed document's file is queued for deletion, so it is never recorded again.
+    await expect(attachmentRepository.create(ownerId, brief)).rejects.toThrow(
+      TASK_ATTACHMENT_FILE_QUEUED_MESSAGE
+    );
+    const notes = attachment(0x33, "notes.pdf", "application/pdf");
+    await attachmentRepository.create(ownerId, notes);
     const [afterRemoval] = await reportsOf((observer) =>
       attachmentRepository.remove(ownerId, photo.id, observer)
     );
@@ -499,12 +505,12 @@ describePostgres("task attachments with disposable PostgreSQL", () => {
     await taskRepository.trash(ownerId, task.id, { expectedVersion: afterRemoval!.taskVersion });
     const trashed = await storedVersion();
     await expect(
-      reportsOf((observer) => attachmentRepository.remove(ownerId, brief.id, observer))
+      reportsOf((observer) => attachmentRepository.remove(ownerId, notes.id, observer))
     ).resolves.toEqual(unchanged(trashed));
 
     // An attachment that is gone reports nothing, as nothing changed.
     await expect(
-      reportsOf((observer) => attachmentRepository.remove(ownerId, brief.id, observer))
+      reportsOf((observer) => attachmentRepository.remove(ownerId, notes.id, observer))
     ).resolves.toEqual([]);
   });
 });

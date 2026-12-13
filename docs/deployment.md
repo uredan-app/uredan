@@ -1881,9 +1881,30 @@ until each kind's own turn-on change. The gate rules are in
   Planner or Tasks: it moves at once, `/api/sync` uploads one
   `checklist-reorder`, and a reload shows the new order from the server. Roll
   back as for `checklist-add`.
+- `checklist-remove` has its turn-on change. Review's Retry removes the same
+  item again over the parent as it is now, which moves its child to Trash;
+  nothing refuses a removal, and an item that already left the checklist
+  clears the change. A resent removal settles from its receipt, and one resent
+  under a new ID writes nothing. Once the four are listed, verify by choosing
+  **Delete** in an item's menu in a task's checklist online in Planner or
+  Tasks: the item leaves at once, **Undo** appears, `/api/sync` uploads one
+  `checklist-remove`, and a reload shows the child in Trash. Roll back as for
+  `checklist-add`.
+- `checklist-restore` has its turn-on change, and with it all four item kinds
+  have theirs. A conflicted restore is Discard only, and Review doesn't offer
+  Retry. It conflicts when the child was deleted forever, or joined another
+  checklist or gained items of its own, so the item stays removed. A resent
+  restore settles from its receipt without restoring twice. Once the four are
+  listed, verify by deleting an item online in Planner or Tasks and choosing
+  **Undo**: the item returns between its neighbours at once, `/api/sync`
+  uploads one `checklist-restore`, and a reload shows it back on the checklist.
+  Roll back as for `checklist-add`.
 - Kinds gated by an entity kind, all off: `list-create`, `list-update`,
   `list-move`, and `list-set-archived` (Track B). Each also needs `list` in
   `UREDAN_SYNC_ENTITY_KINDS`.
+- `add-attachment` and `remove-attachment` (Track E, ADR 0056) are registered
+  behind `UREDAN_SYNC_MUTATION_KINDS` alone, each off until its own turn-on
+  change. The `attachment` entity kind does not open them.
 
 **Turning a kind off.** Removing a kind is the rollback lever:
 
