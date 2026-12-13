@@ -7743,7 +7743,8 @@ export function TasksClient({
           disabled={
             contextMutationDisabled ||
             contextLabelsLoading ||
-            (Boolean(labelOption.listId) && mode === "live" && !offlineQuickAdd.online)
+            // A bulk choice runs the List-label command for each task.
+            (Boolean(labelOption.listId) && contextTasks.some(listLabelsNeedConnectionFor))
           }
           onCheckedChange={(checked) => void toggleLabelForSelectedTasks(labelOption.id, checked)}
         >
@@ -7915,7 +7916,7 @@ export function TasksClient({
           contextMutationDisabled ||
           metadataLoading ||
           labelsOffline ||
-          (Boolean(labelOption.listId) && mode === "live" && !offlineQuickAdd.online)
+          (Boolean(labelOption.listId) && listLabelsNeedConnectionFor(task))
         }
         onCheckedChange={(checked) => {
           void toggleTaskCardLabel(task, labelOption, checked, viewScoped).catch(() => undefined);

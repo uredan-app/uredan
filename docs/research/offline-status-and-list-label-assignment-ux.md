@@ -198,7 +198,13 @@ Online step counts are unchanged.
     once it has." After a queued List move or completion change only the
     server can say which Status the task shows, including for a recurring
     occurrence Retry would reopen. A `set-status` conflict does not hold that
-    change, so it syncs and Retry appears.
+    change, so it syncs and Retry appears. When that change waits for a
+    create this review also lists, such as a List move into a List whose
+    create conflicted, the reason names the create instead (2026-12-13):
+    "Another change to this task is waiting for the new List “Errands”,
+    which also needs review here. Retry is available once both have
+    synced." Regression: the dialog case naming the List create, which also
+    keeps the general wording once that conflict is not in the review.
   - "This device is still catching up with this task's statuses. Retry is
     available once it has." The server's workflow allows the change, but the
     cached one does not yet, or the replica cannot answer for it yet.
@@ -225,7 +231,8 @@ Online step counts are unchanged.
     exactly as before. Offline, the change then needs a connection ("Connect
     to the internet to change List labels.").
   - **Offline pickers (2026-12-13).** The Labels pickers on the Planner and
-    Tasks cards, including the Planner card's menus, and in task details
+    Tasks cards, including both pages' card menus (2026-12-13: the Tasks
+    context menu and More actions follow it too), and in task details
     disable a List's labels only when the command would need a
     connection (`listLabelsNeedConnection`). Before advertisement that is
     whenever the device is offline, as before. While the kind is advertised,
@@ -261,7 +268,10 @@ Online step counts are unchanged.
     - the `TaskInspector` "List labels offline" cases: the details editor
       follows the page's check, and without it the connection decides;
     - both pages' picker cases for the card and the details editor: cached,
-      cache missing, and not advertised.
+      cache missing, and not advertised;
+    - the Tasks cases for More actions, and for the context menu, which
+      needs a connection if any selected task does: cached, cache missing,
+      and not advertised.
 
   - **Quick Add and Duplicate (2026-12-13).** While `set-list-labels` is
     advertised and the label cache is served, a capture saves its List labels

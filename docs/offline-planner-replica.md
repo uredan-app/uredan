@@ -1273,6 +1273,11 @@ lists them. Each turns on in its own change.
   not capture through the replica (the Planner without its snapshot, Tasks without offline
   capture), it keeps its offline flag, as before.
 
+- **List-label menus (2026-12-13).** The Tasks context menu and More actions follow
+  `listLabelsNeedConnection` as the cards do. A context menu acting on a selection needs a
+  connection if any selected task does, because a bulk choice runs the List-label command for
+  each task. The Planner's card menus already followed it through the card's `listLabelsOffline`.
+
 - **List moves.** A queued `assign-list` to another List clears the row's `status` and
   `statusOptions`, as the online command does (`withoutListStatus`). The server keeps one selection
   per task and effective catalog (`getForTasks`), so the status after a move depends on the target's
