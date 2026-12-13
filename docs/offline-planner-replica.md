@@ -978,7 +978,9 @@ changes.
     joined another checklist or gained items of its own (`changed-field`), so no rebuild puts
     the item back as it was. Retry keeps the conflict rather than sending it down the built-in
     path, and Review offers only Discard, with a summary for each reason. Discard rolls the
-    parent back to the server's checklist and leaves the child in Trash, also after a reload.
+    parent back to the server's checklist, also after a reload, and drops the child's row that
+    the Undo restored on this device. Either conflict means the child is no longer in Trash: it
+    was deleted for good, or it lives elsewhere now.
     `task-commands/checklist.test.ts` checks that every kind has exactly one Retry rule: a
     rebuilder, Discard only, or still waiting for its turn-on change.
   - The client queues the four item kinds only together (`syncMutationKindsQueueable` in

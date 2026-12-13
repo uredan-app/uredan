@@ -167,10 +167,6 @@ export const CONFLICT_RETRY_REBUILDERS: {
 };
 
 /**
- * Retries a conflicted change through its `CONFLICT_RETRY_REBUILDERS` entry, or returns null when
- * its kind has none.
- */
-/**
  * Kinds whose conflict Review resolves only by Discard (ADR 0034, 2026-11-08 amendment): no
  * rebuild keeps what the owner did. Retry keeps their conflict, never sending it down the
  * built-in path, which would drop it. A kind is in this list, has a rebuilder, or is still
@@ -181,6 +177,11 @@ export const CONFLICT_RETRY_REBUILDERS: {
  */
 export const CONFLICT_DISCARD_ONLY_KINDS: readonly string[] = ["checklist-restore"];
 
+/**
+ * Retries a conflicted change through its `CONFLICT_RETRY_REBUILDERS` entry, or returns null when
+ * its kind has none. A `CONFLICT_DISCARD_ONLY_KINDS` change is "unavailable", so its conflict
+ * stays for Discard.
+ */
 export async function retryRegisteredConflict(
   mutation: PlannerSyncMutation,
   replica: ConflictRetryReplica

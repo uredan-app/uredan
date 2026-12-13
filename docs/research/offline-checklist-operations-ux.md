@@ -160,7 +160,8 @@ Online step counts are unchanged.
     so Undo can't put it back." when the child was deleted forever, else "This
     item or its checklist changed on another device, so Undo can't put it
     back.", with **Discard** only: no rebuild puts the item back as it was.
-    Discard leaves the item removed and its child in Trash;
+    Discard leaves the item off the checklist. Its child is not in Trash: either
+    conflict means it was deleted for good or lives elsewhere now;
   - for added items, "The checklist changed on another device.", with **Try my
     change again**, which adds the same items between the same neighbours under
     the parent as it is now, where a first sync of the change would place them.
