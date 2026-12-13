@@ -102,8 +102,19 @@ const IMPORT_SPECIFIERS = [
   // A dynamic import, also `typeof import("…")` in a type.
   /\bimport\s*\(\s*["']([^"'\n]+)["']\s*\)/g,
   /\brequire\s*\(\s*["']([^"'\n]+)["']\s*\)/g,
-  /\bimportActual\s*\(\s*["']([^"'\n]+)["']\s*\)/g
+  /\brequire\.resolve\s*\(\s*["']([^"'\n]+)["']/g,
+  /\bimportActual\s*\(\s*["']([^"'\n]+)["']\s*\)/g,
+  // A file read beside the module.
+  /\bnew\s+URL\s*\(\s*["']([^"'\n]+)["']\s*,\s*import\.meta\.url/g
 ];
+/** A name npm accepts, optionally scoped; anything else bare is an alias. */
+const NPM_PACKAGE_NAME = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/;
+/**
+ * An import whose specifier is computed, such as a template literal or a variable. It cannot be
+ * followed, so the importer's directory counts instead.
+ */
+const COMPUTED_IMPORT =
+  /\b(?:import|require(?:\.resolve)?|importActual)\s*\(\s*[^"'\s)]|\bnew\s+URL\s*\(\s*[^"'\s)][^,)\n]*,\s*import\.meta\.url/;
 
 /** The default time the import graph may take before the PostgreSQL job runs regardless. */
 export const IMPORT_GRAPH_DEADLINE_MS = 20_000;
@@ -179,14 +190,36 @@ export function buildIntegrationImportGraph(
   const tracked = new Set(files);
   const read = (path) => readFileSync(resolve(root, path), "utf8");
 
-  // `paths` aliases, each scoped to the files under its tsconfig, such as the app's `@/*`.
+  // `paths` aliases, each scoped to the files under its tsconfig, such as the app's `@/*`. A
+  // relative `extends` passes its `paths` and `baseUrl` on, each relative to the file defining it.
+  const compilerOptions = (path, seen = new Set()) => {
+    if (seen.has(path)) throw new Error(`${path} extends itself.`);
+    seen.add(path);
+    const config = parseJsonc(read(path));
+    const inherited = {};
+    for (const parent of [config.extends ?? []].flat()) {
+      if (!parent.startsWith(".")) continue;
+      const parentPath = posix.normalize(posix.join(posix.dirname(path), parent));
+      Object.assign(
+        inherited,
+        compilerOptions(parentPath.endsWith(".json") ? parentPath : `${parentPath}.json`, seen)
+      );
+    }
+    const own = config.compilerOptions ?? {};
+    const directory = posix.dirname(path);
+    return {
+      ...inherited,
+      ...(own.paths ? { paths: own.paths, pathsDirectory: directory } : {}),
+      ...(own.baseUrl ? { baseUrl: posix.join(directory, own.baseUrl) } : {})
+    };
+  };
   const aliases = [];
   for (const path of files.filter((file) => posix.basename(file) === "tsconfig.json")) {
-    const { compilerOptions = {} } = parseJsonc(read(path));
-    if (!compilerOptions.paths) continue;
+    const { paths, pathsDirectory, baseUrl } = compilerOptions(path);
+    if (!paths) continue;
     const scope = posix.dirname(path) === "." ? "" : `${posix.dirname(path)}/`;
-    const base = posix.join(posix.dirname(path), compilerOptions.baseUrl ?? ".");
-    for (const [pattern, targets] of Object.entries(compilerOptions.paths)) {
+    const base = baseUrl ?? pathsDirectory;
+    for (const [pattern, targets] of Object.entries(paths)) {
       aliases.push({ scope, pattern, targets: targets.map((target) => posix.join(base, target)) });
     }
   }
@@ -205,7 +238,9 @@ export function buildIntegrationImportGraph(
     const candidates = [
       base,
       ...SOURCE_EXTENSIONS.map((extension) => `${base}${extension}`),
-      ...SOURCE_EXTENSIONS.map((extension) => `${base}/index${extension}`)
+      `${base}.d.ts`,
+      ...SOURCE_EXTENSIONS.map((extension) => `${base}/index${extension}`),
+      `${base}/index.d.ts`
     ];
     // TypeScript's ESM style names the emitted `.js` for a `.ts` source.
     const emitted = base.match(/^(.*)\.([cm]?)js(x?)$/);
@@ -213,10 +248,52 @@ export function buildIntegrationImportGraph(
     return candidates.find((candidate) => tracked.has(candidate)) ?? null;
   };
 
+  // A directory whose files all count, because an import there could not be followed. This fails
+  // toward running the PostgreSQL job.
   const prefixes = new Set();
-  const resolveSpecifier = (from, specifier) => {
+  const countDirectory = (path) => {
+    const directory = posix.dirname(path);
+    prefixes.add(directory === "." ? "" : `${directory}/`);
+  };
+
+  const resolveWorkspace = (workspace, subpath) => {
+    const exports = workspace.manifest.exports;
+    const entries =
+      typeof exports === "string" || Array.isArray(exports)
+        ? [[".", exports]]
+        : exports && Object.keys(exports).every((key) => key.startsWith("."))
+          ? Object.entries(exports)
+          : [[".", exports ?? workspace.manifest.main ?? "./index"]];
+    // As Node does: an exact key first, then the pattern with the longest prefix.
+    const ranked = entries
+      .map(([pattern, value]) => ({ pattern, value, match: matchPattern(pattern, subpath) }))
+      .filter(({ match }) => match !== null)
+      .sort(
+        (left, right) =>
+          Number(left.pattern.includes("*")) - Number(right.pattern.includes("*")) ||
+          right.pattern.indexOf("*") - left.pattern.indexOf("*")
+      );
+    for (const { value, match } of ranked) {
+      const target = exportTarget(value);
+      const file = target && fileFor(posix.join(workspace.directory, target.replace("*", match)));
+      if (file) return file;
+    }
+    return null;
+  };
+
+  const resolveSpecifier = (from, raw) => {
+    // Not a module, such as `from "public"."tasks"` in SQL text or prose in a comment.
+    if (/\s/.test(raw)) return null;
+    // A query such as `?raw` asks a bundler for another form of the same file.
+    const specifier = raw.replace(/\?.*$/, "");
     if (specifier.startsWith(".")) {
-      return fileFor(posix.normalize(posix.join(posix.dirname(from), specifier)));
+      const target = posix.normalize(posix.join(posix.dirname(from), specifier));
+      const file = fileFor(target);
+      if (!file) {
+        countDirectory(from);
+        countDirectory(`${target}/file`);
+      }
+      return file;
     }
     for (const { scope, pattern, targets } of aliases) {
       if (!from.startsWith(scope)) continue;
@@ -226,28 +303,22 @@ export function buildIntegrationImportGraph(
         const file = fileFor(posix.normalize(target.replace("*", match)));
         if (file) return file;
       }
+      countDirectory(from);
+      return null;
     }
+    if (specifier.startsWith("node:")) return null;
     const parts = specifier.split("/");
     const name = specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
     const workspace = packages.get(name);
-    if (!workspace) return null;
-    const subpath = `.${specifier.slice(name.length)}`;
-    const exports = workspace.manifest.exports;
-    const entries =
-      typeof exports === "string" || Array.isArray(exports)
-        ? [[".", exports]]
-        : exports && Object.keys(exports).every((key) => key.startsWith("."))
-          ? Object.entries(exports)
-          : [[".", exports ?? workspace.manifest.main ?? "./index"]];
-    for (const [pattern, value] of entries) {
-      const match = matchPattern(pattern, subpath);
-      const target = match === null ? null : exportTarget(value);
-      if (!target) continue;
-      const file = fileFor(posix.join(workspace.directory, target.replace("*", match)));
-      if (file) return file;
+    if (workspace) {
+      const file = resolveWorkspace(workspace, `.${specifier.slice(name.length)}`);
+      // Unresolved: the whole package counts.
+      if (!file) prefixes.add(`${workspace.directory}/`);
+      return file;
     }
-    // Unresolved: the whole package counts, so the job still runs for it.
-    prefixes.add(`${workspace.directory}/`);
+    // Not a package name, so an alias or subpath import this resolver does not know, such as
+    // `~/lib/x` or `#internal`. A valid name is a dependency, or text that only looks like one.
+    if (!NPM_PACKAGE_NAME.test(name)) countDirectory(from);
     return null;
   };
 
@@ -261,6 +332,7 @@ export function buildIntegrationImportGraph(
     const file = queue.pop();
     if (!SOURCE_FILE.test(file)) continue;
     const source = read(file);
+    if (COMPUTED_IMPORT.test(source)) countDirectory(file);
     for (const pattern of IMPORT_SPECIFIERS) {
       for (const [, specifier] of source.matchAll(pattern)) {
         const target = resolveSpecifier(file, specifier);

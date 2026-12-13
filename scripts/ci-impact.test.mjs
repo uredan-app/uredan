@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -287,8 +287,24 @@ describe("the integration import graph", () => {
         'import { db } from "@uredan/db";',
         'import { ui } from "@uredan/ui/components/button";',
         'import { lost } from "@uredan/brand/missing";',
-        'import { z } from "zod";'
+        'import { z } from "zod";',
+        'import { tables } from "@uredan/db/schema";',
+        'const real = await vi.importActual("./actual");',
+        'const schema = new URL("./schema.json", import.meta.url);',
+        'const worker = require.resolve("./worker");',
+        'import notes from "./notes.md?raw";',
+        'import type { Shape } from "./shape";'
       ].join("\n"),
+      "apps/app/src/lib/actual.ts": "",
+      "apps/app/src/lib/schema.json": "{}",
+      "apps/app/src/lib/worker.ts": "",
+      "apps/app/src/lib/notes.md": "",
+      "apps/app/src/lib/shape.d.ts": "export type Shape = string;",
+      "tsconfig.base.json": '{ "compilerOptions": { "paths": { "~/*": ["./shared/*"] } } }',
+      "packages/tools/tsconfig.json": '{ "extends": "../../tsconfig.base.json" }',
+      "packages/tools/tests/jobs.integration.test.ts": 'import { now } from "~/clock";',
+      "shared/clock.ts": "",
+      "packages/db/src/fallback/schema.ts": "",
       "apps/app/src/lib/relative.ts": 'import { again } from "./transitive";',
       "apps/app/src/lib/transitive.ts": 'import { a } from "./relative";',
       "apps/app/src/lib/aliased.tsx": "export const b = 1;",
@@ -299,7 +315,9 @@ describe("the integration import graph", () => {
       "apps/app/src/lib/required.ts": "",
       "apps/app/src/folder/index.ts": "",
       "apps/app/src/lib/unreached.ts": "",
-      "packages/db/package.json": '{ "name": "@uredan/db", "exports": { ".": "./src/index.ts" } }',
+      // An exact key wins over a `*` pattern listed before it, as in Node.
+      "packages/db/package.json":
+        '{ "name": "@uredan/db", "exports": { "./*": "./src/fallback/*.ts", "./schema": "./src/schema.ts", ".": "./src/index.ts" } }',
       "packages/db/src/index.ts": 'export * from "./schema";',
       "packages/db/src/schema.ts": "",
       "packages/ui/package.json":
@@ -315,6 +333,13 @@ describe("the integration import graph", () => {
 
     expect([...graph.files].sort()).toEqual(
       [
+        "apps/app/src/lib/actual.ts",
+        "apps/app/src/lib/notes.md",
+        "apps/app/src/lib/schema.json",
+        "apps/app/src/lib/shape.d.ts",
+        "apps/app/src/lib/worker.ts",
+        "packages/tools/tests/jobs.integration.test.ts",
+        "shared/clock.ts",
         "apps/app/src/folder/index.ts",
         "apps/app/src/lib/aliased.tsx",
         "apps/app/src/lib/dynamic.ts",
@@ -359,5 +384,115 @@ describe("the integration import graph", () => {
       classifyCiImpact(["apps/app/src/components/task-card.tsx"], { databaseGraph: null }).database
     ).toBe(true);
     expect(classifyCiImpact(["docs/testing.md"], { databaseGraph: null }).database).toBe(false);
+  });
+
+  it("counts the importer's directory for an import it cannot follow", () => {
+    const { root, files } = repository({
+      "apps/app/tsconfig.json": '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }',
+      "apps/app/src/relative/a.integration.test.ts": 'import { gone } from "./missing";',
+      "apps/app/src/alias/b.integration.test.ts": 'import { gone } from "@/lib/absent";',
+      "apps/app/src/subpath/c.integration.test.ts": 'import { config } from "#internal/config";',
+      "apps/app/src/template/d.integration.test.ts":
+        "const messages = await import(`./locales/${language}.ts`);",
+      "apps/app/src/variable/e.integration.test.ts":
+        "const query = new URL(name, import.meta.url);\nconst other = require(modulePath);",
+      // Text that only looks like an import, and a package no manifest here declares.
+      "apps/app/src/lookalike/f.integration.test.ts": [
+        '// The owner chose from "To Do" first.',
+        'await sql`select 1 from "public"."tasks" limit 0`;',
+        'import pad from "left-pad";',
+        "const url = new URL(request.url);"
+      ].join("\n")
+    });
+
+    const graph = buildIntegrationImportGraph(root, { files });
+
+    expect([...graph.prefixes].sort()).toEqual(
+      [
+        "apps/app/src/relative/",
+        "apps/app/src/relative/missing/",
+        "apps/app/src/alias/",
+        "apps/app/src/subpath/",
+        "apps/app/src/template/",
+        "apps/app/src/variable/"
+      ].sort()
+    );
+    expect(
+      classifyCiImpact(["apps/app/src/template/locales/en.ts"], { databaseGraph: graph }).database
+    ).toBe(true);
+    expect(
+      classifyCiImpact(["apps/app/src/lookalike/helper.ts"], { databaseGraph: graph }).database
+    ).toBe(false);
+  });
+
+  /**
+   * Runs the CLI as CI does, on a commit that changes only `path`. The probe's objects go to a
+   * temporary object directory, so the repository's own stays untouched.
+   */
+  function cliImpactOfChanging(path) {
+    const scratch = mkdtempSync(join(tmpdir(), "ci-impact-cli-"));
+    directories.push(scratch);
+    const git = (args, options = {}) =>
+      execFileSync("git", args, { cwd: repositoryRoot, encoding: "utf8", ...options }).trim();
+    const env = {
+      ...process.env,
+      GIT_OBJECT_DIRECTORY: join(scratch, "objects"),
+      GIT_ALTERNATE_OBJECT_DIRECTORIES: git([
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        "objects"
+      ]),
+      GIT_INDEX_FILE: join(scratch, "index"),
+      GIT_AUTHOR_NAME: "ci-impact test",
+      GIT_AUTHOR_EMAIL: "ci-impact@example.invalid",
+      GIT_COMMITTER_NAME: "ci-impact test",
+      GIT_COMMITTER_EMAIL: "ci-impact@example.invalid"
+    };
+    mkdirSync(env.GIT_OBJECT_DIRECTORY);
+    const base = git(["rev-parse", "HEAD"]);
+    const [mode] = git(["ls-tree", base, "--", path]).split(/\s/);
+    const blob = git(["hash-object", "-w", "--stdin"], {
+      env,
+      input: `${git(["show", `${base}:${path}`])}\n// probe\n`
+    });
+    git(["read-tree", base], { env });
+    git(["update-index", "--cacheinfo", `${mode},${blob},${path}`], { env });
+    const head = git(["commit-tree", git(["write-tree"], { env }), "-p", base, "-m", "probe"], {
+      env
+    });
+    const output = join(scratch, "github-output");
+    execFileSync(
+      process.execPath,
+      [
+        fileURLToPath(new URL("./ci-impact.mjs", import.meta.url)),
+        "--base",
+        base,
+        "--head",
+        head,
+        "--github-output",
+        output
+      ],
+      { cwd: repositoryRoot, env, stdio: "pipe" }
+    );
+    return Object.fromEntries(
+      readFileSync(output, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => line.split("="))
+    );
+  }
+
+  // The CLI is what CI runs, so this guards its wiring of the graph into the classification.
+  it("turns the PostgreSQL job on through the CLI for a file only the graph reaches", () => {
+    expect(cliImpactOfChanging("apps/app/src/lib/checklist-rules.ts")).toMatchObject({
+      all: "false",
+      database: "true"
+    });
+    // Interface code the graph does not reach keeps it off, so the CLI did build the graph.
+    expect(cliImpactOfChanging("apps/app/src/components/task-card.tsx")).toMatchObject({
+      all: "false",
+      database: "false"
+    });
   });
 });
