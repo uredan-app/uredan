@@ -483,7 +483,6 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
     return this.options.mode === "mock";
   }
 
-  /** @internal */
   /**
    * Parses an entity mutation with its registered schema before it is queued. Only a replica
    * given `parseEntityMutation` (every page replica) can queue one; the Background Sync drain's
@@ -491,6 +490,7 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
    */
   abstract parseEntityMutation(input: unknown): SyncEntityMutation;
 
+  /** @internal */
   newMutationId(): string {
     return this.randomUUID();
   }

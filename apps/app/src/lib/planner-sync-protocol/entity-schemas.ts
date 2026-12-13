@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { listEntityMutationSchemas } from "./entities";
+import { labelEntityMutationSchemas, listEntityMutationSchemas } from "./entities";
 import type { SyncEntityMutation } from "./entity-sync";
 
 /**
@@ -28,7 +28,9 @@ export function entityMutationSchema(
 
 export const SYNC_ENTITY_MUTATION_SCHEMA_FAMILIES: SyncEntityMutationSchemaFamilies = {
   // Track B step B1 (ADR 0055): Lists.
-  lists: listEntityMutationSchemas
+  lists: listEntityMutationSchemas,
+  // Track B step B2 (ADR 0055): global and List-scoped labels.
+  labels: labelEntityMutationSchemas
 };
 
 export const syncEntityMutationSchema: z.ZodType<SyncEntityMutation> = entityMutationSchema(
