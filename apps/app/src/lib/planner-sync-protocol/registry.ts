@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { captureMutationSchemas } from "./capture";
 import { checklistMutationSchemas, checklistRecordKeys } from "./checklists";
+import { listEntityMutations } from "./entities";
 import type { SyncEntityKind, SyncEntityMutation, SyncEntityMutationKind } from "./entity-sync";
 import { fieldMutationSchemas, normalizeLegacyTimelinePatch } from "./fields";
 import {
@@ -144,7 +145,10 @@ export function entityMutationRegistry(families: SyncEntityMutationFamilies) {
  * command route. Until a family is registered nothing parses
  * here, so an entity mutation is settled exactly as before.
  */
-export const SYNC_ENTITY_MUTATION_FAMILIES: SyncEntityMutationFamilies = {};
+export const SYNC_ENTITY_MUTATION_FAMILIES: SyncEntityMutationFamilies = {
+  // Track B step B1 (ADR 0055): Lists.
+  lists: listEntityMutations
+};
 
 const entityMutations = entityMutationRegistry(SYNC_ENTITY_MUTATION_FAMILIES);
 
