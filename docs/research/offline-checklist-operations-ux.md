@@ -138,8 +138,13 @@ Online step counts are unchanged.
   server advertises `split-duration` and the replica holds the task. The same
   dialog then saves both tasks on this device: the source keeps the reviewed
   estimate, and the copy appears directly after it with the source's details,
-  labels, and the fixed start after its remaining time. Otherwise the button
-  stays disabled offline, and online the split goes to the server as before.
+  labels, and the fixed start after its remaining time. Otherwise, offline,
+  **Split task** stays focusable and says why, as the Status picker (#846) and
+  the checklist's Undo do: "Connect to the internet to split this task."
+  describes the button, and opening it by touch or keyboard shows the dialog
+  with that line in its description and every choice disabled. Online, the
+  split goes to the server as before. Read-only, completed, checklist-item, and
+  calendar tasks stay disabled with no connection reason, as online.
 - **Group as checklist.** Multi-select keeps **Group as checklist** enabled
   offline in Planner and Tasks while the server advertises
   `group-as-checklist`. The same dialog then saves the parent and moves every
@@ -149,13 +154,20 @@ Online step counts are unchanged.
   message, each changing nothing.
 - **An unadvertised kind.** Online, every command keeps today's online path,
   including how that path waits for the task's queued changes. Offline, the
-  control stays disabled.
+  control stays disabled, except **Split task**, which says why, as above.
 - **A task the replica does not hold.** While online, the command pulls first.
   While offline, it shows "needs a connection" and changes nothing.
 - **Conflict.** Review shows one item per operation:
   - "Group as checklist couldn't be applied: a selected task changed", with
     **Group again**, which re-runs it with current tasks, and **Discard**;
-  - "Split couldn't be applied: the estimate changed";
+  - for a split, Review reads the task as the server has it now: a split rule
+    it breaks gives that rule's message, such as "A completed task cannot be
+    split.", else "This task's planned time changed on another device, so the
+    split no longer fits it.", with **Discard** only. The owner chose both
+    durations against the estimate they saw, so neither Retry nor a second
+    split keeps their choice. Discard puts the task back as the server has it
+    and drops the copy. A task removed on another device keeps the general
+    "This task was removed on another device." wording;
   - for an item's **Undo**, "This item was deleted forever on another device,
     so Undo can't put it back." when the child was deleted forever, else "This
     item or its checklist changed on another device, so Undo can't put it
@@ -213,7 +225,9 @@ Online step counts are unchanged.
   truncating, so the whole reason stays readable at 375 px.
 - **Keyboard, touch, focus.** Unchanged. Focus after adding, Undo, Group, and
   Split follows the online behavior exactly; the offline path only changes
-  where the result is saved.
+  where the result is saved. Offline, a **Split task** that needs a connection
+  stays in the tab order so keyboard and screen-reader users reach its reason;
+  Cancel or Escape closes its dialog and returns focus to it, as online.
 - **Narrow viewport and reduced motion.** No layout change. Expansion animation
   follows the existing reduced-motion rule.
 - **Data.** The server applies each operation in one owner-locked transaction
@@ -235,14 +249,17 @@ Online step counts are unchanged.
   reload.
 - **Page clients:** Planner and Tasks split through task details, advertised
   online and offline (saved on this device), and unadvertised online (the
-  server route) and offline (refused, nothing changed). Planner and Tasks group
+  server route) and offline (refused, nothing changed). Task details says why
+  an offline split needs a connection, on the button and in the dialog, with
+  every choice disabled. Planner and Tasks group
   two selected tasks, advertised online and offline (saved on this device) and
   with a source the rules refuse (its message in the dialog, nothing changed),
   and unadvertised online (the server route) and offline (refused in Planner,
   disabled in Tasks).
 - **Server integration:** each conflict rule; group all-or-nothing when one
   source changed its List, placement, or recurrence, or was trashed; split with
-  a changed estimate; add overflow at 100; `checklists.apply_v3`,
+  a changed estimate, a completed source, or a source deleted forever, and a
+  resent split that makes no second copy; add overflow at 100; `checklists.apply_v3`,
   `tasks.split_duration_v2`, and `tasks.group_as_checklist_v4` browser and MCP
   contract parity.
 - **Playwright, one worker, live mode:** offline, add three items, reorder them
