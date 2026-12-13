@@ -352,6 +352,7 @@ import {
 import {
   ChecklistRuleError,
   groupAsChecklistCommand,
+  groupMenuState,
   groupSavesLocally,
   splitSavesLocally,
   splitTaskDurationCommand
@@ -2509,6 +2510,13 @@ export function PlannerClient({
       setActionAnnouncement("The assistant handoff could not be copied. Try again.");
     }
   }
+
+  // Group as checklist says why only when the connection is all that stops it (ADR 0034,
+  // 2026-11-08 amendment): offline, without `group-as-checklist` advertised.
+  const groupingMenu = groupMenuState({
+    unavailable: readOnly || placementControlsDisabled,
+    needsConnection: quickAddOffline && !groupingSavesLocally
+  });
 
   function openGroupingDialog() {
     const selectedTasks = selectedTasksInVisibleOrder();
@@ -6222,8 +6230,8 @@ export function PlannerClient({
       onDuplicate: duplicateTask,
       duplicateDisabled: readOnly || (quickAddOffline && !usesReplica) || placementControlsDisabled,
       onGroupSelection: openGroupingDialog,
-      groupingDisabled:
-        readOnly || (quickAddOffline && !groupingSavesLocally) || placementControlsDisabled,
+      groupingDisabled: groupingMenu.disabled,
+      groupingDisabledReason: groupingMenu.disabledReason,
       onToggleSelectionCompletion: toggleSelectedTasksCompletion,
       onToggleFromMenu: async (selectedTask) => {
         await toggleTask(selectedTask);

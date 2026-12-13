@@ -692,6 +692,8 @@ export type SortableTaskProps = {
   duplicateDisabled: boolean;
   onGroupSelection: () => void;
   groupingDisabled: boolean;
+  /** Why grouping is disabled, when the connection is all that stops it. */
+  groupingDisabledReason?: string;
   onToggleSelectionCompletion: () => void | Promise<void>;
   onToggleFromMenu: (task: PlannerTask) => void | Promise<void>;
   onMoveSelection: (destination: string | null) => void | Promise<void>;
@@ -763,6 +765,7 @@ export function SortableTask({
   duplicateDisabled,
   onGroupSelection,
   groupingDisabled,
+  groupingDisabledReason,
   onToggleSelectionCompletion,
   onToggleFromMenu,
   onMoveSelection,
@@ -1210,6 +1213,9 @@ export function SortableTask({
           group={{
             disabled:
               groupingDisabled || contextTasks.some(({ parentTaskId }) => Boolean(parentTaskId)),
+            disabledReason: contextTasks.some(({ parentTaskId }) => Boolean(parentTaskId))
+              ? undefined
+              : groupingDisabledReason,
             onSelect: onGroupSelection
           }}
           onCopyForAssistant={() => onCopyForAssistant(task)}
