@@ -224,8 +224,45 @@ Online step counts are unchanged.
     advertised but the label cache is not served yet, the online request runs
     exactly as before. Offline, the change then needs a connection ("Connect
     to the internet to change List labels.").
-  - **Offline pickers.** The pickers' List group stays disabled offline until
-    the picker's offline state follows the command, in its own change.
+  - **Offline pickers (2026-12-13).** The Labels pickers on the Planner and
+    Tasks cards, including the Planner card's menus, and in task details
+    disable a List's labels only when the command would need a
+    connection (`listLabelsNeedConnection`). Before advertisement that is
+    whenever the device is offline, as before. While the kind is advertised,
+    it is offline until the label cache is served, and for a task the replica
+    does not hold. Each page learns whether the cache is served with
+    `useLabelCacheServed`, which reads again whenever a sync starts or ends
+    and reads nothing before both the label cache and `set-list-labels` are
+    advertised.
+    - **Offline reason.** When only the List's labels are unavailable, the
+      trigger stays available for the global labels, as it already did. It is
+      now described by the reason through `aria-describedby`, as #846 did for
+      Status. The note inside the popover is the popover's description
+      (`PopoverDescription`), so opening it announces the reason. A
+      read-only, loading, or fully offline picker stays disabled and gives no
+      List reason.
+    - **Unchanged.** The creation composers (both Quick Add panels and the
+      Tasks view composer) create through capture, so they keep their offline
+      state until Quick Add takes List labels. Checklist tasks, which the
+      replica does not hold, keep the online request.
+
+    Rejected:
+    - enabling the List's labels whenever the kind is advertised, which offers
+      choices that fail until the cache is served;
+    - visible text on the card, which repeats the offline banner.
+
+    Regression:
+    - the `listLabelsNeedConnection` cases, which check that the command
+      agrees in every state;
+    - `useLabelCacheServed`'s cases;
+    - the `TaskLabelPicker` ListLabelsOfflinePopover, ListLabelsOfflineKeyboard,
+      ListLabelsOfflineNarrow, ListLabelsOfflineField, and
+      ListLabelsOfflineTriggerStates stories, whose a11y checks pass;
+    - the `TaskInspector` "List labels offline" cases: the details editor
+      follows the page's check, and without it the connection decides;
+    - both pages' picker cases for the card and the details editor: cached,
+      cache missing, and not advertised.
+
   - **The online request's base.** The online request sends no previous
     labels, which revises the earlier definition of the online base as the
     labels the page last had confirmed. The request already carries the task's

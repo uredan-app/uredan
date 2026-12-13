@@ -40,8 +40,17 @@ vi.mock("@uredan/ui", async (importOriginal) => {
     }: {
       options: ReadonlyArray<{ label: string; value: string | null }>;
     }) => <div data-test-planning-options={options.map((option) => option.label).join("|")} />,
-    TaskLabelPickerPopover: ({ onSuggest }: { onSuggest?: () => Promise<readonly string[]> }) => (
-      <div data-test-label-suggestion={onSuggest ? "available" : "unavailable"} />
+    TaskLabelPickerPopover: ({
+      onSuggest,
+      listLabelsOffline
+    }: {
+      onSuggest?: () => Promise<readonly string[]>;
+      listLabelsOffline?: boolean;
+    }) => (
+      <div
+        data-test-label-suggestion={onSuggest ? "available" : "unavailable"}
+        data-test-list-labels-offline={listLabelsOffline ? "true" : "false"}
+      />
     )
   };
 });
@@ -1180,5 +1189,51 @@ describe("TaskInspector Status picker offline", () => {
     expect(statusNeedsConnection(false, check)).toBe(false);
     expect(check).toHaveBeenCalledWith(withStatus);
     expect(statusNeedsConnection(true, () => true)).toBe(true);
+  });
+});
+
+describe("TaskInspector List labels offline", () => {
+  const listId = "33333333-3333-4333-8333-333333333331";
+  const inList: PlannerTask = { ...task, listId };
+
+  /** Whether the details' Labels picker disables the task's List labels (`listLabelsOffline`). */
+  function listLabelsNeedConnection(
+    online: boolean,
+    check?: (task: PlannerTask) => boolean
+  ): boolean {
+    const element = inspectorElement(
+      false,
+      inList,
+      false,
+      undefined,
+      online,
+      undefined,
+      undefined,
+      undefined,
+      "live"
+    );
+    const html = renderToStaticMarkup(
+      cloneElement(element, {
+        listOptions: [{ id: listId, name: "Client launch", icon: null }],
+        labelOptions: [],
+        onSetLabels: vi.fn(async () => undefined),
+        ...(check ? { listLabelsNeedConnection: check } : {})
+      })
+    );
+    const offline = html.match(/data-test-list-labels-offline="(true|false)"/)?.[1];
+    expect(offline, "the Labels picker").toBeDefined();
+    return offline === "true";
+  }
+
+  it("needs a connection whenever the page is offline without the page's check", () => {
+    expect(listLabelsNeedConnection(true)).toBe(false);
+    expect(listLabelsNeedConnection(false)).toBe(true);
+  });
+
+  it("follows the page's check for the inspected task", () => {
+    const check = vi.fn((_task: PlannerTask) => false);
+    expect(listLabelsNeedConnection(false, check)).toBe(false);
+    expect(check).toHaveBeenCalledWith(expect.objectContaining({ id: task.id, listId }));
+    expect(listLabelsNeedConnection(true, () => true)).toBe(true);
   });
 });

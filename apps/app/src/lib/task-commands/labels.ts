@@ -11,7 +11,7 @@ import {
   type TaskCommandContext,
   type TaskCommandReplica
 } from "./context";
-import type { TaskCommandRoute } from "./routing";
+import { taskCommandRoute, type TaskCommandRoute } from "./routing";
 
 /**
  * List-label commands (ADR 0026, 2026-11-08 amendment; Track C): replacing a task's labels from
@@ -71,6 +71,33 @@ export function listLabelsOutbox(
   const context = { replica, online };
   if (taskListLabelsRoute(context, input) !== "outbox") return null;
   return replica.getSnapshot().tasks.some(({ id }) => id === input.taskId) ? context : null;
+}
+
+/**
+ * Whether a List-label choice for this task needs a connection now, for the Labels pickers'
+ * offline state (`listLabelsOffline`), so a picker disables the List's labels only when
+ * `assignTaskListLabels` would need one. It reads the snapshot only, with whether the replica
+ * serves the label cache (`useLabelCacheServed`).
+ *
+ * Before `set-list-labels` is advertised that is the connection itself, as it always was. While
+ * it is advertised, an offline choice needs a connection until the labels are cached, and for a
+ * task the replica does not hold, which keeps the online request (`listLabelsOutbox`). `taskId`
+ * is the id the command would use, so the Planner resolves a capture's id first.
+ */
+export function listLabelsNeedConnection(
+  context: { replica: Pick<TaskCommandReplica, "getSnapshot">; online: boolean },
+  taskId: string,
+  labelCacheServed: boolean
+): boolean {
+  const snapshot = context.replica.getSnapshot();
+  const route = taskCommandRoute(
+    "set-list-labels",
+    { features: snapshot.syncFeatures, online: context.online },
+    [taskRecordKey(taskId)]
+  );
+  if (route !== "outbox") return route === "needs-connection";
+  if (context.online) return false;
+  return !labelCacheServed || !snapshot.tasks.some(({ id }) => id === taskId);
 }
 
 /**
