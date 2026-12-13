@@ -159,14 +159,12 @@ export function RouteQuickAdd({
     onSyncedTask
   });
   const offline = mode === "live" && !offlineQuickAdd.online;
-  const replicaSnapshot = useSyncExternalStore(
+  // Only the advertisement bit: a boolean snapshot re-renders Quick Add only when it flips.
+  const captureSavesFiles = useSyncExternalStore(
     offlineReplica.subscribe,
-    offlineReplica.getSnapshot,
-    offlineReplica.getSnapshot
+    () => offlineCaptureEnabled && attachmentsSaveLocally(offlineReplica),
+    () => false
   );
-  /** Whether capture keeps files on this device until they upload (ADR 0056). */
-  const captureSavesFiles =
-    offlineCaptureEnabled && attachmentsSaveLocally({ getSnapshot: () => replicaSnapshot });
   // Offline capture needs working local storage; online, Quick Add can still use the server.
   const readOnly =
     !canWrite || (offline && (!offlineCaptureEnabled || offlineQuickAdd.storageError !== null));

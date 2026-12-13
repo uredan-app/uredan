@@ -52,6 +52,9 @@ import {
   fixtureIds,
   fixtureOtherTask,
   fixtureSourceTask,
+  fixtureLabelSnapshots,
+  fixtureListLabelFeatures,
+  fixtureListLabelKindOnly,
   fixtureStatusCatalogSnapshots,
   fixtureStatusFeatures,
   assignListLabelsResponse,
@@ -5531,5 +5534,308 @@ describe("Tasks bulk completion failures", () => {
       shown: "1 of 2 tasks could not be marked complete: QuotaExceededError",
       completed: 1
     });
+  });
+});
+
+describe("Tasks List labels while the server advertises set-list-labels", () => {
+  type Outcome = { result: unknown } | { error: string };
+
+  async function settle(run: () => Promise<unknown>): Promise<Outcome> {
+    let outcome: Outcome = { result: undefined };
+    await act(async () => {
+      try {
+        outcome = { result: await run() };
+      } catch (error) {
+        outcome = { error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    return outcome;
+  }
+
+  /**
+   * Mounts the source task with a server that advertises `features`. With the label cache, syncs
+   * once more: the first answer carried the advertisement, this one the labels. A PUT to the
+   * List-label route, which no case here expects while the change can be queued, is answered as
+   * the server would.
+   */
+  async function mountAdvertised(features: string) {
+    await mount([fixtureSourceTask()], { syncFeatures: features });
+    if (features === fixtureListLabelFeatures) {
+      server.entitySnapshots = fixtureLabelSnapshots();
+      await act(async () => {
+        await replica().sync();
+      });
+      expect(await replica().readProjectedEntities("label")).toHaveLength(3);
+    } else {
+      expect(await replica().readProjectedEntities("label")).toBeNull();
+    }
+    route = (method, path, body) => assignListLabelsResponse(server, method, path, body);
+    requests.length = 0;
+    server.uploads.length = 0;
+  }
+
+  async function goOffline() {
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+  }
+
+  /** Adds the List label Client through the task card's label control. */
+  function toggleClient() {
+    const control = card(fixtureIds.source).labelControl as ReactElement<{
+      onToggle: (option: { id: string }, selected: boolean) => Promise<void>;
+    }>;
+    expect(control, "label control of the source task").toBeDefined();
+    return settle(() => control.props.onToggle({ id: fixtureIds.listLabel }, true));
+  }
+
+  it("queues a List label from the card and syncs it, without the online PUT", async () => {
+    await mountAdvertised(fixtureListLabelFeatures);
+
+    const outcome = await toggleClient();
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+              "<listLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [],
+        "requests": [],
+        "status": "Applied Client to Draft the brief.",
+        "uploaded": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "kind": "set-list-labels",
+            "labels": [
+              {
+                "id": "<listLabel>",
+                "name": "Client",
+              },
+            ],
+            "listId": "<list>",
+            "previousLabelIds": [],
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("queues a List label from the card offline", async () => {
+    await mountAdvertised(fixtureListLabelFeatures);
+    await goOffline();
+
+    const outcome = await toggleClient();
+    await settled({ queued: true });
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+              "<listLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "kind": "set-list-labels",
+            "labels": [
+              {
+                "id": "<listLabel>",
+                "name": "Client",
+              },
+            ],
+            "listId": "<list>",
+            "previousLabelIds": [],
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+        "requests": [],
+        "status": "Applied Client to Draft the brief.",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("queues the details label editor's List labels offline", async () => {
+    await mountAdvertised(fixtureListLabelFeatures);
+    await act(async () => {
+      // A plain click, without a selection modifier.
+      card(fixtureIds.source).onEdit?.(card(fixtureIds.source).task, {
+        metaKey: false,
+        ctrlKey: false,
+        shiftKey: false,
+        preventDefault() {}
+      } as never);
+    });
+    await until(() => expect(injected.inspector?.task.id).toBe(fixtureIds.source));
+    await goOffline();
+    const labels = [fixtureGlobalLabels[0]!, fixtureListLabels[0]!] as TaskLabelOption[];
+
+    const outcome = await settle(async () => {
+      const saved = await injected.inspector!.onSetLabels!(injected.inspector!.task, labels);
+      return { labelIds: saved.labelIds, labels: saved.labels };
+    });
+    await settled({ queued: true });
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+              "<listLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": {
+            "labelIds": [
+              "<globalLabel>",
+              "<listLabel>",
+            ],
+            "labels": [
+              "Focus",
+              "Client",
+            ],
+          },
+        },
+        "queued": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "kind": "set-list-labels",
+            "labels": [
+              {
+                "id": "<listLabel>",
+                "name": "Client",
+              },
+            ],
+            "listId": "<list>",
+            "previousLabelIds": [],
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("keeps the online PUT while the kind is advertised but the labels are not cached", async () => {
+    await mountAdvertised(fixtureListLabelKindOnly);
+
+    const outcome = await toggleClient();
+    await settled();
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+              "<listLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "result": undefined,
+        },
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "expectedTaskVersion": 4,
+              "idempotencyKey": "<new:1>",
+              "labelIds": [
+                "<listLabel>",
+              ],
+              "listId": "<list>",
+            },
+            "method": "PUT",
+            "path": "/api/task-system/tasks/<source>/list-labels",
+          },
+        ],
+        "status": "Applied Client to Draft the brief.",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("needs a connection offline while the labels are not cached", async () => {
+    await mountAdvertised(fixtureListLabelKindOnly);
+    await goOffline();
+
+    const outcome = await toggleClient();
+    await settled({ queued: true });
+
+    expect(trace({ outcome, alerts: alerts() })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "notifications": [],
+        "outcome": {
+          "error": "Connect to the internet to change List labels.",
+        },
+        "queued": [],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
   });
 });

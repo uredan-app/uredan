@@ -6,6 +6,7 @@ import {
   createAdvancedTaskPersistencePort,
   type AdvancedRepositories
 } from "./advanced-task-persistence";
+import { LIST_LABEL_REFUSALS } from "./task-commands/labels";
 
 /**
  * The expected-value rules of `statuses.assign_v4` (ADR 0032) and
@@ -464,5 +465,32 @@ describe("list_labels.assign_v2 expected values", () => {
       same.port.assignListLabelsV2(ownerId, { ...labelInput, labelIds: [labelA] })
     ).resolves.toMatchObject({ taskVersion: 7 });
     expect(same.setTaskLabels).not.toHaveBeenCalled();
+  });
+
+  it("refuses with the messages the labels command shows before queuing", async () => {
+    // `assignTaskListLabels` refuses these on the device with the same words (Track C).
+    const archived = new Date("2026-11-03T00:00:00.000Z");
+    const cases = [
+      {
+        harness: labelHarness({ taskListId: otherListId }),
+        labelIds: [labelA],
+        message: LIST_LABEL_REFUSALS.listChanged
+      },
+      {
+        harness: labelHarness({ catalog: [label(labelA)] }),
+        labelIds: [labelB],
+        message: LIST_LABEL_REFUSALS.labelMissing
+      },
+      {
+        harness: labelHarness({ catalog: [label(labelA, { archivedAt: archived })] }),
+        labelIds: [labelA],
+        message: LIST_LABEL_REFUSALS.labelArchived
+      }
+    ];
+    for (const { harness, labelIds, message } of cases) {
+      await expect(
+        harness.port.assignListLabelsV2(ownerId, { ...labelInput, labelIds })
+      ).rejects.toThrow(message);
+    }
   });
 });

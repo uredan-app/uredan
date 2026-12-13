@@ -411,6 +411,18 @@ export class FakeTaskServer {
       case "set-labels":
         this.update(taskId, () => ({ labels: mutation.labels as SyncTask["labels"] }));
         return taskId;
+      case "set-list-labels": {
+        // As `list_labels.assign_v2` applies it: only the List's partition becomes `labels`.
+        const labels = mutation.labels as SyncTask["labels"];
+        const replaced = new Set([
+          ...(mutation.previousLabelIds as string[]),
+          ...labels.map(({ id }) => id)
+        ]);
+        this.update(taskId, (current) => ({
+          labels: [...current.labels.filter(({ id }) => !replaced.has(id)), ...labels]
+        }));
+        return taskId;
+      }
       case "patch":
         this.update(taskId, () => mutation.values as Partial<SyncTask>);
         return taskId;
@@ -588,6 +600,47 @@ export function fixtureStatusCatalogSnapshots(statuses: readonly unknown[]): unk
       entities: [
         catalog("00000000-0000-4000-8000-0000000000c1", null, false),
         catalog("00000000-0000-4000-8000-0000000000c2", fixtureIds.list, true)
+      ],
+      next: null
+    }
+  ];
+}
+
+/** A server that advertises List-label changes through sync, with the labels they resolve against. */
+export const fixtureListLabelFeatures = ["v1", "entity:label", "mutation:set-list-labels"].join(
+  ", "
+);
+
+/** A server that advertises the kind but does not serve the label cache yet. */
+export const fixtureListLabelKindOnly = ["v1", "mutation:set-list-labels"].join(", ");
+
+/** The fixture's global and List labels as sync delivers them. */
+export function fixtureLabelSnapshots(): unknown[] {
+  const entity = (label: { id: string; name: string; version: number }, listId: string | null) => ({
+    entityId: label.id,
+    revision: "2",
+    entity: {
+      id: label.id,
+      listId,
+      name: label.name,
+      normalizedName: label.name.toLocaleLowerCase(),
+      icon: null,
+      colorToken: "stone",
+      sortKey: null,
+      archivedAt: null,
+      hasCustomIcon: false,
+      version: label.version,
+      createdAt: instant,
+      updatedAt: instant
+    }
+  });
+  return [
+    {
+      entityKind: "label",
+      revision: "2",
+      entities: [
+        ...fixtureGlobalLabels.map((label) => entity(label, null)),
+        ...fixtureListLabels.map((label) => entity(label, label.listId))
       ],
       next: null
     }
