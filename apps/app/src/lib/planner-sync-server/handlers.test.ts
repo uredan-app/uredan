@@ -289,7 +289,10 @@ const SELF_MAPPING_KINDS = new Set([
   "group-as-checklist",
   // Track E: a removal reads its attachment first. `planner-sync-server/attachments.test.ts`
   // covers its mapping.
-  "remove-attachment"
+  "remove-attachment",
+  // Track B: its canonical call restores a task in Trash, from `whenMissing`; `apply` is the
+  // no-op for an active task. `planner-sync-server/trash.test.ts` covers its mapping.
+  "restore"
 ]);
 
 describe("canonical error mapping per handler", () => {

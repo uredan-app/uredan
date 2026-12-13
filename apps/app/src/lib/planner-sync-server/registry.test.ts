@@ -81,7 +81,8 @@ describe("sync mutation handler registry", () => {
       "split-duration": "patch",
       "group-as-checklist": "patch",
       "add-attachment": "patch",
-      "remove-attachment": "patch"
+      "remove-attachment": "patch",
+      restore: "patch"
     });
   });
 });
@@ -119,7 +120,9 @@ describe("sync mutation dispatch targets", () => {
       "group-as-checklist": "new-task",
       // A task in Trash keeps its attachments and takes more (ADR 0056, "Task in Trash").
       "add-attachment": "active-task, settles a missing task",
-      "remove-attachment": "active-task, settles a missing task"
+      "remove-attachment": "active-task, settles a missing task",
+      // Restores a task in Trash; an active one is a no-op (ADR 0055, "Task restore").
+      restore: "active-task, settles a missing task"
     });
   });
 });

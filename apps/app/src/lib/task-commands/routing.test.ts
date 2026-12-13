@@ -42,8 +42,8 @@ describe("task command routing", () => {
     for (const kind of BASELINE_SYNC_MUTATION_KINDS) {
       expect(taskCommandRoute(kind, state(null, false), [taskRecordKey(taskA)])).toBe("outbox");
     }
-    // Later kinds (Track C's and Track D's) are gated by the mutation switch: queued only while
-    // advertised.
+    // Later kinds are gated by the mutation switch, and `restore` (Track B) by `trashed-task` too:
+    // queued only while advertised.
     const later = SYNC_MUTATION_KINDS.filter(
       (kind) => !(BASELINE_SYNC_MUTATION_KINDS as readonly string[]).includes(kind)
     );
@@ -57,15 +57,20 @@ describe("task command routing", () => {
       "split-duration",
       "group-as-checklist",
       "add-attachment",
-      "remove-attachment"
+      "remove-attachment",
+      "restore"
     ]);
     for (const kind of later) {
       const records = [taskRecordKey(taskA)];
       expect(taskCommandRoute(kind, state(null, true), records)).toBe("online");
       expect(taskCommandRoute(kind, state(null, false), records)).toBe("needs-connection");
-      const on = { entityKinds: [], mutationKinds: [kind] };
+      const entityKinds = kind === "restore" ? ["trashed-task"] : [];
+      const on = { entityKinds, mutationKinds: [kind] };
       expect(taskCommandRoute(kind, state(on, false), records)).toBe("outbox");
     }
+    // `restore` is built from the task's stored Trash row, so it waits for `trashed-task`.
+    const withoutTrash = { entityKinds: [], mutationKinds: ["restore"] };
+    expect(taskCommandRoute("restore", state(withoutTrash, false), [])).toBe("needs-connection");
   });
 
   it("routes each checklist kind on its own switch", () => {

@@ -953,6 +953,23 @@ function attachmentConflictReview(
   };
 }
 
+/**
+ * Restore from Trash (Track B step B4) offers Discard only (its `CONFLICT_RETRY_REBUILDERS` entry keeps the conflict), which
+ * leaves the task where the server has it. Says why for a task deleted forever or changed in
+ * Trash; other reasons keep the general wording.
+ */
+function restoreReview(conflict: PlannerReplicaConflict): string | null {
+  if (conflict.mutation.kind !== "restore") return null;
+  const retained = "Your attempted change is retained below.";
+  if (conflict.reason === "deleted") {
+    return `This task was deleted forever on another device, so it can't be restored. ${retained}`;
+  }
+  if (conflict.reason === "changed-field") {
+    return `This task changed in Trash on another device, so it wasn't restored. ${retained}`;
+  }
+  return null;
+}
+
 function conflictSummary(
   conflict: PlannerReplicaConflict,
   catalog: ConflictReferenceCatalog | null,
@@ -960,6 +977,8 @@ function conflictSummary(
   group: GroupReviewContext = {},
   attachmentReview: AttachmentReviewState | null = null
 ): string {
+  const restoring = restoreReview(conflict);
+  if (restoring) return restoring;
   const review =
     statusOrListLabelReview(conflict, catalog, statusRetry) ??
     checklistReview(conflict) ??
@@ -1045,6 +1064,8 @@ function attemptedChange(conflict: Pick<PlannerReplicaConflict, "mutation">): st
       return mutation.labels.length > 0 ? "Change labels" : "Remove all labels";
     case "delete":
       return "Delete task";
+    case "restore":
+      return `Restore “${mutation.task.title}” from Trash`;
     case "set-status":
       return `Set status to “${mutation.status.name}”`;
     case "set-list-labels":
@@ -1137,6 +1158,8 @@ function canRetry(
   // `labelReview`); it carries no server task.
   const entity = listReview(conflict, catalog) ?? labelReview(conflict, catalog);
   if (entity) return entity.retry && (conflict.status !== "rejected" || canRetryReadOnly);
+  // A restore stays for Discard whatever the server said (`restoreReview`).
+  if (conflict.mutation.kind === "restore") return false;
   // Group again is keyed to its kind: a group's parent was never created, so its conflict carries
   // no server task (`groupReview`).
   const grouping = groupReview(conflict, catalog, group);

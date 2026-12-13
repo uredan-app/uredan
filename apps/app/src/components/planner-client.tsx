@@ -365,7 +365,7 @@ import {
   splitTaskDurationCommand
 } from "@/lib/task-commands/checklist";
 import { placeTask, placeTasks, placementInsertionIndex } from "@/lib/task-commands/placement";
-import { restoreUnsentTrash, withRestoreProgress } from "@/lib/task-commands/trash";
+import { restoreOnDevice, withRestoreProgress } from "@/lib/task-commands/trash";
 import {
   assignTaskListLabels,
   captureListLabelsNeedConnection,
@@ -5464,15 +5464,23 @@ export function PlannerClient({
     setDeletingTask(true);
     try {
       const restored = await withRestoreProgress(
-        async () =>
-          // ADR 0055, "Task restore", local cancel: a Move to Trash that never left this device
-          // is undone here, offline too, and nothing is sent.
-          (usesReplica
-            ? await restoreUnsentTrash(currentReplica(), resolveTaskId(task.id))
-            : null) ??
-          (usesLiveMutationTransport
-            ? await changeTaskTrashState(task, "restore")
-            : { ...task, version: (task.version ?? 0) + 1 }),
+        async () => {
+          // ADR 0055, "Task restore": a Move to Trash that never left this device is undone
+          // here, offline too, and nothing is sent; otherwise, while `restore` is queueable, it
+          // is queued.
+          const deviceRestore = usesReplica
+            ? await restoreOnDevice(currentReplica(), resolveTaskId(task.id))
+            : null;
+          if (deviceRestore?.kind === "failed") {
+            throw new Error("The restore could not be saved on this device.");
+          }
+          return (
+            (deviceRestore?.kind === "restored" ? deviceRestore.task : null) ??
+            (usesLiveMutationTransport
+              ? await changeTaskTrashState(task, "restore")
+              : { ...task, version: (task.version ?? 0) + 1 })
+          );
+        },
         {
           // A slow Undo, such as one waiting for a sync, shows and announces its progress.
           onSlow: () => {

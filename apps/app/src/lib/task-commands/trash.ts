@@ -1,5 +1,20 @@
 import type { PlannerTask } from "../planner";
-import { cancelUnsentDelete, readTrashOnDevice } from "../planner-replica/page-replica";
+import {
+  PlannerReplicaClosedKindError,
+  type PlannerReplicaMutationInput
+} from "../planner-replica";
+import {
+  cancelUnsentDelete,
+  readTrashedTask,
+  readTrashOnDevice
+} from "../planner-replica/page-replica";
+import {
+  PLANNER_SYNC_SCHEMA_VERSION,
+  SYNC_MUTATION_GATES,
+  syncMutationKindQueueable,
+  type SyncFeatures
+} from "../planner-sync-protocol";
+import type { TaskCommandReplica } from "./context";
 
 /**
  * Trash on this device (ADR 0055, "Task restore"; Track B step B4). Planner and Tasks call these
@@ -33,10 +48,77 @@ export async function restoreUnsentTrash(
 }
 
 /**
- * The tasks in Trash as this device shows them, newest first: the server's, and those whose Move
- * to Trash is queued here. Null while the replica cannot answer for `trashed-task` (not advertised,
- * stale after a rollback, or before its first snapshot completes); the Trash view then keeps its
- * server read.
+ * Whether this device can queue `restore` now: the server advertises it, which needs
+ * `trashed-task` too, because the change is built from the task's stored Trash row.
+ */
+export function restoreQueueable(features: SyncFeatures | null | undefined): boolean {
+  return syncMutationKindQueueable("restore", features, SYNC_MUTATION_GATES);
+}
+
+/**
+ * Step 2 of Undo and Restore (ADR 0055, "Task restore"): queues `restore` for a task the server
+ * holds in Trash, from its stored `trashed-task` row. The task is back in its place at once, and
+ * the change uploads with the queue.
+ *
+ * Returns null, queueing nothing, while `restore` is not queueable; for a task this device shows
+ * as active, or does not hold in Trash, such as one whose Trash change has not been pulled yet;
+ * and for a recurring task, whose Trash path stays online. The caller then restores through the
+ * server. A failed write throws, as the replica reports storage failures.
+ */
+export async function queueRestore(
+  replica: Pick<TaskCommandReplica, "write" | "getSnapshot">,
+  taskId: string
+): Promise<PlannerTask | null> {
+  if (!restoreQueueable(replica.getSnapshot().syncFeatures)) return null;
+  const { result, tasks } = await replica.write(async (write) => {
+    if (await write.get(taskId)) return null;
+    const trashed = await readTrashedTask(write, taskId);
+    if (!trashed || trashed.task.recurrenceStatus) return null;
+    await write.append({
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      kind: "restore",
+      taskId,
+      baseRevision: trashed.revision,
+      task: trashed.task
+    } as PlannerReplicaMutationInput);
+    return taskId;
+  });
+  return result === null ? null : (tasks.get(result) ?? null);
+}
+
+/**
+ * How Undo or Restore ended on this device:
+ *
+ * - `restored`: the task is back, by the local cancel (step 1) or a queued `restore` (step 2);
+ * - `server`: neither applies, so the caller restores through the server as before (step 3);
+ * - `failed`: queueing the `restore` failed to save. The task stays in Trash, and the replica
+ *   shows its storage notice; the caller reports the failure instead of trying the server.
+ */
+export type DeviceRestore =
+  { kind: "restored"; task: PlannerTask } | { kind: "server" } | { kind: "failed" };
+
+/** Undo and Restore on this device: the local cancel, then a queued `restore`. */
+export async function restoreOnDevice(
+  replica: Pick<TaskCommandReplica, "write" | "getSnapshot">,
+  taskId: string
+): Promise<DeviceRestore> {
+  const cancelled = await restoreUnsentTrash(replica, taskId);
+  if (cancelled) return { kind: "restored", task: cancelled };
+  try {
+    const queued = await queueRestore(replica, taskId);
+    return queued ? { kind: "restored", task: queued } : { kind: "server" };
+  } catch (error) {
+    // The advertisement closed the kind before the write: today's online path, as for any
+    // closed kind.
+    return error instanceof PlannerReplicaClosedKindError ? { kind: "server" } : { kind: "failed" };
+  }
+}
+
+/**
+ * The tasks in Trash as this device shows them, newest first: the server's, less those whose
+ * `restore` is queued here, and those whose Move to Trash is queued here. Null while the replica
+ * cannot answer for `trashed-task` (not advertised, stale after a rollback, or before its first
+ * snapshot completes); the Trash view then keeps its server read.
  */
 export function trashOnDevice(replica: object): Promise<PlannerTask[] | null> {
   return readTrashOnDevice(replica);

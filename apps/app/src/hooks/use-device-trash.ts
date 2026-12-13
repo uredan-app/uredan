@@ -11,8 +11,8 @@ import { trashOnDevice } from "@/lib/task-commands/trash";
  * server read.
  *
  * It reads again when a sync starts or ends, when entity staleness or the advertisement changes,
- * and when this device queues or settles a Move to Trash, and keeps the previous tasks while that
- * read runs.
+ * and when this device queues or settles a Move to Trash or a restore, and keeps the previous
+ * tasks while that read runs.
  */
 export function useDeviceTrash(
   replica: object | null,
@@ -25,7 +25,7 @@ export function useDeviceTrash(
   const advertised = snapshot?.syncFeatures?.entityKinds.includes("trashed-task") ?? false;
   const queued = snapshot
     ? snapshot.queuedChanges
-        .filter(({ mutation }) => mutation.kind === "delete")
+        .filter(({ mutation }) => mutation.kind === "delete" || mutation.kind === "restore")
         .map(({ mutationId }) => mutationId)
         .join(" ")
     : "";

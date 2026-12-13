@@ -2175,3 +2175,42 @@ ADR 0055, "Task restore". The UX brief is the B4 amendment in
     description of the controls that need a connection, its search, and a
     sync instead of a read on open. `planner-client-trash.test.tsx` covers
     Planner's offline Undo.
+
+## Restore on the device: the `restore` kind (Track B, B4b1)
+
+ADR 0055, "Task restore". The UX brief is the B4b1 amendment in
+`docs/research/offline-catalog-and-trash-ux.md`.
+
+- **The kind.** `restore` is a task kind with its own `restore` schema
+  family, after every earlier family. It carries the task's stored
+  `trashed-task` revision as `baseRevision` and that row's task as `task`. Its
+  gate is `entitySyncMutationGate("trashed-task")`, so it queues only while
+  `trashed-task` and `restore` are both advertised. Its switch is
+  `UREDAN_SYNC_MUTATION_KINDS=restore`, listed in `SYNC_MUTATION_SWITCH_KINDS`
+  after the attachment kinds, in registry order.
+- **The fold.** A queued `restore` makes the row active from its snapshot.
+  When the row already holds a task (the server returned it, restored
+  elsewhere), the server's task wins. An applied `restore` settles
+  `serverTask` the same way until the pull.
+- **The server.** The handler targets `active-task`: an active task is a
+  no-op at its revision. A missing one goes to `whenMissing`, which restores a
+  task in Trash through `tasks.restore` at the version it reads, refuses a
+  base above that task's revision as `invalid`, and otherwise leaves the
+  shared answer (`deleted` after a recorded deletion, else `not-found`). Its
+  receipt uses the legacy `patch` hash.
+- **The command.** `restoreOnDevice` (`task-commands/trash.ts`) runs the
+  local cancel, then `queueRestore`, which appends `restore` inside a replica
+  write. It reads the stored row with `readTrashedTask`. It skips a task this
+  device shows as active, one it does not hold in Trash, and a recurring one.
+  A failed write reports `failed`; a kind closed under the write reports
+  `server`.
+- **The device's Trash** leaves out tasks this device shows as active.
+- **Local cancel** rebuilds a task with no stored row from its queue.
+- **Review.** `restore`'s `CONFLICT_RETRY_REBUILDERS` entry answers
+  `unavailable`, so Retry keeps the conflict, and Review offers only Discard,
+  with copy for a task deleted forever and one changed in Trash. B4b2 puts
+  its rebuild in that entry. `CONFLICT_DISCARD_ONLY_KINDS` stays the
+  checklist family's list.
+- **Worker size.** The schema and fold add 292 bytes raw and 125 gzip, for
+  403,344 and 115,701 of 409,600 and 117,760. The command and the Trash read
+  stay out of the worker (metafile assertion).

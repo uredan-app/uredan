@@ -242,6 +242,36 @@ const requests: Record<string, Record<string, unknown>> = {
     ...base,
     kind: "remove-attachment",
     attachmentId: ids.other
+  },
+  restore: {
+    ...base,
+    kind: "restore",
+    task: {
+      id: ids.task,
+      title: "Draft the brief",
+      notes: null,
+      plannedMinutes: 30,
+      priority: "high",
+      plannedDate: "2026-11-28",
+      backlogWeekStart: null,
+      positionKey,
+      completedAt: null,
+      rolloverCount: 0,
+      version: 3,
+      listId: null,
+      organizationSortKey: null,
+      dueDate: null,
+      dueTime: null,
+      checklistProgress: null,
+      checklistPlannedMinutes: null,
+      labels: [],
+      workSessions: [],
+      recurrenceStatus: null,
+      reminder: null,
+      revision: "4",
+      createdAt: instant,
+      updatedAt: instant
+    }
   }
 };
 
@@ -344,6 +374,11 @@ describe("sync receipt request hash characterization", () => {
             "canonical": "d50f195d2377c864fff4f000b935450777ac1392261d4ed1cc0af483e57eeb01",
             "legacy": "94ad553248b7eee2ebc82d0d8f3ec0ab4ba17e1ae0ab2380f8216cdc734a56c6",
             "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"remove-attachment","attachmentId":"00000000-0000-4000-8000-000000000006"}",
+          },
+          "restore": {
+            "canonical": "c119256c90f5c56a748695537519b956dbe046d936a47c4e68db60c2ef14e070",
+            "legacy": "c299c13e4515cb8af2ebf568fc089dca277c7a767afb8ed439e4b48fc834627b",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"restore","task":{"id":"00000000-0000-4000-8000-000000000003","title":"Draft the brief","notes":null,"plannedMinutes":30,"priority":"high","plannedDate":"2026-11-28","backlogWeekStart":null,"positionKey":"0000000000000000000000000000000000001024","completedAt":null,"rolloverCount":0,"version":3,"listId":null,"organizationSortKey":null,"dueDate":null,"dueTime":null,"checklistProgress":null,"checklistPlannedMinutes":null,"labels":[],"workSessions":[],"recurrenceStatus":null,"reminder":null,"revision":"4","createdAt":"2026-11-28T10:00:00.000Z","updatedAt":"2026-11-28T10:00:00.000Z"}}",
           },
           "set-completion": {
             "canonical": "32d00f38cbc70c6b3c7e682dccfe81759c6b64c418d1355b99dde333c15b38a7",

@@ -26,7 +26,13 @@ import { PLANNER_SYNC_SCHEMA_VERSION } from "./planner-sync-protocol";
 import { drainPlannerOutbox } from "./planner-replica/background-drain";
 import { cancelUnsentDelete, readTrashedTask } from "./planner-replica/page-replica";
 import { ReplicaDatabase, syncLockName, type ReplicaOutboxRecord } from "./planner-replica/storage";
-import { restoreUnsentTrash, trashOnDevice } from "./task-commands/trash";
+import { PlannerReplicaClosedKindError } from "./planner-replica";
+import {
+  queueRestore,
+  restoreOnDevice,
+  restoreUnsentTrash,
+  trashOnDevice
+} from "./task-commands/trash";
 
 /**
  * Trash on this device (ADR 0055, "Task restore"; Track B step B4): the local cancel of a Move to
@@ -465,5 +471,210 @@ describe("the device's Trash (ADR 0055, B4)", () => {
     const none = await unserved.replica.write((write) => readTrashedTask(write, newerTrash));
     expect(none.result).toBeNull();
     unserved.replica.close();
+  });
+});
+
+describe("a queued restore (ADR 0055, Task restore; B4)", () => {
+  const features = "v1, entity:trashed-task, mutation:restore";
+  type Answer = (mutation: PlannerSyncRequest["mutations"][number]) => Record<string, unknown>;
+
+  /** The server's Trash on this device, with `restore` advertised; `answer` settles uploads. */
+  async function trashHere(answer: Answer | null = null, advertised = features) {
+    const harness = await replicaWith((request) => ({
+      body: body({
+        results: answer ? request.body.mutations.map(answer) : [],
+        ...trashSnapshot(request)
+      }),
+      features: advertised
+    }));
+    await harness.replica.sync();
+    await harness.replica.sync();
+    return harness;
+  }
+
+  async function queuedKinds(database: ReplicaDatabase) {
+    return (await database.outbox.toArray()).map(({ mutation }) => mutation.kind);
+  }
+
+  it("brings back a task in the server's Trash at once, and queues its restore", async () => {
+    const { replica, database, requests } = await trashHere();
+    const before = requests.length;
+    await expect(restoreOnDevice(replica, newerTrash)).resolves.toEqual({
+      kind: "restored",
+      task: expect.objectContaining({ id: newerTrash, title: "Newer plan" })
+    });
+    expect(replica.getSnapshot().tasks.map(({ id }) => id)).toContain(newerTrash);
+    expect((await trashOnDevice(replica))?.map(({ id }) => id)).toEqual([olderTrash]);
+    const [queued] = (await database.outbox.toArray()) as ReplicaOutboxRecord[];
+    expect(queued?.mutation).toMatchObject({
+      kind: "restore",
+      taskId: newerTrash,
+      // The revision of the Trash change this device holds, and the task as it was trashed.
+      baseRevision: "4",
+      task: expect.objectContaining({ id: newerTrash, title: "Newer plan" })
+    });
+    expect(requests.length).toBe(before);
+    replica.close();
+  });
+
+  it("settles on the server's answer, and keeps the task out of Trash before the pull catches up", async () => {
+    const { replica, database, requests } = await trashHere(({ mutationId }) => ({
+      mutationId,
+      status: "applied",
+      revision: "6"
+    }));
+    await restoreOnDevice(replica, newerTrash);
+    await replica.sync();
+    expect(requests.at(-1)?.body.mutations.map(({ kind }) => kind)).toEqual(["restore"]);
+    expect(await database.outbox.count()).toBe(0);
+    expect(replica.getSnapshot().tasks.find(({ id }) => id === newerTrash)).toBeDefined();
+    // The server's answer carried no Trash change, so the task's Trash row is still stored.
+    expect(await database.trashedTasks.get([ownerId, newerTrash])).toBeDefined();
+    expect((await trashOnDevice(replica))?.map(({ id }) => id)).toEqual([olderTrash]);
+    replica.close();
+  });
+
+  it("shows the server's task once a pull brings it back while the restore waits", async () => {
+    // The server holds the restore (as while its switch is off there) and returns the task,
+    // restored and renamed on another device.
+    const harness = await replicaWith((request, call) => ({
+      body: body({
+        results: request.body.mutations.map(({ mutationId }) => ({
+          mutationId,
+          status: "deferred",
+          reason: "gate-closed"
+        })),
+        changes:
+          call >= 3
+            ? [
+                {
+                  kind: "upsert",
+                  revision: "7",
+                  task: task({ id: newerTrash, title: "Renamed elsewhere", revision: "7" })
+                }
+              ]
+            : [],
+        ...trashSnapshot(request)
+      }),
+      features
+    }));
+    await harness.replica.sync();
+    await harness.replica.sync();
+    await restoreOnDevice(harness.replica, newerTrash);
+    await harness.replica.sync();
+    expect(await queuedKinds(harness.database)).toEqual(["restore"]);
+    expect(harness.replica.getSnapshot().tasks.find(({ id }) => id === newerTrash)?.title).toBe(
+      "Renamed elsewhere"
+    );
+    harness.replica.close();
+  });
+
+  it("puts the task back in Trash when the restore conflicts, and offers no Retry", async () => {
+    const { replica, database } = await trashHere(({ mutationId }) => ({
+      mutationId,
+      status: "conflict",
+      reason: "deleted",
+      fields: [],
+      serverTask: null
+    }));
+    await restoreOnDevice(replica, newerTrash);
+    await replica.sync();
+    const [conflict] = replica.getSnapshot().conflicts;
+    expect(conflict).toMatchObject({ taskId: newerTrash, mutation: { kind: "restore" } });
+    expect(replica.getSnapshot().tasks.map(({ id }) => id)).not.toContain(newerTrash);
+    // Retry would send the same restore again; the conflict stays for Discard.
+    expect(await replica.resolveConflict(conflict!.mutationId, "retry")).toBe(false);
+    expect(replica.getSnapshot().conflicts).toHaveLength(1);
+    expect(await database.outbox.count()).toBe(0);
+    expect(await replica.resolveConflict(conflict!.mutationId, "discard")).toBe(true);
+    expect(replica.getSnapshot().conflicts).toHaveLength(0);
+    expect(replica.getSnapshot().tasks.map(({ id }) => id)).not.toContain(newerTrash);
+    expect((await trashOnDevice(replica))?.map(({ id }) => id)).toEqual([newerTrash, olderTrash]);
+    replica.close();
+  });
+
+  it("keeps a restore conflict for Discard after a pull brings the task back", async () => {
+    // The restore conflicts, then another device restores the task and this device pulls it.
+    const harness = await replicaWith((request, call) => ({
+      body: body({
+        results: request.body.mutations.map(({ mutationId }) => ({
+          mutationId,
+          status: "conflict",
+          reason: "changed-field",
+          fields: ["lifecycle"],
+          serverTask: null
+        })),
+        changes:
+          call >= 4
+            ? [
+                {
+                  kind: "upsert",
+                  revision: "8",
+                  task: task({ id: newerTrash, title: "Newer plan", revision: "8" })
+                }
+              ]
+            : [],
+        ...trashSnapshot(request)
+      }),
+      features
+    }));
+    await harness.replica.sync();
+    await harness.replica.sync();
+    await restoreOnDevice(harness.replica, newerTrash);
+    await harness.replica.sync();
+    await harness.replica.sync();
+    expect(harness.replica.getSnapshot().tasks.map(({ id }) => id)).toContain(newerTrash);
+    const [conflict] = harness.replica.getSnapshot().conflicts;
+    expect(conflict?.mutation.kind).toBe("restore");
+    expect(await harness.replica.resolveConflict(conflict!.mutationId, "retry")).toBe(false);
+    expect(harness.replica.getSnapshot().conflicts).toHaveLength(1);
+    expect(await queuedKinds(harness.database)).toEqual([]);
+    harness.replica.close();
+  });
+
+  it("moves a restored task to Trash again, and Undo cancels that move on the device", async () => {
+    const { replica, database } = await trashHere();
+    await restoreOnDevice(replica, newerTrash);
+    await replica.delete(newerTrash);
+    expect(await queuedKinds(database)).toEqual(["restore", "delete"]);
+    expect((await trashOnDevice(replica))?.map(({ id }) => id)).toEqual([newerTrash, olderTrash]);
+    await expect(restoreOnDevice(replica, newerTrash)).resolves.toMatchObject({
+      kind: "restored",
+      task: { id: newerTrash }
+    });
+    expect(await queuedKinds(database)).toEqual(["restore"]);
+    expect((await trashOnDevice(replica))?.map(({ id }) => id)).toEqual([olderTrash]);
+    replica.close();
+  });
+
+  it("leaves the restore to the server while restore is not advertised", async () => {
+    const { replica, database } = await trashHere(null, "v1, entity:trashed-task");
+    await expect(restoreOnDevice(replica, newerTrash)).resolves.toEqual({ kind: "server" });
+    expect(await database.outbox.count()).toBe(0);
+    replica.close();
+  });
+
+  it("leaves a recurring task, an active task, and one not in the stored Trash to the server", async () => {
+    const { replica, database } = await trashHere();
+    await database.trashedTasks.update([ownerId, newerTrash], {
+      "entity.task.recurrenceStatus": "active"
+    } as never);
+    await expect(restoreOnDevice(replica, newerTrash)).resolves.toEqual({ kind: "server" });
+    await expect(restoreOnDevice(replica, taskId)).resolves.toEqual({ kind: "server" });
+    await restoreOnDevice(replica, olderTrash);
+    expect(await queueRestore(replica, olderTrash)).toBeNull();
+    expect(await queuedKinds(database)).toEqual(["restore"]);
+    replica.close();
+  });
+
+  it("reports a storage failure, and a kind closed under it as the server's", async () => {
+    const { replica, database } = await trashHere();
+    const write = vi.spyOn(replica, "write");
+    write.mockRejectedValueOnce(new Error("The device's storage is full."));
+    await expect(restoreOnDevice(replica, newerTrash)).resolves.toEqual({ kind: "failed" });
+    write.mockRejectedValueOnce(new PlannerReplicaClosedKindError("restore"));
+    await expect(restoreOnDevice(replica, newerTrash)).resolves.toEqual({ kind: "server" });
+    expect(await database.outbox.count()).toBe(0);
+    replica.close();
   });
 });

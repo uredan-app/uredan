@@ -314,6 +314,7 @@ export function mutationFields(mutation: SyncMutation): string[] {
   switch (mutation.kind) {
     case "create":
     case "delete":
+    case "restore":
       return ["task"];
     case "patch":
       return Object.keys(mutation.values);
@@ -378,6 +379,7 @@ export function applyMutation(
       }
     );
   }
+  if (mutation.kind === "restore") return task ?? restoredFromTrash(mutation, at);
   if (!task) return null;
   switch (mutation.kind) {
     case "patch":
@@ -441,6 +443,19 @@ export function applyMutation(
       // the attachment commands; the descriptors themselves fold in the Files view and inspector.
       return task;
   }
+}
+
+/**
+ * `restore` on the replica (ADR 0055, "Task restore"): the task as this device last synced it in
+ * Trash, active again. A task the row already shows is left as it is, as the server applies a
+ * restore of an active task as a no-op. The server restores its own row; the next pull replaces
+ * this one.
+ */
+export function restoredFromTrash(
+  mutation: Extract<SyncMutation, { kind: "restore" }>,
+  at: string
+): SyncTask {
+  return { ...mutation.task, updatedAt: at };
 }
 
 /**

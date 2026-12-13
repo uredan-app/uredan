@@ -147,8 +147,8 @@ describe("revision-3 synchronization", () => {
     // A List kind no build registers; this release registers the B1 List kinds.
     kind: "list-future-create"
   };
-  // A task-addressed kind a later build adds (ADR 0055, LF-05).
-  const laterTaskKind = { ...base, taskId, kind: "restore" };
+  // A task-addressed kind a later build adds (ADR 0055); this release registers `restore`.
+  const laterTaskKind = { ...base, taskId, kind: "set-organization-order" };
   // A kind this build knows, sent invalid.
   const invalidKnownKind = { ...base, taskId, kind: "patch", values: {}, expected: {} };
 
@@ -177,7 +177,7 @@ describe("revision-3 synchronization", () => {
   });
 
   it("leaves a revision-3 client's unknown kinds unsettled, also with the entity kind on", async () => {
-    // After a rollback from a build that registered `list-create` or `restore`,
+    // After a rollback from a build that registered `list-create` or `set-organization-order`,
     // the user's queued intent must survive until that build returns.
     await expect(settle(3, entityMutation, ["list"])).resolves.toEqual({
       deferred: true,

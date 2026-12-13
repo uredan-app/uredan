@@ -190,14 +190,17 @@ const deleteButton = (taskId: string) => rowButton(taskId, "Delete permanently")
 
 const TRASH_OFFLINE_NOTE =
   "Restore and Delete permanently need a connection, except Restore for a task moved to Trash on this device that has not synced yet.";
+/** The note while this device queues `restore` (Track B step B4). */
+const RESTORE_QUEUES_NOTE =
+  "Delete permanently needs a connection, and so does Restore for a recurring task.";
 
 /** A control that only the connection disables: it stays focusable and says why. */
-function expectReachableWithReason(button: HTMLButtonElement) {
+function expectReachableWithReason(button: HTMLButtonElement, reason = TRASH_OFFLINE_NOTE) {
   expect(button.getAttribute("aria-disabled")).toBe("true");
   expect(button.hasAttribute("disabled")).toBe(false);
   expect(button.getAttribute("tabindex")).toBe("0");
   const note = document.getElementById(button.getAttribute("aria-describedby") ?? "");
-  expect(note?.textContent?.replace(/\s+/g, " ").trim()).toBe(TRASH_OFFLINE_NOTE);
+  expect(note?.textContent?.replace(/\s+/g, " ").trim()).toBe(reason);
   button.focus();
   expect(document.activeElement).toBe(button);
 }
@@ -228,23 +231,29 @@ async function search(text: string) {
   });
 }
 
-/** The server's `trashed-task` snapshot with the retired task, for the next sync. */
-function retiredSnapshot() {
+/** The server's `trashed-task` snapshot with the retired task, and `more`, for the next sync. */
+function retiredSnapshot(more: SyncTask[] = []) {
   return [
     {
       entityKind: "trashed-task",
       revision: "5",
-      entities: [
-        {
-          entityId: retired.id,
-          revision: "4",
-          entity: { task: retired, trashedAt: "2026-07-01T09:00:00.000Z" }
-        }
-      ],
+      entities: [retired, ...more].map((trashed, index) => ({
+        entityId: trashed.id,
+        revision: String(4 - index),
+        entity: { task: trashed, trashedAt: `2026-07-0${1 + index}T09:00:00.000Z` }
+      })),
       next: null
     }
   ];
 }
+
+/** A recurring task in the server's Trash; its Restore stays online (ADR 0055). */
+const recurringRetired = task({
+  id: "00000000-0000-4000-8000-0000000000aa",
+  title: "Weekly review",
+  recurrenceStatus: "active",
+  version: 2
+});
 
 /**
  * Mounts Trash while the server advertises `trashed-task`, then syncs once more for its snapshot,
@@ -537,5 +546,49 @@ describe("the Trash view on this device (ADR 0055, B4)", () => {
     // Opening Trash syncs, so the device's Trash receives what changed elsewhere.
     await until(() => expect(server.fetch.mock.calls.length).toBeGreaterThan(syncs));
     expect(trashReads).toEqual([]);
+  });
+});
+
+describe("Restore from the device's Trash while restore is advertised (ADR 0055, B4)", () => {
+  it("restores a task from the server's Trash offline, and sends the restore once online", async () => {
+    serverTrash = [retired, recurringRetired];
+    await mount([fixtureSourceTask()], {
+      view: "trash",
+      syncFeatures: "v1, entity:trashed-task, mutation:restore"
+    });
+    server.entitySnapshots = retiredSnapshot([recurringRetired]);
+    await act(async () => {
+      await replica().sync();
+    });
+    await until(() => expect(replica().getSnapshot().entityStoresStale).toBe(false));
+    await until(() => expect(visibleCards()).toEqual([recurringRetired.id, retired.id]));
+    trashReads = [];
+    await goOffline();
+
+    // Restore queues here; a recurring task's Restore and Delete permanently need a connection.
+    expectEnabled(restoreButton(retired.id));
+    expectReachableWithReason(deleteButton(retired.id), RESTORE_QUEUES_NOTE);
+    expectReachableWithReason(restoreButton(recurringRetired.id), RESTORE_QUEUES_NOTE);
+
+    await act(async () => restoreButton(retired.id).click());
+    await until(() => expect(visibleCards()).toEqual([recurringRetired.id]));
+    expect(queuedMutations(replica())).toEqual([
+      expect.objectContaining({ kind: "restore", taskId: retired.id, baseRevision: "4" })
+    ]);
+    expect(statusMessage()).toBe("Restored Retired plan.");
+    expect(replica().getTask(retired.id)).toMatchObject({ title: "Retired plan" });
+    expect(trashReads).toEqual([]);
+    expect(server.uploads).toEqual([]);
+
+    // Back online, the next sync sends it.
+    online = true;
+    await act(async () => {
+      await replica().sync();
+    });
+    await until(() => expect(server.uploads.map(({ kind }) => kind)).toEqual(["restore"]));
+    await until(() => expect(queuedMutations(replica())).toEqual([]));
+    // Settled before the pull removes its Trash row: still active, and still out of Trash.
+    expect(replica().getTask(retired.id)).toMatchObject({ title: "Retired plan" });
+    expect(visibleCards()).toEqual([recurringRetired.id]);
   });
 });

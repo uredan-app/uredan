@@ -20,7 +20,7 @@ import { listLabelMutationSchemas } from "./list-labels";
 import { organizationMutationSchemas } from "./organization";
 import { placementMutationSchemas } from "./placement";
 import { statusMutationSchemas } from "./status";
-import { trashMutationSchemas } from "./trash";
+import { restoreMutationSchemas, trashMutationSchemas } from "./trash";
 
 /**
  * The one registry of sync mutation schemas. Each family module owns its
@@ -37,7 +37,8 @@ export const SYNC_MUTATION_SCHEMA_FAMILIES = {
   status: statusMutationSchemas,
   listLabels: listLabelMutationSchemas,
   checklists: checklistMutationSchemas,
-  attachments: attachmentMutationSchemas
+  attachments: attachmentMutationSchemas,
+  restore: restoreMutationSchemas
 } as const;
 
 export const strictSyncMutationSchema = z.discriminatedUnion("kind", [
@@ -50,7 +51,8 @@ export const strictSyncMutationSchema = z.discriminatedUnion("kind", [
   ...statusMutationSchemas,
   ...listLabelMutationSchemas,
   ...checklistMutationSchemas,
-  ...attachmentMutationSchemas
+  ...attachmentMutationSchemas,
+  ...restoreMutationSchemas
 ]);
 
 export const syncMutationSchema = z.preprocess(
@@ -77,7 +79,8 @@ export const SYNC_MUTATION_KINDS = [
   "split-duration",
   "group-as-checklist",
   "add-attachment",
-  "remove-attachment"
+  "remove-attachment",
+  "restore"
 ] as const satisfies readonly z.infer<typeof strictSyncMutationSchema>["kind"][];
 
 /**
@@ -184,7 +187,10 @@ const TASK_SYNC_MUTATION_GATES = {
   // Track E (ADR 0056, "Upload queue"): each switched on on its own, and each holds its
   // attachment as well as the task it addresses.
   "add-attachment": ATTACHMENT_SYNC_MUTATION_GATE,
-  "remove-attachment": ATTACHMENT_SYNC_MUTATION_GATE
+  "remove-attachment": ATTACHMENT_SYNC_MUTATION_GATE,
+  // Track B step B4 (ADR 0055, "Task restore"): a task kind, open only while `trashed-task` is
+  // switched on too, because a client queues it from the task's stored `trashed-task` row.
+  restore: entitySyncMutationGate("trashed-task")
 } satisfies Record<(typeof SYNC_MUTATION_KINDS)[number], SyncMutationGate>;
 
 /**

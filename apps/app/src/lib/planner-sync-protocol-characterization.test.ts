@@ -90,6 +90,34 @@ const correctTimeline = {
   previousCompletedAt: instant
 };
 
+/** The task in Trash that a `restore` carries (Track B step B4). */
+const trashedTask = {
+  id: base.taskId,
+  title: "Draft the brief",
+  notes: null,
+  plannedMinutes: 30,
+  priority: "high",
+  plannedDate: "2026-11-28",
+  backlogWeekStart: null,
+  positionKey,
+  completedAt: null,
+  rolloverCount: 0,
+  version: 3,
+  listId: null,
+  organizationSortKey: null,
+  dueDate: null,
+  dueTime: null,
+  checklistProgress: null,
+  checklistPlannedMinutes: null,
+  labels: [],
+  workSessions: [],
+  recurrenceStatus: null,
+  reminder: null,
+  revision: "4",
+  createdAt: instant,
+  updatedAt: instant
+};
+
 /** Each entry reaches one branch of the mutation schema. */
 const mutationCorpus: Record<string, unknown> = {
   "create: valid": { ...base, baseRevision: null, kind: "create", task: createTask },
@@ -352,6 +380,13 @@ const mutationCorpus: Record<string, unknown> = {
   },
   "delete: valid": { ...base, kind: "delete" },
   "delete: extra key": { ...base, kind: "delete", reason: "done" },
+  "restore: valid": { ...base, kind: "restore", task: trashedTask },
+  "restore: another task": {
+    ...base,
+    kind: "restore",
+    task: { ...trashedTask, id: ids.other }
+  },
+  "restore: without its task": { ...base, kind: "restore" },
   "unknown kind": { ...base, kind: "restore-from-trash" },
   "missing kind": { ...base },
   "newer schema version": { ...base, schemaVersion: 2, kind: "delete" },
@@ -431,7 +466,8 @@ describe("planner sync protocol characterization", () => {
       "split-duration",
       "group-as-checklist",
       "add-attachment",
-      "remove-attachment"
+      "remove-attachment",
+      "restore"
     ]);
   });
 
