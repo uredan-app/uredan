@@ -18,6 +18,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ContextMenuCheckboxItem,
+  DropdownMenuCheckboxItem,
   TaskListContextMenuSubmenu,
   TaskListDropdownMenuSubmenu,
   TaskStatusContextMenu,
@@ -83,6 +84,7 @@ const injected = vi.hoisted(() => ({
   menus: new Map<string, TaskActionsDropdownMenuProps>(),
   quickAddShell: null as { onActivate: (trigger: HTMLButtonElement | null) => void } | null,
   quickAdd: null as QuickAddPanelProps | null,
+  composer: null as { listLabelsOffline?: boolean } | null,
   sortableMoves: new Map<string, (sourceId: string, targetId: string) => Promise<boolean>>(),
   contextMenus: new Map<
     string,
@@ -248,6 +250,12 @@ vi.mock("@uredan/ui", async (importOriginal) => {
     QuickAddPanel: (props: QuickAddPanelProps) => {
       injected.quickAdd = props;
       return null;
+    },
+    // The Tasks view composer still renders; its props are recorded for its List-label state.
+    TaskComposer: (props: Parameters<typeof actual.TaskComposer>[0]) => {
+      injected.composer = props;
+      const RealComposer = actual.TaskComposer as unknown as (props: object) => ReactNode;
+      return <RealComposer {...props} />;
     }
   };
 });
@@ -402,6 +410,7 @@ async function mount(
   injected.replicas = [];
   injected.quickAddShell = null;
   injected.quickAdd = null;
+  injected.composer = null;
   injected.attachmentUploads = [];
   server = new FakeTaskServer(seed, { features: props.syncFeatures });
   const pageOnly = props.pageOnly ?? [];
@@ -5591,8 +5600,8 @@ describe("Tasks List labels while the server advertises set-list-labels", () => 
    * List-label route, which no case here expects while the change can be queued, is answered as
    * the server would.
    */
-  async function mountAdvertised(features: string) {
-    await mount([fixtureSourceTask()], { syncFeatures: features });
+  async function mountAdvertised(features: string, options: { finePointer?: boolean } = {}) {
+    await mount([fixtureSourceTask()], { syncFeatures: features, ...options });
     if (features === fixtureListLabelFeatures) {
       server.entitySnapshots = fixtureLabelSnapshots();
       await act(async () => {
@@ -5905,38 +5914,103 @@ describe("Tasks List labels while the server advertises set-list-labels", () => 
     expect(inspector.listLabelsNeedConnection, "the details' check").toBeDefined();
     return {
       card: cardListLabelsOffline(),
-      details: inspector.listLabelsNeedConnection!(inspector.task)
+      details: inspector.listLabelsNeedConnection!(inspector.task),
+      actions: actionsListLabelOffline()
     };
+  }
+
+  /** The List label Client in a menu, found by its text. */
+  function menuItem(
+    node: ReactNode,
+    type: unknown
+  ): ReactElement<{ disabled?: boolean }> | undefined {
+    for (const child of Children.toArray(node)) {
+      if (!isValidElement<{ children?: ReactNode }>(child)) continue;
+      if (child.type === type && child.props.children === "Client") {
+        return child as ReactElement<{ disabled?: boolean }>;
+      }
+      const nested = menuItem(child.props.children, type);
+      if (nested) return nested;
+    }
+    return undefined;
+  }
+
+  /** Whether the task's context menu, which runs the command for each selected task, does. */
+  async function contextMenuListLabelOffline(): Promise<boolean> {
+    const title = card(fixtureIds.source).task.title;
+    await act(async () => {
+      injected.contextMenus.get(title)!.open();
+    });
+    const item = menuItem(injected.contextMenus.get(title)!.content, ContextMenuCheckboxItem);
+    expect(item, "Client in the context menu").toBeDefined();
+    return item!.props.disabled === true;
+  }
+
+  /** Whether More actions, the narrow layout's menu, does. */
+  function actionsListLabelOffline(): boolean {
+    const item = menuItem(
+      menu(card(fixtureIds.source).task.title).children,
+      DropdownMenuCheckboxItem
+    );
+    expect(item, "Client in More actions").toBeDefined();
+    return item!.props.disabled === true;
   }
 
   it("keeps the List's labels available offline once the labels are cached", async () => {
     await mountAdvertised(fixtureListLabelFeatures);
     await settled();
     await openDetails();
-    expect(listLabelsOffline()).toEqual({ card: false, details: false });
+    expect(listLabelsOffline()).toEqual({ card: false, details: false, actions: false });
     await goOffline();
     await settled({ queued: true });
-    expect(listLabelsOffline()).toEqual({ card: false, details: false });
+    expect(listLabelsOffline()).toEqual({ card: false, details: false, actions: false });
   });
 
   it("disables the List's labels offline while the labels are not cached", async () => {
     await mountAdvertised(fixtureListLabelKindOnly);
     await settled();
     await openDetails();
-    expect(listLabelsOffline()).toEqual({ card: false, details: false });
+    expect(listLabelsOffline()).toEqual({ card: false, details: false, actions: false });
     await goOffline();
     await settled({ queued: true });
-    expect(listLabelsOffline()).toEqual({ card: true, details: true });
+    expect(listLabelsOffline()).toEqual({ card: true, details: true, actions: true });
   });
 
   it("disables the List's labels offline before set-list-labels is advertised, as before", async () => {
     await mount([fixtureSourceTask()]);
     await settled();
     await openDetails();
-    expect(listLabelsOffline()).toEqual({ card: false, details: false });
+    expect(listLabelsOffline()).toEqual({ card: false, details: false, actions: false });
     await goOffline();
     await settled({ queued: true });
-    expect(listLabelsOffline()).toEqual({ card: true, details: true });
+    expect(listLabelsOffline()).toEqual({ card: true, details: true, actions: true });
+  });
+
+  it("keeps the context menu's List labels available offline once the labels are cached", async () => {
+    await mountAdvertised(fixtureListLabelFeatures, { finePointer: true });
+    await settled();
+    expect(await contextMenuListLabelOffline()).toBe(false);
+    await goOffline();
+    await settled({ queued: true });
+    expect(await contextMenuListLabelOffline()).toBe(false);
+  });
+
+  it("disables the context menu's List labels offline while the labels are not cached", async () => {
+    await mountAdvertised(fixtureListLabelKindOnly, { finePointer: true });
+    await settled();
+    expect(await contextMenuListLabelOffline()).toBe(false);
+    await goOffline();
+    await settled({ queued: true });
+    expect(await contextMenuListLabelOffline()).toBe(true);
+  });
+
+  it("disables the context menu's List labels offline before set-list-labels is advertised, as before", async () => {
+    await mount([fixtureSourceTask()], { finePointer: true });
+    await settled();
+    expect(await contextMenuListLabelOffline()).toBe(false);
+    await goOffline();
+    await settled({ queued: true });
+    expect(await contextMenuListLabelOffline()).toBe(true);
   });
 });
 
@@ -6142,5 +6216,104 @@ describe("Tasks Quick Add and Duplicate with List labels while the server advert
     expect(commandNotifications().map(({ id }) => id)).not.toContain(
       "tasks-task-duplicate-details"
     );
+  });
+});
+
+describe("Tasks composers' List labels offline while the server advertises set-list-labels", () => {
+  // Track C, C4 (ADR 0026, 2026-11-08 amendment): Quick Add and the Tasks view composer disable a
+  // List's labels only while a capture could not save them (`captureListLabelsNeedConnection`).
+  async function mountAdvertised(features: string) {
+    await mount([fixtureSourceTask()], { syncFeatures: features });
+    if (features === fixtureListLabelFeatures) {
+      server.entitySnapshots = fixtureLabelSnapshots();
+      await act(async () => {
+        await replica().sync();
+      });
+      expect(await replica().readProjectedEntities("label")).toHaveLength(3);
+    }
+    route = (method, path) => listLabelsResponse(server, method, path);
+    requests.length = 0;
+    server.uploads.length = 0;
+  }
+
+  async function openQuickAdd() {
+    await act(async () => {
+      injected.quickAddShell!.onActivate(null);
+    });
+    await until(() => expect(injected.quickAdd).not.toBeNull());
+    expect(injected.composer, "the Tasks view composer").not.toBeNull();
+  }
+
+  async function goOffline() {
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+  }
+
+  const listLabelsOffline = () => ({
+    quickAdd: injected.quickAdd!.listLabelsOffline ?? false,
+    composer: injected.composer!.listLabelsOffline ?? false
+  });
+
+  it("keeps the List's labels available offline once the labels are cached", async () => {
+    await mountAdvertised(fixtureListLabelFeatures);
+    await openQuickAdd();
+    expect(listLabelsOffline()).toEqual({ quickAdd: false, composer: false });
+    await goOffline();
+    await settled({ queued: true });
+    expect(listLabelsOffline()).toEqual({ quickAdd: false, composer: false });
+  });
+
+  it("disables the List's labels offline while the labels are not cached", async () => {
+    await mountAdvertised(fixtureListLabelKindOnly);
+    await openQuickAdd();
+    expect(listLabelsOffline()).toEqual({ quickAdd: false, composer: false });
+    await goOffline();
+    await settled({ queued: true });
+    expect(listLabelsOffline()).toEqual({ quickAdd: true, composer: true });
+  });
+
+  it("disables the List's labels offline before set-list-labels is advertised, as before", async () => {
+    await mount([fixtureSourceTask()]);
+    await openQuickAdd();
+    expect(listLabelsOffline()).toEqual({ quickAdd: false, composer: false });
+    await goOffline();
+    await settled({ queued: true });
+    expect(listLabelsOffline()).toEqual({ quickAdd: true, composer: true });
+  });
+
+  it("saves an offline capture's List label with its create", async () => {
+    await mountAdvertised(fixtureListLabelFeatures);
+    await openQuickAdd();
+    await goOffline();
+    await settled({ queued: true });
+
+    let outcome: Awaited<ReturnType<typeof submitOutcome>> | undefined;
+    await act(async () => {
+      outcome = await submitOutcome(() =>
+        Promise.resolve(
+          injected.quickAdd!.onSubmit(
+            quickAddValue({
+              listId: fixtureIds.list,
+              labelIds: [fixtureIds.globalLabel, fixtureIds.listLabel]
+            }),
+            quickAddKeys,
+            [],
+            null
+          )
+        )
+      );
+    });
+
+    expect(outcome).toEqual({ result: "created" });
+    expect(
+      replica()
+        .getSnapshot()
+        .queuedChanges.map(({ mutation }) => mutation.kind)
+    ).toEqual(["create", "assign-list", "set-labels", "set-list-labels"]);
+    expect(
+      requests.filter(({ method, path }) => method === "PUT" && path.endsWith("/list-labels"))
+    ).toEqual([]);
   });
 });

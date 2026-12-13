@@ -362,6 +362,7 @@ import {
 import { placeTask, placeTasks, placementInsertionIndex } from "@/lib/task-commands/placement";
 import {
   assignTaskListLabels,
+  captureListLabelsNeedConnection,
   listLabelsNeedConnection,
   listLabelsOutbox,
   TaskListLabelsChoiceError
@@ -1376,6 +1377,14 @@ export function PlannerClient({
     mode === "live" && usesReplica ? quickAddReplica : null,
     replicaSnapshot ?? null
   );
+  // The creation composer's List labels follow what a capture can save offline.
+  const captureListLabelsOffline =
+    mode === "live" && usesReplica && replicaSnapshot
+      ? captureListLabelsNeedConnection(
+          { replica: quickAddReplica, online: offlineQuickAdd.online },
+          labelCacheServed
+        )
+      : quickAddOffline;
   function listLabelsNeedConnectionFor(task: PlannerTask): boolean {
     if (mode !== "live") return false;
     return usesReplica && replicaSnapshot
@@ -7414,7 +7423,7 @@ export function PlannerClient({
               readOnly={quickAddReadOnly}
               offline={quickAddOffline}
               attachmentsSavedOnDevice={captureSavesFiles}
-              listLabelsOffline={quickAddOffline}
+              listLabelsOffline={captureListLabelsOffline}
               resolveSourceSuggestion={
                 workSourcesEnabled && !quickAddOffline ? availableWork.resolveExactUrl : undefined
               }
