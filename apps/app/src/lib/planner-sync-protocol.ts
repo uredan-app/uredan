@@ -461,3 +461,10 @@ export type {
   listUpdateMutationSchema,
   ListMutation
 } from "./planner-sync-protocol/entities";
+export type {
+  labelCreateMutationSchema,
+  labelMoveMutationSchema,
+  labelSetArchivedMutationSchema,
+  labelUpdateMutationSchema,
+  LabelMutation
+} from "./planner-sync-protocol/entities";

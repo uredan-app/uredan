@@ -12,6 +12,7 @@ import { ApplicationError } from "../errors";
  * - `reference-missing`: a referenced entity, such as a parent List, no longer exists.
  * - `reference-archived`: a referenced entity was archived.
  * - `invalid-hierarchy`: the result would be a cycle or nest deeper than four levels.
+ * - `limit-reached`: a create would exceed its catalog's bound, such as 500 labels in one scope.
  */
 export const catalogConflictSchema = z.discriminatedUnion("reason", [
   z.object({ reason: z.literal("already-exists") }).strict(),
@@ -33,7 +34,8 @@ export const catalogConflictSchema = z.discriminatedUnion("reason", [
       fields: z.array(z.string().min(1).max(50)).min(1).max(10)
     })
     .strict(),
-  z.object({ reason: z.literal("invalid-hierarchy") }).strict()
+  z.object({ reason: z.literal("invalid-hierarchy") }).strict(),
+  z.object({ reason: z.literal("limit-reached") }).strict()
 ]);
 
 export type CatalogConflict = z.output<typeof catalogConflictSchema>;

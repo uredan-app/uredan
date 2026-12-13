@@ -311,12 +311,16 @@ describe("entity mutation registry (ADR 0055)", () => {
     ).toEqual(["label:label-one", "list:list-a"]);
   });
 
-  it("parses the registered List kinds (Track B step B1) and no other entity kind", () => {
+  it("parses the registered List and label kinds (Track B steps B1 and B2) and no other entity kind", () => {
     expect(SYNC_ENTITY_MUTATION_KINDS).toEqual([
       "list-create",
       "list-update",
       "list-move",
-      "list-set-archived"
+      "list-set-archived",
+      "label-create",
+      "label-update",
+      "label-move",
+      "label-set-archived"
     ]);
     const create = {
       schemaVersion: 1,
@@ -340,12 +344,66 @@ describe("entity mutation registry (ADR 0055)", () => {
         list: { ...create.list, parentListId: taskId }
       }).success
     ).toBe(false);
-    // Labels are a later step.
+
+    const labelCreate = {
+      ...create,
+      entityKind: "label",
+      kind: "label-create",
+      list: undefined,
+      label: { listId: null, name: "Deep work", icon: null, colorToken: "stone" }
+    };
+    delete (labelCreate as { list?: unknown }).list;
+    expect(syncEntityMutationSchema.safeParse(labelCreate).success).toBe(true);
+    // A label carries no key at creation, and its name is required.
+    expect(
+      syncEntityMutationSchema.safeParse({
+        ...labelCreate,
+        label: { ...labelCreate.label, sortKey: 1024 }
+      }).success
+    ).toBe(false);
+    expect(
+      syncEntityMutationSchema.safeParse({
+        ...labelCreate,
+        label: { ...labelCreate.label, name: " " }
+      }).success
+    ).toBe(false);
+    const update = {
+      ...labelCreate,
+      kind: "label-update",
+      baseRevision: "4",
+      values: { name: "Focus" },
+      expected: { name: "Deep work" }
+    };
+    delete (update as { label?: unknown }).label;
+    expect(syncEntityMutationSchema.safeParse(update).success).toBe(true);
+    // Every changed field carries its expected base value, and a label's List never changes.
+    expect(syncEntityMutationSchema.safeParse({ ...update, expected: {} }).success).toBe(false);
+    expect(
+      syncEntityMutationSchema.safeParse({
+        ...update,
+        values: { listId: taskId },
+        expected: { listId: null }
+      }).success
+    ).toBe(false);
+    const move = {
+      ...update,
+      kind: "label-move",
+      afterId: null,
+      beforeId: "33333333-3333-4333-8333-333333333333",
+      sortKey: 512,
+      previousSortKey: null
+    };
+    delete (move as { values?: unknown }).values;
+    delete (move as { expected?: unknown }).expected;
+    expect(syncEntityMutationSchema.safeParse(move).success).toBe(true);
+    // A label is never its own anchor.
+    expect(syncEntityMutationSchema.safeParse({ ...move, beforeId: taskId }).success).toBe(false);
+    // Saved views are a later step.
     expect(
       syncEntityMutationSchema.safeParse({
         ...create,
-        entityKind: "label",
-        kind: "label-create"
+        entityKind: "saved-view",
+        kind: "saved-view-create"
       }).success
     ).toBe(false);
   });

@@ -1,8 +1,19 @@
 import { ApplicationError, readCatalogConflict } from "@uredan/application";
-import { createTaskListRepository, TaskListConflictError, TaskNotFoundError } from "@uredan/db";
+import {
+  AdvancedEntityConflictError,
+  AdvancedEntityNotFoundError,
+  createTaskLabelRepository,
+  createTaskListRepository,
+  TaskListConflictError,
+  TaskNotFoundError
+} from "@uredan/db";
 import type { z } from "zod";
 
 import type {
+  labelCreateMutationSchema,
+  labelMoveMutationSchema,
+  labelSetArchivedMutationSchema,
+  labelUpdateMutationSchema,
   listCreateMutationSchema,
   listMoveMutationSchema,
   listSetArchivedMutationSchema,
@@ -73,6 +84,7 @@ function settleListError(
         );
       case "reference-missing":
       case "invalid-hierarchy":
+      case "limit-reached":
         return context.storeResult(rejectedResult(mutationId, "invalid"));
     }
   }
@@ -89,10 +101,10 @@ function settleListError(
     return null;
   }
   // Repository errors that reach the handler without an application wrapper.
-  if (error instanceof TaskNotFoundError) {
+  if (error instanceof TaskNotFoundError || error instanceof AdvancedEntityNotFoundError) {
     return context.storeResult(rejectedResult(mutationId, "not-found"));
   }
-  if (error instanceof TaskListConflictError) {
+  if (error instanceof TaskListConflictError || error instanceof AdvancedEntityConflictError) {
     return context.storeResult(conflictResult(mutationId, "changed-field", fields, null));
   }
   return null;
@@ -191,6 +203,164 @@ export const listEntityMutationHandlers: SyncEntityMutationHandlers = {
         mutation.archived
           ? canonical.application.archiveListV4(canonical.principal, input)
           : canonical.application.restoreListV4(canonical.principal, input)
+      );
+    }
+  }
+};
+
+/**
+ * The label family (ADR 0055, Track B step B2). A global label calls `labels.apply_v2` and a
+ * List-scoped one `list_labels.apply_v2`, the capabilities MCP exposes, so the server checks
+ * names, tokens, the 500-label bound, and the field-level expected values there. Archive and
+ * restore call v1 `labels.apply` and `list_labels.apply` with the version read under the owner
+ * lock. Outcomes follow the List family's, plus:
+ * - a name another label uses is `already-exists`, like a taken ID;
+ * - a full scope is `rejected/invalid`;
+ * - an archived List is `changed-field` on `listId`, and a missing or foreign one is
+ *   `rejected/invalid`;
+ * - a label that never existed for the owner, including another owner's, is
+ *   `rejected/not-found` (a removed one is settled as `deleted` before the handler runs).
+ */
+
+type LabelCreateMutation = z.infer<typeof labelCreateMutationSchema>;
+type LabelUpdateMutation = z.infer<typeof labelUpdateMutationSchema>;
+type LabelMoveMutation = z.infer<typeof labelMoveMutationSchema>;
+type LabelSetArchivedMutation = z.infer<typeof labelSetArchivedMutationSchema>;
+
+type LabelCommandV2 =
+  | {
+      kind: "create";
+      idempotencyKey: string;
+      id: string;
+      name: string;
+      colorToken: string;
+      icon: string | null;
+    }
+  | {
+      kind: "update";
+      idempotencyKey: string;
+      labelId: string;
+      values: Record<string, unknown>;
+      expected: Record<string, unknown>;
+    }
+  | {
+      kind: "move";
+      idempotencyKey: string;
+      labelId: string;
+      afterId: string | null;
+      beforeId: string | null;
+    };
+
+/** One v2 command against the global catalog (`listId` null) or that List's labels. */
+function applyLabelV2(
+  context: EntityMutationContext,
+  listId: string | null,
+  command: LabelCommandV2
+) {
+  const { advanced } = context;
+  return listId === null
+    ? advanced.application.applyLabelV2(advanced.principal, { command })
+    : advanced.application.applyListLabelV2(advanced.principal, { listId, command });
+}
+
+/** The owner's label the mutation addresses, read under the owner lock, or null. */
+function currentLabel(context: EntityMutationContext, labelId: string) {
+  return createTaskLabelRepository(context.transaction).getById(context.ownerId, labelId);
+}
+
+export const labelEntityMutationHandlers: SyncEntityMutationHandlers = {
+  "label-create": {
+    target: "entity",
+    creates: true,
+    apply(context, raw) {
+      const mutation = raw as unknown as LabelCreateMutation;
+      return settle(context, raw, ["label"], () =>
+        applyLabelV2(context, mutation.label.listId, {
+          kind: "create",
+          idempotencyKey: mutation.mutationId,
+          id: mutation.entityId,
+          name: mutation.label.name,
+          colorToken: mutation.label.colorToken,
+          icon: mutation.label.icon
+        })
+      );
+    }
+  },
+  "label-update": {
+    target: "entity",
+    creates: false,
+    async apply(context, raw) {
+      const mutation = raw as unknown as LabelUpdateMutation;
+      const current = await currentLabel(context, mutation.entityId);
+      if (!current) return context.storeResult(rejectedResult(mutation.mutationId, "not-found"));
+      return settle(context, raw, Object.keys(mutation.values), () =>
+        applyLabelV2(context, current.listId, {
+          kind: "update",
+          idempotencyKey: mutation.mutationId,
+          labelId: mutation.entityId,
+          values: mutation.values,
+          expected: mutation.expected
+        })
+      );
+    }
+  },
+  "label-move": {
+    target: "entity",
+    creates: false,
+    async apply(context, raw) {
+      const mutation = raw as unknown as LabelMoveMutation;
+      const current = await currentLabel(context, mutation.entityId);
+      if (!current) return context.storeResult(rejectedResult(mutation.mutationId, "not-found"));
+      return settle(context, raw, ["sortKey"], () =>
+        applyLabelV2(context, current.listId, {
+          kind: "move",
+          idempotencyKey: mutation.mutationId,
+          labelId: mutation.entityId,
+          afterId: mutation.afterId,
+          beforeId: mutation.beforeId
+        })
+      );
+    }
+  },
+  "label-set-archived": {
+    target: "entity",
+    creates: false,
+    async apply(context, raw) {
+      const mutation = raw as unknown as LabelSetArchivedMutation;
+      const { advanced } = context;
+      // The later accepted archive or restore wins: the version is the current one, read under
+      // the owner lock, not the browser's. Setting the state the label already has changes
+      // nothing and is applied.
+      const current = await currentLabel(context, mutation.entityId);
+      if (!current) return context.storeResult(rejectedResult(mutation.mutationId, "not-found"));
+      if (current.listId !== null) {
+        const list = await createTaskListRepository(context.transaction).getById(
+          context.ownerId,
+          current.listId
+        );
+        if (!list) return context.storeResult(rejectedResult(mutation.mutationId, "invalid"));
+        if (list.archivedAt !== null) {
+          return context.storeResult(
+            conflictResult(mutation.mutationId, "changed-field", ["listId"], null)
+          );
+        }
+      }
+      if ((current.archivedAt !== null) === mutation.archived) {
+        return applied(context, mutation.mutationId);
+      }
+      const command = {
+        kind: mutation.archived ? ("archive" as const) : ("restore" as const),
+        idempotencyKey: mutation.mutationId,
+        labelId: mutation.entityId,
+        expectedVersion: current.version
+      };
+      return settle(context, raw, ["archivedAt"], () =>
+        current.listId === null
+          ? advanced.application.applyLabel(advanced.principal, { command })
+          : advanced.application.applyListLabel(advanced.principal, {
+              listId: current.listId,
+              command
+            })
       );
     }
   }
