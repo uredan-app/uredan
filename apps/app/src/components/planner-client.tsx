@@ -8199,6 +8199,7 @@ export function PlannerClient({
           referenceCatalog={syncReviewCatalog}
           statusCatalogs={statusWorkflows}
           currentTask={syncReviewTask}
+          today={today}
           onOpenChange={updateSyncReviewOpen}
           onDiscard={discardSyncConflict}
           onRetry={retrySyncConflict}
