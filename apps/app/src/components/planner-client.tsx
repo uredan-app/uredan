@@ -82,6 +82,7 @@ import { useTaskSourceUnlinkRevalidation } from "@/hooks/use-task-source-unlink-
 import { useLinearAvailableWork } from "@/hooks/use-linear-available-work";
 import { useAzureDevOpsAvailableWork } from "@/hooks/use-azure-devops-available-work";
 import { useCachedStatusWorkflows } from "@/hooks/use-cached-status-workflows";
+import { useAttachmentReview } from "@/hooks/use-attachment-review";
 import { useLabelCacheServed } from "@/hooks/use-label-cache-served";
 import { useLinearWorkDrag } from "@/hooks/use-linear-work-drag";
 import { linearPlannerDropDestination } from "@/lib/linear-work-drop-destination";
@@ -852,6 +853,11 @@ export function PlannerClient({
       cancelled = true;
     };
   }, [replicaRef, syncConflictKey, syncReviewOpen]);
+  // ADR 0056: the device's copy of each file in Review, for Save file and Upload again.
+  const syncReviewFiles = useAttachmentReview(replicaRef, {
+    open: syncReviewOpen,
+    conflicts: replicaSnapshot?.conflicts ?? []
+  });
   // Where a task is on this device, so a group's Review says where Group again puts the
   // checklist, or why it cannot (ADR 0034, 2026-11-08 amendment).
   const syncReviewTask = useCallback(
@@ -8304,6 +8310,7 @@ export function PlannerClient({
           statusCatalogs={statusWorkflows}
           currentTask={syncReviewTask}
           today={today}
+          attachmentReview={syncReviewFiles}
           onOpenChange={updateSyncReviewOpen}
           onDiscard={discardSyncConflict}
           onRetry={retrySyncConflict}

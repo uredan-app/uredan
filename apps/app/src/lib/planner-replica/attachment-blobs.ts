@@ -5,7 +5,11 @@ import {
 } from "../task-attachments-client";
 import { classifyPlannerReplicaStorageFailure } from "./durability";
 import type { PlannerReplicaAttachmentTransferContext } from "./replica";
-import type { ReplicaAttachmentBlobRecord, ReplicaTransactionTables } from "./storage";
+import type {
+  AttachmentTransferRefusal,
+  ReplicaAttachmentBlobRecord,
+  ReplicaTransactionTables
+} from "./storage";
 import type { PlannerReplicaMutationInput, PlannerReplicaWrite } from "./task-operations";
 
 /** An `add-attachment` before the replica assigns its identity. */
@@ -202,6 +206,53 @@ export async function releaseAttachmentAdd(
   }
 }
 
+/** The reason Review gives a refused upload, as sync names the server's own refusals. */
+const REFUSED_UPLOAD_REASONS: Readonly<Record<AttachmentTransferRefusal, string>> = {
+  "not-found": "not-found",
+  "read-only": "read-only",
+  refused: "invalid"
+};
+
+/**
+ * Moves the queued add of a file the token route refused for good to Review (ADR 0056,
+ * "Conflicts and recovery"), as sync files a refusal: a `rejected` conflict with its reason. The
+ * file stays, so Review can offer Save file and Upload again; nothing else waits behind the add.
+ * Run in the transaction that marks the file. Returns whether an add was moved.
+ */
+export async function moveRefusedAttachmentAdd(
+  tables: Pick<ReplicaTransactionTables, "outbox" | "conflicts" | "tasks">,
+  file: Pick<ReplicaAttachmentBlobRecord, "ownerId" | "taskId" | "attachmentId">,
+  refusal: AttachmentTransferRefusal,
+  at: string
+): Promise<boolean> {
+  const queued = await tables.outbox
+    .where("[ownerId+taskId]")
+    .equals([file.ownerId, file.taskId])
+    .toArray();
+  const add = queued.find(
+    ({ mutation }) =>
+      mutation.kind === "add-attachment" && mutation.attachmentId === file.attachmentId
+  );
+  if (!add) return false;
+  const row = await tables.tasks.get([file.ownerId, file.taskId]);
+  await tables.conflicts.put({
+    ownerId: add.ownerId,
+    mutationId: add.mutationId,
+    taskId: add.taskId,
+    mutation: add.mutation,
+    status: "rejected",
+    reason: REFUSED_UPLOAD_REASONS[refusal],
+    // `queuedFields` of an add.
+    fields: ["attachments"],
+    taskTitle: row?.task?.title ?? row?.serverTask?.title ?? "Task",
+    localTask: row?.task ?? null,
+    serverTask: row?.serverTask ?? null,
+    createdAt: at
+  });
+  await tables.outbox.delete([add.ownerId, add.mutationId]);
+  return true;
+}
+
 /**
  * Keeps the files on this device in step with their records, in one transaction:
  *
@@ -211,6 +262,8 @@ export async function releaseAttachmentAdd(
  * - **Release.** An `uploaded` file whose queued add has no `pathname` yet, such as one set aside
  *   and restored from Review, gets it now, so its add is never held for an upload that already
  *   happened.
+ * - **Review.** A refused file whose add is still queued, as an earlier build left it, moves its
+ *   add to Review (`moveRefusedAttachmentAdd`).
  *
  * The transfer runs this at the start of each run. Returns how many files it deleted.
  */
@@ -218,7 +271,7 @@ export async function reconcileAttachmentFiles(
   store: AttachmentFileStore,
   now: Date = new Date()
 ): Promise<number> {
-  return store.write(["attachmentBlobs", "outbox", "conflicts"], async (tables) => {
+  return store.write(["attachmentBlobs", "outbox", "conflicts", "tasks"], async (tables) => {
     const ownerId = store.ownerId;
     const outbox = await tables.outbox.where("ownerId").equals(ownerId).toArray();
     const conflicts = await tables.conflicts.where("ownerId").equals(ownerId).toArray();
@@ -243,6 +296,9 @@ export async function reconcileAttachmentFiles(
     for (const file of files) {
       if (file.state === "uploaded" && file.pathname && unreleased.has(file.attachmentId)) {
         await releaseAttachmentAdd(tables, file, file.pathname);
+      }
+      if (file.state === "stored" && file.needsAttention && unreleased.has(file.attachmentId)) {
+        await moveRefusedAttachmentAdd(tables, file, file.needsAttention.reason, now.toISOString());
       }
     }
     return orphans.length;

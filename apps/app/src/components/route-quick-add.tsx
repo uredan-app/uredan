@@ -28,7 +28,7 @@ import {
 } from "@uredan/ui";
 import { addDays, format, parseISO } from "date-fns";
 import { PlusIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import {
@@ -47,7 +47,8 @@ import {
   type CaptureTaskCatalog,
   type CaptureTaskResult
 } from "@/lib/task-commands/capture";
-import { attachmentsSaveLocally, saveCaptureFiles } from "@/lib/task-commands/attachments";
+import { saveCaptureFiles } from "@/lib/task-commands/attachments";
+import { useCaptureFiles } from "@/hooks/use-capture-files";
 
 export type RouteQuickAddProps = {
   offlineReplicaOwnerId: string | null;
@@ -159,11 +160,11 @@ export function RouteQuickAdd({
     onSyncedTask
   });
   const offline = mode === "live" && !offlineQuickAdd.online;
-  // Only the advertisement bit: a boolean snapshot re-renders Quick Add only when it flips.
-  const captureSavesFiles = useSyncExternalStore(
-    offlineReplica.subscribe,
-    () => offlineCaptureEnabled && attachmentsSaveLocally(offlineReplica),
-    () => false
+  // ADR 0056: whether a capture keeps its files here, and the files not yet on the server, for
+  // Settings' sign-out warning. Primitive snapshots re-render Quick Add only when one changes.
+  const { savesFiles: captureSavesFiles, unsyncedFileCount } = useCaptureFiles(
+    offlineReplica,
+    offlineCaptureEnabled
   );
   // Offline capture needs working local storage; online, Quick Add can still use the server.
   const readOnly =
@@ -197,9 +198,11 @@ export function RouteQuickAdd({
       needsAttentionCount: offlineCaptureEnabled
         ? offlineQuickAdd.items.filter(({ status }) => status === "needs_attention").length
         : 0,
+      ...(unsyncedFileCount > 0 ? { fileCount: unsyncedFileCount } : {}),
       copyAllTitles: offlineQuickAdd.copyAll
     });
   }, [
+    unsyncedFileCount,
     offlineCaptureEnabled,
     offlineQuickAdd.copyAll,
     offlineQuickAdd.initialized,

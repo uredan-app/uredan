@@ -169,6 +169,29 @@ A descriptor has one local state that the server never sees:
   object is never finalized again. Removing the unreferenced object of a retried
   upload needs a sweep, which is not built yet. No decision changes.)
 
+  (Clarified on 2026-12-13 while building the sweep: the token route counts
+  each token it issues in `task_attachment_uploads`, per owner, task, and
+  attachment, before returning it. The daily cleanup cron then waits an hour
+  after a prefix's last token, longer than a token lives, and deletes every
+  object under `task-attachments/{owner}/{task}/{attachment}/` but the one the
+  attachment records. If a listing lacks the recorded pathname, it deletes
+  nothing under that prefix. A prefix issued one token before its attachment was
+  recorded needs no listing. After account deletion the sweep deletes the whole
+  prefix, so the ledger, like the cleanup queue, outlives the owner. A prefix
+  whose add is not recorded yet waits, because a device that is still offline
+  may send it; objects whose add never arrives are not swept. In the same
+  transaction that marks a refused file, its add moves to Review, as sync files
+  a refusal: `not-found`, `read-only`, or `invalid`. No decision changes.)
+
+  (Clarified on 2026-12-13 while hardening the sweep: right before each delete,
+  the sweep reads the prefix's token count and recorded object again. If either
+  changed since the listing, it deletes nothing more under that prefix and
+  leaves it for the next run. A prefix whose attachment was recorded and then
+  removed, directly or with its task, is deleted whole and forgotten, because
+  no attachment refers to anything under it. The attachment's `delete` entity
+  change marks the removal. Objects whose add never arrives are still not
+  swept. No decision changes.)
+
 - **Background Sync** is not used for uploads. ADR 0057 limits the background
   drain to small mutations.
 
@@ -197,6 +220,15 @@ A descriptor has one local state that the server never sees:
 
 Rejected work is never silently dropped. **Save file** downloads the local blob
 through an object URL that is revoked afterwards.
+
+(Clarified on 2026-12-13 while building Review's file step: Review offers
+**Upload again** only when it can help. The device must keep the file, the
+task must be on this device, and the owner must be able to write. It is not
+offered for a task deleted forever, a task whose server rows already show 20
+files, or another file under the same identity. **Save file** retypes the copy
+as `application/octet-stream` behind a `download` link, so the browser never
+renders it in the app's origin, and revokes the object URL after 40 seconds. No
+decision changes.)
 
 ### Remote image URLs
 

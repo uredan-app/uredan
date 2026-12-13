@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const routeMocks = vi.hoisted(() => ({
   getByIdIncludingTrash: vi.fn(),
-  prepareTaskSystemMutation: vi.fn()
+  prepareTaskSystemMutation: vi.fn(),
+  recordIssued: vi.fn()
+}));
+
+vi.mock("@uredan/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@uredan/db")>()),
+  createTaskAttachmentUploadRepository: () => ({ recordIssued: routeMocks.recordIssued })
 }));
 
 vi.mock("@/lib/task-system-server", async (importOriginal) => ({
@@ -52,6 +58,7 @@ describe("task attachment upload token route", () => {
       taskRepository: { getByIdIncludingTrash: routeMocks.getByIdIncludingTrash }
     });
     routeMocks.getByIdIncludingTrash.mockResolvedValue({ id: taskId });
+    routeMocks.recordIssued.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -64,6 +71,21 @@ describe("task attachment upload token route", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ clientToken: expect.any(String) });
     expect(routeMocks.getByIdIncludingTrash).toHaveBeenCalledWith(ownerId, taskId);
+    // ADR 0056, "Retry": each token is counted for the retried-upload sweep.
+    expect(routeMocks.recordIssued).toHaveBeenCalledExactlyOnceWith({
+      ownerId,
+      taskId,
+      attachmentId
+    });
+  });
+
+  it("issues no token it could not count, so the upload retries", async () => {
+    routeMocks.recordIssued.mockRejectedValue(new Error("connection reset"));
+
+    const response = await POST(tokenRequest());
+
+    expect(response.status).toBeGreaterThanOrEqual(500);
+    expect(await response.json()).not.toHaveProperty("clientToken");
   });
 
   it("issues a client token for a task in Trash, which can take attachments (ADR 0056)", async () => {
@@ -106,5 +128,21 @@ describe("task attachment upload token route", () => {
 
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ code: "upload_refused" });
+  });
+
+  it("counts no token for a refused upload", async () => {
+    routeMocks.getByIdIncludingTrash.mockResolvedValueOnce(null);
+    const statuses = [
+      (await POST(tokenRequest())).status,
+      (await POST(tokenRequest({ contentType: "text/html" }))).status,
+      (
+        await POST(
+          tokenRequest({ pathname: `task-attachments/${ownerId}/${taskId}/${attachmentId}/x.pdf` })
+        )
+      ).status
+    ];
+
+    expect(statuses).toEqual([404, 400, 400]);
+    expect(routeMocks.recordIssued).not.toHaveBeenCalled();
   });
 });

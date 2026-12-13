@@ -2161,6 +2161,26 @@ retries failed object deletion without restoring task data. It returns only
 content-free counts and must not log pathnames, filenames, task content, Blob
 tokens, or request bodies.
 
+The same run then sweeps retried uploads (ADR 0056, "Retry"). The upload token
+route counts each token per attachment prefix in `task_attachment_uploads`. An
+hour after a prefix's last token, the sweep lists the prefix and deletes every
+object but the one the attachment records, at most 50 prefixes a run. It deletes
+a deleted account's prefixes whole, and leaves a prefix whose attachment is not
+recorded yet. When a listing lacks the recorded pathname exactly, it deletes
+nothing under that prefix and counts it as `unmatched`. A non-zero `unmatched`
+count means the sweep is skipping work and should be investigated. Its counts
+are returned under `retriedUploads`. Like the cleanup
+queue, the ledger has no owner foreign key and outlives account deletion until
+the sweep runs.
+
+The sweep also deletes the whole prefix of an attachment that was recorded and
+then removed, directly or with its task, and forgets it. Right before each
+delete it reads the prefix again; if a token was issued or the recorded object
+changed since the listing, it stops for that prefix, counts it as `changed`,
+and leaves it for the next run. An occasional `changed` count is expected. One
+that stays non-zero for the same prefixes run after run should be
+investigated.
+
 Account deletion first records pending owner cleanup, then deletes the Neon
 identity, then activates those rows. Pending rows are ineligible while their
 owner profile exists; after the profile cascade they become eligible even if

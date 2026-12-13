@@ -5,6 +5,7 @@ import {
   createSyncEntityRepository,
   createTaskAttachmentCleanupRepository,
   createTaskAttachmentRepository,
+  createTaskAttachmentUploadRepository,
   TASK_ATTACHMENT_FILE_QUEUED_MESSAGE,
   createTaskRepository,
   listOwnerChanges,
@@ -32,6 +33,7 @@ describePostgres("task attachments with disposable PostgreSQL", () => {
     try {
       await harness.reset();
       await harness.queryRows("delete from task_attachment_cleanup");
+      await harness.queryRows("delete from task_attachment_uploads");
     } finally {
       await harness.close();
     }
@@ -42,6 +44,7 @@ describePostgres("task attachments with disposable PostgreSQL", () => {
     // reset() keeps the cleanup queue, which has no owner foreign key. Clear it
     // here and after the file, so no file sees another file's queued pathnames.
     await harness.queryRows("delete from task_attachment_cleanup");
+    await harness.queryRows("delete from task_attachment_uploads");
     await harness.seedAuthUsers([ownerId, otherOwnerId]);
     for (const userId of [ownerId, otherOwnerId]) {
       await createProfileRepository(harness.database).ensure({
@@ -168,6 +171,212 @@ describePostgres("task attachments with disposable PostgreSQL", () => {
     expect((await cleanupRepository.list()).map(({ pathname }) => pathname)).toContain(
       "task-attachments/owner/complete.pdf"
     );
+  });
+
+  it("matches %, _, and \\ in a search literally, in filenames and task titles", async () => {
+    const taskRepository = createTaskRepository(harness.database);
+    const attachmentRepository = createTaskAttachmentRepository(harness.database);
+    const percent = await taskRepository.create(ownerId, { title: "Discounts", plannedDate: null });
+    const underscore = await taskRepository.create(ownerId, {
+      title: "Plain task",
+      plannedDate: null
+    });
+    const titled = await taskRepository.create(ownerId, {
+      title: "Back\\slash plan",
+      plannedDate: null
+    });
+    const files = [
+      { id: "20000000-0000-4000-8000-000000000011", taskId: percent.id, filename: "50%-off.pdf" },
+      { id: "20000000-0000-4000-8000-000000000012", taskId: underscore.id, filename: "a_b.pdf" },
+      { id: "20000000-0000-4000-8000-000000000013", taskId: underscore.id, filename: "axb.pdf" },
+      { id: "20000000-0000-4000-8000-000000000014", taskId: titled.id, filename: "notes.pdf" }
+    ];
+    for (const file of files) {
+      await attachmentRepository.create(ownerId, {
+        ...file,
+        contentType: "application/pdf",
+        sizeBytes: 1024,
+        pathname: `task-attachments/owner/${file.id}.pdf`
+      });
+    }
+    const search = async (query: string) =>
+      (
+        await attachmentRepository.list(ownerId, { category: "all", query, limit: 50, offset: 0 })
+      ).attachments
+        .map(({ filename }) => filename)
+        .sort();
+
+    // Unescaped, "%" matched every file and "_" every filename.
+    await expect(search("%")).resolves.toEqual(["50%-off.pdf"]);
+    await expect(search("_")).resolves.toEqual(["a_b.pdf"]);
+    await expect(search("a_b")).resolves.toEqual(["a_b.pdf"]);
+    await expect(search("\\")).resolves.toEqual(["notes.pdf"]);
+    await expect(search("0%-O")).resolves.toEqual(["50%-off.pdf"]);
+  });
+
+  it("keeps the upload tokens of each attachment prefix for the retried-upload sweep", async () => {
+    const taskRepository = createTaskRepository(harness.database);
+    const attachmentRepository = createTaskAttachmentRepository(harness.database);
+    const uploads = createTaskAttachmentUploadRepository(harness.database);
+    const planned = await taskRepository.create(ownerId, { title: "Receipts", plannedDate: null });
+    const prefix = (attachmentId: string, owner = ownerId, taskId = planned.id) => ({
+      ownerId: owner,
+      taskId,
+      attachmentId
+    });
+    const record = (attachmentId: string) =>
+      attachmentRepository.create(ownerId, {
+        id: attachmentId,
+        taskId: planned.id,
+        filename: `${attachmentId}.pdf`,
+        contentType: "application/pdf",
+        sizeBytes: 1024,
+        pathname: `task-attachments/${ownerId}/${planned.id}/${attachmentId}/kept.pdf`
+      });
+    const once = "20000000-0000-4000-8000-000000000021";
+    const retried = "20000000-0000-4000-8000-000000000022";
+    const late = "20000000-0000-4000-8000-000000000023";
+    const waiting = "20000000-0000-4000-8000-000000000024";
+    const deletedOwner = "10000000-0000-4000-8000-000000000009";
+    const deletedTask = "30000000-0000-4000-8000-000000000001";
+    const abandoned = "20000000-0000-4000-8000-000000000025";
+
+    await uploads.recordIssued(prefix(once));
+    await uploads.recordIssued(prefix(retried));
+    await uploads.recordIssued(prefix(retried));
+    await uploads.recordIssued(prefix(waiting));
+    // An account deleted since: it has no profile, so no device can record the add.
+    await uploads.recordIssued(prefix(abandoned, deletedOwner, deletedTask));
+    await record(once);
+    await record(retried);
+    await record(late);
+    // A token issued after the add was recorded uploads another object.
+    await uploads.recordIssued(prefix(late));
+    const counts = await harness.queryRows<{ attachment_id: string; issued_count: number }>(
+      "select attachment_id, issued_count from task_attachment_uploads order by attachment_id"
+    );
+    expect(counts).toEqual([
+      { attachment_id: once, issued_count: 1 },
+      { attachment_id: retried, issued_count: 2 },
+      { attachment_id: late, issued_count: 1 },
+      { attachment_id: waiting, issued_count: 1 },
+      { attachment_id: abandoned, issued_count: 1 }
+    ]);
+
+    // Nothing is due within the grace period.
+    const graceStart = new Date(Date.now() - 60 * 60 * 1_000);
+    await expect(uploads.settleSingleUploads(graceStart)).resolves.toBe(0);
+    await expect(uploads.listDue(graceStart)).resolves.toEqual([]);
+
+    const later = new Date(Date.now() + 60_000);
+    await expect(uploads.settleSingleUploads(later)).resolves.toBe(1);
+    const due = await uploads.listDue(later);
+    expect(due).toHaveLength(3);
+    expect(due).toEqual(
+      expect.arrayContaining([
+        {
+          ...prefix(retried),
+          issuedCount: 2,
+          keep: `task-attachments/${ownerId}/${planned.id}/${retried}/kept.pdf`
+        },
+        {
+          ...prefix(late),
+          issuedCount: 1,
+          keep: `task-attachments/${ownerId}/${planned.id}/${late}/kept.pdf`
+        },
+        { ...prefix(abandoned, deletedOwner, deletedTask), issuedCount: 1, keep: null }
+      ])
+    );
+    // A prefix whose add is not recorded yet waits for its device.
+    expect(due.map(({ attachmentId }) => attachmentId)).not.toContain(waiting);
+    await expect(uploads.listDue(later, 1)).resolves.toHaveLength(1);
+
+    // A token issued while the sweep lists the prefix keeps it for the next run.
+    await uploads.recordIssued(prefix(retried));
+    await expect(uploads.complete({ ...prefix(retried), issuedCount: 2 })).resolves.toBe(false);
+    await expect(uploads.complete({ ...prefix(retried), issuedCount: 3 })).resolves.toBe(true);
+    await expect(uploads.complete({ ...prefix(late), issuedCount: 1 })).resolves.toBe(true);
+    await expect(
+      harness.queryRows<{ attachment_id: string }>(
+        "select attachment_id from task_attachment_uploads order by attachment_id"
+      )
+    ).resolves.toEqual([{ attachment_id: waiting }, { attachment_id: abandoned }]);
+  });
+
+  it("lists a removed attachment's prefix, and reads a prefix again as it is now", async () => {
+    const taskRepository = createTaskRepository(harness.database);
+    const attachmentRepository = createTaskAttachmentRepository(harness.database);
+    const uploads = createTaskAttachmentUploadRepository(harness.database);
+    const planned = await taskRepository.create(ownerId, { title: "Receipts", plannedDate: null });
+    const prefix = (attachmentId: string, taskId = planned.id) => ({
+      ownerId,
+      taskId,
+      attachmentId
+    });
+    const pathname = (attachmentId: string, taskId = planned.id) =>
+      `task-attachments/${ownerId}/${taskId}/${attachmentId}/kept.pdf`;
+    const record = (attachmentId: string, taskId = planned.id) =>
+      attachmentRepository.create(ownerId, {
+        id: attachmentId,
+        taskId,
+        filename: `${attachmentId}.pdf`,
+        contentType: "application/pdf",
+        sizeBytes: 1024,
+        pathname: pathname(attachmentId, taskId)
+      });
+    const removed = "20000000-0000-4000-8000-000000000031";
+    const deletedWithTask = "20000000-0000-4000-8000-000000000032";
+    const waiting = "20000000-0000-4000-8000-000000000033";
+    const doomed = await taskRepository.create(ownerId, { title: "Old", plannedDate: null });
+
+    await uploads.recordIssued(prefix(removed));
+    await uploads.recordIssued(prefix(removed));
+    await uploads.recordIssued(prefix(deletedWithTask, doomed.id));
+    await uploads.recordIssued(prefix(waiting));
+    await record(removed);
+    await record(deletedWithTask, doomed.id);
+    const later = new Date(Date.now() + 60_000);
+
+    // Recorded: each prefix keeps its recorded object.
+    await expect(uploads.recheck(prefix(removed))).resolves.toEqual({
+      ...prefix(removed),
+      issuedCount: 2,
+      keep: pathname(removed)
+    });
+
+    // Removed directly, or with its task: nothing under the prefix is referenced any more.
+    await attachmentRepository.remove(ownerId, removed);
+    await taskRepository.delete(ownerId, doomed.id);
+    await taskRepository.permanentlyDelete(ownerId, doomed.id);
+    await expect(uploads.settleSingleUploads(later)).resolves.toBe(0);
+    const due = await uploads.listDue(later);
+    expect(due).toHaveLength(2);
+    expect(due).toEqual(
+      expect.arrayContaining([
+        { ...prefix(removed), issuedCount: 2, keep: null },
+        { ...prefix(deletedWithTask, doomed.id), issuedCount: 1, keep: null }
+      ])
+    );
+    // A prefix whose attachment was never recorded still waits for its device.
+    expect(due.map(({ attachmentId }) => attachmentId)).not.toContain(waiting);
+
+    // Read again: a token issued since, or a recording since, shows; a forgotten prefix is null.
+    await uploads.recordIssued(prefix(removed));
+    await expect(uploads.recheck(prefix(removed))).resolves.toEqual({
+      ...prefix(removed),
+      issuedCount: 3,
+      keep: null
+    });
+    await record(waiting);
+    await expect(uploads.recheck(prefix(waiting))).resolves.toEqual({
+      ...prefix(waiting),
+      issuedCount: 1,
+      keep: pathname(waiting)
+    });
+    await expect(uploads.complete({ ...prefix(removed), issuedCount: 3 })).resolves.toBe(true);
+    await expect(uploads.recheck(prefix(removed))).resolves.toBeNull();
+    // Another task's prefix for the same attachment is a different prefix.
+    await expect(uploads.recheck(prefix(waiting, doomed.id))).resolves.toBeNull();
   });
 
   it("records each attachment write as an attachment entity change (ADR 0056)", async () => {

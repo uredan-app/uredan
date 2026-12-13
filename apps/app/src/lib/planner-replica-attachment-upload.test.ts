@@ -272,14 +272,19 @@ describe("attachment upload transfer", () => {
         row
       );
     }
-    // A file that already uploaded has its add released without another upload; the others wait.
+    // A file that already uploaded has its add released without another upload; a refused one's
+    // add is in Review; the others wait.
     const [staged, uploaded, unacknowledged, refused, otherOwners] = skipped;
     await expect(releasedPathname(database, uploaded!)).resolves.toBe(
       "task-attachments/already/there"
     );
-    for (const row of [staged!, unacknowledged!, refused!, otherOwners!]) {
+    for (const row of [staged!, unacknowledged!, otherOwners!]) {
       await expect(releasedPathname(database, row)).resolves.toBeNull();
     }
+    await expect(releasedPathname(database, refused!)).resolves.toBeUndefined();
+    await expect(
+      database.conflicts.get([ownerId, queuedAdd(refused!).mutationId])
+    ).resolves.toMatchObject({ status: "rejected", reason: "not-found" });
   });
 
   it("uploads only files whose add is queued, and sweeps a file nothing refers to", async () => {
@@ -550,8 +555,72 @@ describe("attachment upload transfer", () => {
         needsAttention: { reason, at: at.toISOString() }
       });
     }
+    // Each add moved to Review in the same transaction, as sync files a refusal.
+    await expect(database.outbox.count()).resolves.toBe(0);
+    const reviewed = new Map(
+      (await database.conflicts.toArray()).map((conflict) => [
+        conflict.mutation.kind === "add-attachment" ? conflict.mutation.attachmentId : "",
+        conflict
+      ])
+    );
+    const reviewReasons = new Map([
+      [missing.attachmentId, "not-found"],
+      [readOnly.attachmentId, "read-only"],
+      [forbidden.attachmentId, "invalid"],
+      [unsupported.attachmentId, "invalid"],
+      [conflicting.attachmentId, "invalid"]
+    ]);
+    for (const [attachmentId, reason] of reviewReasons) {
+      const row = [missing, readOnly, forbidden, unsupported, conflicting].find(
+        (candidate) => candidate.attachmentId === attachmentId
+      )!;
+      expect(reviewed.get(attachmentId)).toEqual({
+        ownerId,
+        mutationId: queuedAdd(row).mutationId,
+        taskId: acknowledgedTask,
+        mutation: queuedAdd(row).mutation,
+        status: "rejected",
+        reason,
+        fields: ["attachments"],
+        taskTitle: task({ id: acknowledgedTask }).title,
+        localTask: task({ id: acknowledgedTask }),
+        serverTask: task({ id: acknowledgedTask }),
+        createdAt: at.toISOString()
+      } satisfies PlannerReplicaConflict);
+    }
     await transfer(contextFor(database));
     expect(fetcher).toHaveBeenCalledTimes(5);
+  });
+
+  it("moves the add of a file an earlier run refused to Review, keeping the file", async () => {
+    const database = await openDatabase();
+    // An earlier build marked the file and left its add queued.
+    const refused = file({
+      needsAttention: { reason: "read-only", at: "2026-12-12T09:00:00.000Z" }
+    });
+    await seedFiles(database, refused);
+    const fetcher = tokenRoute();
+    const at = new Date("2026-12-12T11:00:00.000Z");
+
+    await createAttachmentTransfer({
+      fetch: fetcher as typeof fetch,
+      put: blobStorage(),
+      now: () => at
+    })(contextFor(database));
+
+    expect(fetcher).not.toHaveBeenCalled();
+    await expect(database.outbox.count()).resolves.toBe(0);
+    await expect(database.conflicts.toArray()).resolves.toMatchObject([
+      {
+        mutationId: queuedAdd(refused).mutationId,
+        status: "rejected",
+        reason: "read-only",
+        createdAt: at.toISOString()
+      }
+    ]);
+    await expect(database.attachmentBlobs.get([ownerId, refused.attachmentId])).resolves.toEqual(
+      refused
+    );
   });
 
   it("retries a sign-in the session can renew and the statuses that ask for a retry", async () => {
@@ -665,6 +734,10 @@ describe("attachment upload transfer", () => {
       state: "stored",
       needsAttention: { reason: "not-found" }
     });
+    // With no row to name it, Review says "Task", as sync does.
+    await expect(database.conflicts.toArray()).resolves.toMatchObject([
+      { reason: "not-found", taskTitle: "Task", localTask: null, serverTask: null }
+    ]);
   });
 
   it("stops reporting a retry once the file's task is gone and the route refuses it", async () => {

@@ -1966,3 +1966,87 @@ and nothing reads the `attachments` store.
     described Download, a queued removal with Undo, Remove and Add files described while their
     kinds are off, the 20-file count, the online list, and the unserved inspector.
   - `planner-sync-notice.test.tsx` and `planner-sign-out-dialog.test.tsx` cover the wording.
+
+## Review's file step and the retried-upload sweep (ADR 0056)
+
+The last commands step: a refused file reaches Review, Review offers **Save file** and **Upload
+again** where they help, and a daily sweep deletes the extra objects retried uploads leave.
+
+- **A refused upload joins Review.** `moveRefusedAttachmentAdd` (in `attachment-blobs.ts`) moves
+  the file's queued add to `conflicts` as `rejected`, with sync's reason (`not-found`,
+  `read-only`, or `invalid`), its task's title and rows, and the refusal time. The transfer calls
+  it in the transaction that marks the file. `reconcileAttachmentFiles` calls it for a file an
+  earlier build marked and left queued. The file stays, because a conflict refers to it.
+- **Review's read.** `readAttachmentReview` reads, in one transaction, this device's copy of each
+  file Review lists, and how many files the server's rows show per task while the `attachment`
+  kind is served. `useAttachmentReview` runs it while Review is open and lists an
+  `add-attachment`, and again when those conflicts change. Planner passes the answer to
+  `PlannerSyncConflictDialog` as `attachmentReview`.
+- **Review's wording and actions.** `attachmentConflictReview` follows the group review in the
+  dialog's summary and Retry chains, so it applies only to attachment kinds.
+  - **Upload again** is the add's Retry label. It needs the file, the task on this device, and
+    write access. It is not offered for `not-found`, a task the server's rows show at 20 files, or
+    a `conflict`.
+  - **Save file** (`saveDeviceAttachmentFile`) downloads the copy, retyped as
+    `application/octet-stream`, through a `download` link. Its object URL is revoked after
+    `SAVED_FILE_URL_LIFETIME_MS` (40 seconds).
+- **Settings' sign-out warning** adds `fileCount` from `unsyncedFileCounts(...).unsynced`,
+  reported by route Quick Add. When the warning opens is unchanged.
+- **The Files search** escapes `%`, `_`, and `\` with `likeLiteral` before `ilike`, on file names
+  and task titles.
+- **The retried-upload sweep.**
+  - The token route counts each token in `task_attachment_uploads` (migration 0063) before
+    returning it.
+  - The daily `purge-task-attachments` cron runs `sweepRetriedTaskAttachmentUploads(50)` after
+    the cleanup queue. It works on prefixes whose last token is over an hour old.
+  - A prefix issued one token before its attachment was recorded is forgotten in one statement.
+  - Others whose attachment is recorded are listed, and every object but the recorded one is
+    deleted. A deleted account's are deleted whole.
+  - It fails safe. If the listing lacks the recorded pathname exactly, nothing under the prefix is
+    deleted, the prefix counts as `unmatched`, and it is forgotten.
+  - A prefix whose add is not recorded yet waits.
+  - The response adds content-free counts under `retriedUploads`.
+- **Worker size:** unchanged and byte-identical: 402,841 raw and 115,232 gzip, with the same
+  SHA-256 as the branch with this change swapped out. The worker never imports Review, the
+  transfer, or the sweep.
+- **Tests.**
+  - `planner-replica-attachment-upload.test.ts` covers each refusal moving its add to Review and a
+    marked file moving on the next run.
+  - `planner-sync-conflict-dialog-attachments.test.tsx` covers every outcome's wording and buttons,
+    Upload again, Save file, a failed save, and a card before the device's read answers.
+  - `use-attachment-review.test.tsx` covers the hook. `planner-replica-attachment-files.test.ts`
+    covers the read.
+  - `offline-sign-out.test.ts` and `route-quick-add-attachments.test.tsx` cover Settings' wording
+    and the reported count.
+  - `like-literal.test.ts` and `task-attachments.integration.test.ts` cover the search escape and
+    the ledger.
+  - `task-attachment-upload-sweep.test.ts`, the token route test, and the cron route test cover
+    the sweep.
+
+## Sweep hardening and Settings' file count (ADR 0056)
+
+The retried-upload sweep re-reads each prefix before every delete and also clears removed
+attachments' prefixes. Settings' sign-out warning counts files whether or not `add-attachment` is
+advertised.
+
+- **Re-read before each delete.** `createTaskAttachmentUploadRepository().recheck` reads the
+  prefix's token count and recorded pathname again. The sweep deletes only while both match its
+  listing. Otherwise it stops for that prefix, counts it as `changed`, and leaves its ledger row
+  for the next run. This closes the window where a token is issued, or the same attachment ID is
+  recorded again, during a run.
+- **Removed attachments.** `listDue` also lists a prefix whose attachment has no row but has an
+  `attachment` `delete` entity change, which every removal records (directly or with its task).
+  Sync retention keeps an entity's latest change. Its `keep` is null, so the sweep deletes every
+  object under it and forgets the row. Before, such a row waited for the owner's lifetime. A
+  prefix whose attachment was never recorded still waits.
+- **Settings' file count.** `useCaptureFiles` counts `unsyncedFileCounts(...).unsynced` whenever
+  offline capture is on, no longer gated on the `add-attachment` advertisement, as Planner's
+  notice and sign-out already were. A file queued before the kind was turned off is still named.
+  Whether a capture keeps its files still follows the advertisement.
+- **Tests.**
+  - `task-attachment-upload-sweep.test.ts` covers the re-read before each delete, and a prefix
+    that changes during a run in each way: a new token, a recording, a forgotten row, and a
+    deleted account.
+  - `task-attachments.integration.test.ts` covers listing removed prefixes, directly and with
+    the task, and `recheck` over PostgreSQL.
+  - `use-capture-files.test.tsx` covers the count after the advertisement is withdrawn.
