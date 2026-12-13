@@ -353,6 +353,7 @@ import {
 import {
   ChecklistRuleError,
   groupAsChecklistCommand,
+  groupMenuState,
   groupSavesLocally,
   splitSavesLocally,
   splitTaskDurationCommand
@@ -361,7 +362,8 @@ import { placeTask, placeTasks, placementInsertionIndex } from "@/lib/task-comma
 import {
   assignTaskListLabels,
   listLabelsNeedConnection,
-  listLabelsOutbox
+  listLabelsOutbox,
+  TaskListLabelsChoiceError
 } from "@/lib/task-commands/labels";
 import { TaskCommandNeedsConnectionError } from "@/lib/task-commands";
 import {
@@ -2531,6 +2533,12 @@ export function PlannerClient({
     }
   }
 
+  // Each card's Group as checklist adds its selection to these through `groupMenuState`, which
+  // says why only when the connection is all that stops it (ADR 0034, 2026-11-08 amendment):
+  // offline, without `group-as-checklist` advertised.
+  const groupingUnavailable = readOnly || placementControlsDisabled;
+  const groupingNeedsConnection = quickAddOffline && !groupingSavesLocally;
+
   function openGroupingDialog() {
     const selectedTasks = selectedTasksInVisibleOrder();
     if (selectedTasks.length < 2) return;
@@ -3079,6 +3087,12 @@ export function PlannerClient({
         failures: readonly LocalTaskDetailFailure[],
         retry: () => Promise<LocalTaskDetailsResult>
       ) => void;
+      /**
+       * The selected List's labels, which the capture queues with its create while it can
+       * (`captureTask`); `onListLabelsQueued` then says nothing is left to apply after the create.
+       */
+      listLabelIds?: readonly string[];
+      onListLabelsQueued?: () => void;
     } = {}
   ): Promise<PlannerTask | undefined> {
     if (!ensureWritable()) return;
@@ -3134,16 +3148,17 @@ export function PlannerClient({
               ...input,
               id: optimisticTask.id,
               listId: options.projection?.listId ?? null,
-              labelIds: options.projection?.labelIds ?? []
+              labelIds: [...(options.projection?.labelIds ?? []), ...(options.listLabelIds ?? [])]
             },
             {
-              labelsById: quickAddLabelsById,
+              labelsById: options.listLabelIds?.length ? allTaskLabelsById : quickAddLabelsById,
               listAvailable: (listId) => quickAddLists.some(({ id }) => id === listId),
               listVersion: (listId) =>
                 quickAddLists.find(({ id }) => id === listId)?.version ?? null
             }
           );
           createdInReplica = true;
+          if (details.listLabelsQueued) options.onListLabelsQueued?.();
           if (details.retry) incompleteDetails = details;
           return details.task;
         }
@@ -3248,7 +3263,9 @@ export function PlannerClient({
       }
       if (options.openDetails) openInspectTask(authoritativeTask, group);
       return authoritativeTask;
-    } catch {
+    } catch (error) {
+      // A List label the capture queued with its create was refused, so nothing was created.
+      if (error instanceof TaskListLabelsChoiceError) setNotice(error.message);
       failMutation(mutationId);
       automaticDurationProgress.cancel(optimisticTask.id);
       if (inspectedTaskRef.current?.id === optimisticTask.id) {
@@ -3381,6 +3398,7 @@ export function PlannerClient({
         allTaskLabelsById
       );
       let detailsFollowUp: QuickAddFollowUp | null = null;
+      let listLabelsQueued = false;
       const createdTask = await createTask(
         {
           title: value.title,
@@ -3399,6 +3417,10 @@ export function PlannerClient({
             labelIds: globalLabels.map(({ id }) => id),
             labels: globalLabels.map(({ name }) => name)
           },
+          listLabelIds: listLabels.map(({ id }) => id),
+          onListLabelsQueued: () => {
+            listLabelsQueued = true;
+          },
           // The task exists; retrying finishes its List or labels instead of creating another.
           onDetailsIncomplete: (failures, retry) => {
             const retryDetails = retryCaptureDetails(value.title, retry);
@@ -3416,7 +3438,8 @@ export function PlannerClient({
       setNotice(null);
       const incompleteFollowUp = detailsFollowUp as QuickAddFollowUp | null;
       if (incompleteFollowUp) return { followUp: incompleteFollowUp };
-      if (createdTask && selectedListId && listLabels.length > 0) {
+      // List labels queued with the create need nothing more.
+      if (createdTask && selectedListId && listLabels.length > 0 && !listLabelsQueued) {
         const applyListLabels = () =>
           assignCaptureListLabels(currentReplica(), {
             taskId: createdTask.id,
@@ -6243,8 +6266,8 @@ export function PlannerClient({
       onDuplicate: duplicateTask,
       duplicateDisabled: readOnly || (quickAddOffline && !usesReplica) || placementControlsDisabled,
       onGroupSelection: openGroupingDialog,
-      groupingDisabled:
-        readOnly || (quickAddOffline && !groupingSavesLocally) || placementControlsDisabled,
+      groupingUnavailable,
+      groupingNeedsConnection,
       onToggleSelectionCompletion: toggleSelectedTasksCompletion,
       onToggleFromMenu: async (selectedTask) => {
         await toggleTask(selectedTask);
@@ -8221,6 +8244,7 @@ export function PlannerClient({
           referenceCatalog={syncReviewCatalog}
           statusCatalogs={statusWorkflows}
           currentTask={syncReviewTask}
+          today={today}
           onOpenChange={updateSyncReviewOpen}
           onDiscard={discardSyncConflict}
           onRetry={retrySyncConflict}

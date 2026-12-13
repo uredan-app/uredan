@@ -3656,11 +3656,28 @@ describe("Planner Group as checklist", () => {
     `);
   });
 
+  // Offline without the advertisement, the menu item says why, as Split task does (#862). The
+  // card turns these into the item's state and reason through `groupMenuState` with its
+  // selection (`planner-task-item-grouping.test.tsx`).
+  it("says Group as checklist needs a connection only while offline without the advertisement", async () => {
+    await mount(sameDay(), { finePointer: true });
+    expect(card(fixtureIds.source)).toMatchObject({
+      groupingUnavailable: false,
+      groupingNeedsConnection: false
+    });
+
+    await goOffline();
+    await until(() => expect(card(fixtureIds.source).groupingNeedsConnection).toBe(true));
+    expect(card(fixtureIds.source).groupingUnavailable).toBe(false);
+  });
+
   it("groups on this device while offline when the server advertises it", async () => {
     await mount(sameDay(), { syncFeatures: advertised, finePointer: true });
     await goOffline();
 
-    const groupingDisabled = card(fixtureIds.source).groupingDisabled;
+    const { groupingUnavailable, groupingNeedsConnection } = card(fixtureIds.source);
+    const groupingDisabled = groupingUnavailable || groupingNeedsConnection;
+    expect(groupingNeedsConnection).toBe(false);
     const outcome = await group("Brief prep");
     await settled({ queued: true });
 
@@ -3860,7 +3877,8 @@ describe("Planner Group as checklist", () => {
     await mount(sameDay(), { finePointer: true });
     await goOffline();
 
-    const groupingDisabled = card(fixtureIds.source).groupingDisabled;
+    const { groupingUnavailable, groupingNeedsConnection } = card(fixtureIds.source);
+    const groupingDisabled = groupingUnavailable || groupingNeedsConnection;
     const outcome = await group("Brief prep");
     await settled({ queued: true });
 
@@ -4693,5 +4711,104 @@ describe("Planner List labels while the server advertises set-list-labels", () =
     await goOffline();
     await settled({ queued: true });
     expect(listLabelsOffline()).toEqual({ card: true, details: true });
+  });
+});
+
+describe("Planner Quick Add with List labels while the server advertises set-list-labels", () => {
+  // Track C, C4 (ADR 0026, 2026-11-08 amendment): a capture queues its List labels with its
+  // create while it can, and otherwise keeps the request after the create.
+  const listLabelValue = () =>
+    quickAddValue({
+      listId: fixtureIds.list,
+      labelIds: [fixtureIds.globalLabel, fixtureIds.listLabel]
+    });
+
+  async function mountAdvertised(features: string, labelSnapshots = fixtureLabelSnapshots()) {
+    await mount([fixtureSourceTask()], { syncFeatures: features });
+    if (features === fixtureListLabelFeatures) {
+      server.entitySnapshots = labelSnapshots;
+      await act(async () => {
+        await replica().sync();
+      });
+      expect(await replica().readProjectedEntities("label")).toHaveLength(3);
+    }
+    route = (method, path) => listLabelsResponse(server, method, path);
+    requests.length = 0;
+    server.uploads.length = 0;
+  }
+
+  async function quickAdd(value: QuickAddValue) {
+    await act(async () => {
+      injected.quickAddShell!.onActivate(null);
+    });
+    await until(() => expect(injected.quickAdd).not.toBeNull());
+    let outcome: Awaited<ReturnType<typeof submitOutcome>> | undefined;
+    await act(async () => {
+      outcome = await submitOutcome(() =>
+        Promise.resolve(injected.quickAdd!.onSubmit(value, quickAddKeys, [], null))
+      );
+    });
+    return outcome!;
+  }
+
+  const uploadedKinds = () => server.uploads.map(({ kind }) => kind);
+  const visibleTasks = () => visibleCards().map((id) => card(id).task);
+  const listLabelRequests = () =>
+    requests.filter(({ method, path }) => method === "PUT" && path.endsWith("/list-labels"));
+
+  it("queues the List label with the create, and the server receives it after the List", async () => {
+    await mountAdvertised(fixtureListLabelFeatures);
+
+    const outcome = await quickAdd(listLabelValue());
+    await settled();
+
+    expect(outcome).toEqual({ result: "created" });
+    expect(listLabelRequests()).toEqual([]);
+    expect(uploadedKinds()).toEqual(["create", "assign-list", "set-labels", "set-list-labels"]);
+    expect(server.uploads.at(-1)).toMatchObject({
+      kind: "set-list-labels",
+      listId: fixtureIds.list,
+      labels: [{ id: fixtureIds.listLabel, name: "Client" }],
+      previousLabelIds: []
+    });
+    expect(visibleTasks().find(({ title }) => title === "Call the printer")?.labelIds).toEqual([
+      fixtureIds.globalLabel,
+      fixtureIds.listLabel
+    ]);
+  });
+
+  it("creates nothing when the cache holds the List label as archived", async () => {
+    const archived = fixtureLabelSnapshots() as {
+      entities: { entityId: string; entity: { archivedAt: string | null } }[];
+    }[];
+    for (const { entityId, entity } of archived[0]!.entities) {
+      if (entityId === fixtureIds.listLabel) entity.archivedAt = instant;
+    }
+    await mountAdvertised(fixtureListLabelFeatures, archived);
+
+    const outcome = await quickAdd(listLabelValue());
+    await settled();
+
+    // The submit fails, so the composer keeps its text (QuickAddPanel's RejectedSubmit story),
+    // and the notice gives the reason.
+    expect(outcome).toEqual({ error: "Task creation failed" });
+    expect(commandNotifications().map(({ title }) => title)).toEqual([
+      "Restore the archived label before assigning it."
+    ]);
+    expect(replica().getSnapshot().queuedChanges).toEqual([]);
+    expect(uploadedKinds()).toEqual([]);
+    expect(listLabelRequests()).toEqual([]);
+    expect(visibleTasks().map(({ title }) => title)).toEqual(["Draft the brief"]);
+  });
+
+  it("keeps the request after the create while the label cache is not served", async () => {
+    await mountAdvertised(fixtureListLabelKindOnly);
+
+    const outcome = await quickAdd(listLabelValue());
+    await settled();
+
+    expect(outcome).toEqual({ result: "created" });
+    expect(uploadedKinds()).toEqual(["create", "assign-list", "set-labels"]);
+    expect(listLabelRequests()).toHaveLength(1);
   });
 });
