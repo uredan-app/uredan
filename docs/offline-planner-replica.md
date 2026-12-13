@@ -1850,8 +1850,8 @@ change.
   cross-tab purge message.
 - **Imports.** `replica-base.ts` no longer imports `calendar-events-client.ts`
   or `calendar-cache.ts`. `storage.ts` imports only a type from it.
-- **Worker size.** The worker drops from 407,123 to 401,690 bytes raw, and from
-  116,650 to 114,921 gzip, of 409,600 and 117,760.
+- **Worker size.** On `main` with B2a, the worker drops from 408,274 to 402,841
+  bytes raw, and from 116,901 to 115,232 gzip, of 409,600 and 117,760.
 - **Tests.**
   - `service-worker.test.ts` asserts that the worker bundles `replica-base.ts`,
     and not `calendar-events-client.ts` or `page-replica.ts`.
