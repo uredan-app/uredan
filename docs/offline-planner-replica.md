@@ -1011,9 +1011,16 @@ changes.
     `listId` or `placement` (`groupConflictRegroups`), then runs `groupRetryDestination` over
     the sources as this device shows them (the dialog's `currentTask`): apart sources get
     Discard only with "These tasks are no longer on the same day (or in the same List), so they
-    can't be grouped again."; sources that moved together get Group again, naming where the
-    checklist goes, such as "Group again puts the checklist in “Errands” on 2026-08-09."; and
-    sources back where they were keep "Group again groups the same tasks as they are now.".
+    can't be grouped again." ("all without a List" or "all in Braindump" when that is what they
+    shared); sources that moved together get Group again, naming where the checklist goes, such
+    as "Group again puts the checklist in “Errands”, planned for tomorrow."; and sources back
+    where they were keep "Group again groups the same tasks as they are now.". Days and weekly
+    backlogs read as Planner labels them, against the owner's today in their timezone (the
+    dialog's `today`): "today", "tomorrow", "Wednesday, August 12", "this week’s backlog".
+    Grouping always takes each source off its own day (the parent carries a shared one) and out
+    of its List unless they all share one, so the owner chose that only for where the sources
+    were. A source another device moved to a new List or day since, which Group again would take
+    it out of, is a `leaves` entry, and Review names it: "…, and takes “Pay rent” out of “Home”."
     Without `currentTask`, Review offers no Group again. Otherwise it offers Discard only, with
     the reason. Discard removes the group from Review, leaving the sources as the server has
     them.
@@ -1236,6 +1243,19 @@ lists them. Each turns on in its own change.
   PUT sends no `previousLabelIds`: its `expectedTaskVersion` is checked against the whole task,
   which is stricter. If the kind is advertised but the label cache is missing, the change goes
   online, and offline it needs a connection.
+
+- **List-label pickers (2026-12-13).** The Planner and Tasks cards' Labels pickers, and the
+  details label editor (through `TaskInspector`'s optional `listLabelsNeedConnection`, which
+  falls back to the connection), ask `listLabelsNeedConnection` before they open, so a List's labels are disabled only when
+  `assignTaskListLabels` would need a connection. Before `set-list-labels` is advertised the
+  connection decides, as before. While it is, they need one only offline, and only until the
+  `label` cache is served or for a task the replica does not hold. Each page learns whether the
+  cache is served with `useLabelCacheServed`, which reads again whenever a sync starts or ends,
+  and reads nothing until both the kind and the `label` cache are advertised. A picker whose
+  List labels need a connection keeps its trigger for the global labels, and the trigger and
+  the popover are described by the reason. The creation composers keep their offline state,
+  because they create through capture, and checklist tasks keep theirs, because the replica
+  does not hold them.
 
 - **List moves.** A queued `assign-list` to another List clears the row's `status` and
   `statusOptions`, as the online command does (`withoutListStatus`). The server keeps one selection

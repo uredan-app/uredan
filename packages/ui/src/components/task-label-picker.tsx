@@ -48,7 +48,7 @@ import { Button, buttonVariants } from "./button";
 import { Checkbox } from "./checkbox";
 import { InlineError } from "./inline-error";
 import { Input } from "./input";
-import { Popover, PopoverContent, PopoverTrigger } from "./popover";
+import { Popover, PopoverContent, PopoverDescription, PopoverTrigger } from "./popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
 
 export const TASK_LABEL_COLOR_TOKENS = [
@@ -283,7 +283,16 @@ export type TaskLabelPickerProps = {
   className?: string;
 };
 
-function TaskLabelPicker({
+/** Why a task's List labels cannot change now, while its global labels still can. */
+function listLabelsOfflineReason(listName: string): string {
+  return `Connect to the internet to change ${listName} labels. Global labels remain available offline.`;
+}
+
+function TaskLabelPicker(props: TaskLabelPickerProps) {
+  return <TaskLabelPickerContent {...props} />;
+}
+
+function TaskLabelPickerContent({
   labels,
   selectedIds,
   loading = false,
@@ -297,8 +306,12 @@ function TaskLabelPicker({
   onCreate,
   list = null,
   allowCreate = true,
+  describesPopover = false,
   className
-}: TaskLabelPickerProps) {
+}: TaskLabelPickerProps & {
+  /** In `TaskLabelPickerPopover`, the List-labels note is the popover's description. */
+  describesPopover?: boolean;
+}) {
   const headingId = useId();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
@@ -615,10 +628,12 @@ function TaskLabelPicker({
         </p>
       ) : null}
       {!offline && list && listLabelsOffline ? (
-        <p className="text-xs text-muted-foreground">
-          Connect to the internet to change {list.name} labels. Global labels remain available
-          offline.
-        </p>
+        describesPopover ? (
+          // The popover's description, so opening it announces why the List's labels are disabled.
+          <PopoverDescription>{listLabelsOfflineReason(list.name)}</PopoverDescription>
+        ) : (
+          <p className="text-xs text-muted-foreground">{listLabelsOfflineReason(list.name)}</p>
+        )
       ) : null}
       {error ? <InlineError>{error}</InlineError> : null}
     </section>
@@ -661,6 +676,11 @@ function TaskLabelPickerPopover({
     selectedNames.length > 0 ? selectedNames.join(", ") : "No labels"
   }`;
   const unavailable = loading || readOnly || offline;
+  // Only the List's labels need a connection: the trigger stays available for the global labels,
+  // and is described by the reason, as the popover is once it opens.
+  const listLabelsReasonId = useId();
+  const listLabelsReason =
+    !unavailable && list && listLabelsOffline ? listLabelsOfflineReason(list.name) : null;
 
   async function toggleLabel(label: TaskLabelOption, selected: boolean) {
     setActionError(null);
@@ -699,6 +719,7 @@ function TaskLabelPickerPopover({
         <PopoverTrigger
           disabled={unavailable}
           aria-label={triggerLabel}
+          aria-describedby={listLabelsReason ? listLabelsReasonId : undefined}
           data-task-label-trigger
           className={cn(
             buttonVariants({ variant: "outline", size: "default" }),
@@ -735,6 +756,7 @@ function TaskLabelPickerPopover({
         <PopoverTrigger
           disabled={unavailable}
           aria-label={triggerLabel}
+          aria-describedby={listLabelsReason ? listLabelsReasonId : undefined}
           data-task-label-trigger
           className={cn(
             buttonVariants({
@@ -775,12 +797,18 @@ function TaskLabelPickerPopover({
           )}
         </PopoverTrigger>
       )}
+      {listLabelsReason ? (
+        <span id={listLabelsReasonId} className="sr-only">
+          {listLabelsReason}
+        </span>
+      ) : null}
       <PopoverContent
         align="start"
         aria-label={`Labels for ${taskTitle}`}
         className="w-[min(20rem,calc(100vw-2rem))] p-3"
       >
-        <TaskLabelPicker
+        <TaskLabelPickerContent
+          describesPopover
           labels={labels}
           selectedIds={selectedIds}
           loading={loading}
