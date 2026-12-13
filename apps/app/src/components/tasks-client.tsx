@@ -459,6 +459,8 @@ import {
 } from "./tasks/task-library-core";
 import {
   createCatalogLabelOverlay,
+  LIST_LABEL_GONE_MESSAGE,
+  listLabelGone,
   mergeLabelsById,
   replaceActiveListLabels,
   libraryLabelFromCatalog
@@ -5278,33 +5280,54 @@ export function TasksClient({
     );
   }
 
+  /**
+   * Runs a change to one of the open manager's labels. A label deleted permanently elsewhere stays
+   * listed until the manager reads its List again, and the server answers its change with 404:
+   * the manager then reads the List's labels again and says why.
+   */
+  async function reloadListLabelsWhenGone(list: TaskLibraryList, change: () => Promise<void>) {
+    try {
+      await change();
+    } catch (error) {
+      if (!listLabelGone(error)) throw error;
+      await loadListLabelCatalog(list);
+      throw new Error(LIST_LABEL_GONE_MESSAGE);
+    }
+  }
+
   async function setManagedListLabelArchived(label: ListLabelManagerLabel, archived: boolean) {
     if (!selectedList) throw new Error("The selected List is no longer available.");
-    await withListLabelSaving(async () => {
-      await applyListLabelCommand(selectedList, {
-        kind: archived ? "archive" : "restore",
-        idempotencyKey: createMutationId(),
-        labelId: label.id,
-        expectedVersion: label.version
-      });
-      setStatusMessage(`${archived ? "Archived" : "Restored"} ${label.name}.`);
-    });
+    const list = selectedList;
+    await withListLabelSaving(() =>
+      reloadListLabelsWhenGone(list, async () => {
+        await applyListLabelCommand(list, {
+          kind: archived ? "archive" : "restore",
+          idempotencyKey: createMutationId(),
+          labelId: label.id,
+          expectedVersion: label.version
+        });
+        setStatusMessage(`${archived ? "Archived" : "Restored"} ${label.name}.`);
+      })
+    );
   }
 
   async function permanentlyRemoveManagedListLabel(label: ListLabelManagerLabel) {
     if (!selectedList) throw new Error("The selected List is no longer available.");
+    const list = selectedList;
     await withListLabelSaving(async () => {
       if (mode === "live") {
-        await readJson<{ labelId: string; removed: true; version: number }>(
-          await serverFetch(`/api/task-system/list-labels/${encodeURIComponent(label.id)}`, {
-            method: "DELETE",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              idempotencyKey: createMutationId(),
-              expectedVersion: label.version
+        await reloadListLabelsWhenGone(list, async () => {
+          await readJson<{ labelId: string; removed: true; version: number }>(
+            await serverFetch(`/api/task-system/list-labels/${encodeURIComponent(label.id)}`, {
+              method: "DELETE",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                idempotencyKey: createMutationId(),
+                expectedVersion: label.version
+              })
             })
-          })
-        );
+          );
+        });
       }
       setListLabels((current) => current.filter((candidate) => candidate.id !== label.id));
       setTasks((current) => current.map((task) => removeLabelAssignmentFromTask(task, label.id)));

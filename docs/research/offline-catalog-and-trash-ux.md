@@ -858,7 +858,13 @@ research would not change the decision.
   stays until the replica changes it. Without all four kinds, each read
   replaces the active labels of the Lists it reads and keeps their archived
   labels, which only the List-label manager's own read loads, so an open
-  manager's Archived section no longer empties after a sync.
+  manager's Archived section no longer empties after a sync. An archived
+  label that another device deletes permanently therefore stays in an open
+  manager until it reads its List again. Its **Restore**, **Archive**, or
+  **Delete permanently** then gets the server's 404, and the manager reads
+  the List's labels again and says "This label no longer exists. The List’s
+  labels were reloaded." instead of the generic "The requested item was not
+  found.".
 - **One field per control.** Rename, colour, and icon each save one
   `label-update` with the field's current value as its expected value, as
   their requests do today.

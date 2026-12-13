@@ -81,6 +81,7 @@ vi.mock("@uredan/ui", async (importOriginal) => ({
   TaskComposer: () => null
 }));
 
+import { LIST_LABEL_GONE_MESSAGE } from "./tasks/task-library-catalog-labels";
 import { TasksClient } from "./tasks-client";
 
 const WORK = "a0000000-0000-4000-8000-000000000001";
@@ -302,6 +303,8 @@ async function openOnlineShell(
     activeReads?: { landed: number };
     serverLabels?: ReturnType<typeof serverLabel>[];
     pendingSync?: { changes: unknown[] };
+    /** Labels another device deleted permanently: reads leave them out, and changes get 404. */
+    deletedElsewhere?: Set<string>;
   } = {}
 ) {
   const databaseName = await seedReplica(advertised);
@@ -309,21 +312,36 @@ async function openOnlineShell(
   injected.replicaOptions = options(databaseName, {
     fetch: advertisingSync(advertised, hold.pendingSync)
   });
-  const listLabels = hold.serverLabels ?? LABELS.map(serverLabel);
+  const serverListLabels = hold.serverLabels ?? LABELS.map(serverLabel);
+  const deletedElsewhere = hold.deletedElsewhere ?? new Set<string>();
+  const notFound = () =>
+    new Response(
+      JSON.stringify({ error: "The requested item was not found.", code: "not_found" }),
+      { status: 404, headers: { "content-type": "application/json" } }
+    );
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(String(input), "https://app.uredan.test");
       const path = url.pathname;
+      const listLabels = serverListLabels.filter(({ id }) => !deletedElsewhere.has(id));
+      if (path.startsWith("/api/task-system/list-labels/") && init?.method === "DELETE") {
+        const labelId = decodeURIComponent(path.slice("/api/task-system/list-labels/".length));
+        return deletedElsewhere.has(labelId)
+          ? notFound()
+          : jsonResponse({ labelId, removed: true, version: 2 });
+      }
       if (path === `/api/task-system/lists/${WORK}/labels`) {
         if (init?.method === "POST") {
+          const { command } = JSON.parse(String(init.body)) as { command: { labelId?: string } };
+          if (command.labelId && deletedElsewhere.has(command.labelId)) return notFound();
           const created = {
             ...listLabels[0]!,
             id: ERRANDS,
             name: "Errands",
             normalizedName: "errands"
           };
-          listLabels.push(created);
+          serverListLabels.push(created);
           return jsonResponse({ label: created });
         }
         if (url.searchParams.get("archived") === "false") {
@@ -690,6 +708,56 @@ describe("the List-label manager online", () => {
     expect(manager()).not.toBeNull();
     expect(manager()!.textContent).toContain("Deep work");
     expect(restoreFor("Waiting")).toBeDefined();
+  });
+
+  it("reloads the List's labels when Restore finds its label deleted elsewhere", async () => {
+    // Another device deleted Waiting permanently after this manager listed it. Restore gets the
+    // server's 404: the manager says what happened and reads the List's labels again.
+    const deletedElsewhere = new Set<string>();
+    await openOnlineShell([...LIST_KINDS], { deletedElsewhere });
+    await openWorkLabels();
+    await until(() => expect(restoreFor("Waiting")).toBeDefined());
+
+    deletedElsewhere.add(WAITING);
+    await act(async () => restoreFor("Waiting")!.click());
+
+    await until(() => {
+      expect(manager()!.textContent).toContain(LIST_LABEL_GONE_MESSAGE);
+      expect(manager()!.textContent).not.toContain("Waiting");
+    });
+    expect(manager()!.textContent).toContain("Deep work");
+  });
+
+  it("reloads the List's labels when Delete permanently finds its label deleted elsewhere", async () => {
+    const deletedElsewhere = new Set<string>();
+    await openOnlineShell([...LIST_KINDS], { deletedElsewhere });
+    await openWorkLabels();
+    await until(() => expect(managerButton("Delete permanently")).toBeDefined());
+
+    deletedElsewhere.add(WAITING);
+    await act(async () => managerButton("Delete permanently")!.click());
+    const form = await vi.waitFor(() => {
+      const found = document.querySelector<HTMLFormElement>("[role='alertdialog'] form");
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    const confirmation = form.querySelector<HTMLInputElement>("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        confirmation,
+        "Waiting"
+      );
+      confirmation.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+
+    await until(() => {
+      expect(form.textContent).toContain(LIST_LABEL_GONE_MESSAGE);
+      expect(restoreFor("Waiting")).toBeUndefined();
+    });
+    expect(manager()!.textContent).toContain("Deep work");
   });
 
   it("drops a label only a page read showed once a later read leaves it out", async () => {
