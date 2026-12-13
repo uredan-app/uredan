@@ -60,6 +60,7 @@ import {
   assignListLabelsResponse,
   fixtureGlobalLabels,
   fixtureListLabels,
+  fixtureLists,
   isCommandRequest,
   listLabelsResponse,
   parseRequestBody,
@@ -5936,6 +5937,77 @@ describe("Tasks List labels while the server advertises set-list-labels", () => 
     await goOffline();
     await settled({ queued: true });
     expect(listLabelsOffline()).toEqual({ card: true, details: true });
+  });
+});
+
+describe("Tasks Quick Add when the List's version is unknown", () => {
+  // The protocol cannot assign a List without its version, so the capture leaves the List out,
+  // and the List labels, which need it, go with it. The follow-up names both, and its Retry
+  // applies the List and then the List labels to the same task, never dropping the labels.
+  const listLabelRequests = () =>
+    requests.filter(({ method, path }) => method === "PUT" && path.endsWith("/list-labels"));
+  const uploadedKinds = () => server.uploads.map(({ kind }) => kind);
+
+  it("names the List labels with the List, and Retry applies the List, then the List labels", async () => {
+    const list = fixtureLists[0] as { version?: number };
+    const version = list.version;
+    delete list.version;
+    try {
+      await mount([fixtureSourceTask()]);
+      route = (method, path) => listLabelsResponse(server, method, path);
+      requests.length = 0;
+      server.uploads.length = 0;
+
+      await act(async () => {
+        injected.quickAddShell!.onActivate(null);
+      });
+      await until(() => expect(injected.quickAdd).not.toBeNull());
+      let followUp: { message: string; retry: () => Promise<void> } | undefined;
+      await act(async () => {
+        const result = await Promise.resolve(
+          injected.quickAdd!.onSubmit(
+            quickAddValue({
+              listId: fixtureIds.list,
+              labelIds: [fixtureIds.globalLabel, fixtureIds.listLabel]
+            }),
+            quickAddKeys,
+            [],
+            null
+          )
+        );
+        followUp = result ? result.followUp : undefined;
+      });
+      await settled();
+
+      expect(followUp?.message).toBe(
+        "Call the printer was created, but its List and List labels still need to be applied."
+      );
+      expect(uploadedKinds()).toEqual(["create", "set-labels"]);
+      expect(listLabelRequests()).toEqual([]);
+
+      // The catalog learns the List's version, and Retry finishes the same task.
+      list.version = version;
+      await act(async () => {
+        await replica().updateTaskMetadataCatalog({
+          lists: [
+            { id: fixtureIds.list, name: "Work", icon: "briefcase", colorToken: null, version: 3 }
+          ]
+        });
+      });
+      await act(async () => {
+        await followUp!.retry();
+      });
+      await settled();
+
+      expect(uploadedKinds()).toEqual(["create", "set-labels", "assign-list"]);
+      expect(listLabelRequests()).toHaveLength(1);
+      expect(listLabelRequests()[0]!.body).toMatchObject({
+        listId: fixtureIds.list,
+        labelIds: [fixtureIds.listLabel]
+      });
+    } finally {
+      list.version = version;
+    }
   });
 });
 
