@@ -327,6 +327,8 @@ test("keeps offline checklist, split, and group changes through a reload and upl
     !/(desktop-1280|mobile-375)$/.test(testInfo.project.name),
     "Reference keyboard and narrow touch layouts."
   );
+  // One journey with a load and two reloads: about 30 s at 1280 px under the CI smoke's `next dev`.
+  test.slow();
   const compact = isCompactLayout(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
   const server = await installFakeSyncServer(page);
