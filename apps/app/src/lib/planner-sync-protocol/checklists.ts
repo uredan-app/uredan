@@ -3,10 +3,15 @@ import { z } from "zod";
 import {
   checklistAddViolation,
   checklistChildListId,
+  checklistPosition,
   checklistRuleTask,
+  groupParentPosition,
+  groupSourceViolation,
   newChecklistAdditions,
+  planChecklistGroup,
   removeChecklistItem,
   reorderChecklistItem,
+  type ChecklistGroupPlan,
   type ChecklistRuleViolation
 } from "../checklist-rules";
 import type { SyncTask } from "../planner-sync-protocol";
@@ -518,4 +523,142 @@ export function planChecklistRemoveRetry(
       affectedTaskIds: [change.childTaskId]
     }
   };
+}
+
+type GroupAsChecklistMutation = z.output<typeof groupAsChecklistMutationSchema>;
+
+/** A `group-as-checklist` as the command or Group again queues it, before it has an identity. */
+export type GroupAsChecklistInput = Omit<
+  GroupAsChecklistMutation,
+  "mutationId" | "clientId" | "clientSequence"
+>;
+
+/** Orders two rows as the server orders tasks: by `key`, then creation, then ID. */
+export function compareInServerOrder(
+  left: SyncTask,
+  right: SyncTask,
+  key: (task: SyncTask) => string | number
+): number {
+  const [a, b] = [key(left), key(right)];
+  if (a !== b) return a < b ? -1 : 1;
+  if (left.createdAt !== right.createdAt) return left.createdAt < right.createdAt ? -1 : 1;
+  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+}
+
+/**
+ * The `group-as-checklist` that groups `sources`, in visible order, as the checklist of a new
+ * parent (ADR 0034), planned by `plan` (`planChecklistGroup`). The parent takes the sources'
+ * shared placement and the first source's place in it, else the top of `unplacedOrder`; and their
+ * shared List and the first source's List sort key, else the top of `braindumpOrder`. Each order
+ * is in server order and read only when the plan needs it. The command and Group again both
+ * build their change here.
+ */
+export function groupAsChecklistMutation(input: {
+  parentId: string;
+  title: string;
+  sources: readonly SyncTask[];
+  itemIds: readonly string[];
+  plan: ChecklistGroupPlan;
+  unplacedOrder: readonly SyncTask[];
+  braindumpOrder: readonly SyncTask[];
+}): GroupAsChecklistInput {
+  const { parentId, title, sources, itemIds, plan } = input;
+  const position = groupParentPosition(
+    checklistPosition(sources[0]!),
+    plan,
+    input.unplacedOrder.map(checklistPosition),
+    input.braindumpOrder.map(checklistPosition)
+  );
+  return {
+    schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+    taskId: parentId,
+    baseRevision: null,
+    kind: "group-as-checklist",
+    title,
+    parent: {
+      listId: plan.listId,
+      plannedDate: plan.placement?.plannedDate ?? null,
+      backlogWeekStart: plan.placement?.backlogWeekStart ?? null,
+      positionKey: position.positionKey,
+      organizationSortKey: position.organizationSortKey
+    },
+    sources: sources.map((source, index) => ({
+      taskId: source.id,
+      baseRevision: source.revision,
+      itemId: itemIds[index]!,
+      title: source.title,
+      completed: source.completedAt !== null,
+      listId: source.listId,
+      plannedDate: source.plannedDate,
+      backlogWeekStart: source.backlogWeekStart
+    })),
+    affectedTaskIds: sources.map(({ id }) => id)
+  };
+}
+
+/**
+ * The conflict fields Group again regroups over (ADR 0034, 2026-11-08 amendment): a source moved
+ * to another List or placement, which grouping takes as it is now. Any other field means a source
+ * is gone (`task`), or a grouping rule now refuses it (`parentTaskId`, `checklist`, `recurrence`),
+ * so the group stays for Discard: Group again never groups fewer tasks than the owner chose.
+ */
+export const GROUP_RETRY_FIELDS: readonly string[] = ["listId", "placement"];
+
+/** Whether Review offers Group again for a group's conflict fields (`GROUP_RETRY_FIELDS`). */
+export function groupConflictRegroups(fields: readonly string[]): boolean {
+  return fields.length > 0 && fields.every((field) => GROUP_RETRY_FIELDS.includes(field));
+}
+
+/**
+ * Why Group again cannot group every source as this device shows it: `task` for a source the
+ * replica no longer holds, else the first grouping rule a source breaks, in source order. Null
+ * when every source can be grouped. Group again checks this on the device before it queues.
+ */
+export function groupRetryRefusal(
+  sources: readonly (SyncTask | null)[]
+): "task" | ChecklistRuleViolation | null {
+  if (sources.some((source) => source === null)) return "task";
+  for (const source of sources) {
+    const violation = groupSourceViolation(checklistRuleTask(source!));
+    if (violation) return violation;
+  }
+  return null;
+}
+
+/** Where a group's source is, which the parent's placement and List follow. */
+export type GroupSourcePlacement = Pick<SyncTask, "listId" | "plannedDate" | "backlogWeekStart">;
+
+/**
+ * Where Group again would put the checklist, against where the owner grouped it (ADR 0034,
+ * 2026-11-08 amendment), from the sources as the owner grouped them and as they are now:
+ *
+ * - `apart`: the sources no longer share the day (`placement`) or List (`list`) they shared when
+ *   grouped. Grouping them now would pull them out of where another device put them, so Group
+ *   again is not offered and its rebuilder keeps the conflict for Discard.
+ * - `moved`: they still share what they shared, but another day or List, or now share one they
+ *   did not. Group again puts the checklist there, and Review names it.
+ * - `same`: the checklist goes where the owner saw it go.
+ */
+export type GroupRetryDestination =
+  | { kind: "same" | "moved"; plan: ChecklistGroupPlan }
+  | { kind: "apart"; placement: boolean; list: boolean };
+
+export function groupRetryDestination(
+  grouped: readonly GroupSourcePlacement[],
+  current: readonly GroupSourcePlacement[]
+): GroupRetryDestination {
+  const before = planChecklistGroup(grouped);
+  const now = planChecklistGroup(current);
+  const placementApart = before.placement !== null && now.placement === null;
+  const listApart = before.sharesList && !now.sharesList;
+  if (placementApart || listApart) {
+    return { kind: "apart", placement: placementApart, list: listApart };
+  }
+  const placementKey = ({ placement }: ChecklistGroupPlan) =>
+    placement === null ? null : `${placement.plannedDate}|${placement.backlogWeekStart}`;
+  const same =
+    placementKey(before) === placementKey(now) &&
+    before.sharesList === now.sharesList &&
+    before.listId === now.listId;
+  return { kind: same ? "same" : "moved", plan: now };
 }

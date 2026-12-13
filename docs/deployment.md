@@ -1902,8 +1902,9 @@ until each kind's own turn-on change. The gate rules are in
 - `split-duration` has its turn-on change, and takes effect on its own. A
   conflicted split is Discard only: Review offers neither Retry nor a second
   split. It conflicts when the estimate changed, or a split rule now refuses
-  the task (completed, recurring, or a checklist item); Review says which, and
-  Discard puts the task back as the server has it, with no copy. A resent split
+  the task (completed, recurring, or a checklist item); Review says which. The
+  device shows the task as the server has it, with no copy, and Discard removes
+  the split from Review. A resent split
   settles from its receipt without a second copy. While it is not listed,
   **Split task** in task details says "Connect to the internet to split this
   task." offline. Once listed, verify by choosing **Split task** in the details
@@ -1914,6 +1915,22 @@ until each kind's own turn-on change. The gate rules are in
   note, and uploads on reconnecting. To roll back, remove `split-duration` from
   `UREDAN_SYNC_MUTATION_KINDS`. Splits already queued in browsers then wait
   until it is listed again, and an offline split shows the connection note.
+- `group-as-checklist` has its turn-on change, and with it all six Track D
+  kinds have theirs. It takes effect on its own. Review offers **Group again**
+  when the selected tasks only moved to another List or day together: it
+  groups the same tasks, in the same order, where they are now, and names that
+  List and day. When they no longer share the day or List they shared, when
+  one was deleted or moved to Trash, or when a grouping rule now refuses one,
+  Review says why and offers only Discard: Group again never groups fewer
+  tasks, and never pulls a task out of where another device put it. A resent
+  group settles from its receipt without grouping twice. Once listed, verify by
+  selecting two tasks online in Planner or Tasks and choosing **Group as
+  checklist**: the parent shows at once with both as its items, `/api/sync`
+  uploads one `group-as-checklist`, and a reload shows the group from the
+  server. Then go offline and group two more: it saves on this device and
+  uploads on reconnecting. To roll back, remove `group-as-checklist` from
+  `UREDAN_SYNC_MUTATION_KINDS`. Groups already queued in browsers then wait
+  until it is listed again, and grouping offline needs a connection again.
 - Kinds gated by an entity kind, all off: `list-create`, `list-update`,
   `list-move`, and `list-set-archived` (Track B). Each also needs `list` in
   `UREDAN_SYNC_ENTITY_KINDS`.

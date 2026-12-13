@@ -12,7 +12,10 @@ import {
 } from "@/lib/checklist-rules";
 import { PlannerQueueRecoveryError } from "@/lib/planner-queue-recovery-error";
 import {
+  groupConflictRegroups,
+  groupRetryDestination,
   planChecklistAddRetry,
+  type GroupSourcePlacement,
   planChecklistRemoveRetry,
   planChecklistReorderRetry
 } from "@/lib/planner-sync-protocol/checklists";
@@ -63,6 +66,12 @@ type PlannerSyncConflictDialogProps = {
    * them. Without it, Review plans against the server task's workflow alone.
    */
   statusCatalogs?: readonly StatusCatalogRecord[] | null;
+  /**
+   * Where a task is as this device shows it, so a group's Review says where Group again puts the
+   * checklist, or why it cannot (`groupRetryDestination`). Without it, Review offers no Group
+   * again.
+   */
+  currentTask?: (taskId: string) => GroupSourcePlacement | undefined;
 };
 
 /**
@@ -90,6 +99,8 @@ export type ConflictReferenceCatalog = {
    * the replica serves them. A List conflict offers Retry only with them (`planListRetry`).
    */
   lists?: ReadonlyMap<string, ListRetryList> | null;
+  /** The names of every List this device last read, by ID, so Review can name a destination. */
+  listNames?: ReadonlyMap<string, string>;
 };
 
 /**
@@ -103,6 +114,7 @@ export function conflictReferenceCatalog(
   if (!catalog) return null;
   return {
     lists: projectedLists ? listRetryLists(projectedLists) : null,
+    listNames: new Map(catalog.lists.map(({ id, name }) => [id, name])),
     archivedLists: new Map(
       catalog.lists
         .filter(({ archivedAt }) => Boolean(archivedAt))
@@ -385,6 +397,111 @@ const LIST_FIELD_NAMES: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Review for a conflicted group (ADR 0034, 2026-11-08 amendment), keyed to its kind. The parent
+ * was never created, so the conflict carries no server task, only the fields of the sources that
+ * changed. A source that is gone, or that a grouping rule now refuses, keeps the group for
+ * Discard: Group again never groups fewer tasks than the owner chose. When a source only moved
+ * to another List or placement (`groupConflictRegroups`), Review runs the rebuild's own check
+ * (`groupRetryDestination`) on the sources as this device shows them: sources that no longer
+ * share the day or List they shared stay for Discard, and Group again names where it puts the
+ * checklist when that differs from what the owner saw. Without `currentTask`, it offers no Group
+ * again. Null for any other change.
+ */
+function groupReview(
+  conflict: PlannerReplicaConflict,
+  catalog: ConflictReferenceCatalog | null,
+  currentTask: ((taskId: string) => GroupSourcePlacement | undefined) | undefined
+): { summary: string; retry: boolean } | null {
+  const mutation = conflict.mutation;
+  if (
+    mutation.kind !== "group-as-checklist" ||
+    conflict.status !== "conflict" ||
+    conflict.reason !== "changed-field"
+  ) {
+    return null;
+  }
+  const retained = "Your attempted change is retained below.";
+  const fields = conflict.fields;
+  if (fields.includes("task")) {
+    return {
+      summary: `A selected task was deleted or moved to Trash on another device, so the group can't include every task. ${retained}`,
+      retry: false
+    };
+  }
+  const rule = fields.includes("parentTaskId")
+    ? "nested-source"
+    : fields.includes("checklist")
+      ? "source-has-checklist"
+      : fields.includes("recurrence")
+        ? "recurring-source"
+        : null;
+  if (rule) {
+    return {
+      summary: `A selected task changed on another device. ${CHECKLIST_RULE_MESSAGES[rule]} ${retained}`,
+      retry: false
+    };
+  }
+  if (!groupConflictRegroups(fields)) {
+    return { summary: `A selected task changed on another device. ${retained}`, retry: false };
+  }
+  const moved =
+    fields.length === 2
+      ? "A selected task moved on another device."
+      : fields[0] === "listId"
+        ? "A selected task moved to another List on another device."
+        : "A selected task was planned for another day or week on another device.";
+  // Without this device's view, Review cannot say where Group again goes, so it offers none.
+  if (!currentTask) return { summary: `${moved} ${retained}`, retry: false };
+  const sources = mutation.sources.map(({ taskId }) => currentTask(taskId));
+  if (sources.some((source) => source === undefined)) {
+    return {
+      summary: `${moved} This device no longer shows every selected task, so they can't be grouped again. ${retained}`,
+      retry: false
+    };
+  }
+  const destination = groupRetryDestination(mutation.sources, sources as GroupSourcePlacement[]);
+  if (destination.kind === "apart") {
+    const grouped = mutation.sources[0]!;
+    const placement = grouped.plannedDate
+      ? "on the same day"
+      : grouped.backlogWeekStart
+        ? "in the same week's backlog"
+        : "all unplanned";
+    const apart = [destination.placement && placement, destination.list && "in the same List"]
+      .filter(Boolean)
+      .join(" or ");
+    return {
+      summary: `${moved} These tasks are no longer ${apart}, so they can't be grouped again. ${retained}`,
+      retry: false
+    };
+  }
+  if (destination.kind === "same") {
+    return {
+      summary: `${moved} Group again groups the same tasks as they are now. ${retained}`,
+      retry: true
+    };
+  }
+  const { plan } = destination;
+  const listName = plan.listId
+    ? (catalog?.lists?.get(plan.listId)?.name ?? catalog?.listNames?.get(plan.listId))
+    : undefined;
+  const list = plan.listId
+    ? listName
+      ? `in “${listName}”`
+      : "in the List they share"
+    : "outside any List";
+  const day = plan.placement?.plannedDate
+    ? `on ${plan.placement.plannedDate}`
+    : plan.placement?.backlogWeekStart
+      ? `in the backlog for ${plan.placement.backlogWeekStart}`
+      : "with no day planned";
+  return {
+    summary: `${moved} Group again puts the checklist ${list} ${day}. ${retained}`,
+    retry: true
+  };
+}
+
+/**
  * Review for List changes (ADR 0055, Track B): why the server refused the change, and whether
  * Retry can rebuild it (`CONFLICT_RETRY_REBUILDERS`). An edit runs the rebuild's own plan
  * (`planListRetry`) over the Lists this device shows, so Review offers Retry exactly where the
@@ -516,12 +633,14 @@ function listAttemptedChange(mutation: { kind: string; entityKind: string }): st
 function conflictSummary(
   conflict: PlannerReplicaConflict,
   catalog: ConflictReferenceCatalog | null,
-  statusRetry: StatusRetryContext
+  statusRetry: StatusRetryContext,
+  currentTask?: (taskId: string) => GroupSourcePlacement | undefined
 ): string {
   const review =
     statusOrListLabelReview(conflict, catalog, statusRetry) ??
     checklistReview(conflict) ??
-    listReview(conflict, catalog);
+    listReview(conflict, catalog) ??
+    groupReview(conflict, catalog, currentTask);
   if (review) return review.summary;
   const archived = archivedReference(conflict, catalog);
   if (archived?.field === "listId") {
@@ -663,12 +782,17 @@ function canRetry(
   conflict: PlannerReplicaConflict,
   canRetryReadOnly: boolean,
   catalog: ConflictReferenceCatalog | null,
-  statusRetry: StatusRetryContext
+  statusRetry: StatusRetryContext,
+  currentTask?: (taskId: string) => GroupSourcePlacement | undefined
 ): boolean {
   // A List change offers Retry only where its rebuild queues (`listReview`); it carries no
   // server task.
   const list = listReview(conflict, catalog);
   if (list) return list.retry && (conflict.status !== "rejected" || canRetryReadOnly);
+  // Group again is keyed to its kind: a group's parent was never created, so its conflict carries
+  // no server task (`groupReview`).
+  const group = groupReview(conflict, catalog, currentTask);
+  if (group) return group.retry;
   if (conflict.status === "rejected") {
     return conflict.reason === "read-only" && canRetryReadOnly;
   }
@@ -740,7 +864,8 @@ export function PlannerSyncConflictDialog({
   syncDisabled = false,
   returnFocusRef,
   referenceCatalog = null,
-  statusCatalogs
+  statusCatalogs,
+  currentTask
 }: PlannerSyncConflictDialogProps) {
   const statusRetry: StatusRetryContext = { queuedChanges, statusCatalogs };
   const [workingId, setWorkingId] = useState<string | null>(null);
@@ -1020,7 +1145,7 @@ export function PlannerSyncConflictDialog({
                 <div className="grid gap-1">
                   <h3 className="font-medium">{conflict.taskTitle}</h3>
                   <p className="text-sm leading-6 text-muted-foreground">
-                    {conflictSummary(conflict, referenceCatalog, statusRetry)}
+                    {conflictSummary(conflict, referenceCatalog, statusRetry, currentTask)}
                   </p>
                 </div>
                 <div className="rounded-md border border-border bg-background px-3 py-2 text-sm">
@@ -1044,13 +1169,23 @@ export function PlannerSyncConflictDialog({
                   >
                     {working ? "Saving…" : "Discard local change"}
                   </Button>
-                  {canRetry(conflict, canRetryReadOnly, referenceCatalog, statusRetry) ? (
+                  {canRetry(
+                    conflict,
+                    canRetryReadOnly,
+                    referenceCatalog,
+                    statusRetry,
+                    currentTask
+                  ) ? (
                     <Button
                       type="button"
                       disabled={Boolean(workingId)}
                       onClick={() => void resolve(conflict, "retry")}
                     >
-                      {working ? "Saving…" : "Try my change again"}
+                      {working
+                        ? "Saving…"
+                        : conflict.mutation.kind === "group-as-checklist"
+                          ? "Group again"
+                          : "Try my change again"}
                     </Button>
                   ) : null}
                 </div>

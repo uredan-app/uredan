@@ -602,7 +602,9 @@ describe("the attachment Retry rebuilders and the server's rows", () => {
         } as unknown as PlannerReplicaWrite),
         tasks: new Map()
       })) as ConflictRetryReplica["write"],
-      getSnapshot: () => ({ queuedChanges: [], pendingCreates: [] })
+      getSnapshot: () => ({ queuedChanges: [], pendingCreates: [] }),
+      getGroupTasks: () => [],
+      getListTasks: () => []
     };
     return { replica, appended };
   }

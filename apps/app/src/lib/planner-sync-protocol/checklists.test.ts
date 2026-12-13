@@ -9,8 +9,11 @@ import {
   CHECKLIST_MUTATION_KINDS,
   checklistRecordKeys,
   groupAsChecklistMutationSchema,
+  groupRetryDestination,
+  groupRetryRefusal,
   splitDurationMutationSchema
 } from "./checklists";
+import type { SyncTask } from "../planner-sync-protocol";
 
 const id = (suffix: number) => `00000000-0000-4000-8000-${suffix.toString().padStart(12, "0")}`;
 const positionKey = "0".repeat(27) + "1024000000000";
@@ -243,5 +246,149 @@ describe("checklist sync mutation schemas", () => {
     expect(checklistRecordKeys({ affectedTaskIds: [7, "", null, id(30)] })).toEqual([
       `task:${id(30)}`
     ]);
+  });
+});
+
+/**
+ * Group again's own checks (ADR 0034, 2026-11-08 amendment), which Review runs too: it never
+ * groups fewer tasks than the owner chose, and never pulls a task out of the day or List another
+ * device put it in.
+ */
+describe("Group again for a conflicted group", () => {
+  const groupSource = (overrides: Partial<SyncTask> = {}) =>
+    ({
+      id: id(40),
+      title: "Source",
+      listId: null,
+      plannedDate: "2026-08-08",
+      backlogWeekStart: null,
+      plannedMinutes: 30,
+      completedAt: null,
+      parentTaskId: null,
+      checklistItems: [],
+      recurrenceStatus: null,
+      ...overrides
+    }) as SyncTask;
+
+  it.each([
+    ["every source is still groupable", [groupSource(), groupSource()], null],
+    ["the first source is gone", [null, groupSource()], "task"],
+    ["the last source is gone", [groupSource(), null], "task"],
+    [
+      "a source joined a checklist",
+      [groupSource(), groupSource({ parentTaskId: id(41) })],
+      "nested-source"
+    ],
+    [
+      "a source gained items",
+      [
+        groupSource({ checklistItems: [{ id: id(42) }] as SyncTask["checklistItems"] }),
+        groupSource()
+      ],
+      "source-has-checklist"
+    ],
+    [
+      "a source became recurring",
+      [groupSource(), groupSource({ recurrenceStatus: "active" } as Partial<SyncTask>)],
+      "recurring-source"
+    ]
+  ] as const)("refuses to regroup when %s", (_case, sources, refusal) => {
+    expect(groupRetryRefusal(sources)).toBe(refusal);
+  });
+
+  const at = (
+    plannedDate: string | null,
+    listId: string | null = null,
+    backlogWeekStart: string | null = null
+  ) => ({
+    listId,
+    plannedDate,
+    backlogWeekStart
+  });
+  const [day, nextDay, week] = ["2026-08-08", "2026-08-09", "2026-08-03"];
+  const [errands, home] = [id(50), id(51)];
+
+  it.each([
+    [
+      "nothing moved",
+      [at(day, errands), at(day, errands)],
+      [at(day, errands), at(day, errands)],
+      { kind: "same" }
+    ],
+    [
+      "nothing was shared and the tasks moved further apart",
+      [at(day), at(nextDay, errands)],
+      [at(nextDay), at(day, home)],
+      { kind: "same" }
+    ],
+    [
+      "both moved to the next day",
+      [at(day), at(day)],
+      [at(nextDay), at(nextDay)],
+      { kind: "moved" }
+    ],
+    [
+      "both moved to a List",
+      [at(day), at(day)],
+      [at(day, errands), at(day, errands)],
+      { kind: "moved" }
+    ],
+    [
+      "both moved to another List",
+      [at(day, errands), at(day, errands)],
+      [at(day, home), at(day, home)],
+      { kind: "moved" }
+    ],
+    [
+      "both moved to a weekly backlog",
+      [at(day), at(day)],
+      [at(null, null, week), at(null, null, week)],
+      { kind: "moved" }
+    ],
+    [
+      "tasks on different days now share one",
+      [at(day), at(nextDay)],
+      [at(nextDay), at(nextDay)],
+      { kind: "moved" }
+    ],
+    [
+      "one moved to the next day",
+      [at(day), at(day)],
+      [at(day), at(nextDay)],
+      { kind: "apart", placement: true, list: false }
+    ],
+    [
+      "the first moved to a List",
+      [at(day), at(day)],
+      [at(day, errands), at(day)],
+      { kind: "apart", placement: false, list: true }
+    ],
+    [
+      "one moved to a List on the next day",
+      [at(day, errands), at(day, errands)],
+      [at(day, errands), at(nextDay, home)],
+      { kind: "apart", placement: true, list: true }
+    ],
+    [
+      "one moved from a day to that week's backlog",
+      [at(day), at(day)],
+      [at(day), at(null, null, week)],
+      { kind: "apart", placement: true, list: false }
+    ]
+  ] as const)("decides where Group again goes when %s", (_case, grouped, current, expected) => {
+    expect(groupRetryDestination(grouped, current)).toMatchObject(expected);
+  });
+
+  it("plans the checklist where the sources are now", () => {
+    expect(
+      groupRetryDestination([at(day), at(day)], [at(nextDay, errands), at(nextDay, errands)])
+    ).toEqual({
+      kind: "moved",
+      plan: {
+        listId: errands,
+        sharesList: true,
+        placement: { plannedDate: nextDay, backlogWeekStart: null }
+      }
+    });
   });
 });
