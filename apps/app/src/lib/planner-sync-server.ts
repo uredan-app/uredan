@@ -52,7 +52,6 @@ import {
   syncMutationRecordKeys,
   syncMutationReceiptIdentitySchema,
   syncMutationResultSchema,
-  syncEntityMutationSchema,
   syncMutationSchema,
   type PlannerSyncEntityResponse,
   type PlannerSyncMutation,
@@ -70,6 +69,7 @@ import {
   type SyncMutationResult,
   type SyncTask
 } from "./planner-sync-protocol";
+import { syncEntityMutationSchema } from "./planner-sync-protocol/entity-schemas";
 import {
   readEntitySnapshotPages,
   serializeEntityChanges,
