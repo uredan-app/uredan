@@ -2482,8 +2482,21 @@ export function TasksClient({
           const scopedLabels = payloads
             .flatMap(({ labels }) => labels)
             .map((label) => withLabelCustomIconUrl(label));
+          const readListIds = new Set(activeLists.map(({ id }) => id));
           setListLabels((current) =>
-            listLabelReadsMergeRef.current ? mergeLabelsById(current, scopedLabels) : scopedLabels
+            listLabelReadsMergeRef.current
+              ? // The read covers the active labels of the active Lists. One of those it leaves
+                // out that the replica does not hold either has left the server, such as one
+                // another device created and deleted before this device synced it.
+                mergeLabelsById(
+                  current,
+                  scopedLabels,
+                  (label) =>
+                    !label.archived &&
+                    readListIds.has(label.listId ?? "") &&
+                    !catalogListLabelOverlay.holds(label.id)
+                )
+              : scopedLabels
           );
           void quickAddReplica
             .updateTaskMetadataCatalog({ listLabels: scopedLabels })
@@ -2503,6 +2516,7 @@ export function TasksClient({
     return () => controller.abort();
   }, [
     activeLists,
+    catalogListLabelOverlay,
     mode,
     quickAddReplica,
     refreshRevision,
