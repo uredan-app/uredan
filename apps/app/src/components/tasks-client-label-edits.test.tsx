@@ -414,7 +414,16 @@ describe("label edits in the offline Tasks shell", () => {
     const replica = await openOfflineShell(LABEL_KINDS, "archived");
     await until(() => expect(container.textContent).toContain("Someday"));
 
-    expect(buttonNamed("Delete permanently")?.disabled).toBe(true);
+    // Delete permanently needs a connection: it stays reachable and says why.
+    const remove = buttonNamed("Delete permanently")!;
+    expect(remove.getAttribute("aria-disabled")).toBe("true");
+    expect(remove.tabIndex).toBe(0);
+    await act(async () => remove.focus());
+    expect(document.activeElement).toBe(remove);
+    const reason = document.getElementById(remove.getAttribute("aria-describedby") ?? "");
+    expect(reason?.textContent).toBe("Deleting a label permanently needs a connection.");
+    await act(async () => remove.click());
+    expect(document.body.textContent).not.toContain("Permanently delete this label?");
     const restore = buttonNamed("Restore");
     expect(restore?.disabled).toBe(false);
     await act(async () => restore!.click());

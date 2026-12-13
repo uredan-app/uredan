@@ -596,6 +596,9 @@ export function newerVersion(
 const OFFLINE_SHELL_SERVER_MESSAGE =
   "Connect to load this view. Tasks saved on this device are still available.";
 const LIST_CHANGES_OFFLINE_MESSAGE = "Connect to the internet to change Lists.";
+/** The visible reasons that describe deletions while they need a connection. */
+const DELETE_LIST_OFFLINE_NOTE_ID = "task-library-delete-list-offline-note";
+const ARCHIVED_LABELS_OFFLINE_NOTE_ID = "archived-labels-offline-note";
 
 /** Resolves the global at call time, so a stable reference still follows a replaced `fetch`. */
 const networkFetch: typeof fetch = (input, init) => fetch(input, init);
@@ -9053,10 +9056,24 @@ export function TasksClient({
             <DropdownMenuItem
               variant="destructive"
               disabled={destructiveChangesDisabled || listChangesOffline}
+              // Offline, the item stays reachable (Base UI menu items are focusable while disabled)
+              // and its second line says why it is unavailable.
+              {...(listChangesOffline
+                ? { "aria-label": "Delete List", "aria-describedby": DELETE_LIST_OFFLINE_NOTE_ID }
+                : null)}
               onClick={() => void prepareSelectedListRemoval()}
             >
               <Trash2Icon />
-              Delete List
+              {listChangesOffline ? (
+                <span className="grid">
+                  Delete List
+                  <span id={DELETE_LIST_OFFLINE_NOTE_ID} className="text-xs text-muted-foreground">
+                    Needs a connection
+                  </span>
+                </span>
+              ) : (
+                "Delete List"
+              )}
             </DropdownMenuItem>
           </>
         ) : null}
@@ -10688,6 +10705,13 @@ export function TasksClient({
                     <p className="text-sm text-muted-foreground">
                       {query ? "No archived labels match this search." : "No archived labels."}
                     </p>
+                  ) : labelChangesOffline ? (
+                    <p
+                      id={ARCHIVED_LABELS_OFFLINE_NOTE_ID}
+                      className="text-xs text-muted-foreground"
+                    >
+                      Deleting a label permanently needs a connection.
+                    </p>
                   ) : null}
                   {visibleArchivedLabels.map((label) => (
                     <div
@@ -10723,6 +10747,13 @@ export function TasksClient({
                             labelChangesOffline ||
                             destructiveChangesDisabled
                           }
+                          // Offline, it stays reachable and is described by the note above.
+                          {...(labelChangesOffline
+                            ? {
+                                focusableWhenDisabled: true,
+                                "aria-describedby": ARCHIVED_LABELS_OFFLINE_NOTE_ID
+                              }
+                            : null)}
                           onClick={() => {
                             setLabelRemovalIntent(label);
                             setLabelRemovalConfirmation("");

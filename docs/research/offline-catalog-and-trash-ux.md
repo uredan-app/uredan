@@ -888,7 +888,12 @@ The step delta is zero online and offline.
 
 - **Offline.** The controls in the tables stay enabled. The offline notice
   counts queued label changes with task changes. Delete permanently and custom
-  icons keep their disabled states and reasons.
+  icons stay disabled. Delete permanently now says why, beside an enabled
+  Restore: the Archive view's Labels section shows "Deleting a label
+  permanently needs a connection.", and the button stays focusable and is
+  described by that note, as Track E's offline file controls are. Delete List
+  (B1b) gets the same treatment in the List menu: its item reads "Needs a
+  connection" on a second line and is described by it.
 - **Loading.** The labels last read render first, as today. The replica's
   labels replace them once its label snapshot is held.
 - **Empty.** The empty Labels section and the empty List-label manager are
@@ -896,8 +901,10 @@ The step delta is zero online and offline.
 - **Error.** A failed save on the device changes nothing, and uses the existing
   error line and the unsafe-storage notice.
 - **Read-only.** Unchanged: read-only access disables every label control.
-- **Keyboard, touch, focus.** No control, accessible name, or focus target
-  changes. Focus returns as today after a form closes.
+- **Keyboard, touch, focus.** No control or focus target changes, except that
+  an unavailable deletion offline stays reachable: Delete permanently by Tab,
+  and Delete List by the menu's arrow keys, as Base UI menu items already are.
+  Each is described by its reason. Focus returns as today after a form closes.
 - **Narrow viewport and reduced motion.** No layout change and no animation.
 - **Rollback.** A change the server refuses later stays in Review with the
   attempted value, and the sidebar then shows the server's label.
@@ -918,7 +925,10 @@ The step delta is zero online and offline.
 
 - Component, Tasks. With the label kinds advertised:
   - offline, the label controls are enabled and save on the device;
-  - Delete permanently and custom icons stay disabled.
+  - Delete permanently and custom icons stay disabled. Delete permanently
+    stays focusable, is described by its connection note, and opens nothing
+    when pressed. Delete List is reached by the arrow keys and described by
+    its "Needs a connection" line.
 
   Without all four, today's offline state is unchanged, and online, with
   `label-create` advertised alone, **Create a label** keeps its request and
