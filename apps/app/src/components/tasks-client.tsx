@@ -278,6 +278,7 @@ import {
   replaceTaskInspectorHistory
 } from "./task-client/task-client-inspector-history";
 import {
+  applyCaptureListLabels,
   assignCaptureListLabels,
   captureTask,
   duplicateDetailFailures,
@@ -291,7 +292,11 @@ import {
   type DuplicateMetadataFailure,
   type LocalTaskDetailsResult
 } from "@/lib/task-commands/capture";
-import { attachmentsSaveLocally, saveCaptureFiles } from "@/lib/task-commands/attachments";
+import {
+  attachmentsSaveLocally,
+  saveCaptureFiles,
+  unsyncedFileCounts
+} from "@/lib/task-commands/attachments";
 import {
   ChecklistRuleError,
   groupAsChecklistCommand,
@@ -850,6 +855,7 @@ export function TasksClient({
   const [signingOut, setSigningOut] = useState(false);
   const [signOutPendingCount, setSignOutPendingCount] = useState(0);
   const [signOutConflictCount, setSignOutConflictCount] = useState(0);
+  const [signOutFileCount, setSignOutFileCount] = useState(0);
   const {
     labelColorOpen,
     labelColorToken,
@@ -2187,7 +2193,9 @@ export function TasksClient({
     query,
     refreshRevision,
     serverFetch,
-    onLoadSettled: markTaskViewLoadResolved
+    onLoadSettled: markTaskViewLoadResolved,
+    replica: quickAddReplica,
+    online: !offlineRestore && offlineQuickAdd.online
   });
 
   useEffect(
@@ -5962,12 +5970,28 @@ export function TasksClient({
       const created = details.task;
       let detailsFollowUp: QuickAddFollowUp | null = null;
       if (details.retry) {
-        const retryDetails = retryCaptureDetails(created.title, details.retry, (result) => {
-          if (result.task) {
-            mergeBraindumpTaskLocally(result.task);
-            mergeTaskLocally(result.task);
-          }
-        });
+        // List labels left out with their List follow it on the same retry.
+        const applyListLabels =
+          details.failures.includes("List labels") && selectedListId
+            ? () =>
+                applyCaptureListLabels(quickAddReplica, {
+                  taskId: created.id,
+                  listId: selectedListId,
+                  labels: listLabels,
+                  idempotencyKey: operationKeys.labelAssignmentIdempotencyKey
+                })
+            : undefined;
+        const retryDetails = retryCaptureDetails(
+          created.title,
+          details.retry,
+          (result) => {
+            if (result.task) {
+              mergeBraindumpTaskLocally(result.task);
+              mergeTaskLocally(result.task);
+            }
+          },
+          applyListLabels
+        );
         detailsFollowUp = {
           id: `quick-add-details:${created.id}`,
           message: localTaskDetailFailureMessage(created.title, details.failures),
@@ -6276,6 +6300,7 @@ export function TasksClient({
         if (result.status === "blocked") {
           setSignOutPendingCount(result.pendingCount);
           setSignOutConflictCount(result.conflictCount);
+          setSignOutFileCount(unsyncedFileCounts(quickAddReplica.getSnapshot()).unsynced);
           setSignOutRecoveryOpen(true);
           return;
         }
@@ -9176,6 +9201,7 @@ export function TasksClient({
         open={signOutRecoveryOpen}
         pendingCount={signOutPendingCount}
         conflictCount={signOutConflictCount}
+        fileCount={signOutFileCount}
         signingOut={signingOut}
         error={null}
         onOpenChange={setSignOutRecoveryOpen}

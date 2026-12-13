@@ -38,8 +38,11 @@ function readTaskJson<T>(response: Response): Promise<T> {
   return readTaskSystemJson<T>(response, "The task request could not be completed.");
 }
 
-/** A detail of a just-created task that its own replica transaction did not commit. */
-export type LocalTaskDetailFailure = "List" | "labels";
+/**
+ * A detail of a just-created task that its own replica transaction did not commit. `"List labels"`
+ * comes only with `"List"`: a capture's List labels wait for their List ({@link captureTask}).
+ */
+export type LocalTaskDetailFailure = "List" | "labels" | "List labels";
 
 export type LocalTaskDetails = {
   /** The List to assign, or null for none. */
@@ -55,7 +58,8 @@ export type LocalTaskDetails = {
    * The List's labels to queue with the create as `set-list-labels`, with the cached labels they
    * are checked against (ADR 0026, 2026-11-08 amendment). Only while the kind is queueable and the
    * label cache is served ({@link captureListLabelsCache}); otherwise the caller applies them once
-   * the create is acknowledged. They are left out with the List when its version is unknown.
+   * the create is acknowledged. They are left out with the List when its version is unknown, and
+   * {@link captureTask} then reports them for the retry to apply after the List.
    */
   listLabels?: {
     labels: readonly PlannerReplicaLabel[];
@@ -183,18 +187,24 @@ export async function createTaskWithLocalDetails(
   };
 }
 
+const LOCAL_TASK_DETAIL_ORDER: readonly LocalTaskDetailFailure[] = [
+  "List",
+  "labels",
+  "List labels"
+];
+
 export function localTaskDetailFailureMessage(
   title: string,
   failures: readonly LocalTaskDetailFailure[],
   action: "created" | "duplicated" = "created"
 ): string {
-  const missing =
-    failures.includes("List") && failures.includes("labels")
-      ? "its List and labels still need"
-      : failures.includes("List")
-        ? "its List still needs"
-        : "its labels still need";
-  return `${title} was ${action}, but ${missing} to be applied.`;
+  const missing = LOCAL_TASK_DETAIL_ORDER.filter((detail) => failures.includes(detail));
+  const named =
+    missing.length < 3
+      ? missing.join(" and ")
+      : `${missing.slice(0, -1).join(", ")}, and ${missing.at(-1)}`;
+  const verb = missing.length === 1 && missing[0] === "List" ? "still needs" : "still need";
+  return `${title} was ${action}, but its ${named} ${verb} to be applied.`;
 }
 
 /**
@@ -311,6 +321,10 @@ export function partitionCaptureLabels(
  * While `set-list-labels` is queueable and the label cache is served, the List labels are queued
  * in that same write. Otherwise they are returned for {@link assignCaptureListLabels} once the
  * server has the task, as before; while the kind is not advertised nothing more is awaited.
+ *
+ * A List left out because its version is unknown takes its List labels with it. They are then
+ * reported as `"List labels"` with the List, never dropped: the caller's retry applies them after
+ * the List ({@link retryCaptureDetails}, {@link applyCaptureListLabels}).
  */
 export async function captureTask(
   context: { replica: CaptureListLabelsReplica },
@@ -328,7 +342,12 @@ export async function captureTask(
     globalLabels: globalLabels.map(({ id, name }) => ({ id, name })),
     listLabels: cached ? { labels: listLabels.map(({ id, name }) => ({ id, name })), cached } : null
   });
-  return { ...details, listLabels: details.listLabelsQueued ? [] : listLabels };
+  const listLabelsLeftOut = details.failures.includes("List") && listLabels.length > 0;
+  return {
+    ...details,
+    failures: listLabelsLeftOut ? [...details.failures, "List labels"] : details.failures,
+    listLabels: details.listLabelsQueued ? [] : listLabels
+  };
 }
 
 /** The replica a capture or a Duplicate that may queue its List labels uses. */
@@ -351,21 +370,78 @@ export function captureListLabelsCache(
  * A retry for the details a capture could not commit locally. Each attempt re-applies only what
  * is still missing on the same task, so it never creates another; while something is still
  * missing it throws, naming what remains. `onApplied` sees every attempt's result.
+ *
+ * `applyListLabels` applies the List labels the capture reported with its List (`"List labels"`).
+ * It runs once the List and labels are applied, since List labels need their List; after that an
+ * attempt repeats only it.
  */
 export function retryCaptureDetails(
   title: string,
   retry: () => Promise<LocalTaskDetailsResult>,
-  onApplied?: (result: LocalTaskDetailsResult) => void
+  onApplied?: (result: LocalTaskDetailsResult) => void,
+  applyListLabels?: () => Promise<void>
 ): () => Promise<void> {
-  let pendingRetry = retry;
+  let pendingRetry: (() => Promise<LocalTaskDetailsResult>) | null = retry;
   return async () => {
-    const result = await pendingRetry();
-    onApplied?.(result);
-    if (result.retry) {
-      pendingRetry = result.retry;
-      throw new Error(localTaskDetailFailureMessage(title, result.failures));
+    if (pendingRetry) {
+      const result = await pendingRetry();
+      onApplied?.(result);
+      if (result.retry) {
+        pendingRetry = result.retry;
+        const missing: LocalTaskDetailFailure[] = applyListLabels
+          ? [...result.failures, "List labels"]
+          : result.failures;
+        throw new Error(localTaskDetailFailureMessage(title, missing));
+      }
+      pendingRetry = null;
+    }
+    if (!applyListLabels) return;
+    try {
+      await applyListLabels();
+    } catch (error) {
+      throw new Error(localTaskDetailFailureMessage(title, ["List labels"]), { cause: error });
     }
   };
+}
+
+/**
+ * Apply the List labels a capture reported with its List (`"List labels"`), once a retry has
+ * applied the List: queued on this device while `set-list-labels` is queueable and the label cache
+ * is served, as the capture would have queued them; otherwise assigned once the server has the
+ * task ({@link assignCaptureListLabels}). A choice the server would refuse throws
+ * `TaskListLabelsChoiceError` and queues nothing.
+ */
+export async function applyCaptureListLabels(
+  replica: Pick<PlannerReplica, "getSnapshot" | "readProjectedEntities"> & CaptureSyncReplica,
+  input: {
+    taskId: string;
+    listId: string;
+    labels: readonly CaptureLabelOption[];
+    idempotencyKey: string;
+  }
+): Promise<void> {
+  const cacheRead = captureListLabelsCache(replica);
+  const cached = cacheRead ? await cacheRead : null;
+  if (cached) {
+    await replica.write((write) =>
+      queueTaskListLabels(
+        write,
+        {
+          taskId: input.taskId,
+          listId: input.listId,
+          labels: input.labels.map(({ id, name }) => ({ id, name }))
+        },
+        cached
+      )
+    );
+    return;
+  }
+  await assignCaptureListLabels(replica, {
+    taskId: input.taskId,
+    listId: input.listId,
+    labelIds: input.labels.map(({ id }) => id),
+    idempotencyKey: input.idempotencyKey
+  });
 }
 
 /**

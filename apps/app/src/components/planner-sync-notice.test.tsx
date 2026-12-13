@@ -84,6 +84,25 @@ describe("planner sync notification", () => {
     });
   });
 
+  it("counts files waiting on this device apart from other changes offline (ADR 0056)", () => {
+    const offline = (pendingCount: number, pendingFileCount?: number) =>
+      getPlannerSyncNotification({
+        phase: "offline",
+        pendingCount,
+        ...(pendingFileCount === undefined ? {} : { pendingFileCount }),
+        conflictCount: 0
+      })?.message;
+    expect(offline(5, 2)).toBe("Offline · 3 changes and 2 files saved on this device.");
+    expect(offline(2, 1)).toBe("Offline · 1 change and 1 file saved on this device.");
+    expect(offline(2, 2)).toBe("Offline · 2 files saved on this device.");
+    expect(offline(1, 1)).toBe("Offline · 1 file saved on this device.");
+    expect(offline(2, 0)).toBe("Offline · 2 changes saved on this device.");
+    expect(offline(2)).toBe("Offline · 2 changes saved on this device.");
+    // A count from a newer snapshot than the pending count never claims more files than changes.
+    expect(offline(1, 3)).toBe("Offline · 1 file saved on this device.");
+    expect(offline(0, 1)).toBe("Offline · Your saved tasks are available on this device.");
+  });
+
   it("keeps plain storage guidance while hiding structured validation payloads", () => {
     expect(safeStorageDescription("Browser storage is unavailable.")).toBe(
       "Browser storage is unavailable."

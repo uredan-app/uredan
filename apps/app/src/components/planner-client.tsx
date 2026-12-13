@@ -321,6 +321,7 @@ import {
   isOfflineCatalogFailure
 } from "./task-client/task-client-catalog";
 import {
+  applyCaptureListLabels,
   assignCaptureListLabels,
   captureTask,
   duplicateCanonicalTask,
@@ -336,7 +337,11 @@ import {
   type LocalTaskDetailFailure,
   type LocalTaskDetailsResult
 } from "@/lib/task-commands/capture";
-import { attachmentsSaveLocally, saveCaptureFiles } from "@/lib/task-commands/attachments";
+import {
+  attachmentsSaveLocally,
+  saveCaptureFiles,
+  unsyncedFileCounts
+} from "@/lib/task-commands/attachments";
 import {
   assignTaskList,
   assignTaskListLabelsOnline,
@@ -1091,6 +1096,8 @@ export function PlannerClient({
     usesReplica &&
     replicaSnapshot !== null &&
     attachmentsSaveLocally({ getSnapshot: () => replicaSnapshot });
+  /** Files still on this device, counted apart in the offline notice and sign-out (ADR 0056). */
+  const replicaFileCounts = unsyncedFileCounts(replicaSnapshot);
   const readOnly =
     !entitlement.canWrite ||
     replicaReadOnly ||
@@ -3089,12 +3096,13 @@ export function PlannerClient({
       >;
       /**
        * Called when the task was created locally but its List or labels did not commit. The retry
-       * re-applies only those steps to the same task. Without it, a notice explains what is
-       * missing.
+       * re-applies only those steps to `taskId`, the same task. Without it, a notice explains what
+       * is missing.
        */
       onDetailsIncomplete?: (
         failures: readonly LocalTaskDetailFailure[],
-        retry: () => Promise<LocalTaskDetailsResult>
+        retry: () => Promise<LocalTaskDetailsResult>,
+        taskId: string
       ) => void;
       /**
        * The selected List's labels, which the capture queues with its create while it can
@@ -3253,7 +3261,11 @@ export function PlannerClient({
       const incomplete = incompleteDetails as LocalTaskDetailsResult | null;
       if (incomplete?.retry) {
         if (options.onDetailsIncomplete) {
-          options.onDetailsIncomplete(incomplete.failures, incomplete.retry);
+          options.onDetailsIncomplete(
+            incomplete.failures,
+            incomplete.retry,
+            saved?.id ?? optimisticTask.id
+          );
         } else {
           setNotice(localTaskDetailFailureMessage(input.title, incomplete.failures));
         }
@@ -3431,8 +3443,25 @@ export function PlannerClient({
             listLabelsQueued = true;
           },
           // The task exists; retrying finishes its List or labels instead of creating another.
-          onDetailsIncomplete: (failures, retry) => {
-            const retryDetails = retryCaptureDetails(value.title, retry);
+          onDetailsIncomplete: (failures, retry, taskId) => {
+            // List labels left out with their List follow it on the same retry.
+            const listId = selectedListId;
+            const applyListLabels =
+              failures.includes("List labels") && listId
+                ? () =>
+                    applyCaptureListLabels(currentReplica(), {
+                      taskId,
+                      listId,
+                      labels: listLabels,
+                      idempotencyKey: operationKeys.labelAssignmentIdempotencyKey
+                    })
+                : undefined;
+            const retryDetails = retryCaptureDetails(
+              value.title,
+              retry,
+              undefined,
+              applyListLabels
+            );
             detailsFollowUp = {
               id: `quick-add-details:${value.title}:${Date.now()}`,
               message: localTaskDetailFailureMessage(value.title, failures),
@@ -7461,6 +7490,7 @@ export function PlannerClient({
             <PlannerSyncNotice
               phase={replicaSnapshot.phase}
               pendingCount={replicaSnapshot.pendingCount}
+              pendingFileCount={replicaFileCounts.pending}
               conflictCount={
                 replicaSnapshot.conflicts.filter((item) => item.status !== "paused").length
               }
@@ -8293,6 +8323,7 @@ export function PlannerClient({
           open={signOutRecoveryOpen}
           pendingCount={replicaSnapshot?.pendingCount ?? 0}
           conflictCount={replicaSnapshot?.conflicts.length ?? 0}
+          fileCount={replicaFileCounts.unsynced}
           signingOut={signingOut}
           error={signOutError}
           onOpenChange={updateSignOutRecoveryOpen}
