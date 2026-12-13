@@ -855,9 +855,10 @@ research would not change the decision.
   `label-update` with the field's current value as its expected value, as
   their requests do today.
 - **Reordering.** **Move up**, **Move down**, and a drag move one label: they
-  save one move between its new neighbours. In a scope where some label has
-  no key yet, the move keys the whole scope as the server does (#876). A
-  reorder that moves more than one label keeps the online request.
+  save one move between its new neighbours. When the move renumbers its scope,
+  because some label has no key yet or no integer midpoint fits, the device
+  keys the whole scope as the server does (#876). A reorder that moves more
+  than one label keeps the online request.
 - **Stays online.** Delete permanently, custom label icons, and the task
   details' inline **Create label** keep their requests and offline states. The
   inline create is a follow-up: it creates and assigns in one step, and

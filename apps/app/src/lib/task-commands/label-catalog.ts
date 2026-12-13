@@ -257,8 +257,9 @@ export type LabelMove = OrderAnchors & { labelId: string };
 
 /**
  * Moves one label after `afterId`, else before `beforeId`, in its scope, as the server places
- * it. Its key shows it there on this device until the server's arrives. In a scope where a label
- * has no key yet, the replica keys the whole scope as the server does.
+ * it. Its key shows it there on this device until the server's arrives. When the move renumbers
+ * its scope (a label has no key yet, or no integer midpoint fits), the replica keys the whole
+ * scope as the server does.
  */
 export async function moveLabelCommand(
   context: TaskCommandContext,
