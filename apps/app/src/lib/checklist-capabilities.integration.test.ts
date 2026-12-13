@@ -1122,6 +1122,48 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
       ]);
     });
 
+    it("replays an applied checklist-remove and adds nothing back", async () => {
+      const parentTaskId = await createTask("Trip", { plannedDate: day });
+      const [a, b, c] = await addChildren(parentTaskId, ["A", "B", "C"]);
+      const persistence = createPostgresSyncPersistence(harness.database);
+      const removal = async () => ({
+        schemaVersion: 1,
+        mutationId: randomUUID(),
+        clientId: randomUUID(),
+        clientSequence: "1",
+        taskId: parentTaskId,
+        baseRevision: required(await pullAll(), parentTaskId).revision,
+        kind: "checklist-remove",
+        childTaskId: b!,
+        affectedTaskIds: [b!]
+      });
+      const send = (raw: Awaited<ReturnType<typeof removal>>) =>
+        persistence.applyMutation({
+          ownerId,
+          mutation: syncMutationSchema.parse(raw),
+          rawMutation: raw,
+          canWrite: true,
+          now
+        });
+
+      const raw = await removal();
+      const first = await send(raw);
+      const removed = await pullAll();
+      const revision = required(removed, parentTaskId).revision;
+      expect(first).toMatchObject({ status: "applied", revision });
+      expect(removed.has(b!)).toBe(false);
+      expect(childOrder(required(removed, parentTaskId))).toEqual([a, c]);
+
+      // The same mutation settles from its receipt.
+      expect(await send(raw)).toEqual({ ...first, status: "duplicate" });
+      // Retry's resend under a new ID finds nothing to remove and writes nothing.
+      expect(await send(await removal())).toMatchObject({ status: "applied", revision });
+      const current = await pullAll();
+      expect(current.has(b!)).toBe(false);
+      expect(required(current, parentTaskId).revision).toBe(revision);
+      expect(childOrder(required(current, parentTaskId))).toEqual([a, c]);
+    });
+
     it("replays an applied checklist-reorder without moving the item again", async () => {
       const parentTaskId = await createTask("Trip", { plannedDate: day });
       const [a, b, c] = await addChildren(parentTaskId, ["A", "B", "C"]);

@@ -186,7 +186,6 @@ describe("checklist family coverage", () => {
   // it again, so a kind also needs one before it is turned on. Each kind's turn-on change
   // registers its rebuilder in `CONFLICT_RETRY_REBUILDERS` and removes the kind from this list.
   const awaitingRetryRebuilder: readonly string[] = [
-    "checklist-remove",
     "checklist-restore",
     "split-duration",
     "group-as-checklist"
