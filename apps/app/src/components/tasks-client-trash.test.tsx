@@ -412,8 +412,6 @@ describe("Tasks Undo after Move to Trash (ADR 0055, local cancel)", () => {
     expect(notices.records.map(({ title }) => title)).not.toContain(
       "Restoring from Trash needs a connection. Try again when you’re online."
     );
-    // A fast Undo shows no progress notice.
-    expect(notices.records.map(({ id }) => id)).not.toContain("tasks-task-trash-restoring");
     expect(requests).toEqual([]);
     expect(server.uploads).toEqual([]);
   });

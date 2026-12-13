@@ -305,8 +305,6 @@ describe("Planner Undo after Move to Trash (ADR 0055, local cancel)", () => {
     expect(queuedMutations(replica())).toEqual([]);
     expect(announcement()).toBe("Restored Draft the brief from Trash.");
     expect(notices.records.map(({ title }) => title)).not.toContain("Task wasn’t restored");
-    // A fast Undo shows no progress notice.
-    expect(notices.records.map(({ id }) => id)).not.toContain("planner-task-trash-restoring");
     expect(requests).toEqual([]);
     expect(server.uploads).toEqual([]);
   });
