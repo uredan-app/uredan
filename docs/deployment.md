@@ -2111,6 +2111,175 @@ until each kind's own turn-on change. The gate rules are in
   the device would be missing from it until sync. With a subset listed, every
   List command keeps its online path, so the subset changes nothing in
   browsers. List them only once each has its turn-on change.
+- `list` and the four `list-` kinds have their turn-on change, in two steps:
+  first `list` in `UREDAN_SYNC_ENTITY_KINDS`, then, once it is verified, the
+  four `list-` kinds in `UREDAN_SYNC_MUTATION_KINDS` together. Listing `list`
+  sends each device the owner's Lists, archived ones included, as one snapshot
+  and then as changes: name, icon, colour, parent, order, archive time, whether
+  it has a custom icon, and version. Browsers change nothing visible while the
+  four `list-` kinds are not all listed: the Tasks sidebar reads the cached
+  Lists only while List edits save on the device, and Review only to retry a
+  List conflict, which only those kinds create.
+  - **What users see** once all five are listed. In the Tasks sidebar,
+    **Create a List**, **Edit List** (name, icon, colour, parent), **Archive
+    List**, **Restore**, the archive toast's **Undo**, and a **Move up**,
+    **Move down**, **Nest under previous**, **Move out**, or drag that moves
+    one List save on the device at once and upload as one `list-` change each,
+    online as offline. Offline they stay enabled, where they said "Connect to
+    the internet to change Lists.", and the sidebar shows the device's Lists,
+    with its queued changes.
+  - **Stays online.** **Delete List**, its Undo, custom List icons, and a
+    reorder that moves more than one List keep their requests, and offline
+    still need a connection.
+  - **Known limit.** Planner reads its Lists from the server, and offline from
+    the copy it saved, so a List created on the device appears in Planner's
+    List pickers once it syncs.
+  - **Refusals and conflicts.** A change the server would refuse is refused on
+    the device before anything is saved, in the server's words: an empty or
+    over-long name, a destination List that is missing or archived, a move
+    under the List itself or one of its sublists, or one that nests Lists more
+    than four levels deep. A conflict with another device goes to Review,
+    which offers Retry.
+  - **Verify** in a signed-in browser with DevTools open, after each step.
+    After `list`, an `/api/sync` response's `x-uredan-sync-features` header
+    lists `entity:list`, and a later response carries an `entitySnapshots`
+    page with `entityKind` `list`. Under Application, IndexedDB,
+    `uredan-planner-replica-v1`, the `lists` store holds one row per List,
+    archived ones included. Rename a List online: the next pull's `changes`
+    carry its `entity-upsert`. After the four kinds, run the whole journey in
+    live mode, at desktop and 375 px. Online, create a List: it shows at once,
+    `/api/sync` uploads one `list-create`, and no `POST` to
+    `/api/task-system/lists` is sent. Then go offline: create, edit, nest,
+    reorder, archive, and Undo, and reload: the changes stay. Reconnect: they
+    upload in order, and a reload shows the same Lists from the server.
+  - **Watch** `planner_sync_completed` records whose `mutationKinds` count the
+    `list-` kinds. Compare those requests' `resultStatuses` and
+    `resultReasons` with the days before, and look in Review for the reasons.
+    After either step, compare `planner_sync_failed` and
+    `planner_sync_validation_failed` with the days before.
+  - **Roll back** by removing the four `list-` kinds from
+    `UREDAN_SYNC_MUTATION_KINDS`, and leave `list` listed. Removing `list`
+    turns the four off as well, so remove it only if its reads are the cause.
+    New List edits then use the online requests, and offline the sidebar
+    disables them again with its connection reason.
+    - **Queued changes hold.** The server holds a List change already queued
+      in a browser (a `deferred` result, `gate-closed`), and every later
+      queued change to the same List. A later change that names a held List
+      waits too, such as moving a task into it (`assign-list`), a List-label
+      choice in it (`set-list-labels`), or, on the device, creating a label in
+      it, and so does every later change to that task.
+    - **Checklist changes spread the hold**, as for `set-status`:
+      `checklist-add`, `checklist-remove`, `checklist-restore`,
+      `split-duration`, and `group-as-checklist` also write other tasks, so a
+      later one of these on, or including, a held task holds those tasks too,
+      and their later changes in turn.
+    - **What users see.** The sidebar shows the server's Lists again, so a
+      List created or changed on the device and still held shows as the server
+      has it, or not at all, until the kinds return. On that device the held
+      Lists and tasks keep their local changes, and the sync status counts
+      them as waiting, with no error and nothing in Review's conflicts. Its
+      **Review queued changes** lists each held List change under the List's
+      name, and each task the hold reaches under the task's. They apply in
+      order once the kinds are listed again. A task can be released sooner
+      with **Remove from queue** for the task. That drops the task's whole
+      queue from the upload and keeps a copy on the device.
+    - **Watch** `gateHeldMutationCount` on `planner_sync_completed`, which
+      counts every held change, the spread included. It stays above zero
+      while any device holds a queued List change, so keep the rollback short.
+- `label` has its turn-on change. List it in `UREDAN_SYNC_ENTITY_KINDS` only
+  after `list` and the four `list-` kinds are on and verified, in its own
+  change. Track C's `set-list-labels` waits for it, because every List-label
+  control reads the cached labels. Listing it sends each device the owner's
+  labels, global and List-scoped, archived ones included, as one snapshot and
+  then as changes: name, icon, colour, List, order, archive time, whether it
+  has a custom icon, and version. Browsers change nothing visible while
+  neither `set-list-labels` nor the four `label-` kinds are listed.
+  - **Verify** in a signed-in browser with DevTools open. An `/api/sync`
+    response's `x-uredan-sync-features` header lists `entity:label`, and a
+    later response carries an `entitySnapshots` page with `entityKind`
+    `label`. Under Application, IndexedDB, `uredan-planner-replica-v1`, the
+    `labels` store holds one row per label: global labels with no `listId`,
+    each List's labels with its `listId`, and archived ones. Rename a label
+    online: the next pull's `changes` carry its `entity-upsert`.
+  - **Watch** `planner_sync_failed` and `planner_sync_validation_failed`
+    against the days before. A rise in either right after listing it points at
+    this kind.
+  - **Roll back** by removing `label` from `UREDAN_SYNC_ENTITY_KINDS`.
+    Browsers drop its floor and stop reading the cached labels, and the
+    stored rows wait for the next snapshot. While `set-list-labels` is listed,
+    a List-label choice then keeps the online request and offline needs a
+    connection again, and Review cannot retry a List-label conflict until the
+    cache returns. Removing `label` also turns off the four `label-` kinds,
+    with the hold their rollback describes. Otherwise nothing queued is held.
+- The four `label-` kinds have their turn-on change, together, in one change.
+  List them in `UREDAN_SYNC_MUTATION_KINDS` only after `label` is on and
+  verified, and after the List-label manager change (B2b2, #891) has merged
+  and deployed, so the Labels section and the List-label manager save on the
+  device together.
+  - **What users see.** In the Tasks sidebar's Labels section, **Create a
+    label**, **Rename label**, **Change color**, **Change icon**, **Archive
+    label**, the archive toast's **Undo**, **Restore**, and a **Move up**,
+    **Move down**, or drag that moves one label save on the device at once and
+    upload as one `label-` change each, online as offline. In a List's
+    List-label manager, create, rename, colour, icon, archive, and restore do
+    the same. Offline these stay enabled, where the Labels section said
+    "Labels are unavailable for editing" and the manager "Connect to the
+    internet to change List labels.", and both show the device's labels, with
+    its queued changes.
+  - **Stays online.** **Delete permanently**, custom label icons, a reorder
+    that moves more than one label, and **Create** in task details' Labels
+    picker, which shows only online, keep their requests. Offline, **Delete
+    permanently** stays focusable and says "Deleting a label permanently needs
+    a connection.", in the Labels section and the manager, and the manager's
+    custom icon field says "Connect to the internet to change a custom label
+    icon.".
+  - **Known limit.** The Labels pickers list the labels this device last read
+    from the server, so a label created on the device can be assigned once it
+    syncs.
+  - **Refusals and conflicts.** A change the server would refuse is refused on
+    the device before anything is saved, in the server's words, such as "A
+    label with that name already exists." or "At most 500 labels can be
+    active or archived.". A conflict with another device goes to Review, which
+    offers Retry.
+  - **Verify** once listed, in live mode at desktop and 375 px. Online, create
+    a label in the Labels section: it shows at once, `/api/sync` uploads one
+    `label-create`, and no `POST` to `/api/task-system/labels` is sent. Then
+    go offline: rename, recolour, reorder, archive, and Undo; open a List's
+    labels and create one there; and reload: the changes stay. Reconnect: they
+    upload in order, and a reload shows the same labels from the server.
+  - **Watch** `planner_sync_completed` records whose `mutationKinds` count the
+    `label-` kinds, compared as for the `list-` kinds. Also compare
+    `planner_sync_failed` with the days before.
+  - **Roll back** by removing the four `label-` kinds from
+    `UREDAN_SYNC_MUTATION_KINDS`, and leave `label` listed. New label edits
+    then use the online requests, and offline the Labels section and the
+    manager disable them again with their reasons.
+    - **Queued changes hold.** The server holds a label change already queued
+      in a browser (a `deferred` result, `gate-closed`), and every later
+      queued change to the same label. A later change that names a held label
+      waits too, such as a label choice on a task (`set-labels`) or a
+      List-label choice (`set-list-labels`), and so does every later change to
+      that task.
+    - **Checklist changes spread the hold**, as for `set-status`:
+      `checklist-add`, `checklist-remove`, `checklist-restore`,
+      `split-duration`, and `group-as-checklist` also write other tasks, so a
+      later one of these on, or including, a held task holds those tasks too,
+      and their later changes in turn.
+    - **What users see.** The Labels section and the manager show the
+      server's labels again, so a label created or changed on the device and
+      still held shows as the server has it, or not at all, until the kinds
+      return. On that device the held labels and tasks keep their local
+      changes, and the sync status counts them as waiting, with no error and
+      nothing in Review's conflicts. Its **Review queued changes** lists each
+      held label change under the label's name, and each task the hold
+      reaches under the task's. They apply in order once the kinds are listed
+      again. A task can be released sooner with **Remove from queue** for the
+      task. That drops the task's whole queue from the upload and keeps a copy
+      on the device.
+    - **Watch** `gateHeldMutationCount` on `planner_sync_completed`, which
+      counts every held change, the spread included. It stays above zero
+      while any device holds a queued label change, so keep the rollback
+      short.
 - `add-attachment` and `remove-attachment` (Track E, ADR 0056) are registered
   behind `UREDAN_SYNC_MUTATION_KINDS` alone, each off until its own turn-on
   change. The `attachment` entity kind does not open them. Listing
