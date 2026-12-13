@@ -190,6 +190,48 @@ Online step counts are unchanged.
 
   Renames and colour changes never create Review items.
 
+- **List-label choices (2026-12-13).** While `set-list-labels` is advertised
+  and the label cache is served, adding or removing a List label is saved on
+  this device and syncs, online as offline. This covers the Labels picker on
+  the Planner and Tasks cards and the details label editor on both pages. The
+  card shows the change at once, as it does for a global label.
+  - **What a change replaces.** A change replaces the task's labels from its
+    List. It starts from that List's labels on the device's copy of the task, so
+    a second change made before the first syncs expects the first one's result,
+    and both apply.
+  - **Refusals.** A choice the server would refuse is refused before anything
+    is saved, in the server's own words: "The task belongs to another List.",
+    "A label was removed from the List.", or "Restore the archived label before
+    assigning it.".
+  - **Before the switch.** Before advertisement, and while the kind is
+    advertised but the label cache is not served yet, the online request runs
+    exactly as before. Offline, the change then needs a connection ("Connect
+    to the internet to change List labels.").
+  - **Offline pickers.** The pickers' List group stays disabled offline until
+    the picker's offline state follows the command, in its own change.
+  - **The online request's base.** The online request sends no previous
+    labels, which revises the earlier definition of the online base as the
+    labels the page last had confirmed. The request already carries the task's
+    version, which the server checks against the whole task, so a base would
+    add nothing, and the request body stays as it is.
+
+  Rejected:
+  - sending that base anyway, for the reason above;
+  - basing a queued change on the page's last server-confirmed labels, which
+    conflicts whenever a second change is queued behind an unsynced first one;
+  - a separate offline List-label control, which would duplicate the picker.
+
+  Regression:
+  - the `assignTaskListLabels` cases;
+  - `planner-replica-list-label-command.test.ts`, where a scripted server
+    applies `assign_v2`'s base check: two chained offline changes both apply,
+    and a change made on the server in between conflicts;
+  - the `assign_v2` case pinning the server's messages to the command's;
+  - both pages' "List labels while the server advertises set-list-labels"
+    characterization cases, which include the kind advertised without the
+    cache, online and offline;
+  - the existing online List-label cases, which run unchanged.
+
 - **Moving between Lists.** The old List's labels disappear from the card at
   once and reappear on return, from local presentation data, before any pull.
   The old List's Status leaves the card at once too, offline as online, and the
