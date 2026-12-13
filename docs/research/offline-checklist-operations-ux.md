@@ -160,10 +160,18 @@ Online step counts are unchanged.
 - **Conflict.** Review shows one item per operation:
   - for a group, Review reads which fields of the selected tasks changed, since
     the parent was never created and the server returns no task. When a selected
-    task only moved to another List or day, it says so, adds "Group again groups
-    the same tasks as they are now.", and offers **Group again** and
-    **Discard**. Group again groups the same tasks, in the same order, under the
-    same title, as this device shows them now. When a selected task was deleted
+    task only moved to another List or day, it says so, then compares where the
+    tasks are now with where the owner grouped them. If they no longer share the
+    day or List they shared, it adds "These tasks are no longer on the same day,
+    so they can't be grouped again." (or "in the same List", or both) and offers
+    **Discard** only: grouping them would pull a task out of where another
+    device put it, which the owner never chose. If they moved together, it
+    names where the checklist goes, such as "Group again puts the checklist in
+    “Errands” on 2026-08-09.", as Review names a checklist-add's change, and
+    offers **Group again** and **Discard**. If they are back where they were, it
+    adds "Group again groups the same tasks as they are now.". Group again
+    groups the same tasks, in the same order, under the same title, where this
+    device shows them now. When a selected task was deleted
     or moved to Trash, Review says "A selected task was deleted or moved to
     Trash on another device, so the group can't include every task."; when a
     grouping rule now refuses one, such as a task that became recurring, it
@@ -258,7 +266,9 @@ Online step counts are unchanged.
   queues or clears the change; a Discard-only kind keeps its conflict on Retry,
   and the conflict shows the server's state, which Discard keeps, also after a
   reload; Group again queues the same tasks over their current List and
-  placement, and keeps the conflict when a source is gone or now refused.
+  placement, and keeps the conflict when a source is gone, now refused, or no
+  longer shares the day or List the sources shared; Review offers Group again
+  exactly when it queues, and names the destination when it moved.
 - **Page clients:** Planner and Tasks split through task details, advertised
   online and offline (saved on this device), and unadvertised online (the
   server route) and offline (refused, nothing changed). Task details says why

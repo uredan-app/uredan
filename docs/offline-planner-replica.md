@@ -1003,11 +1003,20 @@ changes.
     this device shows them now: the parent takes their current placement and List, as a first
     group would (`groupAsChecklistMutation` in `planner-sync-protocol/checklists.ts`, which the
     command also runs). It never groups fewer: a source this device no longer holds, or one a
-    grouping rule now refuses (`groupRetryRefusal`), keeps the conflict for Discard. Review's
-    `canRetry` consults the group rule by kind rather than requiring a server task: it offers
-    **Group again** only when every field is `listId` or `placement`
-    (`groupConflictRegroups`), and otherwise Discard only, with the reason. Discard removes the
-    group from Review, leaving the sources as the server has them.
+    grouping rule now refuses (`groupRetryRefusal`), keeps the conflict for Discard. It never
+    moves a task either: sources that no longer share the day or List they shared when grouped
+    keep the conflict for Discard (`groupRetryDestination`), since grouping them would pull one
+    out of where another device put it. Review's `canRetry` consults the group rule by kind
+    rather than requiring a server task. It considers **Group again** only when every field is
+    `listId` or `placement` (`groupConflictRegroups`), then runs `groupRetryDestination` over
+    the sources as this device shows them (the dialog's `currentTask`): apart sources get
+    Discard only with "These tasks are no longer on the same day (or in the same List), so they
+    can't be grouped again."; sources that moved together get Group again, naming where the
+    checklist goes, such as "Group again puts the checklist in “Errands” on 2026-08-09."; and
+    sources back where they were keep "Group again groups the same tasks as they are now.".
+    Without `currentTask`, Review offers no Group again. Otherwise it offers Discard only, with
+    the reason. Discard removes the group from Review, leaving the sources as the server has
+    them.
   - The client queues the four item kinds only together (`syncMutationKindsQueueable` in
     `planner-sync-protocol/gates.ts`, used by `task-commands/checklist.ts`). The checklist reads
     its items and children from the replica only while all four are advertised, else from the

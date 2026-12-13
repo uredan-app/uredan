@@ -1917,10 +1917,12 @@ until each kind's own turn-on change. The gate rules are in
   until it is listed again, and an offline split shows the connection note.
 - `group-as-checklist` has its turn-on change, and with it all six Track D
   kinds have theirs. It takes effect on its own. Review offers **Group again**
-  when a selected task only moved to another List or day: it groups the same
-  tasks, in the same order, as they are now. When a selected task was deleted
-  or moved to Trash, or a grouping rule now refuses it, Review says why and
-  offers only Discard, because Group again never groups fewer tasks. A resent
+  when the selected tasks only moved to another List or day together: it
+  groups the same tasks, in the same order, where they are now, and names that
+  List and day. When they no longer share the day or List they shared, when
+  one was deleted or moved to Trash, or when a grouping rule now refuses one,
+  Review says why and offers only Discard: Group again never groups fewer
+  tasks, and never pulls a task out of where another device put it. A resent
   group settles from its receipt without grouping twice. Once listed, verify by
   selecting two tasks online in Planner or Tasks and choosing **Group as
   checklist**: the parent shows at once with both as its items, `/api/sync`
