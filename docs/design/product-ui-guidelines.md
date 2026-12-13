@@ -768,10 +768,19 @@ visible beside its small color dot; color is recognition metadata and never the
 only progress cue. The anchored picker groups options under **Not started**,
 **In progress**, and **Complete**, returns focus to its trigger, and uses the
 existing field-scoped pending, failure, read-only, and rollback behavior.
+When a choice needs a connection, the picker's trigger stays focusable and
+operable instead of disabling: its accessible description is "Connect to the
+internet to change status.", and it opens to the full workflow with every
+choice disabled and the same note as the popover's description, announced on
+open. Offline alone does not mean a choice needs a connection: while the
+offline replica can save a Status choice, the picker stays fully available.
+Read-only, loading, and pending pickers still disable the trigger and give no
+connection reason.
 The desktop single-task and multi-task context menus and the visible mobile
 ellipsis menu repeat Status as a nested property submenu with the same category
-grouping, named color cues, lifecycle mutation, read-only/offline disabling, and
-focus-return behavior. A multi-selection uses the intersection of each task's
+grouping, named color cues, lifecycle mutation, read-only and needs-connection
+disabling, and focus-return behavior; a multi-selection's submenu needs a
+connection when any selected task's choice does. A multi-selection uses the intersection of each task's
 effective catalog, matching named values across List-specific identities, and
 disables Status when any selected task has no catalog or the catalogs share no
 named values. Mobile retains visible card and details pickers and uses the

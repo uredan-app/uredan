@@ -1125,6 +1125,12 @@ lists them. Each turns on in its own change.
   cards' pickers, their More actions and context menus, task details, and checklist tasks in
   details and in the cards' checklists. A context menu acting on a selection needs a connection
   if any selected task does, because a bulk choice runs the Status command for each task.
+  The server attaches a task's Status options, so a capture's row has none until its create
+  syncs. While `set-status` is advertised, every Status entry point shows a capture the cached
+  workflow for its List instead (`statusPickerTask`), with the Status `shownStatus` says the
+  server will show; nothing is written to the row (C3d-2, 2026-12-12). A bulk choice resolves
+  each selected task the same way and checks all of them before changing any
+  (`selectionStatusChanges`), so a Status one task cannot take changes none.
 
   The server calls `statuses.assign_v4` (ADR 0032, 2026-11-08 amendment):
   - a rename or colour change since the client read the catalog still applies;

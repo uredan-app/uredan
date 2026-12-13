@@ -8,6 +8,8 @@ import {
   chooseTaskStatus,
   effectiveStatusCatalog,
   statusChoiceNeedsConnection,
+  selectionStatusChanges,
+  statusPickerTask,
   TaskStatusChoiceError,
   type StatusCatalogRecord,
   type SyncTaskStatus
@@ -629,5 +631,184 @@ describe("statusChoiceNeedsConnection", () => {
       (error: unknown) => error
     );
     expect(chosen instanceof TaskCommandNeedsConnectionError).toBe(needsConnection);
+  });
+});
+
+describe("statusPickerTask", () => {
+  type Case = {
+    name: string;
+    input: Parameters<typeof harness>[0];
+    /** The options and Status the picker shows, or null when the task comes back unchanged. */
+    shows: { options: readonly SyncTaskStatus[]; status: SyncTaskStatus | undefined } | null;
+  };
+  const capture = { pendingCreateIds: [TASK] };
+  const cases: Case[] = [
+    {
+      name: "a capture in Braindump gets the global workflow and its open default",
+      input: { ...capture },
+      shows: { options: [todo, doing, done], status: todo }
+    },
+    {
+      name: "a capture gets its options offline too",
+      input: { ...capture, online: false },
+      shows: { options: [todo, doing, done], status: todo }
+    },
+    {
+      name: "a completed capture shows the Complete default",
+      input: { ...capture, task: { completedAt: instant } },
+      shows: { options: [todo, doing, done], status: done }
+    },
+    {
+      name: "a capture shows the Status it chose",
+      input: { ...capture, task: { status: doing } },
+      shows: { options: [todo, doing, done], status: doing }
+    },
+    {
+      name: "a capture in an inheriting List gets the global workflow",
+      input: { ...capture, task: { listId: ERRANDS } },
+      shows: { options: [todo, doing, done], status: undefined }
+    },
+    {
+      name: "a capture in a List with its own workflow that assigns nothing shows no Status yet",
+      input: { ...capture, task: { listId: LAUNCH } },
+      shows: { options: [draft, shipped], status: undefined }
+    },
+    {
+      // Braindump assigns by default, so a derived Status would be the open default: the row's
+      // (none, as the replica's move cleared it) is kept instead.
+      name: "a capture moved after a choice keeps its row's Status until the server says",
+      input: {
+        ...capture,
+        queued: [{ kind: "set-status", taskId: TASK }, assignList]
+      },
+      shows: { options: [todo, doing, done], status: undefined }
+    },
+    {
+      // The server shows its last non-Complete choice, which the replica does not hold.
+      name: "a reopened capture holding a Complete Status keeps it until the server says",
+      input: { ...capture, task: { status: done } },
+      shows: { options: [todo, doing, done], status: done }
+    },
+    {
+      name: "a capture in a List with Statuses off",
+      input: { ...capture, task: { listId: OFF } },
+      shows: null
+    },
+    {
+      name: "a capture in a List whose workflow is not cached",
+      input: { ...capture, task: { listId: UNSET } },
+      shows: null
+    },
+    {
+      name: "a capture before the workflows are cached",
+      input: { ...capture, catalogs: null },
+      shows: null
+    },
+    {
+      name: "a capture before set-status is advertised",
+      input: { ...capture, advertised: false },
+      shows: null
+    },
+    { name: "a task the server already has", input: {}, shows: null }
+  ];
+
+  it.each(cases)("$name", async ({ input, shows }) => {
+    const { context, appended } = harness(input);
+    const row = syncTask({ id: TASK, listId: null, ...input.task });
+    const task = {
+      id: row.id,
+      listId: row.listId,
+      completed: row.completedAt !== null,
+      completedAt: row.completedAt,
+      status: row.status ?? undefined,
+      statusOptions: undefined
+    };
+    const cached = input.catalogs === undefined ? catalogs : input.catalogs;
+    const shown = statusPickerTask(context as Parameters<typeof statusPickerTask>[0], task, cached);
+    if (!shows) {
+      expect(shown).toBe(task);
+      return;
+    }
+    expect(shown.statusOptions).toEqual(shows.options);
+    expect(shown.status).toEqual(shows.status);
+    // Every option it shows is one the Status command takes for the capture.
+    for (const option of shows.options) {
+      await chooseTaskStatus(context, { taskId: TASK, statusId: option.id }).catch(
+        (error: unknown) => {
+          // A choice after a queued move takes the online path, which needs a connection offline.
+          expect(error).toBeInstanceOf(TaskCommandNeedsConnectionError);
+        }
+      );
+    }
+    expect(appended.every(({ kind }) => kind === "set-status")).toBe(true);
+  });
+
+  it("keeps a task's own options, the server's", () => {
+    const { context } = harness({ pendingCreateIds: [TASK] });
+    const task = {
+      id: TASK,
+      listId: null,
+      completed: false,
+      completedAt: null,
+      status: undefined,
+      statusOptions: [draft]
+    };
+    expect(
+      statusPickerTask(context as Parameters<typeof statusPickerTask>[0], task, catalogs)
+    ).toBe(task);
+  });
+});
+
+describe("selectionStatusChanges", () => {
+  type Selected = { id: string; status?: SyncTaskStatus; statusOptions?: SyncTaskStatus[] };
+  const synced: Selected = { id: "synced", status: todo, statusOptions: [todo, doing, done] };
+  const capture: Selected = { id: "capture" };
+  /** A capture's controls show the global workflow, its open default included. */
+  const shown = (task: Selected): Selected =>
+    task.statusOptions ? task : { ...task, status: todo, statusOptions: [todo, doing, done] };
+  const controls = { shown, needsConnection: () => false };
+
+  it("matches the choice in the workflow each task shows, captures included", () => {
+    expect(selectionStatusChanges([synced, capture], doing, controls)).toEqual({
+      kind: "changes",
+      changes: [
+        { task: synced, status: doing },
+        { task: capture, status: doing }
+      ]
+    });
+  });
+
+  it("matches a List's own Status by name and category", () => {
+    const ownDoing = { ...doing, id: "00000000-0000-4000-8000-0000000000e2" };
+    const own: Selected = { id: "own", statusOptions: [ownDoing] };
+    expect(selectionStatusChanges([own], doing, controls)).toEqual({
+      kind: "changes",
+      changes: [{ task: own, status: ownDoing }]
+    });
+  });
+
+  it("leaves out a task whose row holds the Status, but not a capture only showing it", () => {
+    // The capture shows To do only as a default; choosing it stores it, as the command does.
+    expect(selectionStatusChanges([synced, capture], todo, controls)).toEqual({
+      kind: "changes",
+      changes: [{ task: capture, status: todo }]
+    });
+  });
+
+  it("changes nothing when any task has no such Status, wherever it is in the selection", () => {
+    const off: Selected = { id: "off" };
+    const result = selectionStatusChanges([synced, capture, off], doing, {
+      ...controls,
+      shown: (task) => (task === off ? task : shown(task))
+    });
+    expect(result).toMatchObject({ kind: "refused", reason: "unavailable" });
+  });
+
+  it("changes nothing when any task's choice needs a connection", () => {
+    const result = selectionStatusChanges([synced, capture], doing, {
+      shown,
+      needsConnection: (task) => task === capture
+    });
+    expect(result).toMatchObject({ kind: "refused", reason: "needs-connection" });
   });
 });
