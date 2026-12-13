@@ -131,7 +131,6 @@ import {
   taskCardInsertionCollisionDetector
 } from "@/lib/planner-drag-collision";
 import { sharedTaskListId } from "@/lib/task-label-context";
-import { matchingTaskStatus } from "@/lib/task-status-context";
 import { canSortUnscheduledDayTasks, sortUnscheduledDayTasks } from "@/lib/day-task-sort";
 import {
   scheduleGithubExternalSourceUnlink,
@@ -361,6 +360,8 @@ import { TaskCommandNeedsConnectionError } from "@/lib/task-commands";
 import {
   chooseTaskStatus,
   statusChoiceNeedsConnection,
+  selectionStatusChanges,
+  statusPickerTask,
   taskStatusRoute
 } from "@/lib/task-commands/status";
 import { taskClientConflict } from "./task-client/task-client-conflict";
@@ -1338,6 +1339,15 @@ export function PlannerClient({
           statusWorkflows
         )
       : quickAddOffline;
+  }
+  /** The task as its Status controls show it: a capture's options come from the cache. */
+  function statusPickerTaskFor(task: PlannerTask): PlannerTask {
+    if (mode !== "live" || !usesReplica || !replicaSnapshot) return task;
+    return statusPickerTask(
+      { replica: quickAddReplica, online: offlineQuickAdd.online },
+      task,
+      statusWorkflows
+    );
   }
   // One native drag controller serves whichever provider rail is active.
   const azureRailActive = activeWorkRailMode === "azure_devops";
@@ -2707,16 +2717,19 @@ export function PlannerClient({
   }
 
   async function setSelectedTasksStatus(status: NonNullable<PlannerTask["status"]>) {
+    // Every selected task is checked first, as its Status controls show it, so a choice one task
+    // cannot take changes none.
+    const plan = selectionStatusChanges(selectedTasksInVisibleOrder().map(currentTask), status, {
+      shown: statusPickerTaskFor,
+      needsConnection: statusChoiceNeedsConnectionFor
+    });
+    if (plan.kind === "refused") {
+      setNotice(plan.message);
+      return;
+    }
     try {
-      for (const task of selectedTasksInVisibleOrder()) {
-        const selectedTask = currentTask(task);
-        const matched = matchingTaskStatus(selectedTask, status);
-        if (!matched) {
-          throw new Error("Status is not available for every selected task.");
-        }
-        if (selectedTask.status?.id !== matched.id) {
-          await setTaskStatus(selectedTask, matched);
-        }
+      for (const change of plan.changes) {
+        await setTaskStatus(change.task, change.status);
       }
     } catch {
       setNotice("Status could not be changed for every selected task. Refresh and try again.");
@@ -4149,6 +4162,7 @@ export function PlannerClient({
           },
           setStatus: setTaskStatus,
           statusChoiceNeedsConnection: statusChoiceNeedsConnectionFor,
+          statusPickerTask: statusPickerTaskFor,
           toggleLabel: toggleTaskLabel,
           toggleComplete: async (child, completed) => {
             if (child.completed === completed) return;
@@ -6114,6 +6128,7 @@ export function PlannerClient({
       labelsOffline: quickAddOffline && !usesReplica,
       listLabelsOffline: mode === "live" && quickAddOffline,
       statusChoiceNeedsConnection: statusChoiceNeedsConnectionFor,
+      statusPickerTask: statusPickerTaskFor,
       instructionsId,
       onToggle: (selectedTask, origin) =>
         void toggleTask(selectedTask, { celebrationOrigin: origin }),
@@ -7998,6 +8013,7 @@ export function PlannerClient({
               onSetDue={setTaskDue}
               onSetStatus={setTaskStatus}
               statusChoiceNeedsConnection={statusChoiceNeedsConnectionFor}
+              statusPickerTask={statusPickerTaskFor}
               onAssignList={assignTaskOrganization}
               labelOptions={allTaskLabels}
               onSetLabels={setInspectorTaskLabels}

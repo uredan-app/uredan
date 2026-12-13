@@ -69,6 +69,7 @@ function props(overrides: Partial<SortableTaskProps> = {}): SortableTaskProps {
     labelsOffline: false,
     listLabelsOffline: true,
     statusChoiceNeedsConnection: () => false,
+    statusPickerTask: (task) => task,
     instructionsId: "planner-instructions",
     onToggle: vi.fn(),
     onEdit: vi.fn(),
@@ -206,5 +207,47 @@ describe("Planner card Status offline", () => {
     // The card's own task can still change: only the selection's choice needs a connection.
     expect(pickerNeedsConnection()).toBe(false);
     expect(await contextStatusDisabled()).toBe(true);
+  });
+});
+
+describe("Planner card Status for a capture", () => {
+  // A capture's row has no options until its create syncs; the page supplies them from the cache.
+  const capture = { ...first, status: undefined, statusOptions: undefined };
+  const fromCache = (task: PlannerTask): PlannerTask =>
+    task.statusOptions
+      ? task
+      : {
+          ...task,
+          status: DEFAULT_PLANNER_TASK_STATUSES[0],
+          statusOptions: DEFAULT_PLANNER_TASK_STATUSES
+        };
+
+  it("shows no picker for a task without options", async () => {
+    await render(props({ task: capture }));
+    expect(container!.querySelector("[data-task-status-trigger]")).toBeNull();
+  });
+
+  it("shows the options and Status its controls get from the page", async () => {
+    await render(props({ task: capture, statusPickerTask: fromCache }));
+    const trigger = container!.querySelector<HTMLButtonElement>("[data-task-status-trigger]");
+    expect(trigger?.getAttribute("aria-label")).toBe(
+      `Status for ${first.title}: ${DEFAULT_PLANNER_TASK_STATUSES[0]!.name}`
+    );
+    expect(await contextStatusDisabled()).toBe(false);
+  });
+
+  it("offers the context menu's Status for a selection of captures", async () => {
+    const other = { ...second, status: undefined, statusOptions: undefined };
+    await render(
+      props({
+        task: capture,
+        bulkSelected: true,
+        selectionTaskIds: [capture.id, other.id],
+        selectionTasks: [capture, other],
+        contextSelectionCount: 2,
+        statusPickerTask: fromCache
+      })
+    );
+    expect(await contextStatusDisabled()).toBe(false);
   });
 });
