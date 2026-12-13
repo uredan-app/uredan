@@ -894,6 +894,100 @@ describe("browser TaskApplication composition", () => {
     });
   });
 
+  it.each([
+    {
+      operation: "lists.create_v4",
+      retry: (browser: ReturnType<typeof createBrowserTaskApplication>) =>
+        browser.application.createListV4(browser.principal, { mutationId, name: "Work" })
+    },
+    {
+      operation: "lists.update_v4",
+      retry: (browser: ReturnType<typeof createBrowserTaskApplication>) =>
+        browser.application.updateListV4(browser.principal, {
+          mutationId,
+          listId,
+          expectedVersion: 3,
+          name: "Work",
+          icon: null,
+          colorToken: null,
+          parentListId: null
+        })
+    },
+    {
+      operation: "lists.archive_v4",
+      retry: (browser: ReturnType<typeof createBrowserTaskApplication>) =>
+        browser.application.archiveListV4(browser.principal, {
+          mutationId,
+          listId,
+          expectedVersion: 3
+        })
+    },
+    {
+      operation: "lists.restore_v4",
+      retry: (browser: ReturnType<typeof createBrowserTaskApplication>) =>
+        browser.application.restoreListV4(browser.principal, {
+          mutationId,
+          listId,
+          expectedVersion: 3
+        })
+    }
+  ])(
+    "returns the committed List when a $operation retry replays its receipt",
+    async ({ operation, retry }) => {
+      // A client that lost the response retries with the same idempotency key: the receipt
+      // replays the committed List instead of running the command again.
+      const committed = list({ version: 4 });
+      const getById = vi.fn().mockResolvedValue(committed);
+      const executeOnce = vi.fn<ExecuteOnce>(async () => ({
+        replayed: true,
+        result: { resources: [{ id: listId, version: 4 }] }
+      }));
+      const { context } = contextWith({ baseListRepository: { getById }, executeOnce });
+
+      const result = await retry(createBrowserTaskApplication(context));
+
+      expect(executeOnce.mock.calls[0]?.[1]).toMatchObject({ mutationId, operation });
+      expect(getById).toHaveBeenCalledWith(ownerId, listId);
+      expect(result).toMatchObject({ list: { id: listId, name: "Work", version: 4 } });
+    }
+  );
+
+  it("returns the committed Lists when a lists.reorder_v4 retry replays its receipt", async () => {
+    const secondListId = "66666666-6666-4666-8666-666666666666";
+    const lists = new Map([
+      [listId, list({ version: 4, sortKey: 1024 })],
+      [secondListId, list({ id: secondListId, name: "Home", version: 2, sortKey: 2048 })]
+    ]);
+    const getById = vi.fn(async (_owner: string, id: string) => lists.get(id) ?? null);
+    const executeOnce = vi.fn<ExecuteOnce>(async () => ({
+      replayed: true,
+      result: {
+        resources: [
+          { id: listId, version: 4 },
+          { id: secondListId, version: 2 }
+        ]
+      }
+    }));
+    const { context } = contextWith({ baseListRepository: { getById }, executeOnce });
+    const browser = createBrowserTaskApplication(context);
+
+    const result = await browser.application.reorderListsV4(browser.principal, {
+      mutationId,
+      listIds: [listId, secondListId],
+      parentByListId: { [listId]: null, [secondListId]: null },
+      expectedVersions: { [listId]: 3, [secondListId]: 1 }
+    });
+
+    expect(executeOnce.mock.calls[0]?.[1]).toMatchObject({
+      mutationId,
+      operation: "lists.reorder_v4"
+    });
+    expect(result.lists.map(({ id, version }) => ({ id, version }))).toEqual([
+      { id: listId, version: 4 },
+      { id: secondListId, version: 2 }
+    ]);
+  });
+
   it("restores the base repositories after a transaction failure", async () => {
     const baseGet = vi.fn().mockResolvedValue(task());
     const transactionCreate = vi.fn().mockRejectedValue(new Error("write failed"));

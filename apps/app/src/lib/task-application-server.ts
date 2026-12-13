@@ -705,7 +705,8 @@ export function createBrowserTaskApplication(
     if (
       operation === "lists.reorder" ||
       operation === "lists.reorder_v2" ||
-      operation === "lists.reorder_v3"
+      operation === "lists.reorder_v3" ||
+      operation === "lists.reorder_v4"
     ) {
       return {
         lists: await Promise.all(receipt.resources.map(({ id }) => requireList(id)))
@@ -724,6 +725,10 @@ export function createBrowserTaskApplication(
       operation === "lists.restore" ||
       operation === "lists.restore_v2" ||
       operation === "lists.restore_v3" ||
+      operation === "lists.create_v4" ||
+      operation === "lists.update_v4" ||
+      operation === "lists.archive_v4" ||
+      operation === "lists.restore_v4" ||
       operation === "lists.create_v5" ||
       operation === "lists.update_v5" ||
       operation === "lists.move"
