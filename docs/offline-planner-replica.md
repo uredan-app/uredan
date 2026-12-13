@@ -1195,6 +1195,14 @@ lists them. Each turns on in its own change.
     (`archivedLabel`) stays for Discard: resending it would conflict again, so Review asks the
     owner to restore what was archived instead of offering Retry. Each reason has its own
     wording, per the UX brief.
+  - The replica reaches the registry through its required `retryConflict` option
+    (`retryRegisteredConflict`), not an import. The page-facing `createPlannerReplica`
+    (`planner-replica/page-replica.ts`), which every Planner, Tasks, and Quick Add replica goes
+    through, always supplies it. The Background Sync drain passes `retryConflict: null`, so the
+    worker leaves out the rebuilders and the rules they import. Without the function, Retry fails
+    closed: `resolveConflict` keeps every conflict and returns false, because it can no longer
+    tell a registered kind from a built-in one, and the built-in path would drop a registered
+    change.
 
 ## Entity-addressed mutations in the outbox (Track B, B0)
 

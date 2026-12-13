@@ -42,6 +42,8 @@ import {
   fixtureIds,
   fixtureOtherTask,
   fixtureSourceTask,
+  fixtureStatusCatalogSnapshots,
+  fixtureStatusFeatures,
   assignListLabelsResponse,
   isCommandRequest,
   listLabelsResponse,
@@ -3166,7 +3168,9 @@ describe("Planner completion", () => {
 
     await toggle(fixtureIds.source);
     await settled({ queued: true });
-    // The queued completion leaves the task's status unknown until it syncs.
+    // This server advertises no `set-status`, so any status choice needs a connection offline:
+    // the case pins the queued `set-completion` that Status reads. "Status while the server
+    // advertises set-status" shows the queued completion is what refuses the choice.
     const status = await settle(() =>
       injected.inspector!.onSetStatus(injected.inspector!.task, DEFAULT_PLANNER_TASK_STATUSES[1]!)
     );
@@ -4192,5 +4196,86 @@ describe("Planner Status picker offline", () => {
     expect(commandNotifications().map(({ title }) => title)).toContain(
       "That status is not available for every selected task, so nothing was changed."
     );
+  });
+});
+
+describe("Planner status while the server advertises set-status", () => {
+  type Outcome = { result: unknown } | { error: string };
+  const [created, , doing] = DEFAULT_PLANNER_TASK_STATUSES;
+
+  async function settle(run: () => Promise<unknown>): Promise<Outcome> {
+    let outcome: Outcome = { result: undefined };
+    await act(async () => {
+      try {
+        outcome = { result: await run() };
+      } catch (error) {
+        outcome = { error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    return outcome;
+  }
+
+  /**
+   * Mounts the source task showing New with a server that advertises Status choices, then syncs
+   * once more: the first answer carried the advertisement, this one the workflows. Then opens the
+   * task's details and goes offline.
+   */
+  async function mountAdvertisedOffline() {
+    await mount(
+      [fixtureSourceTask({ status: created, statusOptions: DEFAULT_PLANNER_TASK_STATUSES })],
+      { syncFeatures: fixtureStatusFeatures }
+    );
+    server.entitySnapshots = fixtureStatusCatalogSnapshots(DEFAULT_PLANNER_TASK_STATUSES);
+    await act(async () => {
+      await replica().sync();
+    });
+    expect(await replica().readProjectedEntities("status-catalog")).toHaveLength(2);
+    await act(async () => {
+      card(fixtureIds.source).onEdit(card(fixtureIds.source).task);
+    });
+    await until(() => expect(injected.inspector?.task.id).toBe(fixtureIds.source));
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+  }
+
+  function chooseDoing() {
+    return settle(() => injected.inspector!.onSetStatus(injected.inspector!.task, doing!));
+  }
+
+  function queuedKinds(): string[] {
+    return replica()
+      .getSnapshot()
+      .queuedChanges.map(({ mutation }) => mutation.kind);
+  }
+
+  it("queues a status choice offline for an open task", async () => {
+    await mountAdvertisedOffline();
+
+    const status = await chooseDoing();
+    await settled({ queued: true });
+
+    expect({ status, queued: queuedKinds() }).toEqual({
+      status: { result: undefined },
+      queued: ["set-status"]
+    });
+  });
+
+  it("needs a connection to choose a status after completing the task offline", async () => {
+    await mountAdvertisedOffline();
+    await act(async () => {
+      card(fixtureIds.source).onToggle(card(fixtureIds.source).task, { x: 0, y: 0 });
+    });
+    await settled({ queued: true });
+
+    // The queued completion leaves the status the server shows unknown until it syncs.
+    const status = await chooseDoing();
+    await settled({ queued: true });
+
+    expect({ status, queued: queuedKinds() }).toEqual({
+      status: { error: "Connect to the internet to change status." },
+      queued: ["set-completion"]
+    });
   });
 });

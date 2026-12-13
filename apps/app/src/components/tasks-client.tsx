@@ -231,6 +231,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   useSyncExternalStore
@@ -800,7 +801,22 @@ export function TasksClient({
   const listCatalogAvailableRef = useRef(mode === "mock");
   const [metadataLoading, setMetadataLoading] = useState(mode === "live");
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  /**
+   * The view could not load or resolve (a missing label or saved view), so there are no results
+   * to show: `TaskLibrary` shows it in their place, with Try again. A successful load clears it.
+   */
+  const [viewError, setViewError] = useState<string | null>(null);
+  /**
+   * A command's failure, or a catalog refresh notice, shown above the preserved results
+   * (`commandError`). The next command clears or replaces it, as do a foreground load and a
+   * change of query; the background reload a command requests leaves it. Each failure gets a new
+   * `id`, so a repeated message is announced again.
+   */
+  const [commandError, setError] = useReducer(
+    (current: { message: string; id: number } | null, message: string | null) =>
+      message === null ? null : { message, id: (current?.id ?? 0) + 1 },
+    null
+  );
   const [taskViewLoadResolved, setTaskViewLoadResolved] = useState(mode === "mock");
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddFollowUps, setQuickAddFollowUps] = useState<QuickAddFollowUp[]>([]);
@@ -1093,6 +1109,20 @@ export function TasksClient({
       sort
     ]
   );
+  // A command's failure belongs to the query it failed in. A different query is another view,
+  // which the message does not outlive; the background reload a command requests keeps the
+  // query, even when it brings a changed List catalog.
+  const commandErrorQueryRef = useRef(taskQueryIdentity);
+  useEffect(() => {
+    if (commandErrorQueryRef.current === taskQueryIdentity) return;
+    commandErrorQueryRef.current = taskQueryIdentity;
+    queueMicrotask(() => setError(null));
+  }, [taskQueryIdentity]);
+  // Read when a catalog refresh fails, which may resolve after the view changed.
+  const archivedViewRef = useRef(selectedView === "archived");
+  useEffect(() => {
+    archivedViewRef.current = selectedView === "archived";
+  }, [selectedView]);
   const hasActiveFilters =
     priorityFilters.length > 0 ||
     listFilterIds.length > 0 ||
@@ -1852,7 +1882,7 @@ export function TasksClient({
         setNextCursor(null);
         setLoading(false);
         setLoadingMore(false);
-        setError(null);
+        setViewError(null);
         return;
       }
       if (mode === "mock") {
@@ -1874,7 +1904,7 @@ export function TasksClient({
         setTasks(filtered);
         setTotal(filtered.length);
         setNextCursor(null);
-        setError(null);
+        setViewError(null);
         setTaskViewLoadResolved(true);
         return;
       }
@@ -1911,7 +1941,10 @@ export function TasksClient({
       } else if (!background && !options.restoreWindow) {
         setLoading(true);
       }
-      if (!background) setError(null);
+      if (!background) {
+        setViewError(null);
+        setError(null);
+      }
 
       const controller = new AbortController();
       const promise = (async () => {
@@ -1984,7 +2017,7 @@ export function TasksClient({
           loadedTaskPageCountRef.current = resolvedPageCount;
           requestedTaskPageCountRef.current = resolvedPageCount;
           successfulTaskQueryRef.current = queryKey;
-          setError(null);
+          setViewError(null);
           if (options.append) {
             window.history.pushState(
               window.history.state,
@@ -2013,7 +2046,9 @@ export function TasksClient({
         } catch (loadError) {
           if (loadError instanceof DOMException && loadError.name === "AbortError") return;
           if (!background) {
-            setError(loadError instanceof Error ? loadError.message : "Tasks could not be loaded.");
+            setViewError(
+              loadError instanceof Error ? loadError.message : "Tasks could not be loaded."
+            );
           }
         }
       })();
@@ -2186,7 +2221,11 @@ export function TasksClient({
             uncachedMessage,
             subject
           });
-          if (message) setError(message);
+          if (!message) return;
+          // With no saved catalog, Archived has nothing to show, so the failure replaces it with
+          // Try again. Elsewhere the tasks are still valid, so it shows above them.
+          if (catalog === null && archivedViewRef.current) setViewError(message);
+          else setError(message);
         });
     },
     [offlineRestore, quickAddReplica]
@@ -2383,7 +2422,7 @@ export function TasksClient({
     if (!savedView || savedView.archived) {
       if (savedViews.length > 0) {
         queueMicrotask(() =>
-          setError(
+          setViewError(
             savedView?.archived
               ? `“${savedView.name}” is archived. Restore it before opening this view.`
               : "The saved view is unavailable. Its filters were not broadened."
@@ -2394,7 +2433,7 @@ export function TasksClient({
     }
     const resolved = urlStateFromSavedView(savedView);
     if ("error" in resolved) {
-      queueMicrotask(() => setError(resolved.error));
+      queueMicrotask(() => setViewError(resolved.error));
       return;
     }
     hydratedSavedViewIdRef.current = savedView.id;
@@ -2421,7 +2460,7 @@ export function TasksClient({
           resolved.state.dueDate !== null ||
           resolved.state.completion !== "any"
       );
-      setError(null);
+      setViewError(null);
     });
   }, [activeSavedViewId, metadataLoading, savedViews]);
 
@@ -3256,6 +3295,7 @@ export function TasksClient({
   }
 
   function navigateToView(nextId: string) {
+    setError(null);
     setRetainArchivedLabelsHeading(false);
     clearTaskSelection();
     setCompletedGroupExpanded(true);
@@ -3265,7 +3305,7 @@ export function TasksClient({
       const labelId = nextId.slice("label:".length);
       const label = activeLabels.find((candidate) => candidate.id === labelId);
       if (!label) {
-        setError("The label is unavailable.");
+        setViewError("The label is unavailable.");
         return;
       }
       const state = currentUrlState({
@@ -3279,7 +3319,7 @@ export function TasksClient({
       setFiltersOpen(true);
       setActiveSavedViewId(null);
       resetTaskPageWindow();
-      setError(null);
+      setViewError(null);
       pushLibraryUrl(taskLibraryUrl("all", state));
       return;
     }
@@ -3288,12 +3328,12 @@ export function TasksClient({
         (candidate) => candidate.id === nextId.slice("saved:".length)
       );
       if (!savedView) {
-        setError("The saved view is unavailable.");
+        setViewError("The saved view is unavailable.");
         return;
       }
       const resolved = urlStateFromSavedView(savedView);
       if ("error" in resolved) {
-        setError(resolved.error);
+        setViewError(resolved.error);
         return;
       }
       setSelectedView(resolved.view);
@@ -3321,7 +3361,7 @@ export function TasksClient({
       hydratedSavedViewIdRef.current = savedView.id;
       setActiveSavedViewId(savedView.id);
       resetTaskPageWindow();
-      setError(null);
+      setViewError(null);
       pushLibraryUrl(taskLibraryUrl(resolved.view, resolved.state));
       return;
     }
@@ -10193,8 +10233,10 @@ export function TasksClient({
           }
           loading={loading || (selectedView === "archived" && (listsLoading || metadataLoading))}
           loadingMore={loadingMore}
-          error={error}
+          error={viewError}
           onRetry={() => setRefreshRevision((current) => current + 1)}
+          commandError={commandError?.message ?? null}
+          commandErrorId={commandError?.id}
           hasResults={
             selectedView === "archived"
               ? visibleArchivedLists.length +
