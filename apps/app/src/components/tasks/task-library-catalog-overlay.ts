@@ -22,6 +22,8 @@ export type CatalogOverlay<Shown extends ShownCatalogItem, Item extends Projecte
     catalog: readonly Item[],
     options: { offlineShell: boolean }
   ): Shown[];
+  /** Whether the replica's catalog, as `apply` last saw it, holds the item. */
+  holds(id: string): boolean;
 };
 
 /**
@@ -105,6 +107,9 @@ export function createCatalogOverlay<
       if (!unchanged) outputs.add(result);
       seen = result;
       return result;
+    },
+    holds(id) {
+      return held.has(id);
     }
   };
 }

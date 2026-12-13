@@ -138,6 +138,27 @@ function label(
 
 const LABELS = [label(DEEP_WORK, "Deep work"), label(WAITING, "Waiting", { archivedAt: instant })];
 
+/** A label as the server's List-label routes return it. */
+function serverLabel({
+  id,
+  name,
+  normalizedName,
+  colorToken,
+  icon,
+  archivedAt
+}: SyncEntityPayloads["label"]) {
+  return {
+    id,
+    name,
+    normalizedName,
+    colorToken,
+    icon,
+    listId: WORK,
+    archived: archivedAt !== null,
+    version: 1
+  };
+}
+
 let container: HTMLDivElement;
 let root: Root;
 
@@ -160,8 +181,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** A `/api/sync` that advertises `advertised` and sends the List and label snapshots when asked. */
-function advertisingSync(advertised: string[]) {
+/**
+ * A `/api/sync` that advertises `advertised` and sends the List and label snapshots when asked.
+ * Any other sync receives the changes waiting in `pending`, and the server holds every uploaded
+ * change, as a closed gate does (ADR 0055, "Rollback"), so the device keeps it queued.
+ */
+function advertisingSync(advertised: string[], pending: { changes: unknown[] } = { changes: [] }) {
   return vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
     const headers = init?.headers as Record<string, string>;
     const body = headers["x-uredan-sync-entity-snapshot"]
@@ -181,7 +206,13 @@ function advertisingSync(advertised: string[]) {
             }
           ]
         } as never)
-      : response();
+      : {
+          ...response({ changes: pending.changes.splice(0) } as never),
+          results: (
+            (JSON.parse(String(init?.body ?? "{}")) as { mutations?: { mutationId: string }[] })
+              .mutations ?? []
+          ).map(({ mutationId }) => ({ mutationId, status: "deferred", reason: "gate-closed" }))
+        };
     return new Response(JSON.stringify(body), {
       headers: {
         "content-type": "application/json",
@@ -261,25 +292,24 @@ async function openOfflineShell(advertised: string[]) {
 /**
  * The seeded replica, opened by the online Tasks page, whose server serves Work's labels and
  * creates Errands in it. The page's read of Work's active labels waits for `activeRead`, and
- * counts in `activeReads` when it lands.
+ * counts in `activeReads` when it lands. The server serves `serverLabels` as Work's labels, which
+ * the test may change, and the replica's next sync receives the changes in `pendingSync`.
  */
 async function openOnlineShell(
   advertised: string[],
-  hold: { activeRead?: Promise<void>; activeReads?: { landed: number } } = {}
+  hold: {
+    activeRead?: Promise<void>;
+    activeReads?: { landed: number };
+    serverLabels?: ReturnType<typeof serverLabel>[];
+    pendingSync?: { changes: unknown[] };
+  } = {}
 ) {
   const databaseName = await seedReplica(advertised);
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
-  injected.replicaOptions = options(databaseName, { fetch: advertisingSync(advertised) });
-  const listLabels = LABELS.map(({ id, name, normalizedName, colorToken, icon, archivedAt }) => ({
-    id,
-    name,
-    normalizedName,
-    colorToken,
-    icon,
-    listId: WORK,
-    archived: archivedAt !== null,
-    version: 1
-  }));
+  injected.replicaOptions = options(databaseName, {
+    fetch: advertisingSync(advertised, hold.pendingSync)
+  });
+  const listLabels = hold.serverLabels ?? LABELS.map(serverLabel);
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -402,6 +432,32 @@ function managerButton(name: string) {
   return [...(manager()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
     (button) => button.textContent?.trim() === name
   );
+}
+
+/**
+ * Another device edits Work, and this device syncs: the page's Lists change, so it reads their
+ * labels again. Resolves once that read lands.
+ */
+async function readListsAgain(
+  replica: PlannerReplica,
+  pendingSync: { changes: unknown[] },
+  activeReads: { landed: number }
+) {
+  const landed = activeReads.landed;
+  pendingSync.changes.push({
+    kind: "entity-upsert",
+    revision: "6",
+    entityKind: "list",
+    entityId: WORK,
+    entity: { ...WORK_LIST, colorToken: "blue", version: 2 }
+  });
+  await act(async () => {
+    await replica.sync();
+  });
+  await until(() => expect(activeReads.landed).toBeGreaterThan(landed));
+  for (let flush = 0; flush < 5; flush += 1) {
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+  }
 }
 
 /** The Restore button of the archived label `name` in the manager. */
@@ -580,5 +636,82 @@ describe("the List-label manager online", () => {
     }
     expect(manager()!.textContent).toContain("Deep work");
     expect(manager()!.textContent).toContain("Waiting");
+  });
+
+  it("drops a label another device deleted when the page reads its List again", async () => {
+    // Until every label kind is advertised, each read of the active labels replaces the List's
+    // labels, so one deleted on the server leaves the manager.
+    const serverLabels = LABELS.map(serverLabel);
+    const activeReads = { landed: 0 };
+    const pendingSync = { changes: [] as unknown[] };
+    const replica = await openOnlineShell(
+      [...LIST_KINDS, "mutation:label-create", "mutation:label-set-archived"],
+      { activeReads, serverLabels, pendingSync }
+    );
+    await openWorkLabels();
+    await until(() => {
+      expect(manager()!.textContent).toContain("Deep work");
+      expect(activeReads.landed).toBeGreaterThan(0);
+    });
+
+    serverLabels.splice(
+      serverLabels.findIndex(({ id }) => id === DEEP_WORK),
+      1
+    );
+    await readListsAgain(replica, pendingSync, activeReads);
+    expect(manager()).not.toBeNull();
+    expect(manager()!.textContent).not.toContain("Deep work");
+  });
+
+  it("drops a label only a page read showed once a later read leaves it out", async () => {
+    // With label edits saving on this device, a read of the active labels merges, so the labels
+    // the replica holds stay. Inbox reached the page before the replica, and another device
+    // deleted it before the replica held it: the next read that leaves it out drops it. The read
+    // does not cover Someday, an archived label only the manager's read showed, so it stays.
+    const [INBOX, SOMEDAY] = [7, 8].map(
+      (suffix) => `b0000000-0000-4000-8000-${suffix.toString().padStart(12, "0")}`
+    ) as [string, string];
+    const serverLabels = [
+      ...LABELS,
+      label(INBOX, "Inbox"),
+      label(SOMEDAY, "Someday", { archivedAt: instant })
+    ].map(serverLabel);
+    const activeReads = { landed: 0 };
+    const pendingSync = { changes: [] as unknown[] };
+    const replica = await openOnlineShell([...LIST_KINDS, ...LABEL_KINDS], {
+      activeReads,
+      serverLabels,
+      pendingSync
+    });
+    await openWorkLabels();
+    await until(() => {
+      for (const name of ["Deep work", "Waiting", "Inbox", "Someday"]) {
+        expect(manager()!.textContent).toContain(name);
+      }
+      expect(activeReads.landed).toBeGreaterThan(0);
+    });
+    // A label created on this device is held, not yet on the server.
+    await createListLabel("Errands");
+    await until(() => expect(queuedLabelKinds(replica)).toEqual(["label-create"]));
+    await until(() =>
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("Manage Errands")
+    );
+
+    serverLabels.splice(
+      serverLabels.findIndex(({ id }) => id === INBOX),
+      1
+    );
+    // The replica holds Deep work, so it stays even when a read leaves it out: a read can start
+    // before this device's change reaches the server, and the replica decides for what it holds.
+    serverLabels.splice(
+      serverLabels.findIndex(({ id }) => id === DEEP_WORK),
+      1
+    );
+    await readListsAgain(replica, pendingSync, activeReads);
+    expect(manager()).not.toBeNull();
+    expect(manager()!.textContent).not.toContain("Inbox");
+    for (const name of ["Deep work", "Waiting", "Someday", "Errands"]) {
+      expect(manager()!.textContent).toContain(name);
+    }
   });
 });

@@ -852,7 +852,11 @@ research would not change the decision.
   changes (Delete, a custom icon) until the replica's next sync, as the List
   overlay does. The page's read of the active Lists' active labels then adds
   to the List labels instead of replacing them, so it does not hide a List's
-  archived labels (B2b2).
+  archived labels (B2b2). It still drops a label it covers and leaves out
+  when the replica does not hold that label, such as one another device
+  created and deleted before this device synced; a label the replica holds
+  stays until the replica changes it. Without all four kinds, each read
+  replaces the List labels, as today.
 - **One field per control.** Rename, colour, and icon each save one
   `label-update` with the field's current value as its expected value, as
   their requests do today.
@@ -942,7 +946,9 @@ The step delta is zero online and offline.
     save on the device for that List; Delete permanently stays focusable and
     described, and the custom icon field says it needs a connection. Online,
     create saves on the device too, and a read of the active labels that lands
-    while the manager is open keeps its archived labels.
+    while the manager is open keeps its archived labels and the labels the
+    replica holds, and drops an active label only the page had read. Without
+    all four, that read still drops a label deleted on the server.
 
   Without all four, today's offline state is unchanged, and online, with
   `label-create` advertised alone, **Create a label** keeps its request and

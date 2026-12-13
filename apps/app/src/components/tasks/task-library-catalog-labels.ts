@@ -19,18 +19,23 @@ export function createCatalogLabelOverlay(): CatalogLabelOverlay {
 
 /**
  * `current` with the labels of a partial read, such as the active labels of the active Lists:
- * each read label replaces the one with its id, new ones follow, and every label the read leaves
- * out stays. While label edits save on the device the overlay holds every label, so a read that
- * replaced `current` would look to it like the page deleting the labels it leaves out.
+ * each read label replaces the one with its id, and new ones follow. A label the read leaves out
+ * stays unless `gone` says it should have been in the read and nothing else holds it. While
+ * label edits save on the device the overlay shows every label the replica holds, so a read that
+ * replaced `current` would look to it like the page deleting those, such as an archived one.
  */
 export function mergeLabelsById(
   current: readonly TaskLibraryLabel[],
-  read: readonly TaskLibraryLabel[]
+  read: readonly TaskLibraryLabel[],
+  gone: (label: TaskLibraryLabel) => boolean
 ): TaskLibraryLabel[] {
   const byId = new Map(read.map((label) => [label.id, label]));
   const known = new Set(current.map(({ id }) => id));
   return [
-    ...current.map((label) => byId.get(label.id) ?? label),
+    ...current.flatMap((label) => {
+      const next = byId.get(label.id);
+      return next ? [next] : gone(label) ? [] : [label];
+    }),
     ...read.filter(({ id }) => !known.has(id))
   ];
 }

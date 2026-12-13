@@ -92,11 +92,24 @@ describe("mergeLabelsById", () => {
     const renamed = { ...home, name: "House", version: 2 };
     const urgent = shown(catalog(URGENT, "Urgent"));
 
-    expect(mergeLabelsById([home, archived], [renamed, urgent])).toEqual([
+    expect(mergeLabelsById([home, archived], [renamed, urgent], () => false)).toEqual([
       renamed,
       archived,
       urgent
     ]);
+  });
+
+  it("drops a label the read leaves out only when `gone` says so", () => {
+    const archived = shown(catalog(LATER, "Later", { archivedAt: instant }));
+    const home = shown(catalog(HOME, "Home"));
+    const urgent = shown(catalog(URGENT, "Urgent"));
+
+    expect(mergeLabelsById([home, archived, urgent], [home], ({ id }) => id !== LATER)).toEqual([
+      home,
+      archived
+    ]);
+    // `gone` decides only for the labels the read leaves out.
+    expect(mergeLabelsById([home], [home], () => true)).toEqual([home]);
   });
 
   it("keeps every label the overlay holds through a read that leaves them out", () => {
@@ -104,7 +117,7 @@ describe("mergeLabelsById", () => {
     const labels = [catalog(HOME, "Home"), catalog(LATER, "Later", { archivedAt: instant })];
     const result = overlay.apply([], labels, shell);
     // A read of the active labels returns Home alone; merged, Later stays shown.
-    const merged = mergeLabelsById(result, [shown(labels[0]!)]);
+    const merged = mergeLabelsById(result, [shown(labels[0]!)], ({ id }) => !overlay.holds(id));
     expect(overlay.apply(merged, labels, shell).map(({ id }) => id)).toEqual([HOME, LATER]);
     // The same read replacing the labels hides Later, as the page deleting it would.
     const replacing = createCatalogLabelOverlay();
