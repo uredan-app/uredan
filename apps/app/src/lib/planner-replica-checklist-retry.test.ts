@@ -19,7 +19,11 @@ import {
   type SyncMutation,
   type SyncTask
 } from "./planner-sync-protocol";
-import { addChecklistItemsCommand, reorderChecklistItemCommand } from "./task-commands/checklist";
+import {
+  addChecklistItemsCommand,
+  removeChecklistItemCommand,
+  reorderChecklistItemCommand
+} from "./task-commands/checklist";
 
 /**
  * Conflict Retry for the checklist family (`CONFLICT_RETRY_REBUILDERS`, ADR 0034, 2026-11-08
@@ -482,6 +486,71 @@ describe("conflict Retry for checklist-reorder (ADR 0034, 2026-11-08 amendment)"
     expect(replica.getSnapshot().conflicts).toEqual([]);
     expect(queued(replica)).toEqual([]);
     expect(titles(replica)).toEqual(["Third", "First", "Second"]);
+    replica.close();
+  });
+});
+
+/** Removes the item for `childTaskId` from the parent's checklist on this device. */
+async function remove(replica: PlannerReplica, childTaskId: string) {
+  const result = await removeChecklistItemCommand(
+    { replica, online: true },
+    { parentId, childTaskId }
+  );
+  expect(result.route).toBe("outbox");
+  return queued(replica)[0] as Extract<SyncMutation, { kind: "checklist-remove" }>;
+}
+
+describe("conflict Retry for checklist-remove (ADR 0034, 2026-11-08 amendment)", () => {
+  const [first, second, third, fourth] = [
+    item(1, "First"),
+    item(2, "Second"),
+    item(3, "Third"),
+    item(4, "Fourth")
+  ];
+
+  it("removes the same item again under the parent the server shows now", async () => {
+    const { replica, conflictOn } = await conflictingReplica(
+      task({ id: parentId, checklistItems: [first!, second!, third!] })
+    );
+    const change = await remove(replica, second!.taskId);
+    expect(titles(replica)).toEqual(["First", "Third"]);
+
+    // Another device added Fourth at the start.
+    const conflict = await conflictOn(
+      task({ id: parentId, checklistItems: [fourth!, first!, second!, third!], revision: "4" })
+    );
+    expect(titles(replica)).toEqual(["Fourth", "First", "Second", "Third"]);
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(true);
+
+    expect(replica.getSnapshot().conflicts).toEqual([]);
+    expect(queued(replica)).toEqual([
+      expect.objectContaining({
+        kind: "checklist-remove",
+        taskId: parentId,
+        baseRevision: "4",
+        childTaskId: second!.taskId,
+        affectedTaskIds: [second!.taskId]
+      })
+    ]);
+    expect(queued(replica)[0]!.mutationId).not.toBe(change.mutationId);
+    expect(titles(replica)).toEqual(["Fourth", "First", "Third"]);
+    replica.close();
+  });
+
+  it("resolves with nothing queued when the item left the checklist", async () => {
+    const { replica, conflictOn } = await conflictingReplica(
+      task({ id: parentId, checklistItems: [first!, second!, third!] })
+    );
+    await remove(replica, second!.taskId);
+
+    const conflict = await conflictOn(
+      task({ id: parentId, checklistItems: [first!, third!], revision: "4" })
+    );
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(true);
+
+    expect(replica.getSnapshot().conflicts).toEqual([]);
+    expect(queued(replica)).toEqual([]);
+    expect(titles(replica)).toEqual(["First", "Third"]);
     replica.close();
   });
 });
