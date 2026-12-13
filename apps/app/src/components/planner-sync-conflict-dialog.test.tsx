@@ -1058,4 +1058,81 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
     expect(shown.text).toContain(`A task can contain at most 100 checklist items. ${retained}`);
     expect(shown.retry).toBe(false);
   });
+
+  const cash = item(3, "Cash");
+
+  /** A conflicted move of Cash, by default between Passport and Tickets, against `server`. */
+  function moveConflict(
+    server: Parameters<typeof syncTask>[0],
+    anchors: { afterId: string | null; beforeId: string | null } = {
+      afterId: first.id,
+      beforeId: second.id
+    }
+  ): PlannerReplicaConflict {
+    return {
+      ...conflict,
+      mutation: {
+        ...conflict.mutation,
+        kind: "checklist-reorder",
+        childTaskId: cash.taskId,
+        ...anchors,
+        previousAfterId: second.id,
+        previousBeforeId: null,
+        affectedTaskIds: []
+      } as unknown as PlannerReplicaConflict["mutation"],
+      fields: ["checklist"],
+      localTask: syncTask({ id: conflict.taskId, checklistItems: [first, cash, second] }),
+      serverTask: syncTask({ id: conflict.taskId, revision: "5", ...server })
+    };
+  }
+
+  it.each([
+    [
+      "the checklist changed and a neighbour remains",
+      { checklistItems: [second, cash] },
+      "The checklist changed on another device.",
+      true
+    ],
+    [
+      // Retry places the item as a first sync of the move would, so Review says where.
+      "both of the item's neighbours are gone",
+      { checklistItems: [cash, item(4, "Keys")] },
+      "The checklist changed on another device, and the items next to it are gone. Retry moves it to the end of the checklist.",
+      true
+    ],
+    [
+      // The server applies a move that has nothing to move as done, so Retry resolves.
+      "the item left the checklist",
+      { checklistItems: [first, second] },
+      "This item is no longer on the checklist, so there is nothing to move.",
+      true
+    ],
+    [
+      "another device made the same move",
+      { checklistItems: [first, cash, second] },
+      "The item is already in this place on the checklist.",
+      true
+    ],
+    [
+      // The server checks no checklist rule for a move, so Retry stays available.
+      "the parent became recurring",
+      { checklistItems: [first, second, cash], recurrenceStatus: "active" as const },
+      "The checklist changed on another device.",
+      true
+    ]
+  ])("moving an item when %s", async (_case, server, summary, retry) => {
+    const shown = await review(moveConflict(server));
+    expect(shown.text).toContain(`${summary} ${retained}`);
+    expect(shown.retry).toBe(retry);
+  });
+
+  it("does not say the end when an item moved first lost the item after it", async () => {
+    // Moved before Passport, to the start; Retry keeps it at the start.
+    const shown = await review(
+      moveConflict({ checklistItems: [second, cash] }, { afterId: null, beforeId: first.id })
+    );
+    expect(shown.text).toContain(`The checklist changed on another device. ${retained}`);
+    expect(shown.text).not.toContain("to the end");
+    expect(shown.retry).toBe(true);
+  });
 });
