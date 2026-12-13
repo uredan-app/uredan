@@ -459,6 +459,7 @@ import {
 } from "./tasks/task-library-core";
 import {
   createCatalogLabelOverlay,
+  mergeLabelsById,
   libraryLabelFromCatalog
 } from "./tasks/task-library-catalog-labels";
 import {
@@ -1576,6 +1577,32 @@ export function TasksClient({
       catalogLabelOverlay.apply(current, shownGlobalLabels, { offlineShell: offlineRestore })
     );
   }, [catalogLabelOverlay, labels, offlineRestore, shownGlobalLabels]);
+  // The List-label manager shows the replica's List-scoped labels the same way (B2b2).
+  const shownListScopedLabels = useMemo(
+    () =>
+      labelEditsSaveLocally && projectedLabels.labels
+        ? projectedLabels.labels.filter(({ listId }) => listId !== null)
+        : null,
+    [labelEditsSaveLocally, projectedLabels.labels]
+  );
+  const [catalogListLabelOverlay] = useState(createCatalogLabelOverlay);
+  useEffect(() => {
+    // Every change to the shown List labels runs it, so the overlay sees the page's own changes.
+    void listLabels;
+    if (!shownListScopedLabels) return;
+    setListLabels((current) =>
+      catalogListLabelOverlay.apply(current, shownListScopedLabels, {
+        offlineShell: offlineRestore
+      })
+    );
+  }, [catalogListLabelOverlay, listLabels, offlineRestore, shownListScopedLabels]);
+  // Meanwhile the page's read of the active Lists' active labels merges into the List labels
+  // instead of replacing them: the overlay would take a label the read leaves out, such as an
+  // archived one, for one the page deleted.
+  const listLabelReadsMergeRef = useRef(false);
+  useEffect(() => {
+    listLabelReadsMergeRef.current = shownListScopedLabels !== null;
+  }, [shownListScopedLabels]);
   const serverOnlyTaskChangesDisabled =
     destructiveChangesDisabled || (mode === "live" && !offlineQuickAdd.online);
 
@@ -2438,7 +2465,7 @@ export function TasksClient({
     void refreshRevision;
     if (mode === "mock") return;
     if (activeLists.length === 0) {
-      setListLabels([]);
+      if (!listLabelReadsMergeRef.current) setListLabels([]);
       return;
     }
     const controller = new AbortController();
@@ -2455,7 +2482,9 @@ export function TasksClient({
           const scopedLabels = payloads
             .flatMap(({ labels }) => labels)
             .map((label) => withLabelCustomIconUrl(label));
-          setListLabels(scopedLabels);
+          setListLabels((current) =>
+            listLabelReadsMergeRef.current ? mergeLabelsById(current, scopedLabels) : scopedLabels
+          );
           void quickAddReplica
             .updateTaskMetadataCatalog({ listLabels: scopedLabels })
             .catch(() => undefined);
@@ -5076,8 +5105,21 @@ export function TasksClient({
           expectedVersion: number;
         }
   ): Promise<TaskLibraryLabel> {
-    if (readOnly || (mode === "live" && !offlineQuickAdd.online)) {
+    if (readOnly || labelEditsOffline) {
       throw new Error("List-label changes are unavailable while Tasks is read-only or offline.");
+    }
+    const saved = await saveLabelChangeOnDevice((context) =>
+      sidebarLabelCommand(context, list.id, command)
+    );
+    if (saved) {
+      const labelId = command.kind === "create" ? command.id : command.labelId;
+      const shown = saved.find(({ id }) => id === labelId);
+      if (!shown) throw new Error("The List label is unavailable.");
+      return libraryLabelFromCatalog(
+        shown,
+        listLabels.find(({ id }) => id === labelId),
+        { offlineShell: offlineRestore }
+      );
     }
     if (mode === "live") {
       const { label } = await readJson<{ label: TaskLibraryLabel }>(
@@ -5289,8 +5331,12 @@ export function TasksClient({
     if (result.route === "online") return null;
     projectedLabels.show(result.labels);
     const global = result.labels.filter(({ listId }) => listId === null);
+    const listScoped = result.labels.filter(({ listId }) => listId !== null);
     setLabels((current) =>
       catalogLabelOverlay.apply(current, global, { offlineShell: offlineRestore })
+    );
+    setListLabels((current) =>
+      catalogListLabelOverlay.apply(current, listScoped, { offlineShell: offlineRestore })
     );
     return result.labels;
   }
@@ -9486,20 +9532,17 @@ export function TasksClient({
           labels={selectedListLabels}
           loading={listLabelManagerLoading}
           pending={listLabelSaving}
-          disabled={
-            readOnly ||
-            (mode === "live" && !offlineQuickAdd.online) ||
-            Boolean(listLabelManagerError)
-          }
+          disabled={readOnly || labelEditsOffline || Boolean(listLabelManagerError)}
           disabledReason={
             readOnly
               ? "List labels are read-only."
-              : mode === "live" && !offlineQuickAdd.online
+              : labelEditsOffline
                 ? "Connect to the internet to change List labels."
                 : listLabelManagerError
                   ? "Retry loading before changing List labels."
                   : undefined
           }
+          serverChangesOffline={labelChangesOffline}
           error={listLabelManagerError}
           className={TASK_LIBRARY_EDITOR_CLASS_NAME}
           onRetry={() => void loadListLabelCatalog(selectedList)}

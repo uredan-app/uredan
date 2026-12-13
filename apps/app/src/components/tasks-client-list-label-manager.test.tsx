@@ -1,0 +1,584 @@
+// @vitest-environment happy-dom
+
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlannerReplica, PlannerReplicaOptions } from "@/lib/planner-replica";
+import {
+  entitlement,
+  IDBKeyRange,
+  indexedDB,
+  instant,
+  jsonResponse,
+  options,
+  ownerId,
+  response,
+  type PlannerTask
+} from "@/lib/planner-replica-test-support";
+import type { SyncEntityPayloads } from "@/lib/planner-sync-protocol";
+
+/**
+ * A List's labels in its List-label manager (ADR 0055, Track B, B2b2; offline catalog UX
+ * amendment "label edits in the Tasks sidebar"): with every label kind advertised and the label
+ * snapshot held, the manager shows the replica's labels for the List and saves its create,
+ * rename, colour, icon, archive, and restore on this device; permanent deletion and custom icons
+ * still need a connection. Without every label kind advertised the manager keeps today's
+ * behaviour: offline it cannot change labels, and online every change keeps its request.
+ */
+
+const injected = vi.hoisted(() => ({
+  replicaOptions: {} as Partial<PlannerReplicaOptions>,
+  replicas: [] as PlannerReplica[]
+}));
+
+vi.mock("@/lib/planner-replica", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/planner-replica")>();
+  return {
+    ...actual,
+    createPlannerReplica(input: PlannerReplicaOptions) {
+      const replica = actual.createPlannerReplica({ ...input, ...injected.replicaOptions });
+      injected.replicas.push(replica);
+      return replica;
+    }
+  };
+});
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() })
+}));
+vi.mock("@/components/authenticated-product-shell", () => ({
+  AUTHENTICATED_PRODUCT_IDENTITY_ID: "test-product-identity",
+  ProductShellActions: () => null,
+  useProductShellAccount: () => undefined,
+  useProductShellQuickAdd: () => undefined,
+  useAuthenticatedProductShell: () => ({
+    braindumpCollapsed: true,
+    focusBraindumpToggle: vi.fn(),
+    setBraindumpCollapsed: vi.fn(),
+    setMobileNavigationHidden: vi.fn()
+  })
+}));
+vi.mock("@/hooks/use-desktop-fine-pointer", () => ({ useDesktopFinePointer: () => false }));
+vi.mock("@/lib/task-completion-sound", () => ({
+  playTaskCompletionSound: vi.fn(),
+  prepareTaskCompletionSound: vi.fn()
+}));
+vi.mock("./tasks/task-view-sortable-list", () => ({
+  TaskViewSortableList: ({
+    tasks,
+    renderTask
+  }: {
+    tasks: PlannerTask[];
+    renderTask: (task: PlannerTask) => ReactNode;
+  }) => tasks.map((task) => <div key={task.id}>{renderTask(task)}</div>)
+}));
+vi.mock("@/components/task-card", () => ({
+  TaskThumbnailCacheProvider: ({ children }: { children: ReactNode }) => children,
+  TaskCard: () => null
+}));
+vi.mock("@uredan/ui", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@uredan/ui")>()),
+  TaskComposer: () => null
+}));
+
+import { TasksClient } from "./tasks-client";
+
+const WORK = "a0000000-0000-4000-8000-000000000001";
+const [DEEP_WORK, WAITING, ERRANDS] = [1, 2, 9].map(
+  (suffix) => `b0000000-0000-4000-8000-${suffix.toString().padStart(12, "0")}`
+) as [string, string, string];
+const LIST_KINDS = [
+  "mutation:list-create",
+  "mutation:list-update",
+  "mutation:list-move",
+  "mutation:list-set-archived"
+];
+const LABEL_KINDS = [
+  "mutation:label-create",
+  "mutation:label-update",
+  "mutation:label-move",
+  "mutation:label-set-archived"
+];
+
+const WORK_LIST: SyncEntityPayloads["list"] = {
+  id: WORK,
+  name: "Work",
+  icon: null,
+  colorToken: "teal",
+  parentListId: null,
+  sortKey: 1024,
+  archivedAt: null,
+  hasCustomIcon: false,
+  version: 1,
+  createdAt: instant,
+  updatedAt: instant
+};
+
+function label(
+  id: string,
+  name: string,
+  overrides: Partial<SyncEntityPayloads["label"]> = {}
+): SyncEntityPayloads["label"] {
+  return {
+    id,
+    listId: WORK,
+    name,
+    normalizedName: name.toLocaleLowerCase("en-US"),
+    icon: null,
+    colorToken: "stone",
+    sortKey: null,
+    archivedAt: null,
+    hasCustomIcon: false,
+    version: 1,
+    createdAt: instant,
+    updatedAt: instant,
+    ...overrides
+  };
+}
+
+const LABELS = [label(DEEP_WORK, "Deep work"), label(WAITING, "Waiting", { archivedAt: instant })];
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("indexedDB", indexedDB);
+  vi.stubGlobal("IDBKeyRange", IDBKeyRange);
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  window.history.replaceState({}, "", "/tasks/all");
+  injected.replicas = [];
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+/** A `/api/sync` that advertises `advertised` and sends the List and label snapshots when asked. */
+function advertisingSync(advertised: string[]) {
+  return vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const headers = init?.headers as Record<string, string>;
+    const body = headers["x-uredan-sync-entity-snapshot"]
+      ? response({
+          entitySnapshots: [
+            {
+              entityKind: "list",
+              revision: "5",
+              entities: [{ entityId: WORK, revision: "3", entity: WORK_LIST }],
+              next: null
+            },
+            {
+              entityKind: "label",
+              revision: "5",
+              entities: LABELS.map((entity) => ({ entityId: entity.id, revision: "3", entity })),
+              next: null
+            }
+          ]
+        } as never)
+      : response();
+    return new Response(JSON.stringify(body), {
+      headers: {
+        "content-type": "application/json",
+        "x-uredan-sync-features": ["v1", "entity:list", "entity:label", ...advertised].join(", ")
+      }
+    });
+  }) as typeof fetch;
+}
+
+/**
+ * An earlier online session left a replica on this device whose server advertised `advertised`
+ * and sent the List and label snapshots.
+ */
+async function seedReplica(advertised: string[]) {
+  const databaseName = `task-library-list-label-manager-${crypto.randomUUID()}`;
+  const { createPlannerReplica } =
+    await vi.importActual<typeof import("@/lib/planner-replica")>("@/lib/planner-replica");
+  const seed = createPlannerReplica(options(databaseName, { fetch: advertisingSync(advertised) }));
+  await seed.initialize();
+  await seed.sync();
+  await seed.sync();
+  expect(await seed.readProjectedEntities("list")).not.toBeNull();
+  expect(await seed.readProjectedEntities("label")).not.toBeNull();
+  seed.close();
+  return databaseName;
+}
+
+async function replicaInitialized() {
+  const replica = injected.replicas[0]!;
+  await vi.waitFor(
+    async () => {
+      await act(async () => undefined);
+      expect(replica.getSnapshot().initialized).toBe(true);
+    },
+    { timeout: 10_000, interval: 25 }
+  );
+  return replica;
+}
+
+function renderTasks(props: Partial<Parameters<typeof TasksClient>[0]>) {
+  return act(async () => {
+    root.render(
+      <TasksClient
+        initialTasks={[]}
+        initialView="all"
+        initialCompletion="active"
+        today="2026-07-28"
+        timeZone="Europe/Zagreb"
+        mode="live"
+        entitlement={entitlement}
+        user={{ id: ownerId, name: "Test owner", email: "owner@example.test" }}
+        offlineReplicaOwnerId={ownerId}
+        {...props}
+      />
+    );
+  });
+}
+
+/** The seeded replica, opened by the offline Tasks shell. */
+async function openOfflineShell(advertised: string[]) {
+  const databaseName = await seedReplica(advertised);
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  const { online: _online, ...shellOptions } = options(databaseName, {
+    fetch: vi.fn(async () => new Response("Offline", { status: 503 })) as typeof fetch
+  });
+  injected.replicaOptions = shellOptions;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    })
+  );
+  await renderTasks({ offlineRestore: true });
+  return await replicaInitialized();
+}
+
+/**
+ * The seeded replica, opened by the online Tasks page, whose server serves Work's labels and
+ * creates Errands in it. The page's read of Work's active labels waits for `activeRead`, and
+ * counts in `activeReads` when it lands.
+ */
+async function openOnlineShell(
+  advertised: string[],
+  hold: { activeRead?: Promise<void>; activeReads?: { landed: number } } = {}
+) {
+  const databaseName = await seedReplica(advertised);
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  injected.replicaOptions = options(databaseName, { fetch: advertisingSync(advertised) });
+  const listLabels = LABELS.map(({ id, name, normalizedName, colorToken, icon, archivedAt }) => ({
+    id,
+    name,
+    normalizedName,
+    colorToken,
+    icon,
+    listId: WORK,
+    archived: archivedAt !== null,
+    version: 1
+  }));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "https://app.uredan.test");
+      const path = url.pathname;
+      if (path === `/api/task-system/lists/${WORK}/labels`) {
+        if (init?.method === "POST") {
+          const created = {
+            ...listLabels[0]!,
+            id: ERRANDS,
+            name: "Errands",
+            normalizedName: "errands"
+          };
+          listLabels.push(created);
+          return jsonResponse({ label: created });
+        }
+        if (url.searchParams.get("archived") === "false") {
+          await hold.activeRead;
+          if (hold.activeReads) hold.activeReads.landed += 1;
+          return jsonResponse({ labels: listLabels.filter(({ archived }) => !archived) });
+        }
+        return jsonResponse({ labels: listLabels });
+      }
+      if (path === "/api/task-system/labels") return jsonResponse({ labels: [] });
+      if (path === "/api/task-system/lists") {
+        return jsonResponse({
+          lists: [
+            {
+              id: WORK,
+              name: "Work",
+              icon: null,
+              colorToken: "teal",
+              parentListId: null,
+              archived: false,
+              version: 1
+            }
+          ]
+        });
+      }
+      if (path === "/api/preferences/working-hours") {
+        return jsonResponse({ workingHours: { startMinutes: 540, endMinutes: 1020 } });
+      }
+      if (path === "/api/preferences/planning-increment") {
+        return jsonResponse({ planningIncrementMinutes: 5 });
+      }
+      if (path === "/api/task-system/tasks") {
+        return jsonResponse({ tasks: [], nextCursor: null, total: 0 });
+      }
+      if (path === "/api/task-system/saved-views") return jsonResponse({ views: [] });
+      if (path.startsWith("/api/task-system/statuses")) {
+        return jsonResponse({ selections: [], statuses: [] });
+      }
+      throw new Error(`Unexpected client request: ${path}`);
+    })
+  );
+  await renderTasks({ offlineReplicaSessionBinding: "a".repeat(64) });
+  return await replicaInitialized();
+}
+
+async function until(check: () => void) {
+  await vi.waitFor(
+    async () => {
+      await act(async () => undefined);
+      check();
+    },
+    { timeout: 10_000, interval: 25 }
+  );
+}
+
+function navigationButton(name: string) {
+  const navigation = container.querySelector('[data-slot="task-library-navigation"]');
+  return [...(navigation?.querySelectorAll("button") ?? [])].find((button) =>
+    button.textContent?.startsWith(name)
+  );
+}
+
+function queuedLabelChanges(replica: PlannerReplica) {
+  return replica
+    .getSnapshot()
+    .queuedChanges.map(({ mutation }) => mutation as { kind: string; label?: { listId: string } })
+    .filter(({ kind }) => kind.startsWith("label-"));
+}
+
+const queuedLabelKinds = (replica: PlannerReplica) =>
+  queuedLabelChanges(replica).map(({ kind }) => kind);
+
+async function openMenu(trigger: HTMLElement) {
+  await act(async () => {
+    trigger.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    trigger.click();
+  });
+  return (name: string) =>
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
+      item.textContent?.includes(name)
+    );
+}
+
+/** Opens Work, then its List-label manager from the List menu. */
+async function openWorkLabels() {
+  await until(() => expect(navigationButton("Work")).toBeDefined());
+  await act(async () => navigationButton("Work")!.click());
+  const item = await openMenu(
+    container.querySelector<HTMLElement>('[aria-label="More task view actions"]')!
+  );
+  await until(() => expect(item("Labels")).toBeDefined());
+  await act(async () => item("Labels")!.click());
+  await until(() => expect(manager()).not.toBeNull());
+}
+
+function manager() {
+  return (
+    [...container.querySelectorAll<HTMLElement>("section, [role='dialog']")].find(
+      (element) => element.querySelector("h2")?.textContent === "Work labels"
+    ) ?? null
+  );
+}
+
+function managerButton(name: string) {
+  return [...(manager()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
+    (button) => button.textContent?.trim() === name
+  );
+}
+
+/** The Restore button of the archived label `name` in the manager. */
+function restoreFor(name: string) {
+  const row = [...(manager()?.querySelectorAll<HTMLElement>("div") ?? [])].find(
+    (element) =>
+      element.querySelector(":scope > span")?.textContent === name &&
+      [...element.querySelectorAll("button")].some(
+        (button) => button.textContent?.trim() === "Restore"
+      )
+  );
+  return [...(row?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
+    (button) => button.textContent?.trim() === "Restore"
+  );
+}
+
+async function createListLabel(value: string) {
+  const form = [...manager()!.querySelectorAll<HTMLFormElement>("form")].find((element) =>
+    element.textContent?.includes("New label")
+  )!;
+  // The name field, not the colour and icon Selects' hidden inputs.
+  const name = [...form.querySelectorAll<HTMLInputElement>("label input")].find((input) =>
+    input.closest("label")?.textContent?.includes("Label name")
+  )!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, value);
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+}
+
+describe("the List-label manager in the offline Tasks shell", () => {
+  it("shows the List's labels from the replica and saves their edits on this device", async () => {
+    const replica = await openOfflineShell([...LIST_KINDS, ...LABEL_KINDS]);
+    await openWorkLabels();
+    await until(() => {
+      expect(manager()!.textContent).toContain("Deep work");
+      expect(manager()!.textContent).toContain("Waiting");
+    });
+    expect(manager()!.textContent).not.toContain("Connect to the internet to change List labels.");
+
+    await createListLabel("Errands");
+    await until(() => {
+      expect(queuedLabelChanges(replica)).toEqual([
+        expect.objectContaining({
+          kind: "label-create",
+          label: expect.objectContaining({ listId: WORK })
+        })
+      ]);
+      expect(manager()!.textContent).toContain("Errands");
+    });
+    // Focus moves to the new label's row, as online; wait for it so it cannot close a menu.
+    await until(() =>
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("Manage Errands")
+    );
+
+    // Archive saves on this device.
+    let item = await openMenu(
+      manager()!.querySelector<HTMLElement>('[aria-label="Manage Deep work"]')!
+    );
+    await until(() => expect(item("Archive")).toBeDefined());
+    await act(async () => item("Archive")!.click());
+    await until(() =>
+      expect(queuedLabelKinds(replica)).toEqual(["label-create", "label-set-archived"])
+    );
+    // Focus moves to the archived label's Restore, as online.
+    await until(() => expect(document.activeElement).toBe(restoreFor("Deep work")));
+
+    // A custom icon needs a connection, and says so.
+    item = await openMenu(manager()!.querySelector<HTMLElement>('[aria-label="Manage Errands"]')!);
+    await until(() => expect(item("Change icon")).toBeDefined());
+    await act(async () => item("Change icon")!.click());
+    await until(() =>
+      expect(manager()!.textContent).toContain(
+        "Connect to the internet to change a custom label icon."
+      )
+    );
+
+    // Delete permanently needs a connection: it stays reachable and says why.
+    await until(() => expect(managerButton("Delete permanently")).toBeDefined());
+    const remove = managerButton("Delete permanently")!;
+    expect(remove.getAttribute("aria-disabled")).toBe("true");
+    expect(remove.tabIndex).toBe(0);
+    await act(async () => remove.focus());
+    expect(document.activeElement).toBe(remove);
+    expect(
+      document.getElementById(remove.getAttribute("aria-describedby") ?? "")?.textContent
+    ).toBe("Deleting a label permanently needs a connection.");
+    await act(async () => remove.click());
+    expect(document.body.textContent).not.toContain("Permanently delete this List label?");
+
+    const restore = managerButton("Restore")!;
+    expect(restore.disabled).toBe(false);
+    await act(async () => restore.click());
+    await until(() =>
+      expect(queuedLabelKinds(replica)).toEqual([
+        "label-create",
+        "label-set-archived",
+        "label-set-archived"
+      ])
+    );
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps today's offline state until the server advertises every label kind", async () => {
+    const replica = await openOfflineShell([
+      ...LIST_KINDS,
+      "mutation:label-create",
+      "mutation:label-update"
+    ]);
+    await openWorkLabels();
+
+    expect(manager()!.textContent).toContain("Connect to the internet to change List labels.");
+    expect(managerButton("Create label")?.disabled).toBe(true);
+    // The manager keeps the labels it reads today, which the shell has none of here.
+    expect(manager()!.textContent).not.toContain("Deep work");
+    expect(queuedLabelKinds(replica)).toEqual([]);
+  });
+});
+
+describe("the List-label manager online", () => {
+  it("saves on this device once the server advertises every label kind", async () => {
+    const replica = await openOnlineShell([...LIST_KINDS, ...LABEL_KINDS]);
+    await openWorkLabels();
+    await until(() => expect(manager()!.textContent).toContain("Deep work"));
+
+    await createListLabel("Errands");
+
+    await until(() => {
+      expect(queuedLabelKinds(replica)).toEqual(["label-create"]);
+      expect(manager()!.textContent).toContain("Errands");
+    });
+    expect(globalThis.fetch).not.toHaveBeenCalledWith(
+      `/api/task-system/lists/${WORK}/labels`,
+      expect.objectContaining({ method: "POST" })
+    );
+  });
+
+  it("keeps the server request until the server advertises every label kind", async () => {
+    // A rollout that turns label kinds on one at a time: Create keeps its request even though
+    // the replica holds the labels and label-create is on.
+    const replica = await openOnlineShell([
+      ...LIST_KINDS,
+      "mutation:label-create",
+      "mutation:label-set-archived"
+    ]);
+    await openWorkLabels();
+    await until(() => expect(manager()!.textContent).toContain("Deep work"));
+
+    await createListLabel("Errands");
+
+    await until(() => expect(manager()!.textContent).toContain("Errands"));
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      `/api/task-system/lists/${WORK}/labels`,
+      expect.objectContaining({ method: "POST" })
+    );
+    expect(queuedLabelKinds(replica)).toEqual([]);
+  });
+
+  it("keeps a List's archived labels when the page reads only the active ones", async () => {
+    // The page reads the active Lists' active labels after a sync; the manager still shows the
+    // archived label the replica holds.
+    let release!: () => void;
+    const activeRead = new Promise<void>((resolve) => (release = resolve));
+    const activeReads = { landed: 0 };
+    await openOnlineShell([...LIST_KINDS, ...LABEL_KINDS], { activeRead, activeReads });
+    await openWorkLabels();
+    await until(() => expect(manager()!.textContent).toContain("Waiting"));
+
+    release();
+    await until(() => expect(activeReads.landed).toBeGreaterThan(0));
+    for (let flush = 0; flush < 5; flush += 1) {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+    }
+    expect(manager()!.textContent).toContain("Deep work");
+    expect(manager()!.textContent).toContain("Waiting");
+  });
+});

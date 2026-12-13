@@ -1,3 +1,5 @@
+// @vitest-environment happy-dom
+
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -21,7 +23,13 @@ const archivedLabel: ListLabelManagerLabel = {
 
 function renderManager(
   labels: readonly ListLabelManagerLabel[],
-  options: { disabled?: boolean; disabledReason?: string; error?: string; loading?: boolean } = {}
+  options: {
+    disabled?: boolean;
+    disabledReason?: string;
+    serverChangesOffline?: boolean;
+    error?: string;
+    loading?: boolean;
+  } = {}
 ) {
   return renderToStaticMarkup(
     <ListLabelManager
@@ -72,4 +80,46 @@ describe("ListLabelManager", () => {
     expect(html).toContain("The latest catalog could not be loaded.");
     expect(html).toContain("disabled");
   });
+
+  it("keeps permanent deletion reachable and says why while only it needs a connection", () => {
+    const page = parse(renderManager([activeLabel, archivedLabel], { serverChangesOffline: true }));
+
+    const remove = buttonNamed(page, "Delete permanently");
+    expect(remove.getAttribute("aria-disabled")).toBe("true");
+    expect(remove.hasAttribute("disabled")).toBe(false);
+    expect(remove.getAttribute("tabindex")).toBe("0");
+    const note = page.getElementById(remove.getAttribute("aria-describedby") ?? "");
+    expect(note?.textContent).toBe("Deleting a label permanently needs a connection.");
+    const restore = buttonNamed(page, "Restore");
+    expect(
+      restore.hasAttribute("disabled") || restore.getAttribute("aria-disabled") === "true"
+    ).toBe(false);
+  });
+
+  it("leaves the reason to disabledReason while every change is unavailable", () => {
+    const page = parse(
+      renderManager([activeLabel, archivedLabel], {
+        disabled: true,
+        disabledReason: "Connect to the internet to change List labels.",
+        serverChangesOffline: true
+      })
+    );
+
+    expect(page.body.textContent).not.toContain("Deleting a label permanently needs a connection.");
+    const remove = buttonNamed(page, "Delete permanently");
+    expect(remove.hasAttribute("disabled")).toBe(true);
+    expect(remove.hasAttribute("aria-describedby")).toBe(false);
+  });
 });
+
+function parse(html: string) {
+  return new DOMParser().parseFromString(html, "text/html");
+}
+
+function buttonNamed(page: Document, name: string) {
+  const button = [...page.querySelectorAll("button")].find(
+    (candidate) => candidate.textContent?.trim() === name
+  );
+  expect(button, name).toBeDefined();
+  return button!;
+}
