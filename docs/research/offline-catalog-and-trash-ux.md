@@ -361,3 +361,117 @@ client receives the same field names it already reads from pulls.
   `organizationSortKey` moves in its conflicts, from null to the task's order.
 - Unit: each handler passes only its error and fields to the canonical mapping,
   which always returns the complete task.
+
+## Amendment 2026-12-13: Retry for List changes
+
+### User outcome and frequency
+
+Sometimes a List change made offline conflicts with a change made on another
+device. Today Review offers only **Discard local change** for it. With this
+amendment the owner can try a rename, icon or color change, move, archive, or
+restore again instead of recreating it. The case is rare: it needs an offline
+List edit and a concurrent edit elsewhere. No List kind is turned on yet, so
+nothing here is reachable until the List turn-on change.
+
+### Existing journey and regression surface
+
+A List conflict appears in the existing Review dialog. B0 deferred its Retry
+("each kind adds its own retry"). Its summary uses the general task wording
+("The same task field changed elsewhere", "This task was removed"), and its
+attempted change reads "Change List" or "Create List". The regression surface
+is Review's existing Retry rules for task, Status, List-label, and checklist
+changes, the changes held under a create, and **Set aside**.
+
+### Current pattern evidence
+
+The interaction is the accepted **Try my change again** in
+[offline sync UX](./offline-sync-ux.md). The Status and List-label amendment in
+[offline status and List label assignment UX](./offline-status-and-list-label-assignment-ux.md)
+and [offline checklist operations UX](./offline-checklist-operations-ux.md)
+refined it on 2026-11-08 for changes without a task-field compare-and-set:
+
+- Retry rebuilds the owner's intent over what the device shows now.
+- It never sends fewer changes than the owner made.
+- Review offers it exactly where the rebuild queues.
+
+These were revalidated on 2026-12-13. The first-party Todoist and Linear
+documentation revalidated above on 2026-11-08 documents no conflict handling
+for organizational data. Further external research would not change the
+decision: the interaction is unchanged, and only which conflicts offer Retry,
+and their wording, change.
+
+### Decision
+
+Review offers **Try my change again** on a List conflict when the same rebuild
+the replica runs would queue. Review runs it over this device's projected
+Lists, the server's Lists with this device's queued changes folded in, which
+load with Review's reference catalog. Without them (the `list` entity kind is
+not served), Review offers no List Retry.
+
+- **Rename, icon, or color** (`list-update`). Retry sends the same values,
+  expecting the List's current ones. Review says which detail changed on
+  another device ("This List's name changed on another device."). When the
+  List already shows the attempted values, Retry clears the conflict without
+  queueing anything.
+- **Move** (`list-move`). Retry sends the same destination and neighbours.
+  The server applies the usual fallbacks when a neighbour is gone. Review
+  offers Retry only while the destination List exists, is active, and can
+  hold the List within four levels. Otherwise it says why, and offers only
+  Discard: the destination was archived ("Restore that List to try the change
+  again"), it was removed, or the move would nest Lists too deeply.
+- **Archive or restore** (`list-set-archived`). Retry sends the same state.
+  When the List is already in it, Retry clears the conflict.
+- **Create** (`list-create`). It gets no Retry. The changes that wait for a
+  create are queued before it, so a create queued again would upload after
+  them. Discard sets them aside, as today, where **Restore to queue** brings
+  them back. A create whose List identity is taken says "This List was removed
+  on another device, or its identity is already in use, so it cannot be
+  created again." One whose parent List was archived says "The List it belongs
+  in was archived on another device."; one whose parent was removed, or which
+  would nest too deeply, says so.
+- **Removed List** (`deleted`, `not-found`). Review says "This List was removed
+  on another device." and offers only Discard.
+- **List not synced yet.** A change to a List whose create is still queued has
+  no revision to rebuild on. Review says so and offers only Discard until it
+  syncs.
+- Retry never narrows the change. It keeps every field the owner changed, and
+  a change it cannot rebuild stays for Discard.
+- The attempted change gets List wording:
+  - `Rename to “Errands”`, `Change icon`, or `Change color`, joined with " · ";
+  - `Reorder List`, `Move List into another List`, or `Move List to the top
+level`;
+  - `Archive List` or `Restore List`;
+  - `Create List “Errands”`.
+
+  The card's title is the name the change sets, else the List's stored name.
+
+The standard flow's step delta is zero. A List conflict gains the existing
+Retry button where it can succeed.
+
+### State, responsive, accessibility, and data contract
+
+- **Keyboard, focus, touch, reduced motion, and 375 px.** Unchanged. Retry is
+  the existing button, in the same place and order, with the same
+  disabled-while-working state.
+- **Loading.** The projected Lists load with the reference catalog when Review
+  opens or a conflict arrives. Until they load, a List conflict shows Discard
+  only, as archived-reference conflicts already do.
+- **Error.** A rebuild that cannot queue keeps the conflict and shows the
+  existing message. Review avoids this by offering Retry only where the
+  rebuild queues.
+- **Read-only.** Retry of a read-only rejection still needs writable access.
+- **Data.** The server stays authoritative. A rebuilt change carries the List's
+  current revision as its base, and the server applies its own rules again.
+
+### Verification plan
+
+- Unit: the List Retry plan per kind. It queues the same intent over the current
+  List, clears an already-applied change, and refuses a missing, archived, or
+  too-deep destination or a removed List.
+- Unit, replica: **Try my change again** re-queues each edit kind with a fresh
+  base revision, instead of dropping it. An already-applied change clears the
+  conflict, a change that cannot be rebuilt keeps it, and a create is never
+  retried.
+- Component: Review's List wording per kind and reason, and Retry offered
+  exactly where the plan queues. The existing Review tests stay unchanged.
+- The List turn-on change verifies the whole journey in the running app.

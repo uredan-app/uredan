@@ -113,6 +113,14 @@ A descriptor has one local state that the server never sees:
   `/api/sync`, so it gets a receipt, a revision, ordering behind the task's
   create, and the existing conflict review. The server calls `attachments.add`,
   which still verifies the object at the expected owner and task path.
+
+  (Clarified on 2026-12-12 while registering the kinds: they are named
+  `add-attachment` and `remove-attachment`, and this ADR's `attachment-add` and
+  `attachment-remove` mean them. ADR 0055 names an entity mutation kind
+  `<entity kind>-<operation>`, and `attachment` is an entity kind, so the
+  original names would read as entity-addressed. Both kinds address the task.
+  No decision changes.)
+
 - **Gating.** An `attachment-add` record is held back until its blob has
   uploaded. Other mutations, including later ones for the same task, are not
   blocked by a waiting upload; only mutations that reference the attachment
@@ -136,6 +144,15 @@ A descriptor has one local state that the server never sees:
   session the next sync renews, and 408, 425, and 429 ask the client to try
   again. A failed upload to Blob storage also retries, honouring the wait Blob
   storage asks for. No decision changes.)
+
+  (Clarified on 2026-12-12 while finalizing through sync: there is no cleanup
+  sweep, here or in Context. Nothing lists stored objects, so the earlier object
+  of a retried upload stays in storage, unreferenced. Sync queues an object in
+  `task_attachment_cleanup` only when its add refuses it: an object that does
+  not match its upload, a task already at 20 files, a reused attachment ID, or a
+  task deleted forever. The queue row commits with the rejection, and a queued
+  object is never finalized again. Removing the unreferenced object of a retried
+  upload needs a sweep, which is not built yet. No decision changes.)
 
 - **Background Sync** is not used for uploads. ADR 0057 limits the background
   drain to small mutations.

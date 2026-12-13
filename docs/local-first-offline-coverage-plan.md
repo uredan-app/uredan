@@ -70,7 +70,7 @@ It adds `checklists.apply_v3`, `tasks.split_duration_v2`, and
 ### Track E: attachments (ADR 0056)
 
 The `attachment` descriptor kind and the Files view first, then local blob
-storage, the upload queue, `attachment-add` and `attachment-remove`, and Review
+storage, the upload queue, `add-attachment` and `remove-attachment`, and Review
 actions.
 
 ### Track F: freshness and background drain (ADR 0057)

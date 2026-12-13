@@ -19,7 +19,12 @@ import {
   type SyncMutation,
   type SyncTask
 } from "./planner-sync-protocol";
-import { addChecklistItemsCommand, reorderChecklistItemCommand } from "./task-commands/checklist";
+import {
+  addChecklistItemsCommand,
+  removeChecklistItemCommand,
+  reorderChecklistItemCommand,
+  restoreChecklistItemCommand
+} from "./task-commands/checklist";
 
 /**
  * Conflict Retry for the checklist family (`CONFLICT_RETRY_REBUILDERS`, ADR 0034, 2026-11-08
@@ -75,6 +80,7 @@ afterEach(async () => {
  */
 async function conflictingReplica(seed: SyncTask) {
   let serverTask: SyncTask | null = null;
+  let reason: "changed-field" | "deleted" = "changed-field";
   const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
     const request = JSON.parse(String(init?.body)) as PlannerSyncRequest;
     const reply =
@@ -84,7 +90,7 @@ async function conflictingReplica(seed: SyncTask) {
             results: request.mutations.map(({ mutationId }) => ({
               mutationId,
               status: "conflict",
-              reason: "changed-field",
+              reason,
               fields: ["checklist"],
               serverTask
             }))
@@ -96,26 +102,41 @@ async function conflictingReplica(seed: SyncTask) {
   });
   const databaseName = `replica-checklist-retry-${crypto.randomUUID()}`;
   databases.push(databaseName);
-  const replica = createPlannerReplica(
-    options(databaseName, {
-      initialTasks: [seed],
-      fetch: fetcher as typeof fetch,
-      syncLeadership: false
-    } as never)
-  );
+  const open = () =>
+    createPlannerReplica(
+      options(databaseName, {
+        initialTasks: [seed],
+        fetch: fetcher as typeof fetch,
+        syncLeadership: false
+      } as never)
+    );
+  const replica = open();
   await replica.initialize();
   // The first sync learns the advertisement.
   await replica.sync();
   return {
     replica,
+    /** Closes the replica and opens its database again, as a reload does. */
+    async reopen() {
+      replica.close();
+      const reopened = open();
+      await reopened.initialize();
+      return reopened;
+    },
     /** Uploads the queue, which the server answers with a conflict carrying `current`. */
-    async conflictOn(current: SyncTask) {
+    async conflictOn(current: SyncTask, conflictReason: typeof reason = "changed-field") {
       serverTask = current;
+      reason = conflictReason;
       await replica.sync();
       serverTask = null;
+      reason = "changed-field";
       const conflicts = replica.getSnapshot().conflicts;
       expect(conflicts).toHaveLength(1);
-      expect(conflicts[0]).toMatchObject({ status: "conflict", fields: ["checklist"] });
+      expect(conflicts[0]).toMatchObject({
+        status: "conflict",
+        reason: conflictReason,
+        fields: ["checklist"]
+      });
       expect(replica.getSnapshot().queuedChanges).toEqual([]);
       return conflicts[0]!;
     }
@@ -484,4 +505,139 @@ describe("conflict Retry for checklist-reorder (ADR 0034, 2026-11-08 amendment)"
     expect(titles(replica)).toEqual(["Third", "First", "Second"]);
     replica.close();
   });
+});
+
+/** Removes the item for `childTaskId` from the parent's checklist on this device. */
+async function remove(replica: PlannerReplica, childTaskId: string) {
+  const result = await removeChecklistItemCommand(
+    { replica, online: true },
+    { parentId, childTaskId }
+  );
+  expect(result.route).toBe("outbox");
+  return queued(replica)[0] as Extract<SyncMutation, { kind: "checklist-remove" }>;
+}
+
+describe("conflict Retry for checklist-remove (ADR 0034, 2026-11-08 amendment)", () => {
+  const [first, second, third, fourth] = [
+    item(1, "First"),
+    item(2, "Second"),
+    item(3, "Third"),
+    item(4, "Fourth")
+  ];
+
+  it("removes the same item again under the parent the server shows now", async () => {
+    const { replica, conflictOn } = await conflictingReplica(
+      task({ id: parentId, checklistItems: [first!, second!, third!] })
+    );
+    const change = await remove(replica, second!.taskId);
+    expect(titles(replica)).toEqual(["First", "Third"]);
+
+    // Another device added Fourth at the start.
+    const conflict = await conflictOn(
+      task({ id: parentId, checklistItems: [fourth!, first!, second!, third!], revision: "4" })
+    );
+    expect(titles(replica)).toEqual(["Fourth", "First", "Second", "Third"]);
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(true);
+
+    expect(replica.getSnapshot().conflicts).toEqual([]);
+    expect(queued(replica)).toEqual([
+      expect.objectContaining({
+        kind: "checklist-remove",
+        taskId: parentId,
+        baseRevision: "4",
+        childTaskId: second!.taskId,
+        affectedTaskIds: [second!.taskId]
+      })
+    ]);
+    expect(queued(replica)[0]!.mutationId).not.toBe(change.mutationId);
+    expect(titles(replica)).toEqual(["Fourth", "First", "Third"]);
+    replica.close();
+  });
+
+  it("resolves with nothing queued when the item left the checklist", async () => {
+    const { replica, conflictOn } = await conflictingReplica(
+      task({ id: parentId, checklistItems: [first!, second!, third!] })
+    );
+    await remove(replica, second!.taskId);
+
+    const conflict = await conflictOn(
+      task({ id: parentId, checklistItems: [first!, third!], revision: "4" })
+    );
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(true);
+
+    expect(replica.getSnapshot().conflicts).toEqual([]);
+    expect(queued(replica)).toEqual([]);
+    expect(titles(replica)).toEqual(["First", "Third"]);
+    replica.close();
+  });
+});
+
+describe("conflict Discard for checklist-restore (ADR 0034, 2026-11-08 amendment)", () => {
+  const [first, second, third] = [item(1, "First"), item(2, "Second"), item(3, "Third")];
+
+  /** A replica whose parent no longer holds Second, and Second's Undo, queued on this device. */
+  async function restoredSecond() {
+    const setup = await conflictingReplica(
+      task({ id: parentId, checklistItems: [first!, third!] })
+    );
+    const result = await restoreChecklistItemCommand(
+      { replica: setup.replica, online: true },
+      {
+        parentId,
+        undo: { item: second!, anchor: { afterItemId: first!.id, beforeItemId: third!.id } }
+      }
+    );
+    expect(result.route).toBe("outbox");
+    expect(titles(setup.replica)).toEqual(["First", "Second", "Third"]);
+    expect(setup.replica.getTask(second!.taskId)).toBeDefined();
+    return setup;
+  }
+
+  it("keeps the conflict on Retry, which it does not offer", async () => {
+    const { replica, conflictOn } = await restoredSecond();
+    const conflict = await conflictOn(
+      task({ id: parentId, checklistItems: [first!, third!], revision: "4" })
+    );
+
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(false);
+
+    expect(replica.getSnapshot().conflicts).toEqual([
+      expect.objectContaining({ mutationId: conflict.mutationId })
+    ]);
+    expect(queued(replica)).toEqual([]);
+    replica.close();
+  });
+
+  it.each(["changed-field", "deleted"] as const)(
+    "rolls the item back to the server's checklist on Discard after a %s conflict, also after reopening",
+    async (reason) => {
+      const { replica, conflictOn, reopen } = await restoredSecond();
+      expect(replica.getTask(parentId)?.checklistProgress).toEqual({ completed: 0, total: 3 });
+      const conflict = await conflictOn(
+        task({
+          id: parentId,
+          checklistItems: [first!, third!],
+          checklistProgress: { completed: 0, total: 2 },
+          revision: "4"
+        }),
+        reason
+      );
+
+      await expect(replica.resolveConflict(conflict.mutationId, "discard")).resolves.toBe(true);
+
+      const atServer = (shownBy: PlannerReplica) => {
+        expect(shownBy.getSnapshot().conflicts).toEqual([]);
+        expect(queued(shownBy)).toEqual([]);
+        expect(titles(shownBy)).toEqual(["First", "Third"]);
+        expect(shownBy.getTask(parentId)?.checklistProgress).toEqual({ completed: 0, total: 2 });
+        // Discard drops the child's row that the Undo restored, since this device held none
+        // before. On the server the child is not in Trash: deleted for good or elsewhere now.
+        expect(shownBy.getTask(second!.taskId)).toBeUndefined();
+      };
+      atServer(replica);
+      const reopened = await reopen();
+      atServer(reopened);
+      reopened.close();
+    }
+  );
 });

@@ -58,7 +58,7 @@ function versionAdoption(reports: readonly TaskAttachmentVersionReport[]): TaskV
  * keeps the version it can account for and lets the next pull bring the rest, so a command
  * that pins the version, such as an issue review, still refuses to act on stale content.
  */
-export function adoptedTaskVersion(
+function adoptedTaskVersion(
   heldVersion: number | null | undefined,
   reports: readonly TaskAttachmentVersionReport[]
 ): number | null {

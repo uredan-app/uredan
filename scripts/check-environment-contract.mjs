@@ -59,6 +59,8 @@ export const SYNC_MUTATION_SWITCH_KINDS = Object.freeze([
   "checklist-restore",
   "split-duration",
   "group-as-checklist",
+  "add-attachment",
+  "remove-attachment",
   // Track B step B1 (ADR 0055): gated by the `list` entity kind.
   "list-create",
   "list-update",

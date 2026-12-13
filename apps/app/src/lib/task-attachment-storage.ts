@@ -42,13 +42,22 @@ export function sanitizeTaskAttachmentFilename(value: string): string {
   return normalized || "attachment";
 }
 
+/** Every stored path of one attachment starts with this, before its random suffix. */
+export function taskAttachmentPathPrefix(input: {
+  ownerId: string;
+  taskId: string;
+  attachmentId: string;
+}): string {
+  return `task-attachments/${input.ownerId}/${input.taskId}/${input.attachmentId}/`;
+}
+
 export function taskAttachmentUploadPath(input: {
   ownerId: string;
   taskId: string;
   attachmentId: string;
   filename: string;
 }): string {
-  return `task-attachments/${input.ownerId}/${input.taskId}/${input.attachmentId}/${sanitizeTaskAttachmentFilename(input.filename)}`;
+  return `${taskAttachmentPathPrefix(input)}${sanitizeTaskAttachmentFilename(input.filename)}`;
 }
 
 export function taskAttachmentContentTypeAllowed(contentType: string): boolean {
@@ -254,27 +263,43 @@ export async function ingestRemoteTaskImage(input: {
   throw new Error("The image redirected too many times.");
 }
 
-export async function verifyUploadedTaskAttachment(input: {
-  ownerId: string;
-  taskId: string;
-  attachmentId: string;
-  pathname: string;
-  filename: string;
-  contentType: string;
-  sizeBytes: number;
-}): Promise<StoredTaskAttachment> {
-  const expectedPrefix = `task-attachments/${input.ownerId}/${input.taskId}/${input.attachmentId}/`;
-  if (!input.pathname.startsWith(expectedPrefix)) {
-    throw new Error("The uploaded attachment path was invalid.");
+/**
+ * An uploaded object that can never be finalized: its path, size, or type does not match what its
+ * upload authorized. Retrying cannot help, unlike a storage request that failed.
+ */
+export class UploadedTaskAttachmentInvalidError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UploadedTaskAttachmentInvalidError";
+  }
+}
+
+export async function verifyUploadedTaskAttachment(
+  input: {
+    ownerId: string;
+    taskId: string;
+    attachmentId: string;
+    pathname: string;
+    filename: string;
+    contentType: string;
+    sizeBytes: number;
+  },
+  options: { abortSignal?: AbortSignal } = {}
+): Promise<StoredTaskAttachment> {
+  if (!input.pathname.startsWith(taskAttachmentPathPrefix(input))) {
+    throw new UploadedTaskAttachmentInvalidError("The uploaded attachment path was invalid.");
   }
   if (
     input.sizeBytes < 1 ||
     input.sizeBytes > MAX_TASK_ATTACHMENT_BYTES ||
     !taskAttachmentContentTypeAllowed(input.contentType)
   ) {
-    throw new Error("The uploaded attachment was invalid.");
+    throw new UploadedTaskAttachmentInvalidError("The uploaded attachment was invalid.");
   }
-  const metadata = await head(input.pathname);
+  const metadata = await head(
+    input.pathname,
+    options.abortSignal ? { abortSignal: options.abortSignal } : undefined
+  );
   const contentType = metadata.contentType.split(";", 1)[0]!.toLowerCase();
   if (
     metadata.pathname !== input.pathname ||
@@ -282,7 +307,9 @@ export async function verifyUploadedTaskAttachment(input: {
     contentType !== input.contentType.toLowerCase() ||
     !taskAttachmentContentTypeAllowed(contentType)
   ) {
-    throw new Error("The uploaded attachment did not match its authorization.");
+    throw new UploadedTaskAttachmentInvalidError(
+      "The uploaded attachment did not match its authorization."
+    );
   }
   return {
     pathname: metadata.pathname,
