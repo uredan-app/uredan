@@ -4996,6 +4996,32 @@ describe("Tasks Status picker offline", () => {
       "That status is not available for every selected task, so nothing was changed."
     );
   });
+
+  describe("recurring tasks in a selection", () => {
+    // This harness lays out no completed task to select, so reopening one is covered on the
+    // Planner and by the `selectionStatusChanges` cases.
+    it("refuses a Complete status with an open recurring task, changing nothing", async () => {
+      const complete = DEFAULT_PLANNER_TASK_STATUSES.find(
+        ({ category }) => category === "complete"
+      );
+      const workflow = { listId: null, status: todo, statusOptions: DEFAULT_PLANNER_TASK_STATUSES };
+      await mount(
+        [
+          fixtureSourceTask({ ...workflow, recurrenceStatus: "active" }),
+          fixtureOtherTask(workflow)
+        ],
+        { finePointer: true }
+      );
+      await advertiseStatuses();
+      await goOffline();
+      const captured = await capture("Call the printer");
+      await chooseForSelection([fixtureIds.other, captured, fixtureIds.source], complete!);
+      expect(queuedStatusTaskIds()).toEqual([]);
+      expect(alerts().join(" ")).toContain(
+        "Recurring tasks are completed with their Complete action, so nothing was changed."
+      );
+    });
+  });
 });
 
 describe("Tasks status while the server advertises set-status", () => {

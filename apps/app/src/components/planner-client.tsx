@@ -2721,7 +2721,8 @@ export function PlannerClient({
     // cannot take changes none.
     const plan = selectionStatusChanges(selectedTasksInVisibleOrder().map(currentTask), status, {
       shown: statusPickerTaskFor,
-      needsConnection: statusChoiceNeedsConnectionFor
+      needsConnection: statusChoiceNeedsConnectionFor,
+      recurring: mode === "live" ? { online: offlineQuickAdd.online } : null
     });
     if (plan.kind === "refused") {
       setNotice(plan.message);

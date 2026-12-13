@@ -92,6 +92,21 @@ A descriptor has one local state that the server never sees:
   rejected, conflicting, or set-aside add moves to `conflicts`, so its
   `stored` or `uploaded` blob stays for **Save file** and **Upload again**.
 
+  (Clarified on 2026-12-13 while queueing files on the device: the sweep also
+  deletes a `stored` or `uploaded` file that no `attachment-add` record refers
+  to, in the outbox or `conflicts`. A file becomes `stored` in the same
+  transaction as its add, so such a file can no longer be sent or reviewed.
+  Acknowledgement, Undo of an unsynced capture, and Review's Discard delete the
+  file in their own transaction; any other path that drops an add leaves its
+  file to the sweep. Only a `staged` file waits, for a grace period, in case
+  another tab is between its two steps. The sweep runs at the start of each
+  transfer run, which includes the first sync after startup. Retry of a refused
+  add (**Upload again**) uploads the file again even when an earlier upload
+  succeeded, because the server may have queued that object for deletion. Step
+  2 writes the task's preview fields once the commands that show pending files
+  ship; until then a task's preview changes when the server's row arrives. No
+  decision changes.)
+
 - **Budget.** ADR 0024's bounds still apply: 25 MB per file and 20 attachments
   per task. Files waiting to upload may use at most 200 MB, or 20% of the quota
   that `navigator.storage.estimate()` reports, whichever is smaller. A file over
