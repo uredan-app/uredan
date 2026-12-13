@@ -1464,3 +1464,67 @@ attachment commands ship.
     removing one from a task deleted forever, at the deletion's revision. Removing another task's
     file is `invalid`, because its gate held only its own task.
 - **Receipts.** Both record the legacy receipt kind `patch`. Logs name no file, type, or path.
+
+## Files queued on the device (ADR 0056, "Local file storage" and "Gating")
+
+`planner-replica/attachment-blobs.ts` keeps files in `attachmentBlobs` until they upload. Nothing
+calls it yet: the composer and task details queue files in a later step, and the replica refuses
+to queue `add-attachment` until the server advertises it.
+
+- **Two-step write.**
+  - **Step 1.** `stageAttachmentFile` writes the file alone, `staged`, with its SHA-256 and
+    sanitized name. Files waiting to upload may use at most 200 MB, or 20% of the quota
+    `navigator.storage.estimate()` reports, whichever is smaller. A file over that, or one the
+    device has no room for, is refused with `AttachmentDeviceStorageError`, whose message the
+    composer shows on the file's chip. The replica's unsafe-storage state is never set.
+  - **Step 2.** `appendAttachmentAdd` queues the `add-attachment` record in a replica write, with
+    `pathname` null and the task's current revision as its base. `write()` includes
+    `attachmentBlobs`: each queued add moves its file to `stored` and clears any earlier upload.
+    A missing file aborts the whole write with `ReplicaAttachmentFileMissingError`.
+- **Holding and releasing.**
+  - `uploadableOutboxRecords` leaves out an add whose `pathname` is null, and any later record of
+    the same attachment. The task's other records still upload. The sync loop, its uploadable
+    count, and the Background Sync drain's has-work check all use it. The drain therefore answers
+    `needs-owner` for a held add alone, because only a tab uploads files.
+  - The transfer uploads only `stored` files whose add is queued. In the upload's own
+    transaction, `releaseAttachmentAdd` writes the returned `pathname` into that queued add, and
+    the engine's extra exchange sends it.
+- **Leaving the device.** A file is deleted in the same transaction as:
+  - the acknowledgement of its add;
+  - Undo of the unsynced capture it belongs to;
+  - Review's Discard of its refused add.
+
+  At the start of each run, the transfer calls `reconcileAttachmentFiles`, which does two things:
+  - It deletes every file that no `add-attachment` record refers to, in the outbox or
+    `conflicts`. A `staged` file is first kept for ten minutes, in case another tab is between its
+    two steps.
+  - It releases a restored add whose file had already uploaded.
+
+- **Retry** (`CONFLICT_RETRY_REBUILDERS`):
+  - `add-attachment` is ADR 0056's **Upload again**. It queues the same file again, and the write
+    resets the upload, so the refused object is never sent again. If the server's `attachment`
+    rows already show the file, Retry resolves without queueing. If the task or the file is no
+    longer on this device, the add stays in Review.
+  - `remove-attachment` queues the removal again on the task's current revision. If the server's
+    rows show the file gone, Retry resolves without queueing. If they show it on another task, the
+    removal stays in Review.
+- **Not yet.** These come in later steps:
+  - the commands, and the readers' fold of queued adds, with the task's local preview fields
+    (until then a task's preview changes when the server's row arrives);
+  - the "N files" wording, in the offline notice and the sign-out check;
+  - Review's Save file and its wording for these kinds;
+  - registering the transfer in pages.
+
+  A task in Trash has no replica row, so a file cannot be queued for it on the device, and Retry
+  keeps such an add in Review.
+
+- **Tests.** `planner-replica-attachment-queue.test.ts` covers:
+  - the two steps;
+  - the budget;
+  - the hold, the release, and the acknowledgement;
+  - Undo and Discard;
+  - both rebuilders;
+  - the sweep.
+
+  `planner-replica-attachment-upload.test.ts` and `planner-replica-background-drain.test.ts` cover
+  the transfer's release and the drain.

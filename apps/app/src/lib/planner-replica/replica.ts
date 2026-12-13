@@ -2167,7 +2167,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     if (action === "discard") {
       // ADR 0056: a discarded add takes its file on this device with it.
       if (conflict.mutation.kind === "add-attachment") {
-        await this.db.attachmentBlobs.delete([this.options.ownerId, conflict.mutation.attachmentId]);
+        await this.db.attachmentBlobs.delete([
+          this.options.ownerId,
+          conflict.mutation.attachmentId
+        ]);
       }
       await this.db.conflicts.delete(taskKey(this.options.ownerId, mutationId));
       await this.refresh();

@@ -551,7 +551,10 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
               // ADR 0056, "Two-step write": a queued add needs its file on this device, and
               // uploads it again, as Retry does.
               if (record.mutation.kind !== "add-attachment") continue;
-              const file = await tables.attachmentBlobs.get([ownerId, record.mutation.attachmentId]);
+              const file = await tables.attachmentBlobs.get([
+                ownerId,
+                record.mutation.attachmentId
+              ]);
               if (!file) throw new ReplicaAttachmentFileMissingError();
               const { pathname: _pathname, needsAttention: _needsAttention, ...kept } = file;
               await tables.attachmentBlobs.put({ ...kept, state: "stored" });

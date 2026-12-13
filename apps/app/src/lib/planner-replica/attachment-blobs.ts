@@ -76,7 +76,10 @@ export async function pendingAttachmentBudget(
     () => undefined
   );
   return typeof quota === "number" && Number.isFinite(quota) && quota > 0
-    ? Math.min(PENDING_ATTACHMENT_FILES_MAX_BYTES, Math.floor(quota * PENDING_ATTACHMENT_QUOTA_SHARE))
+    ? Math.min(
+        PENDING_ATTACHMENT_FILES_MAX_BYTES,
+        Math.floor(quota * PENDING_ATTACHMENT_QUOTA_SHARE)
+      )
     : PENDING_ATTACHMENT_FILES_MAX_BYTES;
 }
 

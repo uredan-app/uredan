@@ -142,7 +142,10 @@ export function pendingTaskAttachmentItem(
   return {
     id: draft.id,
     ...task,
-    filename: draft.kind === "file" ? sanitizeTaskAttachmentFilename(draft.file.name) : remoteHost || "Image",
+    filename:
+      draft.kind === "file"
+        ? sanitizeTaskAttachmentFilename(draft.file.name)
+        : remoteHost || "Image",
     contentType:
       draft.kind === "file" ? draft.file.type || "application/octet-stream" : "image/remote",
     sizeBytes: draft.kind === "file" ? draft.file.size : 0,
