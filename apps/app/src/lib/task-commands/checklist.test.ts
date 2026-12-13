@@ -189,7 +189,8 @@ describe("checklist family coverage", () => {
   // or queuing it, so a kind needs one before it is turned on: a rebuilder in
   // `CONFLICT_RETRY_REBUILDERS`, or Discard only (`CONFLICT_DISCARD_ONLY_KINDS`), where Retry
   // keeps the conflict. Each kind's turn-on change adds its rule and removes it from this list.
-  const awaitingRetryRebuilder: readonly string[] = ["group-as-checklist"];
+  // Every Track D kind has its rule now; a kind added to the family later waits here.
+  const awaitingRetryRebuilder: readonly string[] = [];
 
   it("gives every kind exactly one Retry rule, or keeps it waiting for its turn-on change", () => {
     for (const kind of CHECKLIST_MUTATION_KINDS) {

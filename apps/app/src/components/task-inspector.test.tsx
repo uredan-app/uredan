@@ -897,7 +897,11 @@ describe("TaskInspector AI suggestions", () => {
     const root = createRoot(container);
     const splitTrigger = async (
       checklistReplica: ChecklistCommandReplica | undefined,
-      { online = false, inspected = task }: { online?: boolean; inspected?: PlannerTask } = {}
+      {
+        online = false,
+        inspected = task,
+        readOnly = false
+      }: { online?: boolean; inspected?: PlannerTask; readOnly?: boolean } = {}
     ) => {
       await act(async () => {
         root.render(
@@ -905,7 +909,7 @@ describe("TaskInspector AI suggestions", () => {
             inspectorElement(
               false,
               inspected,
-              false,
+              readOnly,
               vi.fn(async () => undefined),
               online,
               vi.fn(async () => undefined),
@@ -965,12 +969,67 @@ describe("TaskInspector AI suggestions", () => {
         expect(trigger.hasAttribute("aria-describedby")).toBe(false);
       }
 
-      // A task no split accepts stays disabled, with no connection reason.
-      const completed = await splitTrigger(undefined, {
-        inspected: { ...task, completed: true }
+      // Read-only details, and a task no split accepts, stay disabled with no connection reason.
+      for (const options of [
+        { readOnly: true },
+        { inspected: { ...task, completed: true } },
+        { inspected: { ...task, parentTaskId: "00000000-0000-4000-8000-000000000009" } }
+      ]) {
+        const trigger = await splitTrigger(undefined, options);
+        expect(trigger.disabled).toBe(true);
+        expect(trigger.hasAttribute("aria-describedby")).toBe(false);
+      }
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it("disables Create split task when the connection drops with the dialog open", async () => {
+    const onSplitDuration = vi.fn(async () => undefined);
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const render = (online: boolean) =>
+      act(async () => {
+        root.render(
+          inspectorElement(
+            false,
+            task,
+            false,
+            vi.fn(async () => undefined),
+            online,
+            vi.fn(async () => undefined),
+            onSplitDuration,
+            vi.fn(),
+            "live"
+          )
+        );
       });
-      expect(completed.disabled).toBe(true);
-      expect(completed.hasAttribute("aria-describedby")).toBe(false);
+    const create = () =>
+      [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+        (button) => button.textContent?.trim() === "Create split task"
+      );
+
+    try {
+      await render(true);
+      await act(async () =>
+        container.querySelector<HTMLButtonElement>('button[aria-label="Split task"]')!.click()
+      );
+      await act(async () =>
+        document
+          .querySelector<HTMLButtonElement>('[role="dialog"] [data-test-duration-value]')!
+          .click()
+      );
+      expect(create()?.disabled).toBe(false);
+
+      await render(false);
+
+      const dialog = document.querySelector('[role="dialog"]')!;
+      expect(dialog.textContent).toContain("Connect to the internet to split this task.");
+      expect(create()?.disabled).toBe(true);
+      await act(async () => create()!.click());
+      expect(onSplitDuration).not.toHaveBeenCalled();
     } finally {
       await act(async () => root.unmount());
       container.remove();
