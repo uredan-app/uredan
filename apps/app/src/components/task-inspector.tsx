@@ -362,6 +362,13 @@ function TaskInspector({
       splitSavesLocally({ replica: checklistReplica }, task.id),
     () => false
   );
+  // Offline, a split that does not save on this device needs a connection. As for Status (#846),
+  // Split task stays focusable and says why, and its dialog opens with its choices disabled.
+  const splitNeedsConnection = !online && !splitSavesOffline;
+  /** Split task's other disabled states, which no connection changes. */
+  const splitUnavailable =
+    readOnly || task.completed || Boolean(task.parentTaskId) || Boolean(task.origin);
+  const splitReasonId = useId();
   const [splitError, setSplitError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const deletePendingRef = useRef(false);
@@ -924,7 +931,9 @@ function TaskInspector({
   }
 
   async function submitDurationSplit(): Promise<void> {
-    if (!onSplitDuration || splitCreatedMinutes === null || splitSaving) return;
+    if (!onSplitDuration || splitCreatedMinutes === null || splitSaving || splitNeedsConnection) {
+      return;
+    }
     setSplitSaving(true);
     setSplitError(null);
     try {
@@ -1464,14 +1473,11 @@ function TaskInspector({
                         type="button"
                         size="icon-sm"
                         variant="ghost"
-                        disabled={
-                          readOnly ||
-                          (!online && !splitSavesOffline) ||
-                          task.completed ||
-                          Boolean(task.parentTaskId) ||
-                          Boolean(task.origin)
-                        }
+                        disabled={splitUnavailable}
                         aria-label="Split task"
+                        aria-describedby={
+                          splitNeedsConnection && !splitUnavailable ? splitReasonId : undefined
+                        }
                         title="Split task"
                         className="text-muted-foreground"
                       />
@@ -1479,11 +1485,22 @@ function TaskInspector({
                   >
                     <ScissorsIcon aria-hidden="true" />
                   </DialogTrigger>
+                  {splitNeedsConnection && !splitUnavailable ? (
+                    <span id={splitReasonId} className="sr-only">
+                      Connect to the internet to split this task.
+                    </span>
+                  ) : null}
                   <DialogContent closeButtonDisabled={splitSaving}>
                     <DialogHeader>
                       <DialogTitle>Split task duration</DialogTitle>
                       <DialogDescription>
                         Create an adjacent task and confirm how much time stays on this one.
+                        {splitNeedsConnection ? (
+                          // In the description, so opening the dialog announces it.
+                          <span className="mt-1 block">
+                            Connect to the internet to split this task.
+                          </span>
+                        ) : null}
                       </DialogDescription>
                     </DialogHeader>
                     <div className="grid gap-4 sm:grid-cols-2">
@@ -1492,7 +1509,7 @@ function TaskInspector({
                         <TaskDurationPicker
                           value={splitCreatedMinutes}
                           trigger="field"
-                          disabled={splitSaving}
+                          disabled={splitSaving || splitNeedsConnection}
                           onSelect={(minutes) => {
                             setSplitCreatedMinutes(minutes);
                             if (minutes !== null && task.plannedMinutes) {
@@ -1506,7 +1523,7 @@ function TaskInspector({
                         <TaskDurationPicker
                           value={splitOriginalMinutes}
                           trigger="field"
-                          disabled={splitSaving}
+                          disabled={splitSaving || splitNeedsConnection}
                           onSelect={(minutes) => {
                             if (minutes !== null) setSplitOriginalMinutes(minutes);
                           }}
@@ -1515,7 +1532,7 @@ function TaskInspector({
                           type="button"
                           size="sm"
                           variant="ghost"
-                          disabled={splitSaving}
+                          disabled={splitSaving || splitNeedsConnection}
                           onClick={() => setSplitOriginalMinutes(task.plannedMinutes ?? 30)}
                         >
                           Keep previous duration
@@ -1533,7 +1550,9 @@ function TaskInspector({
                       <Button
                         type="button"
                         className="min-h-11"
-                        disabled={splitSaving || splitCreatedMinutes === null}
+                        disabled={
+                          splitSaving || splitNeedsConnection || splitCreatedMinutes === null
+                        }
                         onClick={() => void submitDurationSplit()}
                       >
                         {splitSaving ? "Splitting…" : "Create split task"}
