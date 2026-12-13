@@ -6,7 +6,12 @@ import { task as syncTask } from "../planner-replica-test-support";
 import type { SyncMutation, SyncTask } from "../planner-sync-protocol";
 import type { ListLabelRecord } from "../planner-sync-protocol/list-labels";
 import { TaskCommandNeedsConnectionError, type TaskCommandContext } from "./context";
-import { assignTaskListLabels, LIST_LABEL_REFUSALS, TaskListLabelsChoiceError } from "./labels";
+import {
+  assignTaskListLabels,
+  LIST_LABEL_REFUSALS,
+  listLabelsNeedConnection,
+  TaskListLabelsChoiceError
+} from "./labels";
 
 const instant = "2026-12-13T10:00:00.000Z";
 const TASK = "00000000-0000-4000-8000-000000000001";
@@ -258,5 +263,79 @@ describe("assignTaskListLabels", () => {
       TaskCommandNeedsConnectionError
     );
     expect([...online.appended, ...offline.appended]).toEqual([]);
+  });
+});
+
+describe("listLabelsNeedConnection", () => {
+  function pickerContext(input: { online: boolean; advertised: boolean; held?: boolean }) {
+    return {
+      online: input.online,
+      replica: {
+        getSnapshot: () => ({
+          syncFeatures: {
+            entityKinds: ["label"],
+            mutationKinds: input.advertised ? ["set-list-labels"] : []
+          },
+          tasks: input.held === false ? [] : [{ id: TASK }]
+        })
+      }
+    } as unknown as Parameters<typeof listLabelsNeedConnection>[0];
+  }
+
+  it("is the connection itself while set-list-labels is not advertised, as before", () => {
+    for (const served of [true, false]) {
+      expect(
+        listLabelsNeedConnection(pickerContext({ online: true, advertised: false }), TASK, served)
+      ).toBe(false);
+      expect(
+        listLabelsNeedConnection(pickerContext({ online: false, advertised: false }), TASK, served)
+      ).toBe(true);
+    }
+  });
+
+  it("needs no connection offline once the labels are cached", () => {
+    const offline = pickerContext({ online: false, advertised: true });
+    expect(listLabelsNeedConnection(offline, TASK, true)).toBe(false);
+    expect(listLabelsNeedConnection(offline, TASK, false)).toBe(true);
+    // Online, the command's online path takes any choice the cache cannot.
+    expect(
+      listLabelsNeedConnection(pickerContext({ online: true, advertised: true }), TASK, false)
+    ).toBe(false);
+  });
+
+  it("needs a connection offline for a task the replica does not hold, which keeps the online request", () => {
+    expect(
+      listLabelsNeedConnection(
+        pickerContext({ online: false, advertised: true, held: false }),
+        TASK,
+        true
+      )
+    ).toBe(true);
+    expect(
+      listLabelsNeedConnection(
+        pickerContext({ online: true, advertised: true, held: false }),
+        TASK,
+        true
+      )
+    ).toBe(false);
+  });
+
+  it("agrees with the command for a task the replica holds", async () => {
+    const input = { taskId: TASK, listId: LAUNCH, labels: [named(design)] };
+    for (const online of [true, false]) {
+      for (const advertised of [true, false]) {
+        for (const served of [true, false]) {
+          const { context } = harness({ online, advertised, labels: served ? labels : null });
+          const needsConnection = await assignTaskListLabels(context, input).then(
+            () => false,
+            (error: unknown) => error instanceof TaskCommandNeedsConnectionError
+          );
+          expect(
+            listLabelsNeedConnection(pickerContext({ online, advertised }), TASK, served),
+            JSON.stringify({ online, advertised, served })
+          ).toBe(needsConnection);
+        }
+      }
+    }
   });
 });

@@ -4637,4 +4637,38 @@ describe("Planner List labels while the server advertises set-list-labels", () =
       }
     `);
   });
+  /**
+   * The card's Labels picker disables the List's labels only while `assignTaskListLabels` would
+   * need a connection (`listLabelsNeedConnection`).
+   */
+  function listLabelsOffline() {
+    return card(fixtureIds.source).listLabelsOffline;
+  }
+
+  it("keeps the List's labels available offline once the labels are cached", async () => {
+    await mountAdvertised(fixtureListLabelFeatures);
+    await settled();
+    expect(listLabelsOffline()).toBe(false);
+    await goOffline();
+    await settled({ queued: true });
+    expect(listLabelsOffline()).toBe(false);
+  });
+
+  it("disables the List's labels offline while the labels are not cached", async () => {
+    await mountAdvertised(fixtureListLabelKindOnly);
+    await settled();
+    expect(listLabelsOffline()).toBe(false);
+    await goOffline();
+    await settled({ queued: true });
+    expect(listLabelsOffline()).toBe(true);
+  });
+
+  it("disables the List's labels offline before set-list-labels is advertised, as before", async () => {
+    await mount([fixtureSourceTask()]);
+    await settled();
+    expect(listLabelsOffline()).toBe(false);
+    await goOffline();
+    await settled({ queued: true });
+    expect(listLabelsOffline()).toBe(true);
+  });
 });

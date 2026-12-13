@@ -161,6 +161,109 @@ export const ListScopedOffline: Story = {
   }
 };
 
+const listLabelsOfflineReason =
+  "Connect to the internet to change Client launch labels. Global labels remain available offline.";
+const listScopedLabels = [
+  ...labels,
+  {
+    id: "list-label-1",
+    listId: "list-1",
+    name: "Client follow-up",
+    version: 1,
+    colorToken: "teal"
+  }
+] satisfies TaskLabelOption[];
+
+/**
+ * While only the List's labels need a connection, the card trigger stays available for the
+ * global labels and is described by the reason. It opens with the List's labels disabled and the
+ * same reason as the popover's description.
+ */
+export const ListLabelsOfflinePopover: Story = {
+  args: {
+    labels: listScopedLabels,
+    list: { id: "list-1", name: "Client launch" },
+    selectedIds: []
+  },
+  render: (args) => (
+    <div className="flex min-h-72 w-[20rem] items-start p-8">
+      <TaskLabelPickerPopover
+        {...args}
+        taskTitle="Prepare weekly review"
+        allowCreate={false}
+        listLabelsOffline
+      />
+    </div>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", {
+      name: "Labels for Prepare weekly review: No labels"
+    });
+    await expect(trigger).toBeEnabled();
+    await expect(trigger).toHaveAccessibleDescription(listLabelsOfflineReason);
+    await userEvent.click(trigger);
+    const popover = await body.findByRole("dialog", { name: "Labels for Prepare weekly review" });
+    await expect(popover).toHaveAccessibleDescription(listLabelsOfflineReason);
+    await expect(body.getByRole("checkbox", { name: "Apply Client follow-up" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    await userEvent.click(body.getByRole("checkbox", { name: "Apply Client follow-up" }));
+    await expect(args.onToggle).not.toHaveBeenCalled();
+    await userEvent.click(body.getByRole("checkbox", { name: "Apply Waiting" }));
+    await expect(args.onToggle).toHaveBeenCalledWith(labels[1], true);
+  }
+};
+
+export const ListLabelsOfflineField: Story = {
+  args: { labels: listScopedLabels, list: { id: "list-1", name: "Client launch" } },
+  render: (args) => (
+    <div className="w-[24rem] p-8">
+      <TaskLabelPickerPopover
+        {...args}
+        taskTitle="Prepare weekly review"
+        trigger="field"
+        listLabelsOffline
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const trigger = within(canvasElement).getByRole("button", {
+      name: "Labels for Prepare weekly review: Deep work"
+    });
+    await expect(trigger).toBeEnabled();
+    await expect(trigger).toHaveAccessibleDescription(listLabelsOfflineReason);
+  }
+};
+
+/**
+ * Read-only, and offline for every label, the trigger is disabled as before and gives no List
+ * reason; with every List label available it is not described either.
+ */
+export const ListLabelsOfflineTriggerStates: Story = {
+  args: { labels: listScopedLabels, list: { id: "list-1", name: "Client launch" } },
+  render: (args) => (
+    <div className="grid w-[20rem] gap-2 p-8">
+      <TaskLabelPickerPopover {...args} taskTitle="Read-only task" readOnly listLabelsOffline />
+      <TaskLabelPickerPopover {...args} taskTitle="Offline task" offline listLabelsOffline />
+      <TaskLabelPickerPopover {...args} taskTitle="Online task" />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    for (const title of ["Read-only task", "Offline task"]) {
+      const trigger = canvas.getByRole("button", { name: `Labels for ${title}: Deep work` });
+      await expect(trigger).toBeDisabled();
+      await expect(trigger).not.toHaveAttribute("aria-describedby");
+    }
+    const online = canvas.getByRole("button", { name: "Labels for Online task: Deep work" });
+    await expect(online).toBeEnabled();
+    await expect(online).not.toHaveAttribute("aria-describedby");
+  }
+};
+
 export const ColorTokens: Story = {
   args: {
     labels: TASK_LABEL_COLOR_TOKENS.map((colorToken, index) => ({
