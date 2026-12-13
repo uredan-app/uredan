@@ -629,6 +629,21 @@ export function groupRetryRefusal(
 export type GroupSourcePlacement = Pick<SyncTask, "listId" | "plannedDate" | "backlogWeekStart">;
 
 /**
+ * A source Group again takes out of a List, or off a day or weekly backlog, that it was not in
+ * when the owner grouped it: another device moved it there since. Grouping takes every source
+ * off its own day (the parent carries a shared one), and out of its List unless they all share
+ * one, so the owner chose that for where the sources were, not for where they are now.
+ */
+export type GroupSourceLeave = {
+  /** The source's index in the group. */
+  index: number;
+  /** The List it leaves, or null when it keeps its List or had none. */
+  listId: string | null;
+  /** The day or weekly backlog it leaves, or null when it leaves none. */
+  placement: { plannedDate: string | null; backlogWeekStart: string | null } | null;
+};
+
+/**
  * Where Group again would put the checklist, against where the owner grouped it (ADR 0034,
  * 2026-11-08 amendment), from the sources as the owner grouped them and as they are now:
  *
@@ -636,11 +651,12 @@ export type GroupSourcePlacement = Pick<SyncTask, "listId" | "plannedDate" | "ba
  *   grouped. Grouping them now would pull them out of where another device put them, so Group
  *   again is not offered and its rebuilder keeps the conflict for Discard.
  * - `moved`: they still share what they shared, but another day or List, or now share one they
- *   did not. Group again puts the checklist there, and Review names it.
- * - `same`: the checklist goes where the owner saw it go.
+ *   did not; or Group again takes a source out of where another device moved it (`leaves`).
+ *   Group again puts the checklist there, and Review names it and every source it moves.
+ * - `same`: the checklist goes where the owner saw it go, and no source leaves anything new.
  */
 export type GroupRetryDestination =
-  | { kind: "same" | "moved"; plan: ChecklistGroupPlan }
+  | { kind: "same" | "moved"; plan: ChecklistGroupPlan; leaves: GroupSourceLeave[] }
   | { kind: "apart"; placement: boolean; list: boolean };
 
 export function groupRetryDestination(
@@ -654,11 +670,30 @@ export function groupRetryDestination(
   if (placementApart || listApart) {
     return { kind: "apart", placement: placementApart, list: listApart };
   }
+  const leaves: GroupSourceLeave[] = [];
+  current.forEach((source, index) => {
+    const was = grouped[index]!;
+    // A source keeps its List only when they all share one; its own day always goes (to the
+    // parent, when shared).
+    const listId =
+      !now.sharesList && source.listId !== null && source.listId !== was.listId
+        ? source.listId
+        : null;
+    const placed = source.plannedDate !== null || source.backlogWeekStart !== null;
+    const placement =
+      now.placement === null &&
+      placed &&
+      (source.plannedDate !== was.plannedDate || source.backlogWeekStart !== was.backlogWeekStart)
+        ? { plannedDate: source.plannedDate, backlogWeekStart: source.backlogWeekStart }
+        : null;
+    if (listId !== null || placement !== null) leaves.push({ index, listId, placement });
+  });
   const placementKey = ({ placement }: ChecklistGroupPlan) =>
     placement === null ? null : `${placement.plannedDate}|${placement.backlogWeekStart}`;
   const same =
+    leaves.length === 0 &&
     placementKey(before) === placementKey(now) &&
     before.sharesList === now.sharesList &&
     before.listId === now.listId;
-  return { kind: same ? "same" : "moved", plan: now };
+  return { kind: same ? "same" : "moved", plan: now, leaves };
 }

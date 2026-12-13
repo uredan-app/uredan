@@ -295,6 +295,7 @@ import { attachmentsSaveLocally, saveCaptureFiles } from "@/lib/task-commands/at
 import {
   ChecklistRuleError,
   groupAsChecklistCommand,
+  groupMenuState,
   groupSavesLocally,
   splitSavesLocally,
   splitTaskDurationCommand
@@ -7748,11 +7749,13 @@ export function TasksClient({
           onSelect: () => duplicateTask(task)
         }}
         group={{
-          disabled:
-            contextMutationDisabled ||
-            contextTasks.some(({ parentTaskId }) => Boolean(parentTaskId)) ||
-            mode === "mock" ||
-            (!offlineQuickAdd.online && !groupingSavesLocally),
+          ...groupMenuState({
+            unavailable:
+              contextMutationDisabled ||
+              contextTasks.some(({ parentTaskId }) => Boolean(parentTaskId)) ||
+              mode === "mock",
+            needsConnection: !offlineQuickAdd.online && !groupingSavesLocally
+          }),
           onSelect: openGroupingDialog
         }}
         onCopyForAssistant={() => copyTaskForAssistant(task)}

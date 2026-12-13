@@ -154,7 +154,13 @@ Online step counts are unchanged.
   message, each changing nothing.
 - **An unadvertised kind.** Online, every command keeps today's online path,
   including how that path waits for the task's queued changes. Offline, the
-  control stays disabled, except **Split task**, which says why, as above.
+  control stays disabled, except **Split task**, which says why, as above,
+  and **Group as checklist** in the Planner and Tasks selection menu, which
+  shows "Connect to the internet to group these tasks." under its label and
+  as its accessible description. Base UI keeps a disabled menu item
+  focusable, so arrowing to it announces the reason; Enter and the pointer do
+  nothing. Read-only selections, or one with a checklist task, stay plainly
+  disabled: connecting would not enable them (`groupMenuState`).
 - **A task the replica does not hold.** While online, the command pulls first.
   While offline, it shows "needs a connection" and changes nothing.
 - **Conflict.** Review shows one item per operation:
@@ -165,11 +171,24 @@ Online step counts are unchanged.
     day or List they shared, it adds "These tasks are no longer on the same day,
     so they can't be grouped again." (or "in the same List", or both) and offers
     **Discard** only: grouping them would pull a task out of where another
-    device put it, which the owner never chose. If they moved together, it
-    names where the checklist goes, such as "Group again puts the checklist in
-    “Errands” on 2026-08-09.", as Review names a checklist-add's change, and
-    offers **Group again** and **Discard**. If they are back where they were, it
-    adds "Group again groups the same tasks as they are now.". Group again
+    device put it, which the owner never chose. When they shared no List, the
+    reason reads "no longer all without a List"; when they shared no day, "no
+    longer all in Braindump". If they moved together, it names where the
+    checklist goes, such as "Group again puts the checklist in “Errands”,
+    planned for tomorrow.", as Review names a checklist-add's change, and offers
+    **Group again** and **Discard**. Days and backlogs read as Planner labels
+    them, against the owner's today in their timezone: "today", "tomorrow",
+    "Wednesday, August 12" (with the year only when it differs), "this week’s
+    backlog", "next week’s backlog", or "the backlog for the week of August 17".
+    Grouping takes every source off its own day, and out of its List unless
+    they all share one. When another device moved a source to a new List or
+    day since, Group again takes it out of that too, and the line names it:
+    "…, and takes “Pay rent” out of “Home”." The owner grouped tasks from
+    different Lists or days knowing they would leave them, so Group again
+    stays offered; treating such a source as apart was rejected because it
+    would refuse a regroup that differs from the owner's own only in a place
+    the line now names. If they are back where they were, it adds "Group again
+    groups the same tasks as they are now.". Group again
     groups the same tasks, in the same order, under the same title, where this
     device shows them now. When a selected task was deleted
     or moved to Trash, Review says "A selected task was deleted or moved to
@@ -268,7 +287,9 @@ Online step counts are unchanged.
   reload; Group again queues the same tasks over their current List and
   placement, and keeps the conflict when a source is gone, now refused, or no
   longer shares the day or List the sources shared; Review offers Group again
-  exactly when it queues, and names the destination when it moved.
+  exactly when it queues, names the destination with Planner's day labels when
+  it moved, and names each task it takes out of a List or day another device
+  moved it to.
 - **Page clients:** Planner and Tasks split through task details, advertised
   online and offline (saved on this device), and unadvertised online (the
   server route) and offline (refused, nothing changed). Task details says why
@@ -277,7 +298,9 @@ Online step counts are unchanged.
   two selected tasks, advertised online and offline (saved on this device) and
   with a source the rules refuse (its message in the dialog, nothing changed),
   and unadvertised online (the server route) and offline (refused in Planner,
-  disabled in Tasks).
+  disabled in Tasks; in both, the selection menu's **Group as checklist** says
+  it needs a connection). Storybook covers the menu item with and without the
+  reason, keyboard focus on it while disabled, and the accessibility check.
 - **Server integration:** each conflict rule; group all-or-nothing when one
   source changed its List, placement, or recurrence, or was trashed; split with
   a changed estimate, a completed source, or a source deleted forever, and a

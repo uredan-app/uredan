@@ -253,6 +253,76 @@ export const MultipleReadOnlyTasks: Story = {
   }
 };
 
+/** Grouping needs a connection here: the item says why, in its text and its description. */
+export const MultipleTasksGroupNeedsConnection: Story = {
+  args: {
+    selectionCount: 2,
+    group: {
+      disabled: true,
+      disabledReason: "Connect to the internet to group these tasks.",
+      onSelect: fn()
+    }
+  },
+  render: (args) => (
+    <ContextMenu>
+      <ContextMenuTrigger className="w-72 rounded-lg border border-border bg-card p-4 shadow-sm">
+        Right-click selection
+      </ContextMenuTrigger>
+      <TaskActionsContextMenuContent {...args} />
+    </ContextMenu>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByText("Right-click selection");
+    const bounds = trigger.getBoundingClientRect();
+    fireEvent.contextMenu(trigger, {
+      clientX: bounds.x + bounds.width / 2,
+      clientY: bounds.y + bounds.height / 2
+    });
+
+    const menu = await body.findByRole("menu");
+    await waitFor(() => expect(menu).toBeVisible());
+    const group = body.getByRole("menuitem", { name: "Group as checklist" });
+    await expect(group).toHaveAttribute("aria-disabled", "true");
+    await expect(group).toHaveAccessibleDescription(
+      "Connect to the internet to group these tasks."
+    );
+    await expect(group).toHaveTextContent("Connect to the internet to group these tasks.");
+    // A disabled menu item stays focusable, so keyboard users reach the reason too.
+    await userEvent.keyboard("{ArrowDown}");
+    await waitFor(() => expect(group).toHaveFocus());
+    // It ignores the pointer (`pointer-events: none`) and Enter alike.
+    await userEvent.keyboard("{Enter}");
+    await expect(args.group.onSelect).not.toHaveBeenCalled();
+  }
+};
+
+/** Read-only selections stay plainly disabled: the connection is not why. */
+export const MultipleTasksGroupUnavailable: Story = {
+  args: {
+    selectionCount: 2,
+    group: { disabled: true, onSelect: fn() }
+  },
+  render: MultipleTasksGroupNeedsConnection.render,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByText("Right-click selection");
+    const bounds = trigger.getBoundingClientRect();
+    fireEvent.contextMenu(trigger, {
+      clientX: bounds.x + bounds.width / 2,
+      clientY: bounds.y + bounds.height / 2
+    });
+
+    const menu = await body.findByRole("menu");
+    await waitFor(() => expect(menu).toBeVisible());
+    const group = body.getByRole("menuitem", { name: "Group as checklist" });
+    await expect(group).toHaveAttribute("aria-disabled", "true");
+    await expect(group).not.toHaveAttribute("aria-describedby");
+  }
+};
+
 export const MobileSingleTask: Story = {
   parameters: { viewport: { defaultViewport: "mobile1" } },
   render: (args) => (

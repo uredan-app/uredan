@@ -16,7 +16,7 @@ import {
   ListChecksIcon,
   TagIcon
 } from "lucide-react";
-import { createContext, type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactNode, useContext, useId, useState } from "react";
 
 import { buttonVariants } from "./button";
 import {
@@ -51,6 +51,15 @@ import { cn } from "../lib/utils";
 type TaskMenuAction = {
   disabled?: boolean;
   onSelect: () => void | Promise<void>;
+};
+
+type TaskGroupMenuAction = TaskMenuAction & {
+  /**
+   * Why grouping is unavailable, such as the connection it needs. While the item is disabled it
+   * shows under the label and is the item's accessible description, since a disabled menu item
+   * stays focusable.
+   */
+  disabledReason?: string;
 };
 
 function runTaskMenuAction(action: () => void | Promise<void>) {
@@ -111,7 +120,7 @@ export type TaskActionsContextMenuContentProps = {
   allCompleted: boolean;
   mutationDisabled: boolean;
   duplicate: TaskMenuAction;
-  group: TaskMenuAction;
+  group: TaskGroupMenuAction;
   onCopyForAssistant: () => void | Promise<void>;
   onOpenInCodex: () => void | Promise<void>;
   onOpenDetails: () => void;
@@ -134,6 +143,8 @@ export function TaskActionsContextMenuContent({
   onCopy,
   children
 }: TaskActionsContextMenuContentProps) {
+  const groupReasonId = useId();
+  const groupReason = group.disabled ? group.disabledReason : undefined;
   const count = Math.max(1, selectionCount);
   const multiple = count > 1;
   const label = multiple ? `${count} tasks selected` : taskTitle;
@@ -166,9 +177,24 @@ export function TaskActionsContextMenuContent({
           <ContextMenuItem
             icon={<ListChecksIcon />}
             disabled={group.disabled}
+            aria-describedby={groupReason ? groupReasonId : undefined}
             onClick={() => void group.onSelect()}
           >
-            Group as checklist
+            {groupReason ? (
+              <span className="flex min-w-0 flex-col">
+                <span>Group as checklist</span>
+                {/* Hidden from the item's name; announced as its description instead. */}
+                <span
+                  id={groupReasonId}
+                  aria-hidden="true"
+                  className="text-xs text-muted-foreground"
+                >
+                  {groupReason}
+                </span>
+              </span>
+            ) : (
+              "Group as checklist"
+            )}
           </ContextMenuItem>
         )}
         <ContextMenuItem

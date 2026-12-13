@@ -316,10 +316,10 @@ describe("Group again for a conflicted group", () => {
       { kind: "same" }
     ],
     [
-      "nothing was shared and the tasks moved further apart",
+      "nothing was shared and each task moved somewhere new",
       [at(day), at(nextDay, errands)],
       [at(nextDay), at(day, home)],
-      { kind: "same" }
+      { kind: "moved" }
     ],
     [
       "both moved to the next day",
@@ -379,6 +379,68 @@ describe("Group again for a conflicted group", () => {
     expect(groupRetryDestination(grouped, current)).toMatchObject(expected);
   });
 
+  // Grouping takes every source off its own day, and out of its List unless they all share one.
+  // A day or List another device moved a source to since is one the owner never chose to leave.
+  it.each([
+    [
+      "a source in its own List moved to another",
+      [at(day, errands), at(day)],
+      [at(day, home), at(day)],
+      [{ index: 0, listId: home, placement: null }]
+    ],
+    [
+      "a source without a List moved into one",
+      [at(day, errands), at(day)],
+      [at(day, errands), at(day, home)],
+      [{ index: 1, listId: home, placement: null }]
+    ],
+    [
+      "a source on its own day was planned for another",
+      [at(day), at(nextDay)],
+      [at(day), at("2026-08-12")],
+      [{ index: 1, listId: null, placement: { plannedDate: "2026-08-12", backlogWeekStart: null } }]
+    ],
+    [
+      "a source on its own day moved to a weekly backlog",
+      [at(day), at(nextDay)],
+      [at(null, null, week), at(nextDay)],
+      [{ index: 0, listId: null, placement: { plannedDate: null, backlogWeekStart: week } }]
+    ],
+    [
+      "a source moved to a new List and day",
+      [at(day, errands), at(nextDay)],
+      [at(day, errands), at("2026-08-12", home)],
+      [{ index: 1, listId: home, placement: { plannedDate: "2026-08-12", backlogWeekStart: null } }]
+    ]
+  ] as const)(
+    "names what Group again takes a source out of when %s",
+    (_case, grouped, current, leaves) => {
+      expect(groupRetryDestination(grouped, current)).toMatchObject({ kind: "moved", leaves });
+    }
+  );
+
+  it.each([
+    ["a source left its own List", [at(day, errands), at(day, home)], [at(day, errands), at(day)]],
+    ["a source left its own day", [at(day), at(nextDay)], [at(day), at(null)]],
+    [
+      "the sources stayed where they were",
+      [at(day, errands), at(nextDay)],
+      [at(day, errands), at(nextDay)]
+    ],
+    [
+      "the shared day moved, which the parent takes",
+      [at(day), at(day)],
+      [at(nextDay), at(nextDay)]
+    ],
+    [
+      "the shared List moved, which the sources keep",
+      [at(day, errands), at(day, errands)],
+      [at(day, home), at(day, home)]
+    ]
+  ] as const)("takes no source out of anything new when %s", (_case, grouped, current) => {
+    expect(groupRetryDestination(grouped, current)).toMatchObject({ leaves: [] });
+  });
+
   it("plans the checklist where the sources are now", () => {
     expect(
       groupRetryDestination([at(day), at(day)], [at(nextDay, errands), at(nextDay, errands)])
@@ -388,7 +450,8 @@ describe("Group again for a conflicted group", () => {
         listId: errands,
         sharesList: true,
         placement: { plannedDate: nextDay, backlogWeekStart: null }
-      }
+      },
+      leaves: []
     });
   });
 });
