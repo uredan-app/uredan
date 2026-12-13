@@ -292,7 +292,11 @@ import {
   type DuplicateMetadataFailure,
   type LocalTaskDetailsResult
 } from "@/lib/task-commands/capture";
-import { attachmentsSaveLocally, saveCaptureFiles } from "@/lib/task-commands/attachments";
+import {
+  attachmentsSaveLocally,
+  saveCaptureFiles,
+  unsyncedFileCounts
+} from "@/lib/task-commands/attachments";
 import {
   ChecklistRuleError,
   groupAsChecklistCommand,
@@ -851,6 +855,7 @@ export function TasksClient({
   const [signingOut, setSigningOut] = useState(false);
   const [signOutPendingCount, setSignOutPendingCount] = useState(0);
   const [signOutConflictCount, setSignOutConflictCount] = useState(0);
+  const [signOutFileCount, setSignOutFileCount] = useState(0);
   const {
     labelColorOpen,
     labelColorToken,
@@ -2188,7 +2193,9 @@ export function TasksClient({
     query,
     refreshRevision,
     serverFetch,
-    onLoadSettled: markTaskViewLoadResolved
+    onLoadSettled: markTaskViewLoadResolved,
+    replica: quickAddReplica,
+    online: !offlineRestore && offlineQuickAdd.online
   });
 
   useEffect(
@@ -6293,6 +6300,7 @@ export function TasksClient({
         if (result.status === "blocked") {
           setSignOutPendingCount(result.pendingCount);
           setSignOutConflictCount(result.conflictCount);
+          setSignOutFileCount(unsyncedFileCounts(quickAddReplica.getSnapshot()).unsynced);
           setSignOutRecoveryOpen(true);
           return;
         }
@@ -9193,6 +9201,7 @@ export function TasksClient({
         open={signOutRecoveryOpen}
         pendingCount={signOutPendingCount}
         conflictCount={signOutConflictCount}
+        fileCount={signOutFileCount}
         signingOut={signingOut}
         error={null}
         onOpenChange={setSignOutRecoveryOpen}

@@ -1,7 +1,11 @@
 import { TaskAttachmentDraftError, type TaskAttachmentDraft } from "@uredan/ui";
 
 import { waitForPlannerReplicaCreateAcknowledgement } from "../planner-mutations";
-import type { PlannerReplica, PlannerReplicaQueuedChange } from "../planner-replica";
+import type {
+  PlannerReplica,
+  PlannerReplicaQueuedChange,
+  PlannerReplicaSnapshot
+} from "../planner-replica";
 import {
   AttachmentDeviceStorageError,
   appendAttachmentAdd,
@@ -9,11 +13,14 @@ import {
   type AttachmentFileOptions,
   type AttachmentFileStore
 } from "../planner-replica/attachment-blobs";
+import { entityKindServed } from "../planner-replica/entity-projection";
 import { cancelUnsentAttachmentChange } from "../planner-replica/page-replica";
 import type { PlannerReplicaMutationInput } from "../planner-replica/task-operations";
 import {
   ReplicaAttachmentFileMissingError,
-  type ReplicaAttachmentBlobRecord
+  type ReplicaAttachmentBlobRecord,
+  type ReplicaMetaRecord,
+  type ReplicaOutboxRecord
 } from "../planner-replica/storage";
 import {
   PLANNER_SYNC_SCHEMA_VERSION,
@@ -69,6 +76,24 @@ export function attachmentsSaveLocally(
     !!replica &&
     syncMutationKindQueueable(
       "add-attachment",
+      replica.getSnapshot().syncFeatures,
+      SYNC_MUTATION_GATES
+    )
+  );
+}
+
+/**
+ * Whether task details queues a saved file's removal on this device: the server advertises
+ * `remove-attachment`, which has its own switch. Without it, removing a saved file needs a
+ * connection.
+ */
+export function attachmentRemovalsSaveLocally(
+  replica: Pick<PlannerReplica, "getSnapshot"> | null | undefined
+): boolean {
+  return (
+    !!replica &&
+    syncMutationKindQueueable(
+      "remove-attachment",
       replica.getSnapshot().syncFeatures,
       SYNC_MUTATION_GATES
     )
@@ -228,6 +253,7 @@ export async function queueCaptureAttachments(
 /** A file queued on this device for a task: the descriptor its `add-attachment` carries. */
 export type QueuedTaskAttachment = {
   id: string;
+  taskId: string;
   filename: string;
   contentType: string;
   sizeBytes: number;
@@ -241,19 +267,23 @@ export type QueuedTaskAttachments = {
   removed: ReadonlySet<string>;
 };
 
-/** The queued attachment changes of one task, read from the replica's queue. */
+/**
+ * The queued attachment changes of one task, or of every task without `taskId`, read from the
+ * replica's queue.
+ */
 export function queuedTaskAttachments(
-  queuedChanges: readonly PlannerReplicaQueuedChange[],
-  taskId: string
+  queuedChanges: readonly Pick<PlannerReplicaQueuedChange, "taskId" | "mutation">[],
+  taskId?: string
 ): QueuedTaskAttachments {
   const files = new Map<string, QueuedTaskAttachment>();
   const removed = new Set<string>();
   for (const { taskId: queuedTaskId, mutation } of queuedChanges) {
-    if (queuedTaskId !== taskId) continue;
+    if (taskId !== undefined && queuedTaskId !== taskId) continue;
     if (mutation.kind === "add-attachment") {
       removed.delete(mutation.attachmentId);
       files.set(mutation.attachmentId, {
         id: mutation.attachmentId,
+        taskId: queuedTaskId,
         filename: mutation.filename,
         contentType: mutation.contentType,
         sizeBytes: mutation.sizeBytes
@@ -358,4 +388,145 @@ export function undoTaskAttachmentRemoval(
   attachmentId: string
 ): Promise<boolean> {
   return cancelUnsentAttachmentChange(replica, taskId, attachmentId, "remove-attachment");
+}
+
+// Files on this device (ADR 0056, "Descriptors"): the server's rows the replica stores, read
+// offline by task details and the Files view, with this device's queued files folded over them.
+
+/** A file's task as this device holds it. */
+export type TaskFileTask = { title: string; completed: boolean; trashed: boolean };
+
+/** A file this device lists: a stored server row, or a file queued on this device. */
+export type TaskFileOnDevice = QueuedTaskAttachment & {
+  createdAt: string;
+  /** Saved on this device and waiting to upload, so the server does not have it yet. */
+  queued: boolean;
+  /**
+   * The file's task. Null when this device does not hold it: the server lists a file with its
+   * task, and a task leaves the replica only for Trash, so the task is in Trash and the
+   * `trashed-task` kind is not served.
+   */
+  task: TaskFileTask | null;
+};
+
+/** Newest first, as the server orders its list. */
+function newestFirst(left: TaskFileOnDevice, right: TaskFileOnDevice): number {
+  return right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id);
+}
+
+/**
+ * The files this device lists, newest first: the stored rows of the `attachment` kind for one task,
+ * or for every task without `taskId`. With `queued`, while `add-attachment` is advertised, this
+ * device's queued files are added and files whose removal is queued are left out, as task details
+ * folds them. Stored rows and the queue are read in one transaction, so a file whose add the
+ * server acknowledged moves from queued to stored with no read in between.
+ *
+ * Null while the replica cannot answer for the kind: the server does not advertise it, the stores
+ * are stale after a rollback, or its first snapshot has not completed. The surface then keeps its
+ * online read.
+ */
+export async function readTaskFilesOnDevice(
+  replica: Pick<PlannerReplica, "attachmentFiles">,
+  options: { taskId?: string; queued: boolean }
+): Promise<TaskFileOnDevice[] | null> {
+  const store = replica.attachmentFiles();
+  const { ownerId } = store;
+  const { taskId } = options;
+  return store.read(["attachments", "outbox", "tasks", "trashedTasks"], async (tables) => {
+    const meta: ReplicaMetaRecord | undefined = await tables.meta.get(ownerId);
+    if (!meta || !entityKindServed(meta, "attachment")) return null;
+    const folds =
+      options.queued &&
+      syncMutationKindQueueable("add-attachment", meta.syncFeatures, SYNC_MUTATION_GATES);
+    const [stored, outbox] = await Promise.all([
+      taskId === undefined
+        ? tables.attachments.where("ownerId").equals(ownerId).toArray()
+        : tables.attachments.where("[ownerId+taskId]").equals([ownerId, taskId]).toArray(),
+      folds
+        ? (taskId === undefined
+            ? tables.outbox.where("ownerId").equals(ownerId)
+            : tables.outbox.where("[ownerId+taskId]").equals([ownerId, taskId])
+          ).toArray()
+        : Promise.resolve([] as ReplicaOutboxRecord[])
+    ]);
+    const files = new Map<string, Omit<TaskFileOnDevice, "task">>();
+    for (const { entity } of stored) {
+      files.set(entity.id, {
+        id: entity.id,
+        taskId: entity.taskId,
+        filename: entity.filename,
+        contentType: entity.contentType,
+        sizeBytes: entity.sizeBytes,
+        createdAt: entity.createdAt,
+        queued: false
+      });
+    }
+    const queue = outbox.toSorted((left, right) =>
+      left.sequenceKey.localeCompare(right.sequenceKey)
+    );
+    for (const { taskId: queuedTaskId, mutation, createdAt } of queue) {
+      if (mutation.kind === "add-attachment") {
+        files.set(mutation.attachmentId, {
+          id: mutation.attachmentId,
+          taskId: queuedTaskId,
+          filename: mutation.filename,
+          contentType: mutation.contentType,
+          sizeBytes: mutation.sizeBytes,
+          createdAt,
+          queued: true
+        });
+      } else if (mutation.kind === "remove-attachment") {
+        files.delete(mutation.attachmentId);
+      }
+    }
+    const taskIds = [...new Set([...files.values()].map((file) => file.taskId))];
+    const keys = taskIds.map((id): [string, string] => [ownerId, id]);
+    const [records, trashed] = await Promise.all([
+      tables.tasks.bulkGet(keys),
+      entityKindServed(meta, "trashed-task")
+        ? tables.trashedTasks.bulkGet(keys)
+        : Promise.resolve([])
+    ]);
+    const tasks = new Map<string, TaskFileTask>();
+    for (const [index, id] of taskIds.entries()) {
+      const record = records[index];
+      const inTrash = trashed[index]?.entity.task ?? record?.serverTask ?? null;
+      if (record?.task) {
+        tasks.set(id, {
+          title: record.task.title,
+          completed: record.task.completedAt !== null,
+          trashed: false
+        });
+      } else if (inTrash) {
+        // In Trash on the server, or moved there on this device.
+        tasks.set(id, {
+          title: inTrash.title,
+          completed: inTrash.completedAt !== null,
+          trashed: true
+        });
+      }
+    }
+    return [...files.values()]
+      .map((file) => ({ ...file, task: tasks.get(file.taskId) ?? null }))
+      .sort(newestFirst);
+  });
+}
+
+/**
+ * Files not yet on the server (ADR 0056, "Sign-out"), for the offline notice and the sign-out
+ * question: `pending` counts the queued `add-attachment` records, each of which is also one
+ * pending change; `unsynced` adds the refused adds waiting in Review, whose files are still on
+ * this device.
+ */
+export function unsyncedFileCounts(
+  snapshot: Pick<PlannerReplicaSnapshot, "queuedChanges" | "conflicts"> | null | undefined
+): { pending: number; unsynced: number } {
+  if (!snapshot) return { pending: 0, unsynced: 0 };
+  const pending = snapshot.queuedChanges.filter(
+    ({ mutation }) => mutation.kind === "add-attachment"
+  ).length;
+  const refused = snapshot.conflicts.filter(
+    ({ mutation }) => mutation.kind === "add-attachment"
+  ).length;
+  return { pending, unsynced: pending + refused };
 }
