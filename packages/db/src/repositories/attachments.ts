@@ -1,8 +1,22 @@
-import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  sql,
+  type SQL
+} from "drizzle-orm";
 import type { PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 import { getDb } from "../client";
 import {
+  ownerEntityChanges,
   profiles,
   taskAttachmentCleanup,
   taskAttachmentUploads,
@@ -517,7 +531,10 @@ export type TaskAttachmentUploadSweep = {
   taskId: string;
   attachmentId: string;
   issuedCount: number;
-  /** The object the attachment records, to keep; null once the owner's account is deleted. */
+  /**
+   * The object the attachment records, to keep; null once the attachment was removed or the
+   * owner's account was deleted.
+   */
   keep: string | null;
 };
 
@@ -530,6 +547,46 @@ export function createTaskAttachmentUploadRepository<
 >(
   database: TaskRepositoryDatabase<TQueryResult> = getDb() as unknown as TaskRepositoryDatabase<TQueryResult>
 ) {
+  /** The prefix's attachment was recorded once and removed since (ADR 0056, "Removal"). */
+  const attachmentRemoved = sql<boolean>`exists (
+    select 1 from ${ownerEntityChanges}
+    where ${ownerEntityChanges.ownerId} = ${taskAttachmentUploads.ownerId}
+      and ${ownerEntityChanges.entityKind} = 'attachment'
+      and ${ownerEntityChanges.entityId} = ${taskAttachmentUploads.attachmentId}
+      and ${ownerEntityChanges.changeKind} = 'delete'
+  )`;
+  const uploadSweeps = (where: SQL | undefined) =>
+    database
+      .select({
+        ownerId: taskAttachmentUploads.ownerId,
+        taskId: taskAttachmentUploads.taskId,
+        attachmentId: taskAttachmentUploads.attachmentId,
+        issuedCount: taskAttachmentUploads.issuedCount,
+        pathname: taskAttachments.pathname,
+        ownerExists: sql<boolean>`${profiles.userId} is not null`
+      })
+      .from(taskAttachmentUploads)
+      .leftJoin(
+        taskAttachments,
+        and(
+          eq(taskAttachments.ownerId, taskAttachmentUploads.ownerId),
+          eq(taskAttachments.id, taskAttachmentUploads.attachmentId)
+        )
+      )
+      .leftJoin(profiles, eq(profiles.userId, taskAttachmentUploads.ownerId))
+      .where(where);
+  const uploadSweep = ({
+    pathname,
+    ownerExists,
+    ...row
+  }: {
+    ownerId: string;
+    taskId: string;
+    attachmentId: string;
+    issuedCount: number;
+    pathname: string | null;
+    ownerExists: boolean;
+  }): TaskAttachmentUploadSweep => ({ ...row, keep: ownerExists ? pathname : null });
   return {
     /** Counts one more token for this prefix. Call it before the token is returned. */
     async recordIssued(input: {
@@ -575,46 +632,48 @@ export function createTaskAttachmentUploadRepository<
       return settled.length;
     },
     /**
-     * Prefixes to list, last issued before `before`, oldest first: those whose attachment is
-     * recorded, which `settleSingleUploads` left because more than one token was issued or one
-     * came after the recording, and those of a deleted account. A prefix whose attachment is not
-     * recorded yet waits: its device may still send the add.
+     * Prefixes to list, last issued before `before`, oldest first:
+     *
+     * - those whose attachment is recorded, which `settleSingleUploads` left because more than one
+     *   token was issued or one came after the recording;
+     * - those whose attachment was recorded and has since been removed, so every object under the
+     *   prefix is unreferenced. Its `delete` entity change marks it: every removal records one,
+     *   and sync retention keeps an entity's latest change;
+     * - those of a deleted account.
+     *
+     * A prefix whose attachment was never recorded waits: its device may still send the add.
      */
     async listDue(before: Date, limit = 100): Promise<TaskAttachmentUploadSweep[]> {
-      const rows = await database
-        .select({
-          ownerId: taskAttachmentUploads.ownerId,
-          taskId: taskAttachmentUploads.taskId,
-          attachmentId: taskAttachmentUploads.attachmentId,
-          issuedCount: taskAttachmentUploads.issuedCount,
-          pathname: taskAttachments.pathname,
-          ownerExists: sql<boolean>`${profiles.userId} is not null`
-        })
-        .from(taskAttachmentUploads)
-        .leftJoin(
-          taskAttachments,
-          and(
-            eq(taskAttachments.ownerId, taskAttachmentUploads.ownerId),
-            eq(taskAttachments.id, taskAttachmentUploads.attachmentId)
-          )
+      const rows = await uploadSweeps(
+        and(
+          lt(taskAttachmentUploads.lastIssuedAt, before),
+          or(isNotNull(taskAttachments.id), isNull(profiles.userId), attachmentRemoved)
         )
-        .leftJoin(profiles, eq(profiles.userId, taskAttachmentUploads.ownerId))
-        .where(
-          and(
-            lt(taskAttachmentUploads.lastIssuedAt, before),
-            or(isNotNull(taskAttachments.id), isNull(profiles.userId))
-          )
-        )
+      )
         .orderBy(
           asc(taskAttachmentUploads.lastIssuedAt),
           asc(taskAttachmentUploads.ownerId),
           asc(taskAttachmentUploads.attachmentId)
         )
         .limit(limit);
-      return rows.map(({ pathname, ownerExists, ...row }) => ({
-        ...row,
-        keep: ownerExists ? pathname : null
-      }));
+      return rows.map(uploadSweep);
+    },
+    /**
+     * The prefix as it is now, read again right before a delete: null once it is forgotten. The
+     * sweep deletes only while its token count and kept object are as it listed them, so an
+     * upload or a recording that lands during the run is left for the next one.
+     */
+    async recheck(
+      sweep: Pick<TaskAttachmentUploadSweep, "ownerId" | "taskId" | "attachmentId">
+    ): Promise<TaskAttachmentUploadSweep | null> {
+      const [row] = await uploadSweeps(
+        and(
+          eq(taskAttachmentUploads.ownerId, sweep.ownerId),
+          eq(taskAttachmentUploads.taskId, sweep.taskId),
+          eq(taskAttachmentUploads.attachmentId, sweep.attachmentId)
+        )
+      ).limit(1);
+      return row ? uploadSweep(row) : null;
     },
     /**
      * Forgets a listed prefix, unless another token was issued for it since it was listed.

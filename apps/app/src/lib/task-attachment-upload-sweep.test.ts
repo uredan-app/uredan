@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   del: vi.fn(),
   settleSingleUploads: vi.fn(),
   listDue: vi.fn(),
+  recheck: vi.fn(),
   complete: vi.fn()
 }));
 
@@ -22,6 +23,7 @@ vi.mock("@uredan/db", async (importOriginal) => ({
   createTaskAttachmentUploadRepository: () => ({
     settleSingleUploads: mocks.settleSingleUploads,
     listDue: mocks.listDue,
+    recheck: mocks.recheck,
     complete: mocks.complete
   })
 }));
@@ -69,6 +71,8 @@ describe("the retried-upload sweep", () => {
     mocks.settleSingleUploads.mockResolvedValue(4);
     mocks.complete.mockResolvedValue(true);
     mocks.del.mockResolvedValue(undefined);
+    // Read again before each delete: unchanged unless a test says otherwise.
+    mocks.recheck.mockImplementation(async (listed: TaskAttachmentUploadSweep) => listed);
   });
 
   it("deletes every object under a prefix but the recorded one, across pages", async () => {
@@ -90,6 +94,7 @@ describe("the retried-upload sweep", () => {
       swept: 2,
       deleted: 3,
       unmatched: 0,
+      changed: 0,
       failed: 0,
       hasMore: false
     });
@@ -118,6 +123,71 @@ describe("the retried-upload sweep", () => {
       [sweep(retried, kept, 3)],
       [sweep(deleted, null, 1)]
     ]);
+    // Each delete follows its own read of the prefix.
+    expect(mocks.recheck.mock.calls).toEqual([
+      [sweep(retried, kept, 3)],
+      [sweep(retried, kept, 3)],
+      [sweep(deleted, null, 1)]
+    ]);
+    expect(mocks.recheck.mock.invocationCallOrder[1]).toBeLessThan(
+      mocks.del.mock.invocationCallOrder[1]!
+    );
+    expect(mocks.del.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.recheck.mock.invocationCallOrder[1]!
+    );
+  });
+
+  it("stops under a prefix that changed since it was listed, and keeps it for the next run", async () => {
+    const tokenIssued = "33333333-3333-4333-8333-000000000001";
+    const recorded = "33333333-3333-4333-8333-000000000002";
+    const forgotten = "33333333-3333-4333-8333-000000000003";
+    const accountDeleted = "33333333-3333-4333-8333-000000000004";
+    const kept = (attachmentId: string) => `${prefixOf(attachmentId)}kept.pdf`;
+    const listed = [
+      sweep(tokenIssued, null, 2),
+      sweep(recorded, null, 1),
+      sweep(forgotten, null, 1),
+      sweep(accountDeleted, kept(accountDeleted), 2)
+    ];
+    mocks.listDue.mockResolvedValue(listed);
+    stored([
+      `${prefixOf(tokenIssued)}a.pdf`,
+      `${prefixOf(tokenIssued)}b.pdf`,
+      `${prefixOf(recorded)}kept.pdf`,
+      `${prefixOf(forgotten)}a.pdf`,
+      `${prefixOf(accountDeleted)}a.pdf`,
+      kept(accountDeleted)
+    ]);
+    let tokenReads = 0;
+    mocks.recheck.mockImplementation(async (upload: TaskAttachmentUploadSweep) => {
+      switch (upload.attachmentId) {
+        // Another token after the first delete: its device is uploading again.
+        case tokenIssued:
+          tokenReads += 1;
+          return tokenReads === 1 ? upload : { ...upload, issuedCount: 3 };
+        // The same attachment ID recorded during the run: its object is now the one to keep.
+        case recorded:
+          return { ...upload, keep: kept(recorded) };
+        case forgotten:
+          return null;
+        // The account was deleted during the run: what to keep changed too.
+        default:
+          return { ...upload, keep: null };
+      }
+    });
+
+    await expect(sweepRetriedTaskAttachmentUploads(50, now)).resolves.toEqual({
+      settled: 4,
+      swept: 0,
+      deleted: 1,
+      unmatched: 0,
+      changed: 4,
+      failed: 0,
+      hasMore: false
+    });
+    expect(mocks.del.mock.calls).toEqual([[`${prefixOf(tokenIssued)}a.pdf`]]);
+    // None is forgotten, so the next run lists each again as it is then.
+    expect(mocks.complete).not.toHaveBeenCalled();
   });
 
   it("deletes nothing under a prefix whose listing lacks the recorded object", async () => {

@@ -183,6 +183,15 @@ A descriptor has one local state that the server never sees:
   transaction that marks a refused file, its add moves to Review, as sync files
   a refusal: `not-found`, `read-only`, or `invalid`. No decision changes.)
 
+  (Clarified on 2026-12-13 while hardening the sweep: right before each delete,
+  the sweep reads the prefix's token count and recorded object again. If either
+  changed since the listing, it deletes nothing more under that prefix and
+  leaves it for the next run. A prefix whose attachment was recorded and then
+  removed, directly or with its task, is deleted whole and forgotten, because
+  no attachment refers to anything under it. The attachment's `delete` entity
+  change marks the removal. Objects whose add never arrives are still not
+  swept. No decision changes.)
+
 - **Background Sync** is not used for uploads. ADR 0057 limits the background
   drain to small mutations.
 

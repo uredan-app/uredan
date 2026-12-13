@@ -2023,6 +2023,34 @@ again** where they help, and a daily sweep deletes the extra objects retried upl
   - `task-attachment-upload-sweep.test.ts`, the token route test, and the cron route test cover
     the sweep.
 
+## Sweep hardening and Settings' file count (ADR 0056)
+
+The retried-upload sweep re-reads each prefix before every delete and also clears removed
+attachments' prefixes. Settings' sign-out warning counts files whether or not `add-attachment` is
+advertised.
+
+- **Re-read before each delete.** `createTaskAttachmentUploadRepository().recheck` reads the
+  prefix's token count and recorded pathname again. The sweep deletes only while both match its
+  listing. Otherwise it stops for that prefix, counts it as `changed`, and leaves its ledger row
+  for the next run. This closes the window where a token is issued, or the same attachment ID is
+  recorded again, during a run.
+- **Removed attachments.** `listDue` also lists a prefix whose attachment has no row but has an
+  `attachment` `delete` entity change, which every removal records (directly or with its task).
+  Sync retention keeps an entity's latest change. Its `keep` is null, so the sweep deletes every
+  object under it and forgets the row. Before, such a row waited for the owner's lifetime. A
+  prefix whose attachment was never recorded still waits.
+- **Settings' file count.** `useCaptureFiles` counts `unsyncedFileCounts(...).unsynced` whenever
+  offline capture is on, no longer gated on the `add-attachment` advertisement, as Planner's
+  notice and sign-out already were. A file queued before the kind was turned off is still named.
+  Whether a capture keeps its files still follows the advertisement.
+- **Tests.**
+  - `task-attachment-upload-sweep.test.ts` covers the re-read before each delete, and a prefix
+    that changes during a run in each way: a new token, a recording, a forgotten row, and a
+    deleted account.
+  - `task-attachments.integration.test.ts` covers listing removed prefixes, directly and with
+    the task, and `recheck` over PostgreSQL.
+  - `use-capture-files.test.tsx` covers the count after the advertisement is withdrawn.
+
 ## Label Retry and label moves that renumber their scope (Track B, B2c)
 
 Added on 2026-12-13 for Track B of the

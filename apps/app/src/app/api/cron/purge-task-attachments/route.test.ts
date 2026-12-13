@@ -33,6 +33,7 @@ describe("task attachment purge cron route", () => {
       swept: 2,
       deleted: 2,
       unmatched: 0,
+      changed: 1,
       failed: 1,
       hasMore: false
     });
@@ -51,7 +52,15 @@ describe("task attachment purge cron route", () => {
       deleted: 3,
       failed: 0,
       hasMore: false,
-      retriedUploads: { settled: 7, swept: 2, deleted: 2, unmatched: 0, failed: 1, hasMore: false }
+      retriedUploads: {
+        settled: 7,
+        swept: 2,
+        deleted: 2,
+        unmatched: 0,
+        changed: 1,
+        failed: 1,
+        hasMore: false
+      }
     });
     expect(cronMocks.drainTaskAttachmentCleanup).toHaveBeenCalledWith(100);
     expect(cronMocks.sweepRetriedTaskAttachmentUploads).toHaveBeenCalledWith(50);

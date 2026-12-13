@@ -303,6 +303,82 @@ describePostgres("task attachments with disposable PostgreSQL", () => {
     ).resolves.toEqual([{ attachment_id: waiting }, { attachment_id: abandoned }]);
   });
 
+  it("lists a removed attachment's prefix, and reads a prefix again as it is now", async () => {
+    const taskRepository = createTaskRepository(harness.database);
+    const attachmentRepository = createTaskAttachmentRepository(harness.database);
+    const uploads = createTaskAttachmentUploadRepository(harness.database);
+    const planned = await taskRepository.create(ownerId, { title: "Receipts", plannedDate: null });
+    const prefix = (attachmentId: string, taskId = planned.id) => ({
+      ownerId,
+      taskId,
+      attachmentId
+    });
+    const pathname = (attachmentId: string, taskId = planned.id) =>
+      `task-attachments/${ownerId}/${taskId}/${attachmentId}/kept.pdf`;
+    const record = (attachmentId: string, taskId = planned.id) =>
+      attachmentRepository.create(ownerId, {
+        id: attachmentId,
+        taskId,
+        filename: `${attachmentId}.pdf`,
+        contentType: "application/pdf",
+        sizeBytes: 1024,
+        pathname: pathname(attachmentId, taskId)
+      });
+    const removed = "20000000-0000-4000-8000-000000000031";
+    const deletedWithTask = "20000000-0000-4000-8000-000000000032";
+    const waiting = "20000000-0000-4000-8000-000000000033";
+    const doomed = await taskRepository.create(ownerId, { title: "Old", plannedDate: null });
+
+    await uploads.recordIssued(prefix(removed));
+    await uploads.recordIssued(prefix(removed));
+    await uploads.recordIssued(prefix(deletedWithTask, doomed.id));
+    await uploads.recordIssued(prefix(waiting));
+    await record(removed);
+    await record(deletedWithTask, doomed.id);
+    const later = new Date(Date.now() + 60_000);
+
+    // Recorded: each prefix keeps its recorded object.
+    await expect(uploads.recheck(prefix(removed))).resolves.toEqual({
+      ...prefix(removed),
+      issuedCount: 2,
+      keep: pathname(removed)
+    });
+
+    // Removed directly, or with its task: nothing under the prefix is referenced any more.
+    await attachmentRepository.remove(ownerId, removed);
+    await taskRepository.delete(ownerId, doomed.id);
+    await taskRepository.permanentlyDelete(ownerId, doomed.id);
+    await expect(uploads.settleSingleUploads(later)).resolves.toBe(0);
+    const due = await uploads.listDue(later);
+    expect(due).toHaveLength(2);
+    expect(due).toEqual(
+      expect.arrayContaining([
+        { ...prefix(removed), issuedCount: 2, keep: null },
+        { ...prefix(deletedWithTask, doomed.id), issuedCount: 1, keep: null }
+      ])
+    );
+    // A prefix whose attachment was never recorded still waits for its device.
+    expect(due.map(({ attachmentId }) => attachmentId)).not.toContain(waiting);
+
+    // Read again: a token issued since, or a recording since, shows; a forgotten prefix is null.
+    await uploads.recordIssued(prefix(removed));
+    await expect(uploads.recheck(prefix(removed))).resolves.toEqual({
+      ...prefix(removed),
+      issuedCount: 3,
+      keep: null
+    });
+    await record(waiting);
+    await expect(uploads.recheck(prefix(waiting))).resolves.toEqual({
+      ...prefix(waiting),
+      issuedCount: 1,
+      keep: pathname(waiting)
+    });
+    await expect(uploads.complete({ ...prefix(removed), issuedCount: 3 })).resolves.toBe(true);
+    await expect(uploads.recheck(prefix(removed))).resolves.toBeNull();
+    // Another task's prefix for the same attachment is a different prefix.
+    await expect(uploads.recheck(prefix(waiting, doomed.id))).resolves.toBeNull();
+  });
+
   it("records each attachment write as an attachment entity change (ADR 0056)", async () => {
     const taskRepository = createTaskRepository(harness.database);
     const attachmentRepository = createTaskAttachmentRepository(harness.database);
