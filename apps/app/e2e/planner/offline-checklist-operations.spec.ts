@@ -1,0 +1,488 @@
+import { expect, type Page, type Route, test } from "@playwright/test";
+import { positionKeyFromLegacySortKey } from "../../src/lib/planner-position";
+import {
+  formatSyncFeaturesHeader,
+  PLANNER_SYNC_CLIENT_REVISION,
+  PLANNER_SYNC_FEATURES_HEADER,
+  PLANNER_SYNC_SCHEMA_VERSION,
+  PLANNER_SYNC_SERVER_REVISION_HEADER,
+  type PlannerSyncResponse,
+  plannerSyncRequestEnvelopeSchema,
+  plannerSyncResponseSchema,
+  type SyncMutation,
+  type SyncTask,
+  syncMutationSchema,
+  syncTaskSchema
+} from "../../src/lib/planner-sync-protocol";
+import { WEEKLY_REVIEW_MOCK_COOKIE_NAME } from "../../src/lib/weekly-review";
+import {
+  APP_URL,
+  appNotification,
+  isCompactLayout,
+  PLANNER_PATH,
+  plannerComposer,
+  plannerTaskDetails,
+  plannerTaskInspector
+} from "../helpers";
+import { taskCardInteractiveSelector } from "./helpers";
+
+test.use({ serviceWorkers: "block" });
+
+/**
+ * Track D's whole journey offline (ADR 0034, 2026-11-08 amendment; ADR 0055): checklist add,
+ * reorder, remove and Undo, split, and group are saved on this device, survive a reload, and
+ * upload in order once the connection returns. The server is a fake that advertises the six
+ * kinds only in its own responses, validates every upload with the server's protocol schemas, and
+ * answers with increasing revisions, so the replica settles as in production. How the real server
+ * applies these mutations is covered by `checklist-capabilities.integration.test.ts`.
+ */
+
+const TRACK_D_KINDS = [
+  "checklist-add",
+  "checklist-reorder",
+  "checklist-remove",
+  "checklist-restore",
+  "split-duration",
+  "group-as-checklist"
+] as const;
+
+const DAY = "2026-07-27";
+const SEEDED_AT = "2026-07-20T09:00:00.000Z";
+
+function seededTask(index: number, title: string, plannedMinutes: number): SyncTask {
+  return syncTaskSchema.parse({
+    id: `00000000-0000-4000-8000-0000000000${String(index).padStart(2, "0")}`,
+    parentTaskId: null,
+    title,
+    notes: null,
+    plannedMinutes,
+    priority: "none",
+    plannedDate: DAY,
+    backlogWeekStart: null,
+    positionKey: positionKeyFromLegacySortKey(index),
+    completedAt: null,
+    rolloverCount: 0,
+    version: 1,
+    revision: String(index),
+    createdAt: SEEDED_AT,
+    updatedAt: SEEDED_AT
+  });
+}
+
+const offsite = seededTask(1, "Plan the offsite", 45);
+const report = seededTask(2, "Write the report", 60);
+const agenda = seededTask(3, "Draft the agenda", 30);
+const venue = seededTask(4, "Book the venue", 30);
+const nameTags = seededTask(5, "Print name tags", 15);
+const seeds = [offsite, report, agenda, venue, nameTags];
+
+type FakeSyncServer = {
+  /** Every mutation the fake applied, in upload order. */
+  uploaded: SyncMutation[];
+  pulls: () => number;
+  /** Uploads answered 503 while held. */
+  refusedUploads: () => number;
+  holdUploads: (held: boolean) => void;
+};
+
+/**
+ * Serves the live replica from synthetic mock shell data, as `sync-queue-recovery.spec.ts` does,
+ * and answers `/api/sync` like the release that serves Track D's kinds.
+ */
+async function installFakeSyncServer(page: Page): Promise<FakeSyncServer> {
+  await page.route("**/planner?**", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text())
+      .replaceAll('\\"mode\\":\\"mock\\"', '\\"mode\\":\\"live\\"')
+      .replaceAll('\\"syncScopeToken\\":null', `\\"syncScopeToken\\":\\"${"a".repeat(64)}\\"`);
+    await route.fulfill({ response, body });
+  });
+  await page.route("**/api/sync/session", (route) =>
+    route.fulfill({ json: { ownerId: "uredan-local-user" } })
+  );
+
+  const uploaded: SyncMutation[] = [];
+  let revision = seeds.length;
+  let pulls = 0;
+  let refusedUploads = 0;
+  let held = false;
+  const headers = {
+    "cache-control": "no-store",
+    [PLANNER_SYNC_SERVER_REVISION_HEADER]: String(PLANNER_SYNC_CLIENT_REVISION),
+    [PLANNER_SYNC_FEATURES_HEADER]: formatSyncFeaturesHeader({
+      entityKinds: [],
+      mutationKinds: [...TRACK_D_KINDS]
+    })
+  };
+
+  await page.route("**/api/sync", async (route: Route) => {
+    // The route's own envelope parse, then each mutation on its own, as the server does: a drift
+    // between this client and the server's schemas fails here instead of passing a fake.
+    const request = plannerSyncRequestEnvelopeSchema.parse(route.request().postDataJSON());
+    const mutations = request.mutations.map((item) => syncMutationSchema.parse(item));
+    if (mutations.length === 0) pulls += 1;
+    if (mutations.length > 0 && held) {
+      refusedUploads += 1;
+      await route.fulfill({
+        status: 503,
+        headers,
+        json: { error: "The planner is temporarily unavailable." }
+      });
+      return;
+    }
+    const results = mutations.map((mutation) => {
+      revision += 1;
+      uploaded.push(mutation);
+      return {
+        mutationId: mutation.mutationId,
+        status: "applied" as const,
+        revision: String(revision)
+      };
+    });
+    const response: PlannerSyncResponse = {
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      results,
+      // The first pull is the snapshot. Later responses carry no rows, so each applied mutation
+      // settles through the replica's own fold at its revision.
+      changes:
+        request.cursor === null
+          ? seeds.map((task) => ({ kind: "upsert" as const, revision: task.revision, task }))
+          : [],
+      cursor: String(revision),
+      continuation: null,
+      hasMore: false,
+      serverNow: new Date().toISOString(),
+      entitlement: { state: "active", canWrite: true, writeEndsAt: null }
+    };
+    plannerSyncResponseSchema.parse(response);
+    await route.fulfill({ headers, json: response });
+  });
+
+  return {
+    uploaded,
+    pulls: () => pulls,
+    refusedUploads: () => refusedUploads,
+    holdUploads: (value) => {
+      held = value;
+    }
+  };
+}
+
+function details(page: Page, title: string) {
+  return page.getByRole("button", { name: `View details for ${title}`, exact: true });
+}
+
+function cardTitled(page: Page, title: string) {
+  return page
+    .locator('[data-task-id]:not([aria-hidden="true"])')
+    .filter({ has: details(page, title) });
+}
+
+/** Adds a task to the seeded day with Planner's day composer: offline, a device-local capture. */
+async function capture(page: Page, title: string) {
+  const composer = plannerComposer(page, DAY).getByRole("textbox", {
+    name: "Add task to Monday, July 27, 2026"
+  });
+  await composer.fill(title);
+  await composer.press("Enter");
+  await expect(details(page, title)).toBeVisible();
+}
+
+/**
+ * Splits 20 minutes off a task from its details, first giving it a planned time when it has none
+ * (a capture), which queues the task's own edit.
+ */
+async function splitTwentyMinutes(page: Page, title: string, plannedTime?: string) {
+  await details(page, title).first().click();
+  const inspector = plannerTaskInspector(page);
+  if (plannedTime) {
+    await inspector.getByRole("button", { name: new RegExp(`^Planned time for ${title}`) }).click();
+    await page.getByRole("textbox", { name: "Duration" }).fill(plannedTime);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+  }
+  await inspector.getByRole("button", { name: "Split task", exact: true }).click();
+  const split = page.getByRole("dialog", { name: "Split task duration" });
+  await split.getByRole("button", { name: /^Planned time: Not set/ }).click();
+  await page.getByRole("textbox", { name: "Duration" }).fill("20m");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await split.getByRole("button", { name: "Create split task" }).click();
+  await expect(split).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(details(page, title)).toHaveCount(2);
+}
+
+/**
+ * A point on a card's left edge that selects it: the offline toasts sit over the right edge,
+ * where `nonInteractiveTaskCardPoint` clicks.
+ */
+async function cardSelectionPoint(page: Page, title: string) {
+  const box = await cardTitled(page, title).locator('[data-slot="task-card"]').boundingBox();
+  expect(box).not.toBeNull();
+  const point = { x: box!.x + 4, y: box!.y + box!.height / 2 };
+  const hit = await page.evaluate(
+    ({ x, y, interactiveSelector }) => {
+      const element = document.elementFromPoint(x, y);
+      return {
+        insideTaskCard: Boolean(element?.closest('[data-slot="task-card"]')),
+        interactive: Boolean(element?.closest(interactiveSelector))
+      };
+    },
+    { ...point, interactiveSelector: taskCardInteractiveSelector }
+  );
+  expect(hit).toEqual({ insideTaskCard: true, interactive: false });
+  return point;
+}
+
+/** Groups two tasks with Command-click selection, which needs a fine pointer. */
+async function group(page: Page, titles: [string, string], parentTitle: string) {
+  for (const title of titles) {
+    const point = await cardSelectionPoint(page, title);
+    await page.keyboard.down("Meta");
+    await page.mouse.click(point.x, point.y);
+    await page.keyboard.up("Meta");
+  }
+  await details(page, titles[1]).click({ button: "right" });
+  await page
+    .getByRole("menu", { name: "Actions for 2 tasks selected" })
+    .getByRole("menuitem", { name: "Group as checklist" })
+    .click();
+  const grouping = page.getByRole("dialog", { name: "Group 2 tasks into a checklist" });
+  await grouping.getByRole("textbox", { name: "Parent task title" }).fill(parentTitle);
+  await grouping.getByRole("button", { name: "Create parent task" }).click();
+  await expect(grouping).toBeHidden();
+  // Grouping opens the new parent's details.
+  await expect(
+    plannerTaskInspector(page).getByRole("textbox", { name: "Task", exact: true })
+  ).toHaveValue(parentTitle);
+  await page.keyboard.press("Escape");
+  await expect(details(page, parentTitle)).toBeVisible();
+  for (const title of titles) await expect(details(page, title)).toHaveCount(0);
+}
+
+/** Deletes a device-local capture from the offline captures list in the Planner header. */
+async function deleteCapture(page: Page, title: string) {
+  await page.getByRole("button", { name: /^Offline status, \d+ captures? waiting/ }).click();
+  await page
+    .getByRole("list", { name: "Pending offline captures" })
+    .getByRole("listitem")
+    .filter({ hasText: title })
+    .getByRole("button", { name: "Delete" })
+    .click();
+  await page.keyboard.press("Escape");
+}
+
+/**
+ * Closes the "changes saved on this device" toast, which can sit over a menu at 375 px, as a touch
+ * user would before tapping under it.
+ */
+async function closeOfflineToast(page: Page) {
+  const toast = appNotification(page, /changes? saved on this device/);
+  if (await toast.isVisible()) {
+    await toast.getByRole("button").click();
+    await expect(toast).toBeHidden();
+  }
+}
+
+function checklistTitles(page: Page) {
+  return plannerTaskInspector(page)
+    .locator('[data-checklist-item-id]:not([aria-hidden="true"])')
+    .allInnerTexts();
+}
+
+test("keeps offline checklist, split, and group changes through a reload and uploads them in order", async ({
+  page,
+  context
+}, testInfo) => {
+  test.skip(
+    !/(desktop-1280|mobile-375)$/.test(testInfo.project.name),
+    "Reference keyboard and narrow touch layouts."
+  );
+  const compact = isCompactLayout(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const server = await installFakeSyncServer(page);
+  await context.addCookies([{ name: WEEKLY_REVIEW_MOCK_COOKIE_NAME, value: DAY, url: APP_URL }]);
+  await page.goto(`${APP_URL}${PLANNER_PATH}`);
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+  await expect.poll(() => server.pulls()).toBeGreaterThanOrEqual(1);
+  await expect(plannerTaskDetails(page, offsite.id, offsite.title)).toBeVisible();
+
+  await context.setOffline(true);
+  await expect(
+    page.getByText("Offline · Your saved tasks are available on this device.")
+  ).toBeVisible();
+
+  // Checklist: add three, reorder one, remove one and Undo.
+  await plannerTaskDetails(page, offsite.id, offsite.title).click();
+  const inspector = plannerTaskInspector(page);
+  const checklistComposer = inspector.getByRole("textbox", { name: "Add a task to checklist" });
+  for (const title of ["Book flights", "Reserve rooms", "Send invites"]) {
+    await checklistComposer.fill(title);
+    await checklistComposer.press("Enter");
+  }
+  await expect(inspector.getByText("0 of 3 complete")).toBeVisible();
+  if (compact) {
+    await inspector.getByRole("button", { name: "More actions for Send invites" }).click();
+    await page.getByRole("menuitem", { name: "Move up" }).click();
+  } else {
+    // Each key waits for the checklist's announcement, so the next one acts on a settled drag.
+    const dragStatus = inspector.locator('[role="status"][aria-live="assertive"]');
+    await inspector.getByRole("button", { name: "Reorder Send invites" }).focus();
+    await page.keyboard.press("Space");
+    // Picking up announces the item over its own place at once.
+    await expect(dragStatus).toHaveText("Send invites, position 3 of 3.");
+    await page.keyboard.press("ArrowUp");
+    await expect(dragStatus).toHaveText("Send invites, position 2 of 3.");
+    await page.keyboard.press("Space");
+    await expect(dragStatus).toHaveText("Send invites moved to position 2.");
+  }
+  await expect
+    .poll(() => checklistTitles(page))
+    .toEqual([
+      expect.stringContaining("Book flights"),
+      expect.stringContaining("Send invites"),
+      expect.stringContaining("Reserve rooms")
+    ]);
+  await closeOfflineToast(page);
+  await inspector.getByRole("button", { name: "More actions for Reserve rooms" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect(inspector.getByText("Deleted “Reserve rooms”.")).toBeVisible();
+  await inspector.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(() => checklistTitles(page)).toHaveLength(3);
+  await page.keyboard.press("Escape");
+
+  // Split: 20 minutes of the report's hour become an adjacent task.
+  await splitTwentyMinutes(page, report.title);
+
+  // Group needs a fine pointer to select several tasks.
+  if (!compact) {
+    await group(page, [agenda.title, venue.title], "Venue prep");
+    // A capture a queued group uses cannot be deleted until it syncs.
+    await capture(page, "Order badges");
+    await group(page, [nameTags.title, "Order badges"], "Badge kit");
+    await deleteCapture(page, "Order badges");
+    await expect(appNotification(page, "Offline capture needs attention").first()).toContainText(
+      "Another queued change uses this capture or a task made from it. Delete it after it syncs."
+    );
+    await expect(details(page, "Badge kit")).toBeVisible();
+    await expect(page.getByText("Deleted “Order badges” from this device")).toHaveCount(0);
+  }
+
+  // Deleting a capture removes the split copy made from it, and neither ever uploads.
+  await capture(page, "Call the caterer");
+  await splitTwentyMinutes(page, "Call the caterer", "45m");
+  await deleteCapture(page, "Call the caterer");
+  await expect(details(page, "Call the caterer")).toHaveCount(0);
+  await expect(page.getByText("Deleted “Call the caterer” from this device")).toBeVisible();
+  expect(server.uploaded).toEqual([]);
+
+  // Back online with uploads refused: the reload shows every change from this device.
+  server.holdUploads(true);
+  await context.setOffline(false);
+  await expect.poll(() => server.refusedUploads()).toBeGreaterThanOrEqual(1);
+  await page.reload();
+  await expectDeviceChanges(page, compact);
+  expect(server.uploaded).toEqual([]);
+
+  // The next upload succeeds, in the order the changes were made.
+  server.holdUploads(false);
+  await expect
+    .poll(() => server.uploaded.map(({ kind }) => kind))
+    .toEqual([
+      "checklist-add",
+      "checklist-add",
+      "checklist-add",
+      "checklist-reorder",
+      "checklist-remove",
+      "checklist-restore",
+      "split-duration",
+      ...(compact ? [] : ["group-as-checklist", "create", "group-as-checklist"])
+    ]);
+  expectUploadedChanges(server.uploaded, compact);
+  await expect(page.getByText(/changes? saved on this device/)).toHaveCount(0);
+
+  // Settled: with nothing queued, a reload shows the rows the replica settled at each revision.
+  await page.reload();
+  await expectDeviceChanges(page, compact);
+});
+
+/** What this device shows after the reload, queued or settled. */
+async function expectDeviceChanges(page: Page, compact: boolean) {
+  await expect(page.locator('[data-planner-ready="true"]')).toBeVisible();
+  await expect(details(page, report.title)).toHaveCount(2);
+  await expect(details(page, "Call the caterer")).toHaveCount(0);
+  if (!compact) {
+    for (const title of ["Venue prep", "Badge kit"])
+      await expect(details(page, title)).toBeVisible();
+    for (const title of [agenda.title, venue.title, nameTags.title, "Order badges"]) {
+      await expect(details(page, title)).toHaveCount(0);
+    }
+  }
+  await details(page, offsite.title).click();
+  await expect
+    .poll(() => checklistTitles(page))
+    .toEqual([
+      expect.stringContaining("Book flights"),
+      expect.stringContaining("Send invites"),
+      expect.stringContaining("Reserve rooms")
+    ]);
+  await page.keyboard.press("Escape");
+}
+
+/** The upload log: the server's view of this device's changes. */
+function expectUploadedChanges(uploaded: SyncMutation[], compact: boolean) {
+  const [flights, rooms, invites, reorder, remove, restore, split, ...groups] = uploaded;
+  const added = [flights, rooms, invites].map((mutation) => {
+    if (mutation?.kind !== "checklist-add") throw new Error("Expected a checklist add.");
+    expect(mutation.taskId).toBe(offsite.id);
+    expect(mutation.items).toHaveLength(1);
+    return mutation.items[0]!;
+  });
+  expect(added.map(({ title }) => title)).toEqual([
+    "Book flights",
+    "Reserve rooms",
+    "Send invites"
+  ]);
+  const [flightsItem, roomsItem, invitesItem] = added;
+  expect(reorder).toMatchObject({
+    kind: "checklist-reorder",
+    taskId: offsite.id,
+    childTaskId: invitesItem!.taskId,
+    afterId: flightsItem!.itemId,
+    beforeId: roomsItem!.itemId
+  });
+  expect(remove).toMatchObject({
+    kind: "checklist-remove",
+    taskId: offsite.id,
+    childTaskId: roomsItem!.taskId
+  });
+  expect(restore).toMatchObject({
+    kind: "checklist-restore",
+    taskId: offsite.id,
+    childTaskId: roomsItem!.taskId,
+    title: "Reserve rooms"
+  });
+  expect(split).toMatchObject({
+    kind: "split-duration",
+    taskId: report.id,
+    expectedPlannedMinutes: 60,
+    createdPlannedMinutes: 20,
+    originalPlannedMinutes: 40
+  });
+  // The deleted capture and the split made from it never reach the server.
+  expect(JSON.stringify(uploaded)).not.toContain("Call the caterer");
+  if (compact) return;
+  const [venuePrep, badges, badgeKit] = groups;
+  expect(venuePrep).toMatchObject({
+    kind: "group-as-checklist",
+    title: "Venue prep",
+    sources: [{ taskId: agenda.id }, { taskId: venue.id }]
+  });
+  if (badges?.kind !== "create") throw new Error("Expected the capture's create.");
+  expect(badges.task.title).toBe("Order badges");
+  expect(badgeKit).toMatchObject({
+    kind: "group-as-checklist",
+    title: "Badge kit",
+    // Sources keep visible order, and the composer put the capture first.
+    sources: [{ taskId: badges.task.id }, { taskId: nameTags.id }]
+  });
+}

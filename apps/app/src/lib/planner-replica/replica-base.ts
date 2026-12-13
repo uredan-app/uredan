@@ -1,3 +1,4 @@
+import { parseCalendarEventsResponse } from "../calendar-events-client";
 import type { PlannerTask } from "../planner";
 import { positionKeyFromLegacySortKey } from "../planner-position";
 import { isSyncEntityMutation, type SyncEntityKind, type SyncTask } from "../planner-sync-protocol";
@@ -9,6 +10,12 @@ import {
 } from "../storage-durability";
 
 import {
+  assertCalendarEventRange,
+  calendarEventRangeKey,
+  calendarProjectionEpoch,
+  reconcileCalendarProjectionEpochMeta
+} from "./calendar-cache";
+import {
   PLANNER_REPLICA_UPGRADE_BLOCKED_MESSAGE,
   PlannerReplicaStorageError,
   staleOutboxWarning,
@@ -18,7 +25,9 @@ import { migratePlannerReplicaNamespace } from "./namespace";
 import { activatePlannerReplicaSession, clearReplicaForSessionEnd } from "./session";
 import {
   ACTIVE_REPLICA_META_KEY,
+  CALENDAR_EVENT_RETENTION_MILLISECONDS,
   DEFAULT_REPLICA_DATABASE_NAME,
+  PLANNER_REPLICA_CALENDAR_EVENT_RANGE_LIMIT,
   ReplicaDatabase,
   TASK_ATTACHMENT_THUMBNAIL_CACHE_LIMIT,
   TASK_PROJECTION_VERSION,
@@ -38,6 +47,7 @@ import {
   type PlannerReplicaTaskMetadataCatalog,
   type PlannerReplicaTaskMetadataCatalogUpdate,
   type ReplicaBroadcastMessage,
+  type ReplicaCalendarEventRangeRecord,
   type PlannerReplicaConflict,
   type PlannerReplicaQueuedChange,
   type ReplicaEntityRecord,
@@ -258,7 +268,7 @@ export abstract class PlannerReplicaBase {
     for (const listener of this.listeners) listener();
   }
 
-  protected notifyCalendarEventPurged() {
+  private notifyCalendarEventPurged() {
     for (const listener of this.calendarEventPurgeListeners) listener();
     this.channel?.postMessage({
       kind: "calendar-events-purged",
@@ -592,7 +602,7 @@ export abstract class PlannerReplicaBase {
    * Derived caches give their space back when the device is full, so task changes
    * can still be saved. They are refetched from the server later.
    */
-  protected async releaseDerivedCacheOnQuota(
+  private async releaseDerivedCacheOnQuota(
     error: unknown,
     table: "attachmentThumbnails" | "calendarEventRanges"
   ) {
@@ -1067,28 +1077,143 @@ export abstract class PlannerReplicaBase {
     }
   }
 
-  /**
-   * The calendar range cache belongs to a page's replica (`PlannerPageReplica` in
-   * `./page-replica`). The Background Sync drain never caches or reads calendar ranges, so its
-   * replica refuses them, and the worker leaves the calendar event schemas out.
-   */
+  private async ensureInitializedForCalendarEvents(): Promise<void> {
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized || this.purged) {
+      throw new Error("Planner replica has not been initialized.");
+    }
+  }
+
   async cacheCalendarEventRange(
     input: PlannerReplicaCalendarEventRangeInput
   ): Promise<PlannerReplicaCalendarEventRange | null> {
-    return calendarCacheRefused(input);
+    assertCalendarEventRange(input.startDate, input.endDate);
+    const projectionEpoch = calendarProjectionEpoch(input.projectionEpoch).value;
+    const events = parseCalendarEventsResponse({ events: input.events });
+    await this.ensureInitializedForCalendarEvents();
+    const record: ReplicaCalendarEventRangeRecord = {
+      ownerId: this.options.ownerId,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      projectionEpoch,
+      events,
+      cachedAt: this.now()
+    };
+    const reconciliation = await this.db
+      .transaction("rw", this.db.calendarEventRanges, this.db.meta, async (transaction) => {
+        const tables = transactionTables(transaction);
+        const meta = await this.boundMeta(tables);
+        const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
+        this.assertSessionFence(meta, active);
+        // Adopting the first projection epoch has no cached range to invalidate,
+        // so it must not ask the planner to discard and refetch what it just
+        // loaded. Only a later epoch replacing a known one is a purge.
+        const adoptsFirstEpoch = meta.calendarProjectionEpoch === undefined;
+        const next = reconcileCalendarProjectionEpochMeta(meta, projectionEpoch);
+        if (next.status === "stale") return next.status;
+        if (next.status === "changed") {
+          if (!adoptsFirstEpoch) {
+            await tables.calendarEventRanges.where("ownerId").equals(this.options.ownerId).delete();
+          }
+          await tables.meta.put(next.meta);
+        }
+        await tables.calendarEventRanges.put(record);
+        const ownerRanges = await tables.calendarEventRanges
+          .where("ownerId")
+          .equals(this.options.ownerId)
+          .toArray();
+        const excess = ownerRanges.length - PLANNER_REPLICA_CALENDAR_EVENT_RANGE_LIMIT;
+        if (excess > 0) {
+          const oldestKeys = ownerRanges
+            .toSorted(
+              (left, right) =>
+                left.cachedAt.localeCompare(right.cachedAt) ||
+                left.startDate.localeCompare(right.startDate) ||
+                left.endDate.localeCompare(right.endDate)
+            )
+            .slice(0, excess)
+            .map((range) => calendarEventRangeKey(range.ownerId, range.startDate, range.endDate));
+          await tables.calendarEventRanges.bulkDelete(oldestKeys);
+        }
+        return next.status === "changed" && adoptsFirstEpoch ? "current" : next.status;
+      })
+      .catch(async (error: unknown) => {
+        await this.releaseDerivedCacheOnQuota(error, "calendarEventRanges");
+        throw error;
+      });
+    if (reconciliation === "stale") return null;
+    if (reconciliation === "changed") this.notifyCalendarEventPurged();
+    return {
+      startDate: record.startDate,
+      endDate: record.endDate,
+      projectionEpoch: record.projectionEpoch,
+      events: record.events,
+      cachedAt: record.cachedAt
+    };
   }
 
-  /** A page replica's cached calendar range; see `cacheCalendarEventRange`. */
   async loadCalendarEventRange(
     startDate: string,
     endDate: string
   ): Promise<PlannerReplicaCalendarEventRange | null> {
-    return calendarCacheRefused(startDate, endDate);
+    assertCalendarEventRange(startDate, endDate);
+    await this.ensureInitializedForCalendarEvents();
+    return await this.db.transaction(
+      "rw",
+      this.db.calendarEventRanges,
+      this.db.meta,
+      async (transaction) => {
+        const tables = transactionTables(transaction);
+        const meta = await this.boundMeta(tables);
+        const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
+        this.assertSessionFence(meta, active);
+        const key = calendarEventRangeKey(this.options.ownerId, startDate, endDate);
+        const record = await tables.calendarEventRanges.get(key);
+        if (!record || record.projectionEpoch !== meta.calendarProjectionEpoch) return null;
+        const retentionCutoff = Date.parse(this.now()) - CALENDAR_EVENT_RETENTION_MILLISECONDS;
+        const retainedEvents = parseCalendarEventsResponse({ events: record.events }).filter(
+          (event) => Date.parse(event.lastConfirmedAt) >= retentionCutoff
+        );
+        if (retainedEvents.length === 0 && record.events.length > 0) {
+          await tables.calendarEventRanges.delete(key);
+          return null;
+        }
+        if (retainedEvents.length !== record.events.length) {
+          await tables.calendarEventRanges.put({ ...record, events: retainedEvents });
+        }
+        return {
+          startDate: record.startDate,
+          endDate: record.endDate,
+          projectionEpoch: record.projectionEpoch,
+          events: retainedEvents,
+          cachedAt: record.cachedAt
+        };
+      }
+    );
   }
 
-  /** A page replica's calendar projection epoch; see `cacheCalendarEventRange`. */
   async reconcileCalendarProjectionEpoch(projectionEpochValue: string): Promise<boolean | null> {
-    return calendarCacheRefused(projectionEpochValue);
+    const projectionEpoch = calendarProjectionEpoch(projectionEpochValue).value;
+    await this.ensureInitializedForCalendarEvents();
+    const status = await this.db.transaction(
+      "rw",
+      this.db.calendarEventRanges,
+      this.db.meta,
+      async (transaction) => {
+        const tables = transactionTables(transaction);
+        const meta = await this.boundMeta(tables);
+        const active = await tables.meta.get(ACTIVE_REPLICA_META_KEY);
+        this.assertSessionFence(meta, active);
+        const next = reconcileCalendarProjectionEpochMeta(meta, projectionEpoch);
+        if (next.status !== "changed") return next.status;
+        await tables.calendarEventRanges.where("ownerId").equals(this.options.ownerId).delete();
+        await tables.meta.put(next.meta);
+        return next.status;
+      }
+    );
+    if (status === "stale") return null;
+    if (status === "changed") this.notifyCalendarEventPurged();
+    return status === "changed";
   }
 
   /**
@@ -1609,9 +1734,4 @@ export abstract class PlannerReplicaBase {
     this.sessionChannel?.close();
     this.db.close();
   }
-}
-
-/** The base replica's answer to a calendar range call: only a page's replica serves them. */
-function calendarCacheRefused(..._args: unknown[]): never {
-  throw new Error("This replica does not cache calendar events.");
 }
