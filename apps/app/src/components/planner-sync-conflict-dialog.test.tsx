@@ -1110,7 +1110,14 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
     [
       "another device made the same move",
       { checklistItems: [first, cash, second] },
-      "The item is already in this place on the checklist.",
+      "This item already follows “Passport” on the checklist.",
+      true
+    ],
+    [
+      // The after-anchor wins, so Review names it rather than claiming the whole place.
+      "the item follows its after-neighbour, with another item before Tickets",
+      { checklistItems: [first, cash, item(4, "Keys"), second] },
+      "This item already follows “Passport” on the checklist.",
       true
     ],
     [
@@ -1125,6 +1132,34 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
     expect(shown.text).toContain(`${summary} ${retained}`);
     expect(shown.retry).toBe(retry);
   });
+
+  it.each([
+    [
+      "comes before its before-neighbour once its after-neighbour is gone",
+      { checklistItems: [cash, second] },
+      { afterId: item(4, "Keys").id, beforeId: second.id },
+      "This item already comes before “Tickets” on the checklist."
+    ],
+    [
+      "is first, where it was moved",
+      { checklistItems: [cash, second] },
+      { afterId: null, beforeId: first.id },
+      "This item is already first on the checklist."
+    ],
+    [
+      "is last once both of its neighbours are gone",
+      { checklistItems: [second, cash] },
+      { afterId: first.id, beforeId: item(4, "Keys").id },
+      "This item is already last on the checklist."
+    ]
+  ])(
+    "says which neighbour placed a moved item that %s",
+    async (_case, server, anchors, summary) => {
+      const shown = await review(moveConflict(server, anchors));
+      expect(shown.text).toContain(`${summary} ${retained}`);
+      expect(shown.retry).toBe(true);
+    }
+  );
 
   it("does not say the end when an item moved first lost the item after it", async () => {
     // Moved before Passport, to the start; Retry keeps it at the start.

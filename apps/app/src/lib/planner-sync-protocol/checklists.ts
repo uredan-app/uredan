@@ -398,9 +398,33 @@ export type ChecklistReorderRetryPlan =
     }
   /**
    * Retry resolves with nothing to queue: the item left the checklist, which the server also
-   * treats as nothing to move, or it is already where the move puts it.
+   * treats as nothing to move.
    */
-  | { kind: "unchanged"; reason: "gone" | "in-place" };
+  | { kind: "unchanged"; reason: "gone" }
+  /** The item is already where the move puts it, by the anchor in `placement`. */
+  | { kind: "unchanged"; reason: "in-place"; placement: ChecklistAnchorPlacement };
+
+/**
+ * What placed an anchored item, by the LF-39 fallback (`checklistAnchorIndex`): the item it
+ * follows, else the item it comes before, else its original edge, else the end.
+ */
+export type ChecklistAnchorPlacement =
+  | { kind: "after"; title: string }
+  | { kind: "before"; title: string }
+  | { kind: "start" }
+  | { kind: "end" };
+
+function anchorPlacement(
+  items: readonly { id: string; title: string }[],
+  afterId: string | null,
+  beforeId: string | null
+): ChecklistAnchorPlacement {
+  const after = afterId === null ? undefined : items.find(({ id }) => id === afterId);
+  if (after) return { kind: "after", title: after.title };
+  const before = beforeId === null ? undefined : items.find(({ id }) => id === beforeId);
+  if (before) return { kind: "before", title: before.title };
+  return afterId === null && beforeId !== null ? { kind: "start" } : { kind: "end" };
+}
 
 /**
  * Conflict Retry for `checklist-reorder` (ADR 0034, 2026-11-08 amendment), against the parent as
@@ -429,7 +453,11 @@ export function planChecklistReorderRetry(
       items.map(({ id }) => id)
     )
   ) {
-    return { kind: "unchanged", reason: "in-place" };
+    return {
+      kind: "unchanged",
+      reason: "in-place",
+      placement: anchorPlacement(removal.items, change.afterId, change.beforeId)
+    };
   }
   const held = (id: string | null) => id !== null && removal.items.some((item) => item.id === id);
   return {
