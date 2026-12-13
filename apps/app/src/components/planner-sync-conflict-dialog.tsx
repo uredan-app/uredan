@@ -289,6 +289,16 @@ function checklistReview(
       retry: true
     };
   }
+  // Discard only (`CONFLICT_DISCARD_ONLY_KINDS`): the item stays removed.
+  if (mutation.kind === "checklist-restore") {
+    return {
+      summary:
+        conflict.reason === "deleted"
+          ? `This item was deleted forever on another device, so Undo can't put it back. ${retained}`
+          : `This item or its checklist changed on another device, so Undo can't put it back. ${retained}`,
+      retry: false
+    };
+  }
   return null;
 }
 

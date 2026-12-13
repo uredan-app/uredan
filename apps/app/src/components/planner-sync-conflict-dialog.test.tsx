@@ -1213,6 +1213,47 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
     expect(shown.text).toContain(`${summary} ${retained}`);
     expect(shown.retry).toBe(retry);
   });
+
+  /** A conflicted Undo of Cash's removal, between Passport and Tickets, for `reason`. */
+  function restoreConflict(reason: "changed-field" | "deleted"): PlannerReplicaConflict {
+    return {
+      ...conflict,
+      reason,
+      mutation: {
+        ...conflict.mutation,
+        kind: "checklist-restore",
+        childTaskId: cash.taskId,
+        itemId: cash.id,
+        itemVersion: cash.version,
+        title: cash.title,
+        completed: cash.completed,
+        afterId: first.id,
+        beforeId: second.id,
+        affectedTaskIds: [cash.taskId]
+      } as unknown as PlannerReplicaConflict["mutation"],
+      fields: ["checklist"],
+      localTask: syncTask({ id: conflict.taskId, checklistItems: [first, cash, second] }),
+      serverTask: syncTask({ id: conflict.taskId, revision: "5", checklistItems: [first, second] })
+    };
+  }
+
+  // Discard only (`CONFLICT_DISCARD_ONLY_KINDS`): no rebuild puts the item back as it was.
+  it.each([
+    [
+      "the child was deleted forever",
+      "deleted" as const,
+      "This item was deleted forever on another device, so Undo can't put it back."
+    ],
+    [
+      "the child or the checklist changed",
+      "changed-field" as const,
+      "This item or its checklist changed on another device, so Undo can't put it back."
+    ]
+  ])("undoing a removal when %s offers only Discard", async (_case, reason, summary) => {
+    const shown = await review(restoreConflict(reason));
+    expect(shown.text).toContain(`${summary} ${retained}`);
+    expect(shown.retry).toBe(false);
+  });
 });
 
 describe("PlannerSyncConflictDialog List changes (ADR 0055, Track B)", () => {

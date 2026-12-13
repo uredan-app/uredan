@@ -20,7 +20,10 @@ import {
   resetTabCoordination,
   TestLockManager
 } from "../planner-replica-tab-test-support";
-import { CONFLICT_RETRY_REBUILDERS } from "../planner-replica/conflict-retry";
+import {
+  CONFLICT_DISCARD_ONLY_KINDS,
+  CONFLICT_RETRY_REBUILDERS
+} from "../planner-replica/conflict-retry";
 import { MULTI_ROW_MUTATION_EFFECTS } from "../planner-replica/task-materialization";
 import { CHECKLIST_MUTATION_KINDS } from "../planner-sync-protocol/checklists";
 import {
@@ -182,22 +185,22 @@ describe("checklist family coverage", () => {
     }
   });
 
-  // Review's Retry deletes a conflicted change of a kind without a rebuilder instead of queuing
-  // it again, so a kind also needs one before it is turned on. Each kind's turn-on change
-  // registers its rebuilder in `CONFLICT_RETRY_REBUILDERS` and removes the kind from this list.
-  const awaitingRetryRebuilder: readonly string[] = [
-    "checklist-restore",
-    "split-duration",
-    "group-as-checklist"
-  ];
+  // Review's Retry deletes a conflicted change of a kind with no Retry rule instead of keeping
+  // or queuing it, so a kind needs one before it is turned on: a rebuilder in
+  // `CONFLICT_RETRY_REBUILDERS`, or Discard only (`CONFLICT_DISCARD_ONLY_KINDS`), where Retry
+  // keeps the conflict. Each kind's turn-on change adds its rule and removes it from this list.
+  const awaitingRetryRebuilder: readonly string[] = ["split-duration", "group-as-checklist"];
 
-  it("has a Retry rebuilder for every kind not waiting for its turn-on change", () => {
+  it("gives every kind exactly one Retry rule, or keeps it waiting for its turn-on change", () => {
     for (const kind of CHECKLIST_MUTATION_KINDS) {
-      expect(Object.hasOwn(CONFLICT_RETRY_REBUILDERS, kind), kind).toBe(
-        !awaitingRetryRebuilder.includes(kind)
-      );
+      const rules = [
+        Object.hasOwn(CONFLICT_RETRY_REBUILDERS, kind) && "rebuilder",
+        CONFLICT_DISCARD_ONLY_KINDS.includes(kind) && "Discard only",
+        awaitingRetryRebuilder.includes(kind) && "awaiting its turn-on change"
+      ].filter(Boolean);
+      expect(rules, kind).toHaveLength(1);
     }
-    for (const kind of awaitingRetryRebuilder) {
+    for (const kind of [...awaitingRetryRebuilder, ...CONFLICT_DISCARD_ONLY_KINDS]) {
       expect(CHECKLIST_MUTATION_KINDS as readonly string[], kind).toContain(kind);
     }
   });
