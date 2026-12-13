@@ -75,7 +75,9 @@ describe("sync mutation handler registry", () => {
       "checklist-remove": "patch",
       "checklist-restore": "patch",
       "split-duration": "patch",
-      "group-as-checklist": "patch"
+      "group-as-checklist": "patch",
+      "add-attachment": "patch",
+      "remove-attachment": "patch"
     });
   });
 });
@@ -110,7 +112,10 @@ describe("sync mutation dispatch targets", () => {
       "checklist-remove": "active-task",
       "checklist-restore": "active-task",
       "split-duration": "active-task",
-      "group-as-checklist": "new-task"
+      "group-as-checklist": "new-task",
+      // A task in Trash keeps its attachments and takes more (ADR 0056, "Task in Trash").
+      "add-attachment": "active-task, settles a missing task",
+      "remove-attachment": "active-task, settles a missing task"
     });
   });
 });

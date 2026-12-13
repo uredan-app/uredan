@@ -42,7 +42,11 @@ export async function POST(request: Request): Promise<Response> {
         if (!taskAttachmentContentTypeAllowed(input.contentType)) {
           throw new UploadRefusedError("The selected file type is not supported.");
         }
-        const task = await context.taskRepository.getById(context.ownerId, input.taskId);
+        // A task in Trash can take attachments (ADR 0056, "Task in Trash").
+        const task = await context.taskRepository.getByIdIncludingTrash(
+          context.ownerId,
+          input.taskId
+        );
         if (!task) throw new TaskNotFoundError(input.taskId);
         const expectedPathname = taskAttachmentUploadPath({
           ownerId: context.ownerId,

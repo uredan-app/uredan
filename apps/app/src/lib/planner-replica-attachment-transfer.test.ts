@@ -118,7 +118,7 @@ async function queued(storage: ReplicaDatabase): Promise<ReplicaOutboxRecord[]> 
 /**
  * A leader that queues `notes` edits offline, so the sync each edit requests waits, then comes
  * back online. The first edit is taken out of the outbox to stand in for a held
- * `attachment-add` that a transfer releases.
+ * `add-attachment` that a transfer releases.
  */
 async function leaderWithHeldRecord(
   fetcher: typeof fetch,

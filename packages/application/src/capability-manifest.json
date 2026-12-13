@@ -123,7 +123,7 @@
     },
     {
       "id": "attachments.add",
-      "description": "Attach a verified private upload or HTTPS image URL to an active owned task.",
+      "description": "Attach a verified private upload or HTTPS image URL to an owned task, active or in Trash.",
       "application": "attachments.add",
       "authentication": "required",
       "data": "user",
@@ -163,7 +163,7 @@
     },
     {
       "id": "attachments.add_v2",
-      "description": "Attach a verified private upload or HTTPS image URL to an active owned task and report the task's version before and after the write.",
+      "description": "Attach a verified private upload or HTTPS image URL to an owned task, active or in Trash, and report the task's version before and after the write.",
       "application": "attachments.add_v2",
       "authentication": "required",
       "data": "user",
