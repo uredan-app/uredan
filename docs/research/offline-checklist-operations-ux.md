@@ -310,11 +310,24 @@ Online step counts are unchanged.
   resent split that makes no second copy; add overflow at 100; `checklists.apply_v3`,
   `tasks.split_duration_v2`, and `tasks.group_as_checklist_v4` browser and MCP
   contract parity.
-- **Playwright, one worker, live mode:** offline, add three items, reorder them
-  by keyboard, remove one and undo, split a task, and group two tasks; reload
-  and reconnect, then check server state. Repeat at 375 px touch and in WebKit,
-  including deleting a split unsynced capture and the refused delete of one a
-  queued group uses.
+- **Playwright, one worker, live client** (`e2e/planner/offline-checklist-operations.spec.ts`):
+  offline, add three items, reorder one (by keyboard at 1280 px, with Move up
+  at 375 px touch), remove one and Undo, split a task, and group two tasks;
+  delete a split unsynced capture, and see the refused delete of a capture a
+  queued group uses. Reconnect with uploads refused (503), reload, and check
+  this device still shows every change; then let the upload through and check
+  the server state, and reload once more to check the settled rows. Group and
+  the refused delete run at 1280 px only, because selecting several tasks needs
+  a fine pointer. The page runs the live replica (an init script switches the
+  client props, which works under both `next dev`, the smoke's server, and
+  `next start`) against a fake `/api/sync`: it advertises the six kinds only in its
+  own responses (no environment change), parses every upload with the server's
+  request and mutation schemas, and answers with increasing revisions and no
+  rows, so each change settles through the replica's own fold. "Server state"
+  is that upload log, in order, with each payload checked, plus the 40
+  PostgreSQL cases in `checklist-capabilities.integration.test.ts`, which cover
+  how the real server applies them. It runs in the Chromium smoke on every pull
+  request, at 375 and 1280 px; WebKit runs locally and in the full suite.
 - **Regression:** checklist card Storybook interactions, Planner scheduled
   children, the List cascade, Duplicate with a checklist, and the conflict
   Review suites.
