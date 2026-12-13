@@ -213,6 +213,45 @@ export async function setLabelArchivedCommand(
   ]);
 }
 
+/**
+ * A label command as the Tasks sidebar's Labels section and List-label manager send it online
+ * (`labels.apply` and `list_labels.apply`). Their version and count checks do not apply here:
+ * each command below checks the label as this device shows it.
+ */
+export type SidebarLabelCommand =
+  | { kind: "create"; id: string; name: string; colorToken: string; icon: string | null }
+  | { kind: "rename"; labelId: string; name: string }
+  | { kind: "set_color"; labelId: string; colorToken: string }
+  | { kind: "set_icon"; labelId: string; icon: string | null }
+  | { kind: "archive" | "restore"; labelId: string };
+
+/** Runs a sidebar label command for the scope `listId` (null for a global label). */
+export function sidebarLabelCommand(
+  context: TaskCommandContext,
+  listId: string | null,
+  command: SidebarLabelCommand
+): Promise<LabelCommandResult> {
+  switch (command.kind) {
+    case "create":
+      return createLabelCommand(context, {
+        id: command.id,
+        listId,
+        name: command.name,
+        icon: command.icon,
+        colorToken: command.colorToken
+      });
+    case "rename":
+      return updateLabelCommand(context, command.labelId, { name: command.name });
+    case "set_color":
+      return updateLabelCommand(context, command.labelId, { colorToken: command.colorToken });
+    case "set_icon":
+      return updateLabelCommand(context, command.labelId, { icon: command.icon });
+    case "archive":
+    case "restore":
+      return setLabelArchivedCommand(context, command.labelId, command.kind === "archive");
+  }
+}
+
 /** One label's move between new neighbours in its scope, as a reorder of the sidebar moves it. */
 export type LabelMove = OrderAnchors & { labelId: string };
 

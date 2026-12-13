@@ -20,6 +20,7 @@ import {
   labelEditsSaveOnDevice,
   moveLabelCommand,
   setLabelArchivedCommand,
+  sidebarLabelCommand,
   singleLabelMove,
   updateLabelCommand
 } from "./label-catalog";
@@ -579,5 +580,58 @@ describe("singleLabelMove", () => {
     expect(singleLabelMove(before, [home, errands, later, urgent])).toBeNull();
     expect(singleLabelMove(before, [errands, home, urgent])).toBeNull();
     expect(singleLabelMove(before, [errands, home, urgent, fresh])).toBeNull();
+  });
+});
+
+describe("sidebarLabelCommand", () => {
+  it("runs each sidebar command as its label command, in the scope it names", async () => {
+    const replica = await labelReplica([label(home, "Home"), label(urgent, "Urgent")]);
+    const offline = context(replica);
+    const extra = { idempotencyKey: "k", expectedVersion: 1, expectedCount: 2 };
+    await sidebarLabelCommand(offline, null, {
+      ...extra,
+      kind: "create",
+      id: fresh,
+      name: "Errands",
+      colorToken: "teal",
+      icon: null
+    });
+    await sidebarLabelCommand(offline, null, {
+      ...extra,
+      kind: "rename",
+      labelId: home,
+      name: "House"
+    });
+    await sidebarLabelCommand(offline, null, {
+      ...extra,
+      kind: "set_color",
+      labelId: home,
+      colorToken: "rose"
+    });
+    await sidebarLabelCommand(offline, null, {
+      ...extra,
+      kind: "set_icon",
+      labelId: home,
+      icon: "house"
+    });
+    await sidebarLabelCommand(offline, null, { ...extra, kind: "archive", labelId: urgent });
+    await sidebarLabelCommand(offline, null, { ...extra, kind: "restore", labelId: urgent });
+
+    expect(
+      queued(replica).map(({ kind, entityId, values, archived }) => ({
+        kind,
+        entityId,
+        ...(values ? { values } : {}),
+        ...(archived === undefined ? {} : { archived })
+      }))
+    ).toEqual([
+      { kind: "label-create", entityId: fresh },
+      { kind: "label-update", entityId: home, values: { name: "House" } },
+      { kind: "label-update", entityId: home, values: { colorToken: "rose" } },
+      { kind: "label-update", entityId: home, values: { icon: "house" } },
+      { kind: "label-set-archived", entityId: urgent, archived: true },
+      { kind: "label-set-archived", entityId: urgent, archived: false }
+    ]);
+    replica.close();
   });
 });
