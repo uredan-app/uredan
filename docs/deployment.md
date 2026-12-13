@@ -1848,6 +1848,50 @@ until each kind's own turn-on change. The gate rules are in
 - Kinds registered behind `UREDAN_SYNC_MUTATION_KINDS` alone, all off:
   `set-status` and `set-list-labels` (Track C). `SYNC_MUTATION_SWITCH_KINDS`
   in `scripts/check-environment-contract.mjs` lists every switchable kind.
+- `set-status` has its turn-on change. List it only after `status-catalog`
+  (below) is on and verified, because the Status controls read the cached
+  workflows. Once listed, choosing a Status in Planner, Tasks, or task details,
+  for one task, a selection, or a task captured on the device, saves on the
+  device at once and uploads as one `set-status`. Offline it saves without the
+  "Connect to the internet to change status." note. A Complete status completes
+  the task and any other status reopens it, as online. The server checks each
+  choice under the owner lock: a choice changed on another device, a removed
+  status, a status whose category changed, or a task that moved to another List
+  goes to Review with its reason. Renames and colour changes still apply. Review
+  offers Retry where this device's cached workflow can rebuild the change, and
+  says when it will. A resent choice settles from its receipt.
+  - **Verify** once both are listed. Online in Planner or Tasks, choose a Status
+    on a task in a List with Statuses on: the card shows it at once, `/api/sync`
+    uploads one `set-status`, and a reload shows it from the server. Then go
+    offline and choose another: it saves without the connection note, and
+    uploads on reconnecting.
+  - **Known scale limit.** A workflow edit, in Settings or through a
+    `statuses_update` MCP tool, refreshes every affected task row in its own
+    transaction, because `set-status` needs current rows: a stale one would make
+    a choice of the status it showed a lost no-op. That holds the owner lock
+    about 0.1 ms longer per affected task. Measured with the opt-in sync-cost
+    benchmark (`UREDAN_RUN_SYNC_COST=1` and `UREDAN_SYNC_COST_TASKS=5000`, under
+    a load average of about 50, so upper bounds), a global edit's transaction
+    took 239 ms for 2,500 affected tasks and up to 515 ms for 5,000. Expect
+    about 5 s for an owner with 50,000 tasks. Meanwhile that owner's other
+    writes wait, including a sync that uploads changes; an ordinary pull and
+    other owners don't. Each of the owner's devices then pulls about one task
+    bootstrap's worth of rows: at 5,000 tasks, 5,000 rows in 50 requests, 7.4
+    MB, and about 5 s. A List's own workflow edit touches only that List's
+    tasks. The refresh has been live since 2026-12-12 whatever the switches say,
+    so removing `set-status` doesn't shorten it.
+  - **Watch** `planner_sync_completed` records whose `mutationKinds` count
+    `set-status`: their `resultStatuses` and `resultReasons` show how many
+    choices apply or conflict, and why. A `durationMs` of several seconds points
+    at a sync that waited behind a workflow edit. The workflow route,
+    `PATCH /api/task-system/statuses`, records no telemetry of its own, so read
+    its duration in Vercel's request logs. Edits or waits of several seconds for
+    large owners are the sign to plan a forward fix that shortens the refresh.
+    Also compare `planner_sync_failed` with the days before.
+  - **Roll back** by removing `set-status` from `UREDAN_SYNC_MUTATION_KINDS`,
+    and leave `status-catalog` listed. Status choices then save through the
+    server online, and offline the picker shows the connection note again.
+    Choices already queued in browsers wait until it is listed again.
 - `SYNC_ENTITY_KINDS` in the same script lists every entity kind that
   `UREDAN_SYNC_ENTITY_KINDS` accepts. `attachment` (Track E, ADR 0056) is
   registered and off until its own turn-on change.
