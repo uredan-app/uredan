@@ -335,6 +335,7 @@ import {
   type LocalTaskDetailFailure,
   type LocalTaskDetailsResult
 } from "@/lib/task-commands/capture";
+import { attachmentsSaveLocally, saveCaptureFiles } from "@/lib/task-commands/attachments";
 import {
   assignTaskList,
   assignTaskListLabelsOnline,
@@ -1061,6 +1062,11 @@ export function PlannerClient({
     usesReplica &&
     replicaSnapshot !== null &&
     groupSavesLocally({ replica: { getSnapshot: () => replicaSnapshot } });
+  /** Whether capture keeps files on this device until they upload (ADR 0056). */
+  const captureSavesFiles =
+    usesReplica &&
+    replicaSnapshot !== null &&
+    attachmentsSaveLocally({ getSnapshot: () => replicaSnapshot });
   const readOnly =
     !entitlement.canWrite ||
     replicaReadOnly ||
@@ -3328,6 +3334,8 @@ export function PlannerClient({
       }
     }
     if (usesReplica) {
+      // Files are saved on this device before the task exists; a refused file keeps the task text.
+      await saveCaptureFiles(currentReplica(), attachments);
       const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
       const selectedListId = value.listId;
       const { globalLabels, listLabels } = partitionCaptureLabels(
@@ -6817,6 +6825,7 @@ export function PlannerClient({
           composerMetadataOffline={quickAddOffline && !usesReplica}
           composerListLabelsOffline={quickAddOffline}
           composerAttachmentsOffline={quickAddOffline}
+          composerAttachmentsSavedOnDevice={captureSavesFiles}
           renderTask={(task, index) => {
             const { index: resolvedIndex, terminalIndex } = visiblePlannerTaskPlacement(
               canonicalTasks,
@@ -7095,6 +7104,7 @@ export function PlannerClient({
             composerMetadataOffline={quickAddOffline && !usesReplica}
             composerListLabelsOffline={quickAddOffline}
             composerAttachmentsOffline={quickAddOffline}
+            composerAttachmentsSavedOnDevice={captureSavesFiles}
             renderTask={renderBraindumpTask}
             renderCompletedTask={renderBraindumpTask}
             className="h-full md:min-h-0"
@@ -7264,6 +7274,7 @@ export function PlannerClient({
               onFollowUpsChange={setQuickAddFollowUps}
               readOnly={quickAddReadOnly}
               offline={quickAddOffline}
+              attachmentsSavedOnDevice={captureSavesFiles}
               listLabelsOffline={quickAddOffline}
               resolveSourceSuggestion={
                 workSourcesEnabled && !quickAddOffline ? availableWork.resolveExactUrl : undefined
@@ -7774,6 +7785,7 @@ export function PlannerClient({
                                 composerMetadataOffline={quickAddOffline && !usesReplica}
                                 composerListLabelsOffline={quickAddOffline}
                                 composerAttachmentsOffline={quickAddOffline}
+                                composerAttachmentsSavedOnDevice={captureSavesFiles}
                                 renderTask={(task, index) => {
                                   const { index: resolvedIndex, terminalIndex } =
                                     visiblePlannerTaskPlacement(

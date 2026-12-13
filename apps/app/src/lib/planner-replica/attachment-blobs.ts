@@ -93,6 +93,10 @@ async function sha256Hex(blob: Blob): Promise<string> {
  * take the files waiting to upload over the budget, or one the device has no room for, is
  * refused with `AttachmentDeviceStorageError` and nothing is written. It never sets the replica's
  * unsafe-storage state, because tasks and the queue are still safe.
+ *
+ * `taskId` is the task the file is for, or `""` while a capture has not created it yet; step 2
+ * binds the file to its add's task. Saving an attachment ID again replaces a file that is still
+ * `staged`, such as one from a capture that failed, and refuses one already queued.
  */
 export async function stageAttachmentFile(
   store: AttachmentFileStore,
@@ -122,12 +126,16 @@ export async function stageAttachmentFile(
   try {
     await store.write(["attachmentBlobs"], async (tables) => {
       const rows = await tables.attachmentBlobs.where("ownerId").equals(store.ownerId).toArray();
-      if (rows.some((row) => row.attachmentId === attachmentId)) {
+      const previous = rows.find((row) => row.attachmentId === attachmentId);
+      if (previous && previous.state !== "staged") {
         throw new Error("This attachment is already saved on this device.");
       }
-      const waiting = rows.reduce((total, row) => total + row.sizeBytes, 0);
+      const waiting = rows.reduce(
+        (total, row) => (row === previous ? total : total + row.sizeBytes),
+        0
+      );
       if (waiting + record.sizeBytes > budget) throw new AttachmentDeviceStorageError(attachmentId);
-      await tables.attachmentBlobs.add(record);
+      await tables.attachmentBlobs.put(record);
     });
   } catch (error) {
     if (classifyPlannerReplicaStorageFailure(error) === "quota") {

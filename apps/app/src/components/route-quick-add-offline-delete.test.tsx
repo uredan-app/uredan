@@ -46,12 +46,18 @@ vi.mock("@/hooks/use-offline-quick-add", () => ({
     copyAll: vi.fn(async () => "")
   })
 }));
-vi.mock("@/hooks/use-planner-tab-replica", () => ({
-  usePlannerTabReplica: () => ({
-    initialize: async () => undefined,
-    loadTaskMetadataCatalog: async () => null
-  })
-}));
+vi.mock("@/hooks/use-planner-tab-replica", () => {
+  // Route Quick Add reads the snapshot's advertisement; a stable one that advertises nothing.
+  const snapshot = { syncFeatures: null };
+  return {
+    usePlannerTabReplica: () => ({
+      initialize: async () => undefined,
+      loadTaskMetadataCatalog: async () => null,
+      getSnapshot: () => snapshot,
+      subscribe: () => () => undefined
+    })
+  };
+});
 vi.mock("@/hooks/use-task-creation-drafts", () => ({
   useTaskCreationDrafts: () => ({
     quickAddDraft: { value: { title: "" }, operation: null },

@@ -1,3 +1,4 @@
+import { followAttachmentUploads } from "./attachment-transfer";
 import { retryRegisteredConflict } from "./conflict-retry";
 import {
   createPlannerReplica,
@@ -10,10 +11,13 @@ export type PlannerPageReplicaOptions = Omit<PlannerReplicaSyncOptions, "retryCo
 
 /**
  * Creates a replica for a page (Planner, Tasks, Quick Add, and the offline shells), whose Review
- * retries a conflicted change through `CONFLICT_RETRY_REBUILDERS`. The Background Sync drain
- * calls `createPlannerReplica` in `./replica` with `retryConflict: null` instead, so the worker
- * leaves the rebuilders out.
+ * retries a conflicted change through `CONFLICT_RETRY_REBUILDERS`, and whose sync uploads the files
+ * saved on this device while `add-attachment` is advertised (`followAttachmentUploads`). The
+ * Background Sync drain calls `createPlannerReplica` in `./replica` with `retryConflict: null`
+ * instead, so the worker leaves the rebuilders and the transfer out.
  */
 export function createPlannerPageReplica(options: PlannerPageReplicaOptions): PlannerReplica {
-  return createPlannerReplica({ ...options, retryConflict: retryRegisteredConflict });
+  const replica = createPlannerReplica({ ...options, retryConflict: retryRegisteredConflict });
+  followAttachmentUploads(replica);
+  return replica;
 }
