@@ -2240,9 +2240,9 @@ until each kind's own turn-on change. The gate rules are in
   - **Prerequisites.** `attachment` and `add-attachment` listed and verified.
     Until this kind is listed, removing a saved file offline needs a
     connection. Removing a file that is still waiting to upload cancels it on
-    the device, but if its upload has already started, details says "The
-    attachment could not be removed. Try again."; once it syncs, it can be
-    removed online.
+    the device, but once it can no longer be cancelled (its upload has
+    started), details says "This change needs a connection." The add stays
+    queued and uploads, and once it syncs the file can be removed online.
   - **Verify** once all three are listed. Online, remove a saved file in a
     task's details: it leaves at once, `/api/sync` uploads one
     `remove-attachment`, and a reload and the Files view no longer show it.
