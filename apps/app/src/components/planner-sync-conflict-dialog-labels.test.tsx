@@ -5,6 +5,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PlannerReplicaConflict } from "@/lib/planner-replica";
+import { task as syncTask } from "@/lib/planner-replica-test-support";
+import { PLANNER_SYNC_SCHEMA_VERSION } from "@/lib/planner-sync-protocol";
 
 import {
   conflictReferenceCatalog,
@@ -341,6 +343,88 @@ describe("PlannerSyncConflictDialog label changes (ADR 0055, Track B step B2)", 
       catalogWith([projectedLabel(deep, "Deep work")])
     );
     expect(shown.text).toContain(label);
+  });
+
+  it("keeps a label's Retry and a file's actions to their own changes in one Review", async () => {
+    // A label rename Retry can rebuild, beside an upload the server could not keep (ADR 0056).
+    const taskId = "33333333-3333-4333-8333-333333333333";
+    const attachmentId = "55555555-5555-4555-8555-555555555555";
+    const fileMutationId = "66666666-6666-4666-8666-666666666666";
+    const bytes = new Blob(["receipt"], { type: "text/plain" });
+    const renamed = labelConflict(rename, { fields: ["name"] });
+    const upload: PlannerReplicaConflict = {
+      ownerId: renamed.ownerId,
+      mutationId: fileMutationId,
+      taskId,
+      mutation: {
+        schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+        kind: "add-attachment",
+        mutationId: fileMutationId,
+        clientId: "44444444-4444-4444-8444-444444444444",
+        clientSequence: "2",
+        taskId,
+        baseRevision: "4",
+        attachmentId,
+        filename: "receipt.txt",
+        contentType: "text/plain",
+        sizeBytes: bytes.size,
+        sha256: "0".repeat(64),
+        pathname: null
+      },
+      status: "rejected",
+      reason: "invalid",
+      fields: ["attachments"],
+      taskTitle: "Expenses",
+      localTask: syncTask({ id: taskId, title: "Expenses" }),
+      serverTask: syncTask({ id: taskId, title: "Expenses" }),
+      createdAt: renamed.createdAt
+    };
+    const onRetry = vi.fn(async (_conflict: PlannerReplicaConflict) => undefined);
+    await act(async () =>
+      root.render(
+        <PlannerSyncConflictDialog
+          open
+          conflicts={[renamed, upload]}
+          onOpenChange={vi.fn()}
+          onDiscard={vi.fn()}
+          onRetry={onRetry}
+          canRetryReadOnly
+          referenceCatalog={catalogWith([projectedLabel(deep, "Studio")])}
+          currentTask={(id) =>
+            id === taskId
+              ? { listId: null, plannedDate: "2026-12-13", backlogWeekStart: null }
+              : undefined
+          }
+          attachmentReview={{
+            files: new Map([[attachmentId, { blob: bytes, filename: "receipt.txt" }]]),
+            taskFileCounts: new Map([[taskId, 3]])
+          }}
+        />
+      )
+    );
+    const card = (title: string) =>
+      [...document.querySelectorAll("section")].find(
+        (section) => section.querySelector("h3")?.textContent === title
+      )!;
+    const actions = (title: string) =>
+      [...card(title).querySelectorAll("button")].map(({ textContent }) => textContent);
+
+    expect(actions("Deep work")).toEqual(["Discard local change", "Try my change again"]);
+    expect(actions("Expenses")).toEqual(["Discard local change", "Save file", "Upload again"]);
+    expect(card("Deep work").textContent).toContain(
+      `This label's name changed on another device. ${retained}`
+    );
+    expect(card("Expenses").textContent).toContain("Upload again sends the file from this device");
+
+    // Each Retry rebuilds its own change.
+    const press = (title: string, label: string) =>
+      [...card(title).querySelectorAll("button")].find(({ textContent }) => textContent === label)!;
+    await act(async () => press("Deep work", "Try my change again").click());
+    await act(async () => press("Expenses", "Upload again").click());
+    expect(onRetry.mock.calls.map(([conflict]) => conflict.mutationId)).toEqual([
+      mutationId,
+      fileMutationId
+    ]);
   });
 
   it("reads the projected labels into the reference catalog", () => {
