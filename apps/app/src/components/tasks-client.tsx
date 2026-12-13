@@ -278,6 +278,7 @@ import {
   replaceTaskInspectorHistory
 } from "./task-client/task-client-inspector-history";
 import {
+  applyCaptureListLabels,
   assignCaptureListLabels,
   captureTask,
   duplicateDetailFailures,
@@ -335,6 +336,7 @@ import {
 } from "@/lib/task-commands/status";
 import {
   assignTaskListLabels,
+  captureListLabelsNeedConnection,
   listLabelsNeedConnection,
   listLabelsOutbox,
   TaskListLabelsChoiceError
@@ -1410,6 +1412,14 @@ export function TasksClient({
     offlineCaptureEnabled ? quickAddReplica : null,
     offlineCaptureEnabled ? localReplicaSnapshot : null
   );
+  // The creation composers' List labels follow what a capture can save offline.
+  const captureListLabelsOffline =
+    mode === "live" && offlineCaptureEnabled
+      ? captureListLabelsNeedConnection(
+          { replica: quickAddReplica, online: offlineQuickAdd.online },
+          labelCacheServed
+        )
+      : quickAddOffline;
   function listLabelsNeedConnectionFor(task: PlannerTask): boolean {
     if (mode !== "live") return false;
     return offlineCaptureEnabled
@@ -5960,12 +5970,28 @@ export function TasksClient({
       const created = details.task;
       let detailsFollowUp: QuickAddFollowUp | null = null;
       if (details.retry) {
-        const retryDetails = retryCaptureDetails(created.title, details.retry, (result) => {
-          if (result.task) {
-            mergeBraindumpTaskLocally(result.task);
-            mergeTaskLocally(result.task);
-          }
-        });
+        // List labels left out with their List follow it on the same retry.
+        const applyListLabels =
+          details.failures.includes("List labels") && selectedListId
+            ? () =>
+                applyCaptureListLabels(quickAddReplica, {
+                  taskId: created.id,
+                  listId: selectedListId,
+                  labels: listLabels,
+                  idempotencyKey: operationKeys.labelAssignmentIdempotencyKey
+                })
+            : undefined;
+        const retryDetails = retryCaptureDetails(
+          created.title,
+          details.retry,
+          (result) => {
+            if (result.task) {
+              mergeBraindumpTaskLocally(result.task);
+              mergeTaskLocally(result.task);
+            }
+          },
+          applyListLabels
+        );
         detailsFollowUp = {
           id: `quick-add-details:${created.id}`,
           message: localTaskDetailFailureMessage(created.title, details.failures),
@@ -7742,7 +7768,8 @@ export function TasksClient({
           disabled={
             contextMutationDisabled ||
             contextLabelsLoading ||
-            (Boolean(labelOption.listId) && mode === "live" && !offlineQuickAdd.online)
+            // A bulk choice runs the List-label command for each task.
+            (Boolean(labelOption.listId) && contextTasks.some(listLabelsNeedConnectionFor))
           }
           onCheckedChange={(checked) => void toggleLabelForSelectedTasks(labelOption.id, checked)}
         >
@@ -7914,7 +7941,7 @@ export function TasksClient({
           contextMutationDisabled ||
           metadataLoading ||
           labelsOffline ||
-          (Boolean(labelOption.listId) && mode === "live" && !offlineQuickAdd.online)
+          (Boolean(labelOption.listId) && listLabelsNeedConnectionFor(task))
         }
         onCheckedChange={(checked) => {
           void toggleTaskCardLabel(task, labelOption, checked, viewScoped).catch(() => undefined);
@@ -9161,7 +9188,7 @@ export function TasksClient({
             readOnly={quickAddReadOnly}
             offline={quickAddOffline}
             attachmentsSavedOnDevice={captureSavesFiles}
-            listLabelsOffline={quickAddOffline}
+            listLabelsOffline={captureListLabelsOffline}
             resolveSourceSuggestion={
               workSourcesEnabled && !quickAddOffline ? availableWork.resolveExactUrl : undefined
             }
@@ -10674,7 +10701,7 @@ export function TasksClient({
                   metadataOffline={
                     mode === "live" && !offlineQuickAdd.online && !offlineCaptureEnabled
                   }
-                  listLabelsOffline={mode === "live" && !offlineQuickAdd.online}
+                  listLabelsOffline={captureListLabelsOffline}
                   attachmentsOffline={mode === "live" && !offlineQuickAdd.online}
                   attachmentsSavedOnDevice={captureSavesFiles}
                   readOnly={quickAddReadOnly || taskViewReadOnly}

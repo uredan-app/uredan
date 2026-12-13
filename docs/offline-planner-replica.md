@@ -1256,6 +1256,13 @@ lists them. Each turns on in its own change.
   the popover are described by the reason. The creation composers keep their offline state,
   because they create through capture, and checklist tasks keep theirs, because the replica
   does not hold them.
+- **A capture's List left out (2026-12-13).** A List whose version is unknown cannot be assigned,
+  so `createTaskWithLocalDetails` leaves it out with the List labels that need it, and
+  `captureTask` reports them as a `"List labels"` failure with `"List"` instead of dropping them.
+  `retryCaptureDetails` takes the caller's `applyCaptureListLabels` step and runs it once the
+  List is applied, and afterwards repeats only that step. `applyCaptureListLabels` queues them
+  through `queueTaskListLabels` while the kind is queueable and the label cache answers, and
+  otherwise uses `assignCaptureListLabels` after the create is acknowledged.
 - **Captures with List labels (2026-12-13).** `createTaskWithLocalDetails` takes optional
   `listLabels` with the cached labels they are checked against, and queues them last in the
   create's own write through `queueTaskListLabels`, so their `set-list-labels` names no earlier
@@ -1266,6 +1273,17 @@ lists them. Each turns on in its own change.
   assigned; it then returns no List labels for `assignCaptureListLabels`. `duplicateTask` queues
   the source's List labels only when `listLabelsCopyable` holds, so a stale label never fails the
   copy, and otherwise leaves them to `copyServerDetails`.
+- **Composers' List labels (2026-12-13).** The creation composers' `listLabelsOffline` (both
+  Quick Add panels and the Tasks view composer) is `captureListLabelsNeedConnection`: offline,
+  unless `set-list-labels` is queueable and `useLabelCacheServed` answers. That is when
+  `captureTask` queues them, so an offered label is one the submit can save. Where the page does
+  not capture through the replica (the Planner without its snapshot, Tasks without offline
+  capture), it keeps its offline flag, as before.
+
+- **List-label menus (2026-12-13).** The Tasks context menu and More actions follow
+  `listLabelsNeedConnection` as the cards do. A context menu acting on a selection needs a
+  connection if any selected task does, because a bulk choice runs the List-label command for
+  each task. The Planner's card menus already followed it through the card's `listLabelsOffline`.
 
 - **List moves.** A queued `assign-list` to another List clears the row's `status` and
   `statusOptions`, as the online command does (`withoutListStatus`). The server keeps one selection

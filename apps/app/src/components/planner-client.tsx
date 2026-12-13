@@ -321,6 +321,7 @@ import {
   isOfflineCatalogFailure
 } from "./task-client/task-client-catalog";
 import {
+  applyCaptureListLabels,
   assignCaptureListLabels,
   captureTask,
   duplicateCanonicalTask,
@@ -365,6 +366,7 @@ import {
 import { placeTask, placeTasks, placementInsertionIndex } from "@/lib/task-commands/placement";
 import {
   assignTaskListLabels,
+  captureListLabelsNeedConnection,
   listLabelsNeedConnection,
   listLabelsOutbox,
   TaskListLabelsChoiceError
@@ -1381,6 +1383,14 @@ export function PlannerClient({
     mode === "live" && usesReplica ? quickAddReplica : null,
     replicaSnapshot ?? null
   );
+  // The creation composer's List labels follow what a capture can save offline.
+  const captureListLabelsOffline =
+    mode === "live" && usesReplica && replicaSnapshot
+      ? captureListLabelsNeedConnection(
+          { replica: quickAddReplica, online: offlineQuickAdd.online },
+          labelCacheServed
+        )
+      : quickAddOffline;
   function listLabelsNeedConnectionFor(task: PlannerTask): boolean {
     if (mode !== "live") return false;
     return usesReplica && replicaSnapshot
@@ -3086,12 +3096,13 @@ export function PlannerClient({
       >;
       /**
        * Called when the task was created locally but its List or labels did not commit. The retry
-       * re-applies only those steps to the same task. Without it, a notice explains what is
-       * missing.
+       * re-applies only those steps to `taskId`, the same task. Without it, a notice explains what
+       * is missing.
        */
       onDetailsIncomplete?: (
         failures: readonly LocalTaskDetailFailure[],
-        retry: () => Promise<LocalTaskDetailsResult>
+        retry: () => Promise<LocalTaskDetailsResult>,
+        taskId: string
       ) => void;
       /**
        * The selected List's labels, which the capture queues with its create while it can
@@ -3250,7 +3261,11 @@ export function PlannerClient({
       const incomplete = incompleteDetails as LocalTaskDetailsResult | null;
       if (incomplete?.retry) {
         if (options.onDetailsIncomplete) {
-          options.onDetailsIncomplete(incomplete.failures, incomplete.retry);
+          options.onDetailsIncomplete(
+            incomplete.failures,
+            incomplete.retry,
+            saved?.id ?? optimisticTask.id
+          );
         } else {
           setNotice(localTaskDetailFailureMessage(input.title, incomplete.failures));
         }
@@ -3428,8 +3443,25 @@ export function PlannerClient({
             listLabelsQueued = true;
           },
           // The task exists; retrying finishes its List or labels instead of creating another.
-          onDetailsIncomplete: (failures, retry) => {
-            const retryDetails = retryCaptureDetails(value.title, retry);
+          onDetailsIncomplete: (failures, retry, taskId) => {
+            // List labels left out with their List follow it on the same retry.
+            const listId = selectedListId;
+            const applyListLabels =
+              failures.includes("List labels") && listId
+                ? () =>
+                    applyCaptureListLabels(currentReplica(), {
+                      taskId,
+                      listId,
+                      labels: listLabels,
+                      idempotencyKey: operationKeys.labelAssignmentIdempotencyKey
+                    })
+                : undefined;
+            const retryDetails = retryCaptureDetails(
+              value.title,
+              retry,
+              undefined,
+              applyListLabels
+            );
             detailsFollowUp = {
               id: `quick-add-details:${value.title}:${Date.now()}`,
               message: localTaskDetailFailureMessage(value.title, failures),
@@ -7397,7 +7429,7 @@ export function PlannerClient({
               readOnly={quickAddReadOnly}
               offline={quickAddOffline}
               attachmentsSavedOnDevice={captureSavesFiles}
-              listLabelsOffline={quickAddOffline}
+              listLabelsOffline={captureListLabelsOffline}
               resolveSourceSuggestion={
                 workSourcesEnabled && !quickAddOffline ? availableWork.resolveExactUrl : undefined
               }

@@ -49,6 +49,7 @@ import {
   fixtureStatusFeatures,
   assignListLabelsResponse,
   isCommandRequest,
+  fixtureLists,
   listLabelsResponse,
   parseRequestBody,
   queuedMutations,
@@ -4714,6 +4715,64 @@ describe("Planner List labels while the server advertises set-list-labels", () =
   });
 });
 
+describe("Planner Quick Add when the List's version is unknown", () => {
+  // The protocol cannot assign a List without its version, so the capture leaves the List out,
+  // and the List labels, which need it, go with it. The follow-up names both, and its Retry
+  // applies the List labels only after the List.
+  const listLabelRequests = () =>
+    requests.filter(({ method, path }) => method === "PUT" && path.endsWith("/list-labels"));
+  const uploadedKinds = () => server.uploads.map(({ kind }) => kind);
+
+  it("names the List labels with the List, and Retry keeps them waiting for it", async () => {
+    const list = fixtureLists[0] as { version?: number };
+    const version = list.version;
+    delete list.version;
+    try {
+      await mount([fixtureSourceTask()]);
+      route = (method, path) => listLabelsResponse(server, method, path);
+      requests.length = 0;
+      server.uploads.length = 0;
+
+      await act(async () => {
+        injected.quickAddShell!.onActivate(null);
+      });
+      await until(() => expect(injected.quickAdd).not.toBeNull());
+      let followUp: { message: string; retry: () => Promise<void> } | undefined;
+      await act(async () => {
+        const result = await Promise.resolve(
+          injected.quickAdd!.onSubmit(
+            quickAddValue({
+              listId: fixtureIds.list,
+              labelIds: [fixtureIds.globalLabel, fixtureIds.listLabel]
+            }),
+            quickAddKeys,
+            [],
+            null
+          )
+        );
+        followUp = result ? result.followUp : undefined;
+      });
+      await settled();
+
+      const message =
+        "Call the printer was created, but its List and List labels still need to be applied.";
+      expect(followUp?.message).toBe(message);
+      expect(uploadedKinds()).toEqual(["create", "set-labels"]);
+      expect(listLabelRequests()).toEqual([]);
+
+      // Still no version: the retry names both again, and the List labels wait for the List.
+      await act(async () => {
+        await expect(followUp!.retry()).rejects.toThrow(message);
+      });
+      await settled();
+      expect(listLabelRequests()).toEqual([]);
+      expect(uploadedKinds()).toEqual(["create", "set-labels"]);
+    } finally {
+      list.version = version;
+    }
+  });
+});
+
 describe("Planner Quick Add with List labels while the server advertises set-list-labels", () => {
   // Track C, C4 (ADR 0026, 2026-11-08 amendment): a capture queues its List labels with its
   // create while it can, and otherwise keeps the request after the create.
@@ -4810,5 +4869,100 @@ describe("Planner Quick Add with List labels while the server advertises set-lis
     expect(outcome).toEqual({ result: "created" });
     expect(uploadedKinds()).toEqual(["create", "assign-list", "set-labels"]);
     expect(listLabelRequests()).toHaveLength(1);
+  });
+});
+
+describe("Planner Quick Add's List labels offline while the server advertises set-list-labels", () => {
+  // Track C, C4 (ADR 0026, 2026-11-08 amendment): the composer disables a List's labels only
+  // while a capture could not save them (`captureListLabelsNeedConnection`).
+  async function mountAdvertised(features: string) {
+    await mount([fixtureSourceTask()], { syncFeatures: features });
+    if (features === fixtureListLabelFeatures) {
+      server.entitySnapshots = fixtureLabelSnapshots();
+      await act(async () => {
+        await replica().sync();
+      });
+      expect(await replica().readProjectedEntities("label")).toHaveLength(3);
+    }
+    route = (method, path) => listLabelsResponse(server, method, path);
+    requests.length = 0;
+    server.uploads.length = 0;
+  }
+
+  async function openQuickAdd() {
+    await act(async () => {
+      injected.quickAddShell!.onActivate(null);
+    });
+    await until(() => expect(injected.quickAdd).not.toBeNull());
+  }
+
+  async function goOffline() {
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+  }
+
+  const composerListLabelsOffline = () => injected.quickAdd!.listLabelsOffline ?? false;
+
+  it("keeps the List's labels available offline once the labels are cached", async () => {
+    await mountAdvertised(fixtureListLabelFeatures);
+    await openQuickAdd();
+    expect(composerListLabelsOffline()).toBe(false);
+    await goOffline();
+    await settled({ queued: true });
+    expect(composerListLabelsOffline()).toBe(false);
+  });
+
+  it("disables the List's labels offline while the labels are not cached", async () => {
+    await mountAdvertised(fixtureListLabelKindOnly);
+    await openQuickAdd();
+    expect(composerListLabelsOffline()).toBe(false);
+    await goOffline();
+    await settled({ queued: true });
+    expect(composerListLabelsOffline()).toBe(true);
+  });
+
+  it("disables the List's labels offline before set-list-labels is advertised, as before", async () => {
+    await mount([fixtureSourceTask()]);
+    await openQuickAdd();
+    expect(composerListLabelsOffline()).toBe(false);
+    await goOffline();
+    await settled({ queued: true });
+    expect(composerListLabelsOffline()).toBe(true);
+  });
+
+  it("saves an offline capture's List label with its create", async () => {
+    await mountAdvertised(fixtureListLabelFeatures);
+    await openQuickAdd();
+    await goOffline();
+    await settled({ queued: true });
+
+    let outcome: Awaited<ReturnType<typeof submitOutcome>> | undefined;
+    await act(async () => {
+      outcome = await submitOutcome(() =>
+        Promise.resolve(
+          injected.quickAdd!.onSubmit(
+            quickAddValue({
+              listId: fixtureIds.list,
+              labelIds: [fixtureIds.globalLabel, fixtureIds.listLabel]
+            }),
+            quickAddKeys,
+            [],
+            null
+          )
+        )
+      );
+    });
+
+    expect(outcome).toEqual({ result: "created" });
+    expect(
+      replica()
+        .getSnapshot()
+        .queuedChanges.map(({ mutation }) => mutation.kind)
+    ).toEqual(["create", "assign-list", "set-labels", "set-list-labels"]);
+    expect(
+      requests.filter(({ method, path }) => method === "PUT" && path.endsWith("/list-labels"))
+    ).toEqual([]);
   });
 });

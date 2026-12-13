@@ -193,6 +193,22 @@ export function listLabelsCopyable(
 }
 
 /**
+ * Whether the creation composers (both Quick Add panels and the Tasks view composer) disable a
+ * List's labels now, for their `listLabelsOffline`: only when a capture could not save them.
+ * Online the labels follow the create either way. Offline a capture queues them with its create
+ * while `set-list-labels` is queueable and the label cache is served (`captureTask`), and
+ * otherwise they need a connection, as before. It reads only the snapshot, with whether the cache
+ * is served (`useLabelCacheServed`).
+ */
+export function captureListLabelsNeedConnection(
+  context: { replica: Pick<TaskCommandReplica, "getSnapshot">; online: boolean },
+  labelCacheServed: boolean
+): boolean {
+  if (context.online) return false;
+  return !(labelCacheServed && captureQueuesListLabels(context.replica));
+}
+
+/**
  * Whether a capture can queue its List labels with its create: while `set-list-labels` is
  * queueable. It reads only the replica's snapshot, so a capture awaits nothing more while the kind
  * is not advertised. The capture still needs the label cache (`readProjectedEntities("label")`),

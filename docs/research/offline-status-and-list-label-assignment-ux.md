@@ -198,7 +198,13 @@ Online step counts are unchanged.
     once it has." After a queued List move or completion change only the
     server can say which Status the task shows, including for a recurring
     occurrence Retry would reopen. A `set-status` conflict does not hold that
-    change, so it syncs and Retry appears.
+    change, so it syncs and Retry appears. When that change waits for a
+    create this review also lists, such as a List move into a List whose
+    create conflicted, the reason names the create instead (2026-12-13):
+    "Another change to this task is waiting for the new List “Errands”,
+    which also needs review here. Retry is available once both have
+    synced." Regression: the dialog case naming the List create, which also
+    keeps the general wording once that conflict is not in the review.
   - "This device is still catching up with this task's statuses. Retry is
     available once it has." The server's workflow allows the change, but the
     cached one does not yet, or the replica cannot answer for it yet.
@@ -225,7 +231,8 @@ Online step counts are unchanged.
     exactly as before. Offline, the change then needs a connection ("Connect
     to the internet to change List labels.").
   - **Offline pickers (2026-12-13).** The Labels pickers on the Planner and
-    Tasks cards, including the Planner card's menus, and in task details
+    Tasks cards, including both pages' card menus (2026-12-13: the Tasks
+    context menu and More actions follow it too), and in task details
     disable a List's labels only when the command would need a
     connection (`listLabelsNeedConnection`). Before advertisement that is
     whenever the device is offline, as before. While the kind is advertised,
@@ -242,9 +249,9 @@ Online step counts are unchanged.
       read-only, loading, or fully offline picker stays disabled and gives no
       List reason.
     - **Unchanged.** The creation composers (both Quick Add panels and the
-      Tasks view composer) create through capture, so they keep their offline
-      state until Quick Add takes List labels. Checklist tasks, which the
-      replica does not hold, keep the online request.
+      Tasks view composer) create through capture, so their List labels follow
+      the capture command instead (see "Quick Add and Duplicate"). Checklist
+      tasks, which the replica does not hold, keep the online request.
 
     Rejected:
     - enabling the List's labels whenever the kind is advertised, which offers
@@ -261,7 +268,10 @@ Online step counts are unchanged.
     - the `TaskInspector` "List labels offline" cases: the details editor
       follows the page's check, and without it the connection decides;
     - both pages' picker cases for the card and the details editor: cached,
-      cache missing, and not advertised.
+      cache missing, and not advertised;
+    - the Tasks cases for More actions, and for the context menu, which
+      needs a connection if any selected task does: cached, cache missing,
+      and not advertised.
 
   - **Quick Add and Duplicate (2026-12-13).** While `set-list-labels` is
     advertised and the label cache is served, a capture saves its List labels
@@ -269,8 +279,13 @@ Online step counts are unchanged.
     composer, queue the create, its List, its global labels, and its List
     labels in one write. The card shows every label at once, and the server
     applies them in that order. Duplicate does the same for the source's List
-    labels. The composers' own offline state changes separately, so offline
-    they still disable a List's labels for now.
+    labels.
+    - **The composers offline.** The creation composers disable a List's
+      labels only while a capture could not save them: offline, unless the
+      kind is queueable and the label cache is served
+      (`captureListLabelsNeedConnection`). Online nothing changes. A composer
+      then offers a List's labels offline exactly when its submit would queue
+      them, so an enabled label never fails for want of a connection.
     - **Refusal.** A List label the server would refuse, because the cache
       holds it archived or in another List, refuses the whole capture. Nothing
       is saved, the composer keeps the draft, and the page says why in the
@@ -278,10 +293,24 @@ Online step counts are unchanged.
       it.". Duplicate never fails for this. Unless the cache holds each of the
       source's List labels, unarchived, in the copy's List, they keep the
       request after the copy's create, which reports a label it cannot copy.
-    - **Unchanged.** Before advertisement, while the label cache is not
-      served, and when the List is left out because its version is unknown, a
-      capture applies its List labels with the request after the create is
-      acknowledged, as before. Route Quick Add still offers only global labels.
+    - **A List left out (2026-12-13).** A List whose version the device does
+      not know cannot be assigned, so the capture leaves it out, and its List
+      labels, which need it, go with it. They were dropped silently before,
+      online too. Now the follow-up names them with the List: "Call the
+      printer was created, but its List and List labels still need to be
+      applied." Its Retry applies the List, then the List labels, to the same
+      task. They are queued while the kind is queueable and the label cache is
+      served, and otherwise sent with the request once the server has the
+      task. Once the List is applied, a further Retry repeats only the List
+      labels. A refused label keeps the follow-up, and the panel announces
+      that the details still could not be applied, as for any detail. The
+      composers offer only Lists with a known version, so this guards a path
+      the pages do not take today. Nothing else changes: the same follow-up,
+      Retry button, focus, and announcement.
+    - **Unchanged.** Before advertisement and while the label cache is not
+      served, a capture applies its List labels with the request after the
+      create is acknowledged, as before. Route Quick Add still offers only
+      global labels.
 
     Rejected:
     - queuing the List labels in a write of their own after the create, which
@@ -296,9 +325,19 @@ Online step counts are unchanged.
       the kind only, the cache only, or neither, and without the List, the
       request after the create remains; Duplicate queues its List labels, and
       keeps the request for an archived one;
+    - a List left out: the capture reports its List labels with it, and its
+      retry queues them after the List (replica case), or sends the request
+      while the kind is not queueable (unit case); a retry after the List
+      repeats only the labels; the Tasks follow-up names both and its Retry
+      applies the List, then the List labels; the Planner follow-up names
+      both and keeps the labels waiting while the List is unknown;
     - both pages' Quick Add cases: queued without the request, refused with
       the reason and nothing created, and the request kept without the cache;
     - the Tasks offline Duplicate case, with no "needs a connection" note;
+    - both pages' composer cases: the Planner's Quick Add, and the Tasks
+      Quick Add and view composer, keep a List's labels offline once cached,
+      disable them with the kind only or before advertisement, and an offline
+      capture queues its List label with its create;
     - the existing Quick Add and Duplicate characterization cases, unchanged.
 
   - **The online request's base.** The online request sends no previous
