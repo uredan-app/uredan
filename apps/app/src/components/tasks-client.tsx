@@ -33,6 +33,7 @@ import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useCachedStatusWorkflows } from "@/hooks/use-cached-status-workflows";
 import { useLabelCacheServed } from "@/hooks/use-label-cache-served";
 import { useProjectedLabels } from "@/hooks/use-projected-labels";
+import { useDeviceTrash } from "@/hooks/use-device-trash";
 import { useProjectedLists } from "@/hooks/use-projected-lists";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { usePlannerTabReplica } from "@/hooks/use-planner-tab-replica";
@@ -352,6 +353,7 @@ import {
   type CatalogList,
   type ListCommandResult
 } from "@/lib/task-commands/catalog";
+import { restoreUnsentTrash } from "@/lib/task-commands/trash";
 import {
   labelEditsSaveOnDevice,
   moveLabelCommand,
@@ -1608,6 +1610,47 @@ export function TasksClient({
   }, [shownListScopedLabels]);
   const serverOnlyTaskChangesDisabled =
     destructiveChangesDisabled || (mode === "live" && !offlineQuickAdd.online);
+  // ADR 0055, Track B step B4: while the replica serves `trashed-task`, the Trash view lists the
+  // device's Trash, which sync keeps current, and skips its server read.
+  const deviceTrash = useDeviceTrash(
+    offlineCaptureEnabled ? quickAddReplica : null,
+    offlineCaptureEnabled ? localReplicaSnapshot : null
+  );
+  const deviceTrashRef = useRef(deviceTrash);
+  deviceTrashRef.current = deviceTrash;
+  const drainOfflineChanges = offlineQuickAdd.drain;
+  // The drain records a failure in the offline status; nothing here waits on it.
+  const syncDeviceTrash = useCallback(
+    () => void drainOfflineChanges().catch(() => undefined),
+    [drainOfflineChanges]
+  );
+  const deviceTrashShown = deviceTrash !== null;
+  // Opening Trash syncs instead of reading, so the device's Trash receives what changed elsewhere.
+  // A refresh after a Trash change made through the server (Delete permanently) syncs too; see
+  // `loadTasks`.
+  useEffect(() => {
+    if (selectedView === "trash" && deviceTrashShown) syncDeviceTrash();
+  }, [deviceTrashShown, selectedView, syncDeviceTrash]);
+  // Offline, Restore stays available for a task whose Move to Trash is still queued here: Undo's
+  // local cancel restores it without the server, unless the delete may already have reached it.
+  const trashQueuedHere = useMemo(
+    () =>
+      new Set(
+        localReplicaSnapshot.queuedChanges.flatMap(({ taskId, mutation }) =>
+          mutation.kind === "delete" ? [taskId] : []
+        )
+      ),
+    [localReplicaSnapshot.queuedChanges]
+  );
+  const deviceTrashShownRef = useRef(deviceTrashShown);
+  useEffect(() => {
+    const wasShown = deviceTrashShownRef.current;
+    deviceTrashShownRef.current = deviceTrashShown;
+    // The device stopped answering for Trash, as after a server rollback: read it again.
+    if (wasShown && !deviceTrashShown && selectedView === "trash") {
+      setRefreshRevision((current) => current + 1);
+    }
+  }, [deviceTrashShown, selectedView]);
 
   // Re-project only when replica task data changes. The replica keeps `tasks` and
   // `pendingTaskIds` identity across status-only publishes (phase, lastSyncedAt, diagnostics),
@@ -1628,14 +1671,30 @@ export function TasksClient({
       tasks: localTasks,
       pendingTaskIds: localReplicaSnapshot.pendingTaskIds
     };
-    if (selectedView === "trash" || selectedView === "files") return;
-    const localView = filterMockTasks(localTasks, selectedView, query, today, filters);
+    if (selectedView === "files" || (selectedView === "trash" && !deviceTrash)) return;
+    if (selectedView === "trash") {
+      // The device's Trash replaces a server read still under way, and has no further pages.
+      taskLoadRef.current?.controller.abort();
+      setNextCursor(null);
+    }
+    const localView =
+      selectedView === "trash" && deviceTrash
+        ? filterMockTasks(
+            deviceTrash,
+            "trash",
+            query,
+            today,
+            filters,
+            new Set(deviceTrash.map(({ id }) => id))
+          )
+        : filterMockTasks(localTasks, selectedView, query, today, filters);
     const sameQuery = replicaTaskQueryRef.current === taskQueryIdentity;
     replicaTaskQueryRef.current = taskQueryIdentity;
     setTasks((current) => (sameQuery ? applyLocalTaskProjection(current, localView) : localView));
     setTotal(localView.length);
     setLoading(false);
   }, [
+    deviceTrash,
     filters,
     localReplicaSnapshot.initialized,
     localReplicaSnapshot.pendingTaskIds,
@@ -1643,6 +1702,7 @@ export function TasksClient({
     mode,
     query,
     selectedView,
+    setNextCursor,
     taskQueryIdentity,
     today
   ]);
@@ -2072,6 +2132,16 @@ export function TasksClient({
         setTaskViewLoadResolved(true);
         return;
       }
+      if (selectedView === "trash" && deviceTrashRef.current && !options.append) {
+        // ADR 0055, B4: the device's Trash is shown (see `useDeviceTrash`), so nothing is read. A
+        // refresh syncs instead, so the device's Trash receives the change that asked for it.
+        taskLoadRef.current?.controller.abort();
+        taskLoadRef.current = null;
+        if (options.background) syncDeviceTrash();
+        setViewError(null);
+        setTaskViewLoadResolved(true);
+        return;
+      }
 
       const parameters = taskLibraryQueryParameters(selectedView, {
         query,
@@ -2245,6 +2315,7 @@ export function TasksClient({
       selectedView,
       serverFetch,
       sort,
+      syncDeviceTrash,
       today
     ]
   );
@@ -7104,9 +7175,16 @@ export function TasksClient({
   ): Promise<boolean> {
     if (viewScoped ? taskViewReadOnly : readOnly) return false;
     if (pendingTaskId === task.id) return false;
+    const changeBlockedReason = taskChangeBlockedReason(task);
+    // ADR 0055, "Task restore", local cancel: a task whose Move to Trash never left this device is
+    // restored here, offline too, and nothing is sent.
+    const restoredOnDevice =
+      !changeBlockedReason && action === "restore" && mode === "live"
+        ? await restoreUnsentTrash(quickAddReplica, task.id)
+        : null;
     const blockedReason =
-      taskChangeBlockedReason(task) ??
-      (action === "restore" && mode === "live" && !offlineQuickAdd.online
+      changeBlockedReason ??
+      (action === "restore" && mode === "live" && !restoredOnDevice && !offlineQuickAdd.online
         ? "Restoring from Trash needs a connection. Try again when you’re online."
         : null);
     if (blockedReason) {
@@ -7125,7 +7203,9 @@ export function TasksClient({
     if (showAuthoritativeProgress) setPendingTaskId(task.id);
     try {
       let savedTask: PlannerTask | null = null;
-      if (mode === "mock") {
+      if (restoredOnDevice) {
+        savedTask = restoredOnDevice;
+      } else if (mode === "mock") {
         mockTasksRef.current = mockTasksRef.current.map((candidate) =>
           candidate.id === task.id
             ? {
@@ -11281,7 +11361,12 @@ export function TasksClient({
                                       type="button"
                                       variant="outline"
                                       size="sm"
-                                      disabled={serverOnlyTaskChangesDisabled || taskPending}
+                                      disabled={
+                                        destructiveChangesDisabled ||
+                                        (serverOnlyTaskChangesDisabled &&
+                                          !trashQueuedHere.has(task.id)) ||
+                                        taskPending
+                                      }
                                       onClick={() => void mutateTask(task, "restore")}
                                     >
                                       Restore

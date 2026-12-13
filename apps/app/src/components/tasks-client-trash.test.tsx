@@ -1,0 +1,435 @@
+// @vitest-environment happy-dom
+
+/**
+ * Trash in the Task Library on this device (ADR 0055, "Task restore"; Track B step B4): Undo's
+ * local cancel of a Move to Trash that never left the device, which needs no switch, and the
+ * Trash view's device list, which the `trashed-task` advertisement gates.
+ */
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { IDBFactory } from "fake-indexeddb";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { TaskCardProps } from "@uredan/ui";
+import type { PlannerReplica, PlannerReplicaOptions } from "@/lib/planner-replica";
+import {
+  entitlement,
+  IDBKeyRange,
+  instant,
+  jsonResponse,
+  options,
+  syncTasksToPlannerTasks,
+  task,
+  type PlannerTask,
+  type SyncTask
+} from "@/lib/planner-replica-test-support";
+import {
+  catalogResponse,
+  FakeTaskServer,
+  fixtureIds,
+  fixtureOtherTask,
+  fixtureSourceTask,
+  parseRequestBody,
+  queuedMutations,
+  recordNotifications,
+  type RecordedRequest
+} from "./page-client-commands-test-support";
+
+// Each case mounts the whole Task Library over IndexedDB; a loaded runner needs the headroom.
+vi.setConfig({ testTimeout: 180_000, hookTimeout: 60_000 });
+
+const injected = vi.hoisted(() => ({
+  replicaOptions: {} as Partial<PlannerReplicaOptions>,
+  replicas: [] as PlannerReplica[],
+  cards: new Map<string, TaskCardProps>(),
+  inspector: null as {
+    task: PlannerTask;
+    onDelete: (task: PlannerTask) => Promise<void> | void;
+  } | null
+}));
+
+vi.mock("@/lib/planner-replica", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/planner-replica")>();
+  return {
+    ...actual,
+    createPlannerReplica(input: PlannerReplicaOptions) {
+      const replica = actual.createPlannerReplica({ ...input, ...injected.replicaOptions });
+      injected.replicas.push(replica);
+      return replica;
+    }
+  };
+});
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() })
+}));
+vi.mock("@/components/authenticated-product-shell", () => ({
+  AUTHENTICATED_PRODUCT_IDENTITY_ID: "test-product-identity",
+  ProductShellActions: () => null,
+  useProductShellAccount: () => undefined,
+  useProductShellQuickAdd: () => undefined,
+  useAuthenticatedProductShell: () => ({
+    braindumpCollapsed: true,
+    focusBraindumpToggle: vi.fn(),
+    setBraindumpCollapsed: vi.fn(),
+    setMobileNavigationHidden: vi.fn()
+  })
+}));
+vi.mock("@/hooks/use-desktop-fine-pointer", () => ({ useDesktopFinePointer: () => false }));
+vi.mock("@/lib/task-completion-sound", () => ({
+  playTaskCompletionSound: vi.fn(),
+  prepareTaskCompletionSound: vi.fn()
+}));
+vi.mock("./tasks/task-view-sortable-list", () => ({
+  TaskViewSortableList: ({
+    tasks,
+    renderTask
+  }: {
+    tasks: PlannerTask[];
+    renderTask: (task: PlannerTask) => ReactNode;
+  }) => tasks.map((task) => <div key={task.id}>{renderTask(task)}</div>)
+}));
+// The card and the details view are the seams: opening a card's details and its Move to Trash
+// are the Task Library's entry points. Everything after (replica writes, sync, page reads,
+// notices, the Trash view's Restore) stays real.
+vi.mock("@/components/task-card", () => ({
+  TaskThumbnailCacheProvider: ({ children }: { children: ReactNode }) => children,
+  TaskCard: (props: TaskCardProps) => {
+    injected.cards.set(props.task.id, props);
+    return <div data-trash-test-task={props.task.id}>{props.task.title}</div>;
+  }
+}));
+vi.mock("./task-inspector", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./task-inspector")>()),
+  TaskInspector: (props: NonNullable<typeof injected.inspector>) => {
+    injected.inspector = props;
+    return null;
+  }
+}));
+
+import { TasksClient } from "./tasks-client";
+
+type ReplicaSnapshot = ReturnType<PlannerReplica["getSnapshot"]>;
+
+function replicaReaches(
+  replica: PlannerReplica,
+  ready: (snapshot: ReplicaSnapshot) => boolean
+): Promise<void> {
+  return new Promise((resolve) => {
+    const unsubscribe = replica.subscribe(() => {
+      if (!ready(replica.getSnapshot())) return;
+      unsubscribe();
+      resolve();
+    });
+    if (ready(replica.getSnapshot())) {
+      unsubscribe();
+      resolve();
+    }
+  });
+}
+
+async function until(assertion: () => void): Promise<void> {
+  await vi.waitFor(
+    async () => {
+      await act(async () => undefined);
+      assertion();
+    },
+    { timeout: 60_000, interval: 25 }
+  );
+}
+
+let container: HTMLDivElement;
+let root: Root;
+let online: boolean;
+let requests: RecordedRequest[];
+let server: FakeTaskServer;
+/** What the server's Trash view lists. */
+let serverTrash: SyncTask[];
+let notices: ReturnType<typeof recordNotifications>;
+
+const retired = task({
+  id: "00000000-0000-4000-8000-0000000000a9",
+  title: "Retired plan",
+  version: 3
+});
+
+function replica(): PlannerReplica {
+  return injected.replicas[0]!;
+}
+
+function card(taskId: string): TaskCardProps {
+  const props = injected.cards.get(taskId);
+  expect(props, `Tasks card ${taskId}`).toBeDefined();
+  return props!;
+}
+
+function statusMessage(): string {
+  return container.querySelector('p.sr-only[role="status"]')?.textContent ?? "";
+}
+
+/** Task IDs in the order their cards render. */
+function visibleCards(): string[] {
+  return [...container.querySelectorAll("[data-trash-test-task]")].map((element) =>
+    element.getAttribute("data-trash-test-task")!
+  );
+}
+
+/** The Trash view's Restore button for a task, found in that task's row. */
+function restoreButton(taskId: string): HTMLButtonElement {
+  let row: Element | null = container.querySelector(`[data-trash-test-task="${taskId}"]`);
+  while (row && !row.querySelector("button")) row = row.parentElement;
+  const button = [...(row?.querySelectorAll("button") ?? [])].find(
+    (candidate) => candidate.textContent === "Restore"
+  );
+  expect(button, `Restore for ${taskId}`).toBeDefined();
+  return button as HTMLButtonElement;
+}
+
+/** Every server read of the Trash view. */
+let trashReads: string[];
+
+function page(tasks: readonly SyncTask[]) {
+  return {
+    tasks: tasks.map((task) => ({ ...task, sortKey: 1024 })),
+    nextCursor: null,
+    total: tasks.length
+  };
+}
+
+async function goOffline() {
+  online = false;
+  await act(async () => {
+    window.dispatchEvent(new Event("offline"));
+  });
+}
+
+async function mount(
+  seed: SyncTask[],
+  { view = "all", syncFeatures }: { view?: "all" | "trash"; syncFeatures?: string } = {}
+) {
+  injected.cards.clear();
+  injected.inspector = null;
+  injected.replicas = [];
+  server = new FakeTaskServer(seed, { features: syncFeatures });
+  const owner = `owner-${crypto.randomUUID()}`;
+  injected.replicaOptions = options(`tasks-trash-${crypto.randomUUID()}`, {
+    ownerId: owner,
+    initialTasks: seed,
+    fetch: server.fetch,
+    online: () => online,
+    retryDelaysMs: [0]
+  });
+  window.history.replaceState({}, "", view === "trash" ? "/tasks/trash" : "/tasks");
+  await act(async () => {
+    root.render(
+      <TasksClient
+        initialTasks={view === "trash" ? [] : syncTasksToPlannerTasks(seed)}
+        initialView={view}
+        initialCompletion="active"
+        today="2026-07-28"
+        timeZone="Europe/Zagreb"
+        mode="live"
+        entitlement={entitlement}
+        user={{ id: owner, name: "Test owner", email: "owner@example.test" }}
+        offlineReplicaOwnerId={owner}
+        offlineReplicaSessionBinding={"a".repeat(64)}
+      />
+    );
+  });
+  await act(async () => {
+    await replicaReaches(replica(), (snapshot) => snapshot.initialized || !!snapshot.storageError);
+  });
+  expect(replica().getSnapshot().storageError).toBeNull();
+  await until(() => expect(replica().getSnapshot().lastSyncedAt).toBe(instant));
+  // The page's first sync has finished, so the next `sync()` is a run of its own.
+  await act(async () => {
+    await replicaReaches(replica(), (snapshot) => snapshot.phase === "idle");
+  });
+}
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  vi.stubGlobal("IDBKeyRange", IDBKeyRange);
+  online = true;
+  vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  window.localStorage.clear();
+  requests = [];
+  serverTrash = [];
+  trashReads = [];
+  notices = recordNotifications();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "https://app.uredan.test");
+      const method = init?.method ?? "GET";
+      const path = url.pathname;
+      requests.push({ method, path, body: parseRequestBody(init) });
+      if (!online) throw new TypeError("Failed to fetch");
+      if (method === "GET" && path === "/api/task-system/tasks") {
+        if (url.searchParams.get("placement") === "unscheduled") return jsonResponse(page([]));
+        if (url.searchParams.get("view") === "trash") {
+          trashReads.push(url.search);
+          return jsonResponse(page(serverTrash));
+        }
+        return jsonResponse(page(server.list()));
+      }
+      const catalog = catalogResponse(url);
+      if (catalog) return catalog;
+      throw new Error(`Unexpected Tasks request: ${method} ${path}`);
+    })
+  );
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(async () => {
+  await act(async () => {
+    for (const replica of injected.replicas) {
+      await replicaReaches(replica, (snapshot) => snapshot.phase !== "syncing");
+      await replica.purge();
+    }
+    root.unmount();
+  });
+  container.remove();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("Tasks Undo after Move to Trash (ADR 0055, local cancel)", () => {
+  it("restores an offline Move to Trash on this device and sends nothing", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()]);
+    await goOffline();
+    await until(() => expect(visibleCards()).toContain(fixtureIds.source));
+
+    await act(async () => {
+      card(fixtureIds.source).onEdit?.(card(fixtureIds.source).task, {} as never);
+    });
+    await until(() => expect(injected.inspector?.task.id).toBe(fixtureIds.source));
+    await act(async () => {
+      await injected.inspector!.onDelete(injected.inspector!.task);
+    });
+    await until(() => expect(visibleCards()).not.toContain(fixtureIds.source));
+    expect(queuedMutations(replica()).map(({ kind }) => kind)).toEqual(["delete"]);
+    requests.length = 0;
+
+    await act(async () => notices.press("tasks-task-trash-undo"));
+    await until(() => expect(visibleCards()).toContain(fixtureIds.source));
+    expect(queuedMutations(replica())).toEqual([]);
+    expect(statusMessage()).toBe("Restored Draft the brief.");
+    expect(notices.records.map(({ title }) => title)).not.toContain(
+      "Restoring from Trash needs a connection. Try again when you’re online."
+    );
+    expect(requests).toEqual([]);
+    expect(server.uploads).toEqual([]);
+  });
+});
+
+describe("the Trash view on this device (ADR 0055, B4)", () => {
+  it("reads Trash from the server while trashed-task is not advertised", async () => {
+    serverTrash = [retired];
+    await mount([fixtureSourceTask()], { view: "trash" });
+    await until(() => expect(visibleCards()).toEqual([retired.id]));
+    expect(trashReads).not.toHaveLength(0);
+    await goOffline();
+    expect(restoreButton(retired.id).disabled).toBe(true);
+  });
+
+  it("lists this device's Trash once served, offline too, and restores a Move to Trash still queued here", async () => {
+    serverTrash = [retired];
+    await mount([fixtureSourceTask(), fixtureOtherTask()], {
+      view: "trash",
+      syncFeatures: "v1, entity:trashed-task"
+    });
+    // Until its first snapshot completes, the view keeps its server read.
+    await until(() => expect(visibleCards()).toEqual([retired.id]));
+    expect(trashReads).not.toHaveLength(0);
+
+    server.entitySnapshots = [
+      {
+        entityKind: "trashed-task",
+        revision: "5",
+        entities: [
+          {
+            entityId: retired.id,
+            revision: "4",
+            entity: { task: retired, trashedAt: "2026-07-01T09:00:00.000Z" }
+          }
+        ],
+        next: null
+      }
+    ];
+    await act(async () => {
+      await replica().sync();
+    });
+    await until(() => expect(replica().getSnapshot().entityStoresStale).toBe(false));
+    requests.length = 0;
+    trashReads = [];
+
+    await goOffline();
+    // Moved to Trash on this device, as from Planner or another view: the delete is queued here.
+    await act(async () => {
+      await replica().delete(fixtureIds.source);
+    });
+    await until(() => expect(visibleCards()).toEqual([fixtureIds.source, retired.id]));
+    expect(restoreButton(fixtureIds.source).disabled).toBe(false);
+    expect(restoreButton(retired.id).disabled).toBe(true);
+
+    await act(async () => restoreButton(fixtureIds.source).click());
+    await until(() => expect(visibleCards()).toEqual([retired.id]));
+    expect(queuedMutations(replica())).toEqual([]);
+    expect(statusMessage()).toBe("Restored Draft the brief.");
+    expect(replica().getTask(fixtureIds.source)).toMatchObject({ title: "Draft the brief" });
+    // Nothing was read from the server for Trash, and nothing was sent.
+    expect(trashReads).toEqual([]);
+    expect(server.uploads).toEqual([]);
+  });
+
+  it("syncs instead of reading when Trash opens while the device's Trash is served", async () => {
+    // The server's Trash read finds nothing, so only the device's Trash shows the retired task.
+    serverTrash = [];
+    await mount([fixtureSourceTask()], {
+      view: "trash",
+      syncFeatures: "v1, entity:trashed-task"
+    });
+    server.entitySnapshots = [
+      {
+        entityKind: "trashed-task",
+        revision: "5",
+        entities: [
+          {
+            entityId: retired.id,
+            revision: "4",
+            entity: { task: retired, trashedAt: "2026-07-01T09:00:00.000Z" }
+          }
+        ],
+        next: null
+      }
+    ];
+    await act(async () => {
+      await replica().sync();
+    });
+    await until(() => expect(visibleCards()).toEqual([retired.id]));
+
+    const view = (label: string) => {
+      const link = [...container.querySelectorAll<HTMLElement>("a, button")].find(
+        (element) => element.textContent?.trim() === label
+      );
+      expect(link, `the ${label} view`).toBeDefined();
+      return link!;
+    };
+    await act(async () => view("All").click());
+    await until(() => expect(visibleCards()).toContain(fixtureIds.source));
+    await act(async () => {
+      await replicaReaches(replica(), (snapshot) => snapshot.phase === "idle");
+    });
+    trashReads = [];
+    const syncs = server.fetch.mock.calls.length;
+
+    await act(async () => view("Trash").click());
+    await until(() => expect(visibleCards()).toEqual([retired.id]));
+    // Opening Trash syncs, so the device's Trash receives what changed elsewhere.
+    await until(() => expect(server.fetch.mock.calls.length).toBeGreaterThan(syncs));
+    expect(trashReads).toEqual([]);
+  });
+});

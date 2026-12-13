@@ -365,6 +365,7 @@ import {
   splitTaskDurationCommand
 } from "@/lib/task-commands/checklist";
 import { placeTask, placeTasks, placementInsertionIndex } from "@/lib/task-commands/placement";
+import { restoreUnsentTrash } from "@/lib/task-commands/trash";
 import {
   assignTaskListLabels,
   captureListLabelsNeedConnection,
@@ -5448,9 +5449,16 @@ export function PlannerClient({
     if (deletingTask) return;
     setDeletingTask(true);
     try {
-      const restored = usesLiveMutationTransport
-        ? await changeTaskTrashState(task, "restore")
-        : { ...task, version: (task.version ?? 0) + 1 };
+      // ADR 0055, "Task restore", local cancel: a Move to Trash that never left this device is
+      // undone here, offline too, and nothing is sent.
+      const restoredOnDevice = usesReplica
+        ? await restoreUnsentTrash(currentReplica(), resolveTaskId(task.id))
+        : null;
+      const restored =
+        restoredOnDevice ??
+        (usesLiveMutationTransport
+          ? await changeTaskTrashState(task, "restore")
+          : { ...task, version: (task.version ?? 0) + 1 });
       const keys = [
         taskQueueKey(restored.id),
         plannerListKey(restored.plannedDate, restored.backlogWeekStart),

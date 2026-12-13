@@ -996,17 +996,17 @@ not run: neither kind is advertised in any environment, so the switched path
 is not reachable in the running app. Its whole-journey check belongs to each
 turn-on change (see Verification).
 
-| Journey                  | Today                                                                                                                                                                                   |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Move to Trash (Planner)  | The replica queues `delete` and syncs at once. The toast "Moved … to Trash" offers **Undo**.                                                                                            |
-| Undo (Planner)           | `PATCH …/tasks/{id}` `restore` with the task's version guessed as one higher. Offline, or before the `delete` reaches the server, it fails with "Task wasn’t restored".                 |
-| Move to Trash (Tasks)    | The replica queues `delete`; the toast offers **Undo**.                                                                                                                                 |
-| Undo and Restore (Tasks) | `PATCH …/tasks/{id}` `restore` with the version shown. Offline, blocked with "Restoring from Trash needs a connection. Try again when you’re online."                                   |
-| Trash view (Tasks)       | A server query (`view=trash`); the replica projection skips it. Offline it does not load. Empty: "Trash is empty". Delete forever and Empty Trash are online, with their confirmations. |
-| Recurring tasks          | Planner and Tasks trash and restore a recurring task through its own server transition. Unchanged by this step (ADR 0055).                                                              |
+| Journey                  | Today                                                                                                                                                                                                                |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Move to Trash (Planner)  | The replica queues `delete` and syncs at once. The toast "Moved … to Trash" offers **Undo**.                                                                                                                         |
+| Undo (Planner)           | `PATCH …/tasks/{id}` `restore` with the task's version guessed as one higher. Offline, or before the `delete` reaches the server, it fails with "Task wasn’t restored".                                              |
+| Move to Trash (Tasks)    | The replica queues `delete`; the toast offers **Undo**.                                                                                                                                                              |
+| Undo and Restore (Tasks) | `PATCH …/tasks/{id}` `restore` with the version shown. Offline, blocked with "Restoring from Trash needs a connection. Try again when you’re online."                                                                |
+| Trash view (Tasks)       | A server query (`view=trash`); the replica projection skips it. Offline it does not load. Empty: "Trash is empty". Restore and Delete permanently are disabled offline; Delete permanently asks for the exact title. |
+| Recurring tasks          | Planner and Tasks trash and restore a recurring task through its own server transition. Unchanged by this step (ADR 0055).                                                                                           |
 
 Adjacent journeys that must not regress: Move to Trash and its focus moves,
-Delete forever and Empty Trash, the task details opened from the Trash view,
+Delete permanently, the task details opened from the Trash view,
 search in the Trash view, files of a task in Trash (Track E), checklist
 children in Trash (Track D), conflict Review, sign-out, and read-only
 entitlement.
@@ -1026,18 +1026,24 @@ research would not change the decision.
   2. otherwise, while `restore` is open, queue `restore`: the task is back in
      its place at once, and the change uploads with the queue;
   3. otherwise, today's online request, with today's offline messages.
-- **Restore in the Trash view** uses steps 2 and 3.
+- **Restore in the Trash view** uses the same steps. Offline, its button stays
+  available for a task whose Move to Trash is still queued here (step 1); for
+  other tasks it stays disabled until `restore` is on.
 - **The Trash view**, while `trashed-task` is served and its first snapshot
-  has completed, lists the device's tasks in Trash: the stored rows, plus
-  tasks whose Move to Trash is queued here, minus tasks whose restore is
-  queued here. Search filters that list as it filters other views. Online,
-  the server read still runs and replaces it, as for other views.
+  has completed, lists the device's tasks in Trash, newest first as the server
+  orders them: the stored rows, plus tasks whose Move to Trash is queued here,
+  minus tasks whose restore is queued here. Search and sort apply to that list
+  as to other views. While the device answers, the view reads nothing from
+  the server: sync keeps the stored rows current, so opening Trash, and a
+  refresh after Delete permanently, sync instead. If the device stops
+  answering (a rollback marks the stores stale), the view reads the server
+  again.
 - **Server.** `restore` restores a task in Trash at its current version, read
   under the owner lock. A task that is already active is a no-op. A task
   deleted forever elsewhere is a `deleted` conflict: Review keeps the task as
   this device last saw it and offers **Restore as new task**.
-- **Stays online:** Delete forever, Empty Trash, and recurring tasks, with
-  their existing disabled reasons.
+- **Stays online:** Delete permanently and recurring tasks, with their
+  existing disabled reasons.
 
 ### State, responsive, accessibility, and data contract
 
@@ -1052,8 +1058,8 @@ research would not change the decision.
 - **Conflict:** the `deleted` conflict above. A restore of a task already
   restored elsewhere applies as a no-op, so it never conflicts.
 - **Read-only entitlement:** unchanged; Undo and Restore are disabled as today.
-- **Destructive:** Delete forever and Empty Trash keep their confirmations and
-  stay online.
+- **Destructive:** Delete permanently keeps its exact-title confirmation and
+  stays online.
 - **Keyboard, touch, focus:** no control, name, or focus target changes. Undo
   returns focus to the restored task as today. Restore in the Trash view
   moves focus as today.
@@ -1068,7 +1074,7 @@ research would not change the decision.
   Trash change while the restore waits; the Trash view's device list (queued
   `delete` added, queued `restore` removed, search).
 - **Server (PostgreSQL):** restore after trash, after a restore elsewhere
-  (no-op), and after delete forever (`deleted` conflict); the receipt replay
+  (no-op), and after Delete permanently (`deleted` conflict); the receipt replay
   of a retried `restore`.
 - **Worker:** the size budget, and metafile assertions that the Trash view
   read and the `restore` command stay out of the worker.
@@ -1077,5 +1083,20 @@ research would not change the decision.
 - **At each turn-on:** go offline in Tasks, trash a task and undo, restore
   another from the Trash view, reload offline, then reconnect and confirm the
   server state; at desktop and 375 px.
-- **Regression:** the Trash, Delete forever, recurring trash, conflict Review,
+- **Regression:** the Trash, Delete permanently, recurring trash, conflict Review,
   and attachment-in-Trash suites.
+
+### Delivery
+
+- **B4a** ships local cancel, which needs no switch, and the Trash view's
+  device list, behind `trashed-task`. Both pages call
+  `task-commands/trash.ts` once each. The cancel takes the sync lock without
+  waiting, as every tab and the Background Sync drain (ADR 0057) sync under
+  it, and leaves a `delete` with a delivery attempt to the server. The cancel
+  and the device read live in `page-replica.ts`, outside the worker, which a
+  metafile assertion keeps them out of. B4a also adds a read of a stored
+  trashed task inside a replica write (`PlannerReplicaWrite.getTrashed`),
+  which B4b's queued `restore` and Track E's file added to a task in Trash
+  use.
+- **B4b** adds the `restore` kind (step 2), its server handler, and Review's
+  **Restore as new task**.

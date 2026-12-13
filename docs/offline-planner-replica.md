@@ -2106,3 +2106,49 @@ Every label kind is still off.
   - `planner-sync-protocol/label-retry.test.ts` covers the plan.
   - `planner-replica-label-retry.test.ts` covers Retry in the replica.
   - `planner-sync-conflict-dialog-labels.test.tsx` covers Review.
+
+## Trash on the device: local cancel and the Trash view (Track B, B4a)
+
+ADR 0055, "Task restore". The UX brief is the B4 amendment in
+`docs/research/offline-catalog-and-trash-ux.md`.
+
+- **Local cancel.** `cancelUnsentDelete` moved from the sync engine to
+  `PlannerPageReplica`. Only pages call it, and `task-commands/trash.ts`
+  (`restoreUnsentTrash`) is its one entry for Planner's and Tasks' Undo and
+  for Tasks' Restore. It needs no switch, because nothing reaches the server.
+  - It removes a task's queued `delete`, when that is the task's latest
+    queued change, and rebuilds the row from its last synced task with the
+    rest of its queue.
+  - It takes the sync lock without waiting. Every tab syncs under that lock,
+    and so does the Background Sync drain (ADR 0057) for its whole run. A held
+    lock leaves the `delete`.
+  - A `delete` with a delivery attempt may have reached the server, so it is
+    left too. Without Web Locks, it cancels only while offline with no sync
+    running.
+  - When it leaves the `delete`, or its write fails, the caller restores
+    through the server as before.
+- **The Trash view's device list.** `PlannerPageReplica.readTrash`, read by
+  `useDeviceTrash`, is null unless `trashed-task` is served: advertised, not
+  stale, and its first snapshot complete.
+  - It lists the stored `trashed-task` rows, plus each task whose latest
+    queued change is its `delete`, as it was before that move. Newest first,
+    by `trashedAt` or the queued `delete`'s time, then by ID, as the server's
+    Trash query orders.
+  - While it answers, Tasks' Trash view reads nothing from the server.
+    Opening Trash, and a refresh after Delete permanently, sync instead.
+  - Offline, Restore stays available for a task whose Move to Trash is
+    queued here.
+- **Reading a trashed task in a write.** `PlannerReplicaWrite.getTrashed`
+  returns a stored `trashed-task` row and its revision. It returns null while
+  the kind is not served, and for a task trashed only by a `delete` queued
+  here. The write transaction now covers `trashedTasks`.
+- **Worker size.** Moving the local cancel out took 1,539 bytes raw and 377
+  gzip off the worker. With `getTrashed`, the worker is 403,157 bytes raw and
+  115,442 gzip, of 409,600 and 117,760. A metafile assertion keeps
+  `page-replica.ts`, `task-commands/trash.ts`, and `use-device-trash.ts` out.
+- **Tests.**
+  - `planner-replica-trash.test.ts` covers local cancel, before and after a
+    delivery attempt, under another tab's sync, and during a Background Sync
+    drain. It also covers the device's Trash and `getTrashed`.
+  - `tasks-client-trash.test.tsx` and `planner-client-trash.test.tsx` cover
+    the pages.

@@ -11,6 +11,7 @@ import {
   type SyncTask
 } from "../planner-sync-protocol";
 
+import { entityKindServed } from "./entity-projection";
 import {
   committedTaskRowsStep,
   PlannerReplicaBase,
@@ -49,7 +50,6 @@ import {
   taskKey,
   type ReplicaPlacement
 } from "./task-materialization";
-import { applyQueuedToRow, queuedRowIds } from "./queued-mutations";
 import {
   rebuildRowsFromQueue,
   unsyncedCreatedRows,
@@ -80,6 +80,14 @@ export interface PlannerReplicaWrite {
   readonly at: string;
   /** The current projected task, including changes earlier in this write. */
   get(taskId: string): Promise<SyncTask | null>;
+  /**
+   * A task in Trash as the server last sent it (ADR 0055, Track B step B4): its stored
+   * `trashed-task` row and that row's revision. Null for a task not in Trash on the server, and
+   * while the replica cannot answer for the kind (it is not advertised, the stores are stale, or
+   * its first snapshot has not completed). A task trashed only by a `delete` queued here is not in
+   * it: `get` returns null for that task, as for any task in Trash.
+   */
+  getTrashed(taskId: string): Promise<{ task: SyncTask; revision: string } | null>;
   create(input: PlannerReplicaCreateInput): Promise<SyncTask>;
   patch(taskId: string, values: PlannerReplicaPatch): Promise<SyncTask>;
   setCompletion(taskId: string, completed: boolean): Promise<SyncTask>;
@@ -152,6 +160,12 @@ class ReplicaWriteTransaction implements PlannerReplicaWrite {
 
   async get(taskId: string): Promise<SyncTask | null> {
     return (await this.record(taskId)).task;
+  }
+
+  async getTrashed(taskId: string): Promise<{ task: SyncTask; revision: string } | null> {
+    if (!entityKindServed(this.meta, "trashed-task")) return null;
+    const stored = await this.tables.trashedTasks.get([this.ownerId, taskId]);
+    return stored ? { task: stored.entity.task, revision: stored.revision } : null;
   }
 
   private async require(taskId: string): Promise<SyncTask> {
@@ -527,7 +541,13 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
       try {
         await this.db.transaction(
           "rw",
-          [this.db.tasks, this.db.outbox, this.db.meta, this.db.attachmentBlobs],
+          [
+            this.db.tasks,
+            this.db.outbox,
+            this.db.meta,
+            this.db.attachmentBlobs,
+            this.db.trashedTasks
+          ],
           async (transaction) => {
             const tables = transactionTables(transaction);
             const meta = await tables.meta.get(ownerId);
@@ -808,99 +828,6 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
     if (!discarded) return null;
     this.notifyChanged(changedIds, false, step);
     return discarded;
-  }
-
-  /**
-   * ADR 0055, "Task restore", local cancel: Undo of a Move to Trash that never left this device.
-   * When the task's latest queued change is a `delete` with no delivery attempt and no sync is in
-   * flight in any tab, the `delete` is removed and the row is rebuilt from its server row and the
-   * rest of the queue, in one transaction. Nothing is uploaded.
-   *
-   * Returns null when that does not hold, because the `delete` may have reached the server; the
-   * caller then queues a `restore` instead.
-   */
-  async cancelUnsentDelete(taskId: string): Promise<PlannerTask | null> {
-    if (!this.initialized) await this.initialize();
-    if (!this.initialized) return null;
-    if (!this.projection.loaded) await this.reloadAll();
-    let step: ReturnType<typeof committedTaskRowsStep> | undefined;
-    const cancel = () =>
-      this.enqueueProjection(async () => {
-        const ownerId = this.options.ownerId;
-        let applied: ReplicaCommittedWrite | null = null;
-        let restored: SyncTask | null = null;
-        try {
-          await this.db.transaction(
-            "rw",
-            this.db.tasks,
-            this.db.outbox,
-            this.db.meta,
-            async (transaction) => {
-              const tables = transactionTables(transaction);
-              const meta = await tables.meta.get(ownerId);
-              if (!meta) throw new Error("Planner replica has not been initialized.");
-              this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
-              const record = await tables.tasks.get(taskKey(ownerId, taskId));
-              if (!record) return;
-              const touching = (await tables.outbox.where("ownerId").equals(ownerId).toArray())
-                .filter(({ mutation }) => queuedRowIds(mutation).includes(taskId))
-                .sort((left, right) => left.sequenceKey.localeCompare(right.sequenceKey));
-              const latest = touching.at(-1);
-              if (
-                !latest ||
-                latest.taskId !== taskId ||
-                latest.mutation.kind !== "delete" ||
-                (latest.attempts ?? 0) > 0
-              ) {
-                return;
-              }
-              let task = record.serverTask;
-              for (const pending of touching.slice(0, -1)) {
-                task = applyQueuedToRow(task, pending.mutation, pending.createdAt, taskId);
-              }
-              if (!task) return;
-              const next: ReplicaTaskRecord = { ...record, task };
-              await tables.outbox.delete(taskKey(ownerId, latest.mutationId));
-              await tables.tasks.put(next);
-              const nextMeta = withTaskRowsStamp(meta);
-              await tables.meta.put(nextMeta);
-              restored = task;
-              applied = {
-                rows: new Map([[taskId, next]]),
-                outboxDeleted: [latest.mutationId],
-                meta: nextMeta,
-                metaBefore: meta
-              };
-            }
-          );
-        } catch (error) {
-          throw this.recordStorageWriteFailure(error);
-        }
-        this.recordStorageWriteSuccess();
-        const committed = applied as ReplicaCommittedWrite | null;
-        if (!committed) return null;
-        this.applyCommittedWriteNow(committed);
-        step = committedTaskRowsStep(committed);
-        return restored as SyncTask | null;
-      });
-    const lockManager =
-      typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;
-    let restored: SyncTask | null;
-    if (lockManager) {
-      // Every tab syncs under this lock: when it is taken, a sync is in flight somewhere.
-      restored = await lockManager.request(
-        syncLockName(this.coordinationKey),
-        { ifAvailable: true },
-        async (lock) => (lock ? await cancel() : null)
-      );
-    } else {
-      // Without locks, only an offline tab with no sync running can rule out an upload.
-      if (this.isOnline() || this.syncActive() || this.syncPromise) return null;
-      restored = await cancel();
-    }
-    if (!restored) return null;
-    this.notifyChanged([taskId], false, step);
-    return this.projection.task(taskId) ?? toPlannerTask(restored);
   }
 }
 
