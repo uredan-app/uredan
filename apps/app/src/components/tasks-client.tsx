@@ -10966,6 +10966,7 @@ export function TasksClient({
               onSetLabels={setInspectedTaskLabels}
               onAdvancedMetadataChange={updateTaskMetadata}
               checklistReplica={quickAddReplica}
+              attachmentReplica={quickAddReplica}
               onTaskCreated={mergeChecklistCreatedTask}
               onSplitDuration={splitInspectedTaskDuration}
               onOpenTask={openTaskInspector}

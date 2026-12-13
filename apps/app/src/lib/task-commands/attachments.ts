@@ -1,7 +1,7 @@
 import { TaskAttachmentDraftError, type TaskAttachmentDraft } from "@uredan/ui";
 
 import { waitForPlannerReplicaCreateAcknowledgement } from "../planner-mutations";
-import type { PlannerReplica } from "../planner-replica";
+import type { PlannerReplica, PlannerReplicaQueuedChange } from "../planner-replica";
 import {
   AttachmentDeviceStorageError,
   appendAttachmentAdd,
@@ -9,12 +9,22 @@ import {
   type AttachmentFileOptions,
   type AttachmentFileStore
 } from "../planner-replica/attachment-blobs";
+import { cancelUnsentAttachmentChange } from "../planner-replica/page-replica";
+import type { PlannerReplicaMutationInput } from "../planner-replica/task-operations";
 import {
   ReplicaAttachmentFileMissingError,
   type ReplicaAttachmentBlobRecord
 } from "../planner-replica/storage";
-import { SYNC_MUTATION_GATES, syncMutationKindQueueable } from "../planner-sync-protocol";
-import { attachDraftsToTask, type TaskAttachmentBatchResult } from "../task-attachments-client";
+import {
+  PLANNER_SYNC_SCHEMA_VERSION,
+  SYNC_MUTATION_GATES,
+  syncMutationKindQueueable
+} from "../planner-sync-protocol";
+import {
+  attachDraftsToTask,
+  MAX_TASK_ATTACHMENTS,
+  type TaskAttachmentBatchResult
+} from "../task-attachments-client";
 
 /**
  * Attachment commands (ADR 0056). While the server advertises `add-attachment`, a captured file is
@@ -209,4 +219,126 @@ export async function queueCaptureAttachments(
   await waitForPlannerReplicaCreateAcknowledgement(replica, taskId);
   const online = await attachDraftsToTask(ownerId, taskId, links);
   return { ...online, failures: [...failures, ...online.failures] };
+}
+
+// Task details (ADR 0056, "Removal"): while `add-attachment` is advertised, details queues its
+// files and removals through the replica, online or offline, and folds the queue over the
+// server's list.
+
+/** A file queued on this device for a task: the descriptor its `add-attachment` carries. */
+export type QueuedTaskAttachment = {
+  id: string;
+  filename: string;
+  contentType: string;
+  sizeBytes: number;
+};
+
+/** A task's queued attachment changes, oldest first. */
+export type QueuedTaskAttachments = {
+  /** Files waiting to upload, without the ones a later queued removal cancels out. */
+  files: QueuedTaskAttachment[];
+  /** Attachments whose removal is queued, which details hides. */
+  removed: ReadonlySet<string>;
+};
+
+/** The queued attachment changes of one task, read from the replica's queue. */
+export function queuedTaskAttachments(
+  queuedChanges: readonly PlannerReplicaQueuedChange[],
+  taskId: string
+): QueuedTaskAttachments {
+  const files = new Map<string, QueuedTaskAttachment>();
+  const removed = new Set<string>();
+  for (const { taskId: queuedTaskId, mutation } of queuedChanges) {
+    if (queuedTaskId !== taskId) continue;
+    if (mutation.kind === "add-attachment") {
+      removed.delete(mutation.attachmentId);
+      files.set(mutation.attachmentId, {
+        id: mutation.attachmentId,
+        filename: mutation.filename,
+        contentType: mutation.contentType,
+        sizeBytes: mutation.sizeBytes
+      });
+    } else if (mutation.kind === "remove-attachment") {
+      files.delete(mutation.attachmentId);
+      removed.add(mutation.attachmentId);
+    }
+  }
+  return { files: [...files.values()], removed };
+}
+
+/** Thrown when files would take a task over {@link MAX_TASK_ATTACHMENTS}. */
+export class TaskAttachmentLimitError extends Error {
+  constructor() {
+    super(`A task can have at most ${MAX_TASK_ATTACHMENTS} attachments.`);
+    this.name = "TaskAttachmentLimitError";
+  }
+}
+
+/**
+ * Adds files to an existing task from task details: checks the 20-file limit against the files
+ * details knows (`knownCount`: the server's, the queued ones, and the ones uploading), saves the
+ * files on this device, queues their adds in one write, and starts a sync. Nothing is saved when
+ * the limit or the device refuses a file; the refusal is `TaskAttachmentLimitError` or
+ * `TaskAttachmentDraftError`. Image links are the caller's, through the online path.
+ */
+export async function addTaskFiles(
+  replica: AttachmentCommandReplica,
+  taskId: string,
+  drafts: readonly TaskAttachmentDraft[],
+  knownCount: number,
+  options: AttachmentFileOptions = {}
+): Promise<void> {
+  const files = fileDrafts(drafts);
+  if (files.length === 0) return;
+  if (knownCount + files.length > MAX_TASK_ATTACHMENTS) throw new TaskAttachmentLimitError();
+  await saveCaptureFiles(replica, files, options);
+  await queueCaptureFiles(replica, taskId, files, options);
+  void replica.sync().catch(() => undefined);
+}
+
+/**
+ * Removes an attachment from task details. A file still queued on this device is cancelled
+ * locally, with nothing sent; if its add may already have reached the server, or a sync holds the
+ * lock, a removal is queued after it instead. A saved attachment's removal is queued, and
+ * {@link undoTaskAttachmentRemoval} cancels it while it is unsent.
+ *
+ * Returns `"cancelled"` or `"queued"`.
+ */
+export async function removeTaskAttachmentOnDevice(
+  replica: AttachmentCommandReplica,
+  taskId: string,
+  attachmentId: string,
+  queued: boolean
+): Promise<"cancelled" | "queued"> {
+  if (
+    queued &&
+    (await cancelUnsentAttachmentChange(replica, taskId, attachmentId, "add-attachment"))
+  ) {
+    return "cancelled";
+  }
+  await replica.write(async (write) => {
+    const task = await write.get(taskId);
+    if (!task) throw new Error("Task not found.");
+    await write.append({
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      kind: "remove-attachment",
+      taskId,
+      baseRevision: task.revision,
+      attachmentId
+    } as PlannerReplicaMutationInput);
+  });
+  void replica.sync().catch(() => undefined);
+  return "queued";
+}
+
+/**
+ * Undo of a queued removal: cancels it locally while it has not left this device. Returns false
+ * once it may have reached the server, where a removal is permanent (ADR 0024).
+ */
+export function undoTaskAttachmentRemoval(
+  replica: object,
+  taskId: string,
+  attachmentId: string
+): Promise<boolean> {
+  return cancelUnsentAttachmentChange(replica, taskId, attachmentId, "remove-attachment");
 }

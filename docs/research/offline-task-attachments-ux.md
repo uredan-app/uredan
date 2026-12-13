@@ -388,3 +388,100 @@ wording come in the next step; Review's wording and **Save file** in the Review 
     and a refused file creates no task and raises no page alert.
   - **Live check.** The Playwright journey needs `/api/sync`, which mock auth does not reach
     (LF-40). It runs with the turn-on change, against a real account.
+
+### Task details add, remove, and Undo (2026-12-13)
+
+This section is the gate for the details half of the commands step. The Files view, the stored
+descriptors read offline, and the "N files" wording follow in the next change, because the same
+reader serves the Files view and task details.
+
+- **Journeys traced** in code and in the inspector's existing tests. Both task details sites are
+  traced: Planner's inspector and Tasks' inspector.
+  - **Adding.** **Add files**, paste into the title or notes, and dropping a file each call
+    `addAttachments`.
+  - **Removing.** A saved chip's remove button calls `removeAttachment`.
+  - **Offline today.** Every add path returns early, and the controls are disabled. Remove fails
+    at the request.
+  - The list is the server's, loaded online, plus the chips this view is uploading.
+- **Pattern evidence.** This is the accepted brief's "Add a file in task details" and "Remove an
+  attachment" rows, and ADR 0056's "Removal" section with decision A2. No new interaction. The
+  public sources cited above, revalidated on 2026-12-13, still describe on-demand downloads and
+  local queues, and none documents an attachment Undo that differs.
+- **Options compared.**
+  - **Selected.** While `add-attachment` is advertised, details queues files and removals through
+    the replica.
+    - A file never uploaded is cancelled locally.
+    - A saved file's removal is queued and hidden, with an inline Undo while it is unsent.
+  - **Rejected: keep details online and queue only capture.** Offline, details would stay
+    disabled. That is the "from unavailable" row the brief removes.
+  - **Rejected: a confirmation dialog before removing.** It adds a step to every removal. Undo
+    while unsent is ADR 0056's accepted answer.
+- **What changes while the kind is advertised.**
+  - **Adding.** **Add files**, paste, and drop work offline. Files are saved on the device and
+    queued in one write.
+    - A file the device cannot keep is refused with the field message, and nothing is added.
+    - More files than the task's 20 is refused before anything is saved, counting the files this
+      view knows: the server's, the queued ones, and the ones uploading.
+    - Image links keep the online path, and offline they stay text.
+  - **A queued file's chip** shows its local preview for images, its name, and "Uploads when
+    online" while offline. Online it shows the existing "Uploading". There is no download link,
+    because the server does not have the file yet.
+  - **Removing a queued file** cancels it. Its file and its queued records go in one transaction,
+    and nothing is sent.
+    - If the add may already have reached the server, a removal is queued after it instead.
+    - The same applies while a sync holds the sync lock, because the add cannot be shown to be
+      unsent.
+  - **Removing a saved file** queues the removal, and the chip disappears at once. An inline
+    status line shows "Removed {name}." with an **Undo** button while the removal is unsent.
+    - Undo cancels the removal locally and the chip returns.
+    - If the removal has already left the device, Undo answers "The removal already synced, so
+      it can't be undone", as ADR 0024 makes a sent removal permanent.
+  - **After a queued file leaves the queue**, uploaded or refused, the inspector loads the
+    server's list again when online. A refused file then appears in Review, which the Review step
+    completes; the kinds stay off until it does.
+  - **The card's preview image** still follows the server's list. It changes when the server's
+    rows arrive, as the 2026-12-12 clarification records, and a queued change never writes it.
+- **Step delta.**
+  - Adding offline goes from unavailable to the 2 online steps.
+  - Removing offline goes from failing to 1 step.
+  - Online, adding and removing keep their step counts. Undo is an optional extra step.
+- **Regression surface:**
+  - online adding and removing while the kind is off, including task-version adoption;
+  - pasting an image link;
+  - drop and paste into the title and notes;
+  - read-only;
+  - mock mode;
+  - the inspector's other sections.
+- **States.**
+  - **Read-only.** The controls stay disabled. Queued chips show without a remove button.
+  - **Loading.** Unchanged: "Loading attachments…" is shown only online, before the server list
+    arrives. Queued chips show at once.
+  - **Empty.** "No attachments yet." shows only when there is no server file and no queued file.
+  - **Offline.** The note becomes "Files you add upload when you're online", in place of
+    "Attachments are available when online". The server's files are listed only online until the
+    next change reads the stored descriptors.
+  - **Error.** A refused add or a failed queue write shows in the existing inline error. A
+    failed cancel restores the chip and says so.
+  - **Destructive.** A queued removal is reversible until it is sent; a sent removal is
+    permanent.
+  - **Keyboard, touch, and focus.** The Undo button is a native button in the status line, which
+    is a polite live region. After a removal, focus moves to it.
+  - **Narrow viewport.** The status line wraps under the chips.
+  - **Reduced motion.** No new animation.
+- **Rollback.** Turning the kind off restores the online inspector. Queued files and removals
+  stay on the device until it returns, and while it is off details does not list them.
+- **Verification plan.**
+  - **Unit tests** over a real replica cover:
+    - queueing a details add;
+    - the 20-file and device refusals;
+    - cancelling a queued file, with its file deleted in the same transaction;
+    - a sent add, and a held sync lock, falling back to a queued removal;
+    - queueing and undoing a removal, and a sent removal's Undo answer.
+  - **Inspector tests** with the kind advertised cover:
+    - offline controls and chips;
+    - the Undo status;
+    - the list reload after a queued file leaves the queue;
+    - read-only;
+    - the unadvertised path unchanged.
+  - **Existing suites:** the inspector suite and the Planner and Tasks characterization suites.
+  - **Live check.** It runs with the turn-on change, for the reason given above (LF-40).

@@ -1603,3 +1603,53 @@ the online one it was before, and no file is written.
   - `planner-replica-attachment-queue.test.ts`: the Retry and Discard race, both ways.
   - `route-quick-add-attachments.test.tsx`: the advertised flag, an offline capture's queued file,
     and a refusal that creates no task and raises no page alert.
+
+## Task details saves files on the device (ADR 0056)
+
+While the server advertises `add-attachment`, task details in Planner and Tasks adds and removes
+files through the replica, online or offline. While it does not, the inspector is the online one
+it was before. Both inspectors receive the tab's replica as `attachmentReplica`.
+
+- **Reading.** `queuedTaskAttachments` folds the task's queued `add-attachment` and
+  `remove-attachment` records over the server's list. A queued file shows as a `queued` chip, with
+  its local image preview, and a queued removal hides its file. The inspector subscribes only to
+  the advertisement bit and to `queuedChanges`, which keeps its identity while unchanged.
+- **Adding.** `addTaskFiles` saves and queues files in the same two steps as capture.
+  - It refuses files that would take the task over 20, counting the files details knows.
+  - It refuses a file the device cannot keep.
+  - In both cases nothing is saved.
+- **Cancelling and Undo.** `cancelUnsentAttachmentChange` lives on the page replica, a subclass
+  that only `createPlannerPageReplica` builds, so the Background Sync worker does not bundle it. It
+  follows `cancelUnsentDelete`:
+  - it takes the sync lock with `ifAvailable`; without Web Locks, it runs only offline with no
+    sync;
+  - it deletes the change's records, and for an add its file too, in one transaction;
+  - it refuses if any record was attempted.
+  - When it refuses a queued file's cancel, a removal is queued after the add.
+  - Undo cancels only the removal records.
+- **After the queue.** A change that leaves the queue while online reloads the server's list. It
+  keeps showing as it was until the list arrives, so a synced file or removal does not flash in or
+  out. A change details cancelled itself does not reload.
+- **Not here.** The card's preview image still changes only when the server's rows arrive.
+- **Next step:**
+  - the Files view;
+  - reading the stored descriptors offline in details and in the Files view;
+  - the "N files" wording.
+- **Worker size:** unchanged (408,566 raw and 116,985 gzip).
+- **Tests.**
+  - `planner-replica-attachment-details.test.ts` covers:
+    - adding;
+    - the 20-file and device refusals;
+    - the fold;
+    - cancelling with and without the lock, after an attempted add, and online without Web Locks;
+    - queueing a removal;
+    - Undo, and a sent removal's Undo;
+    - Undo keeping the add.
+  - `task-inspector-attachments.test.tsx` covers:
+    - the unadvertised inspector;
+    - an offline add's chip;
+    - cancelling;
+    - read-only;
+    - Undo, with focus;
+    - the reload after a synced removal without a flash;
+    - the 20-file refusal.

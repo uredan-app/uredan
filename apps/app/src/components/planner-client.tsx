@@ -8032,6 +8032,7 @@ export function PlannerClient({
               onSetLabels={setInspectorTaskLabels}
               onAdvancedMetadataChange={updateAdvancedTaskMetadata}
               checklistReplica={quickAddReplica}
+              attachmentReplica={quickAddReplica}
               onTaskCreated={mergeChecklistCreatedTask}
               onSplitDuration={splitInspectedTaskDuration}
               onOpenTask={openInspectTask}
