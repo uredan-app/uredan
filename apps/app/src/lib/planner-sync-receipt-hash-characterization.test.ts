@@ -227,6 +227,21 @@ const requests: Record<string, Record<string, unknown>> = {
       listId: null
     },
     title: "  Errands  "
+  },
+  "add-attachment": {
+    ...base,
+    kind: "add-attachment",
+    pathname: `task-attachments/owner/${ids.task}/${ids.other}/receipt-random.png`,
+    sha256: "0123456789abcdef".repeat(4),
+    sizeBytes: 2048,
+    contentType: "image/png",
+    filename: "receipt.png",
+    attachmentId: ids.other
+  },
+  "remove-attachment": {
+    ...base,
+    kind: "remove-attachment",
+    attachmentId: ids.other
   }
 };
 
@@ -250,6 +265,11 @@ describe("sync receipt request hash characterization", () => {
     expect(Object.fromEntries(Object.entries(requests).map(([name, raw]) => [name, hashes(raw)])))
       .toMatchInlineSnapshot(`
         {
+          "add-attachment": {
+            "canonical": "a81b54ef7371f438a2f4cb1b9ea168387137c40c9f96c42645f198bf8a717a90",
+            "legacy": "7f0428c8a53c4235244421bb4c75b841636a43248a6ffef539ec05bf73603f6a",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"add-attachment","attachmentId":"00000000-0000-4000-8000-000000000006","filename":"receipt.png","contentType":"image/png","sizeBytes":2048,"sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","pathname":"task-attachments/owner/00000000-0000-4000-8000-000000000003/00000000-0000-4000-8000-000000000006/receipt-random.png"}",
+          },
           "assign-list": {
             "canonical": "bcecf505e9dc982acb5e3796d08cbbb8d02c97d19c961c9584db336b40f50411",
             "legacy": "75885b00a73716dea4a8dbedf40320b6e56ceefaf389562f5f13a955e276032f",
@@ -319,6 +339,11 @@ describe("sync receipt request hash characterization", () => {
             "canonical": "14164ab46107809a9af58357d7142c49c0201fe867a43a83fb99223ae9dd5814",
             "legacy": "c0bb1495ee5f57f9bb690007014a9146d9d992e53fd3bdcc428b78ab52c6b69b",
             "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"place","plannedDate":"2026-11-29","backlogWeekStart":null,"positionKey":"0000000000000000000000000000000000001024","previousPlannedDate":"2026-11-28","previousBacklogWeekStart":null,"previousPositionKey":"0000000000000000000000000000000000001024","beforeId":null,"afterId":"00000000-0000-4000-8000-000000000006"}",
+          },
+          "remove-attachment": {
+            "canonical": "d50f195d2377c864fff4f000b935450777ac1392261d4ed1cc0af483e57eeb01",
+            "legacy": "94ad553248b7eee2ebc82d0d8f3ec0ab4ba17e1ae0ab2380f8216cdc734a56c6",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"remove-attachment","attachmentId":"00000000-0000-4000-8000-000000000006"}",
           },
           "set-completion": {
             "canonical": "32d00f38cbc70c6b3c7e682dccfe81759c6b64c418d1355b99dde333c15b38a7",

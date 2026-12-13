@@ -189,7 +189,7 @@ describe("the attachment entity kind in the planner replica (ADR 0056)", () => {
       call === 1 ? { body: body() } : { body: body(snapshot([descriptor(fileB, taskTwo)])) }
     );
     // A descriptor kept from a replaced history, and a file still waiting to upload. The file has
-    // no descriptor row: its queued `attachment-add` record carries its descriptor.
+    // no descriptor row: its queued `add-attachment` record carries its descriptor.
     await database.attachments.put({
       ownerId,
       id: fileA,

@@ -145,6 +145,7 @@ type TaskApplicationAuthority = Partial<
     | "advanced"
     | "advancedIdempotency"
     | "clock"
+    | "attachments"
   >
 >;
 
@@ -229,7 +230,9 @@ function iso(value: Date): string {
   return value.toISOString();
 }
 
-function canonicalAttachment(attachment: TaskAttachmentLibraryItem): ApplicationTaskAttachment {
+export function canonicalAttachment(
+  attachment: TaskAttachmentLibraryItem
+): ApplicationTaskAttachment {
   return {
     id: attachment.id,
     taskId: attachment.taskId,
@@ -817,7 +820,9 @@ export function createBrowserTaskApplication(
           return catalogs.flat().map(({ id, name }) => ({ id, name }));
         }
       }),
-    attachments: {
+    // Sync supplies its own port, which leaves file deletion to the cleanup queue: its writes
+    // commit with the sync transaction, after any deletion here would already have run.
+    attachments: authority?.attachments ?? {
       async list(ownerId, input) {
         assertOwner(ownerId);
         const page = await activeRepositories.taskAttachmentRepository.list(ownerId, {
@@ -835,7 +840,11 @@ export function createBrowserTaskApplication(
       },
       async add(ownerId, input, observer) {
         assertOwner(ownerId);
-        const task = await activeRepositories.taskRepository.getById(ownerId, input.taskId);
+        // A task in Trash keeps its attachments and can take more (ADR 0056, "Task in Trash").
+        const task = await activeRepositories.taskRepository.getByIdIncludingTrash(
+          ownerId,
+          input.taskId
+        );
         if (!task) throw new TaskNotFoundError(input.taskId);
         let stored: Awaited<ReturnType<typeof ingestRemoteTaskImage>> | undefined;
         try {
@@ -867,7 +876,7 @@ export function createBrowserTaskApplication(
             ...created,
             taskTitle: task.title,
             taskCompletedAt: task.completedAt,
-            taskDeletedAt: null
+            taskDeletedAt: "deletedAt" in task ? task.deletedAt : null
           });
         } catch (error) {
           if (stored) await deletePrivateTaskAttachment(stored.pathname).catch(() => undefined);
