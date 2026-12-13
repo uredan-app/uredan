@@ -132,7 +132,7 @@ import {
   type TaskListV2,
   type TaskListV3,
   type TaskListV4,
-  type TaskMutationCapabilityId
+  type TaskReceiptOperation
 } from "./schemas";
 import { expandListIdsWithDescendants } from "./list-hierarchy";
 import { instantForLocalDateMinutes } from "./local-time";
@@ -252,7 +252,7 @@ export type TaskIdempotencyPort = {
     input: {
       ownerId: string;
       mutationId: string;
-      operation: TaskMutationCapabilityId;
+      operation: TaskReceiptOperation;
       payload: unknown;
     },
     mutation: () => Promise<TResult>
@@ -636,7 +636,7 @@ export function createTaskApplication(ports: TaskApplicationPorts) {
   >(options: {
     principal: ApplicationPrincipal;
     scope: Exclude<TaskScope, "tasks:read">;
-    operation: TaskMutationCapabilityId;
+    operation: TaskReceiptOperation;
     schema: z.ZodType<Input>;
     outputSchema: z.ZodType<Output>;
     input: unknown;

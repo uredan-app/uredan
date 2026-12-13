@@ -1616,6 +1616,15 @@ export type TaskMutationCapabilityId =
   | "lists.create_v5"
   | "lists.update_v5"
   | "lists.move";
+/**
+ * The task mutations that run through the task idempotency port, so each writes a task mutation
+ * receipt that a retry with the same mutation ID replays. The attachment mutations keep their
+ * own idempotency in the attachment port and never reach it.
+ */
+export type TaskReceiptOperation = Exclude<
+  TaskMutationCapabilityId,
+  "attachments.add" | "attachments.remove" | "attachments.add_v2" | "attachments.remove_v2"
+>;
 export type Task = z.output<typeof taskSchema>;
 export type TaskQueryTask = z.output<typeof queryTasksOutputSchema>["tasks"][number];
 export type TaskQueryLabel = z.output<typeof taskQueryLabelSchema>;

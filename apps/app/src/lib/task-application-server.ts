@@ -13,9 +13,9 @@ import {
   type TaskDue,
   type TaskQueryTask,
   type TaskListV4 as ApplicationTaskList,
-  type TaskMutationCapabilityId,
   type TaskOrganization,
-  type PersonalTaskPlacement as TaskPlacement
+  type PersonalTaskPlacement as TaskPlacement,
+  type TaskReceiptOperation
 } from "@uredan/application";
 import {
   createTaskAttachmentCleanupRepository,
@@ -445,6 +445,65 @@ function mutationResources(result: unknown): MutationReceiptResult["resources"] 
   throw new TaskConflictError("The mutation completed without an authoritative result.");
 }
 
+/** How `replayMutation` rebuilds a committed result from its mutation receipt. */
+type TaskReceiptReplay =
+  | "task"
+  | "tasks"
+  | "trashed-task"
+  | "task-delete"
+  | "timeline-entry"
+  | "list"
+  | "lists"
+  | "list-remove";
+
+/**
+ * How a retry that finds an operation's mutation receipt gets the committed result back, as an
+ * MCP client's retry with the same idempotency key does. Every operation that can reach the task
+ * idempotency port (`TaskReceiptOperation`) needs an entry, so one added without its replay fails
+ * typecheck with its name, instead of answering every retry with a conflict.
+ */
+export const TASK_RECEIPT_REPLAYS = {
+  "tasks.create": "task",
+  "tasks.update": "task",
+  "tasks.unlink_calendar_origin": "task",
+  "tasks.set_completed": "task",
+  "tasks.move": "task",
+  "tasks.set_due": "task",
+  "tasks.clear_due": "task",
+  "tasks.restore": "task",
+  "tasks.correct_completed_timeline": "task",
+  "tasks.reorder": "tasks",
+  "tasks.assign_organization": "tasks",
+  "tasks.reorder_organization": "tasks",
+  "tasks.set_timeline": "timeline-entry",
+  "tasks.trash": "trashed-task",
+  "tasks.delete": "task-delete",
+  "lists.create": "list",
+  "lists.create_v2": "list",
+  "lists.create_v3": "list",
+  "lists.create_v4": "list",
+  "lists.create_v5": "list",
+  "lists.update": "list",
+  "lists.update_v2": "list",
+  "lists.update_v3": "list",
+  "lists.update_v4": "list",
+  "lists.update_v5": "list",
+  "lists.archive": "list",
+  "lists.archive_v2": "list",
+  "lists.archive_v3": "list",
+  "lists.archive_v4": "list",
+  "lists.restore": "list",
+  "lists.restore_v2": "list",
+  "lists.restore_v3": "list",
+  "lists.restore_v4": "list",
+  "lists.move": "list",
+  "lists.reorder": "lists",
+  "lists.reorder_v2": "lists",
+  "lists.reorder_v3": "lists",
+  "lists.reorder_v4": "lists",
+  "lists.remove": "list-remove"
+} as const satisfies Record<TaskReceiptOperation, TaskReceiptReplay>;
+
 function requireReceiptResource(
   result: MutationReceiptResult,
   resourceId?: string
@@ -640,105 +699,76 @@ export function createBrowserTaskApplication(
     payload: unknown,
     receipt: MutationReceiptResult
   ): Promise<unknown> {
-    if (operation === "tasks.delete") {
-      const taskId = (payload as { taskId: string }).taskId;
-      const resource = requireReceiptResource(receipt, taskId);
-      return { deleted: true, taskId, version: resource.version };
+    const replay = Object.hasOwn(TASK_RECEIPT_REPLAYS, operation)
+      ? TASK_RECEIPT_REPLAYS[operation as TaskReceiptOperation]
+      : undefined;
+    switch (replay) {
+      case "task-delete": {
+        const taskId = (payload as { taskId: string }).taskId;
+        const resource = requireReceiptResource(receipt, taskId);
+        return { deleted: true, taskId, version: resource.version };
+      }
+      case "list-remove": {
+        const input = payload as {
+          listId: string;
+          unassignTasks: boolean;
+          expectedTaskVersions: Record<string, number>;
+        };
+        const resource = requireReceiptResource(receipt, input.listId);
+        return {
+          listId: input.listId,
+          removed: true,
+          version: resource.version,
+          unassignedTaskCount: input.unassignTasks
+            ? Object.keys(input.expectedTaskVersions).length
+            : 0
+        };
+      }
+      case "trashed-task": {
+        const resource = requireReceiptResource(receipt);
+        return { task: await requireTrashedTask(resource.id) };
+      }
+      case "tasks":
+        return {
+          tasks: await Promise.all(receipt.resources.map(({ id }) => requireActiveTask(id)))
+        };
+      case "task": {
+        const resource = requireReceiptResource(receipt);
+        return { task: await requireActiveTask(resource.id) };
+      }
+      case "timeline-entry": {
+        const resource = requireReceiptResource(receipt);
+        const task = await activeRepositories.taskRepository.getById(context.ownerId, resource.id);
+        if (!task?.plannedDate) throw new TaskConflictError("The timeline task is unavailable.");
+        return {
+          entry: {
+            taskId: task.id,
+            taskVersion: task.version,
+            plannedDate: task.plannedDate,
+            plannedStartMinutes: task.plannedStartMinutes ?? null,
+            plannedMinutes: task.plannedMinutes,
+            dueTime: task.dueTime
+          }
+        };
+      }
+      case "lists":
+        return {
+          lists: await Promise.all(receipt.resources.map(({ id }) => requireList(id)))
+        };
+      case "list": {
+        const resource = requireReceiptResource(receipt);
+        return { list: await requireList(resource.id) };
+      }
+      case undefined:
+        throw new TaskConflictError("The mutation receipt operation was not recognized.");
     }
-    if (operation === "lists.remove") {
-      const input = payload as {
-        listId: string;
-        unassignTasks: boolean;
-        expectedTaskVersions: Record<string, number>;
-      };
-      const resource = requireReceiptResource(receipt, input.listId);
-      return {
-        listId: input.listId,
-        removed: true,
-        version: resource.version,
-        unassignedTaskCount: input.unassignTasks
-          ? Object.keys(input.expectedTaskVersions).length
-          : 0
-      };
-    }
-    if (operation === "tasks.trash") {
-      const resource = requireReceiptResource(receipt);
-      return { task: await requireTrashedTask(resource.id) };
-    }
-    if (
-      operation === "tasks.reorder" ||
-      operation === "tasks.assign_organization" ||
-      operation === "tasks.reorder_organization"
-    ) {
-      return {
-        tasks: await Promise.all(receipt.resources.map(({ id }) => requireActiveTask(id)))
-      };
-    }
-    if (
-      operation === "tasks.create" ||
-      operation === "tasks.update" ||
-      operation === "tasks.unlink_calendar_origin" ||
-      operation === "tasks.set_completed" ||
-      operation === "tasks.move" ||
-      operation === "tasks.set_due" ||
-      operation === "tasks.clear_due" ||
-      operation === "tasks.restore"
-    ) {
-      const resource = requireReceiptResource(receipt);
-      return { task: await requireActiveTask(resource.id) };
-    }
-    if (operation === "tasks.set_timeline") {
-      const resource = requireReceiptResource(receipt);
-      const task = await activeRepositories.taskRepository.getById(context.ownerId, resource.id);
-      if (!task?.plannedDate) throw new TaskConflictError("The timeline task is unavailable.");
-      return {
-        entry: {
-          taskId: task.id,
-          taskVersion: task.version,
-          plannedDate: task.plannedDate,
-          plannedStartMinutes: task.plannedStartMinutes ?? null,
-          plannedMinutes: task.plannedMinutes,
-          dueTime: task.dueTime
-        }
-      };
-    }
-    if (
-      operation === "lists.reorder" ||
-      operation === "lists.reorder_v2" ||
-      operation === "lists.reorder_v3"
-    ) {
-      return {
-        lists: await Promise.all(receipt.resources.map(({ id }) => requireList(id)))
-      };
-    }
-    if (
-      operation === "lists.create" ||
-      operation === "lists.create_v2" ||
-      operation === "lists.create_v3" ||
-      operation === "lists.update" ||
-      operation === "lists.update_v2" ||
-      operation === "lists.update_v3" ||
-      operation === "lists.archive" ||
-      operation === "lists.archive_v2" ||
-      operation === "lists.archive_v3" ||
-      operation === "lists.restore" ||
-      operation === "lists.restore_v2" ||
-      operation === "lists.restore_v3" ||
-      operation === "lists.create_v5" ||
-      operation === "lists.update_v5" ||
-      operation === "lists.move"
-    ) {
-      const resource = requireReceiptResource(receipt);
-      return { list: await requireList(resource.id) };
-    }
-    throw new TaskConflictError("The mutation receipt operation was not recognized.");
   }
 
   async function executeIdempotently<TResult>(
     input: {
       ownerId: string;
       mutationId: string;
-      operation: TaskMutationCapabilityId;
+      operation: TaskReceiptOperation;
       payload: unknown;
     },
     mutation: () => Promise<TResult>
