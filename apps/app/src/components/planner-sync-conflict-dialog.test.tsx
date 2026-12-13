@@ -466,20 +466,38 @@ describe("PlannerSyncConflictDialog", () => {
   describe("entity changes (ADR 0055)", () => {
     const listId = "a0000000-0000-4000-8000-00000000000a";
     const createId = "e0000000-0000-4000-8000-00000000000e";
-    // Deliberately generic, for the wording of kinds without their own; a registered kind's
-    // fixture goes through `mutationFixture` instead.
-    const entityMutation = (kind: string, values: Record<string, unknown> = {}) =>
-      ({
+    // Deliberately generic, for the wording of a kind without its own: no saved-view kind is
+    // registered yet, so this shape is cast. A registered kind's fixture goes through
+    // `mutationFixture` instead.
+    const savedViewUpdate = {
+      schemaVersion: 1,
+      mutationId: createId,
+      clientId: "client",
+      clientSequence: "1",
+      entityKind: "saved-view",
+      entityId: listId,
+      baseRevision: null,
+      kind: "saved-view-update",
+      values: {}
+    } as unknown as PlannerReplicaConflict["mutation"];
+    /** A registered List or label edit, parsed through the protocol's schema. */
+    const entityEdit = (
+      entityKind: "list" | "label",
+      entityId: string,
+      kind: string,
+      values: Record<string, unknown>
+    ) =>
+      mutationFixture({
         schemaVersion: 1,
         mutationId: createId,
-        clientId: "client",
+        clientId: "44444444-4444-4444-8444-444444444444",
         clientSequence: "1",
-        entityKind: kind.split("-")[0] === "saved" ? "saved-view" : kind.split("-")[0],
-        entityId: listId,
-        baseRevision: null,
+        entityKind,
+        entityId,
+        baseRevision: "3",
         kind,
         ...values
-      }) as unknown as PlannerReplicaConflict["mutation"];
+      });
     const listCreate = (status: PlannerReplicaConflict["status"]): PlannerReplicaConflict => ({
       ownerId: conflict.ownerId,
       mutationId: createId,
@@ -513,12 +531,22 @@ describe("PlannerSyncConflictDialog", () => {
       ...(heldBy ? { heldBy } : {})
     });
 
-    it("describes entity changes without a kind-specific wording", async () => {
+    it("describes List and label changes in their own wording, and others generically", async () => {
       const changes = [
         listCreate("conflict").mutation,
-        entityMutation("label-set-archived", { archived: false }),
-        entityMutation("saved-view-update", { values: {} }),
-        entityMutation("list-move")
+        entityEdit("label", "b0000000-0000-4000-8000-00000000000b", "label-set-archived", {
+          archived: false,
+          previousArchived: true
+        }),
+        savedViewUpdate,
+        entityEdit("list", listId, "list-move", {
+          parentListId: "a0000000-0000-4000-8000-00000000000c",
+          previousParentListId: null,
+          afterId: null,
+          beforeId: null,
+          sortKey: 1024,
+          previousSortKey: 2048
+        })
       ].map((mutation, index) => ({
         ...listCreate("conflict"),
         mutationId: `${index}`,
@@ -537,12 +565,17 @@ describe("PlannerSyncConflictDialog", () => {
           />
         )
       );
-      expect(document.body.textContent).toContain("Create List “Errands”");
-      expect(document.body.textContent).toContain("Restore label");
-      expect(document.body.textContent).toContain("Change saved view");
-      expect(document.body.textContent).toContain("Move List");
-      // An entity change is never retried from Review (Track B adds its own commands).
-      expect(document.body.textContent).not.toContain("Try my change again");
+      const text = document.body.textContent;
+      expect(text).toContain("Create List “Errands”");
+      // The label and List changes read in their own wording, summary included.
+      expect(text).toContain("Restore label");
+      expect(text).toContain("This label changed on another device.");
+      expect(text).toContain("Move List into another List");
+      expect(text).toContain("This List moved on another device.");
+      // A kind without its own wording reads generically.
+      expect(text).toContain("Change saved view");
+      // Without the device's Lists and labels, Review has nothing to rebuild these changes over.
+      expect(text).not.toContain("Try my change again");
     });
 
     it("lists changes held behind a create under it and removes a task's whole queue", async () => {
