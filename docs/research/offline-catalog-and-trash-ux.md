@@ -361,3 +361,127 @@ client receives the same field names it already reads from pulls.
   `organizationSortKey` moves in its conflicts, from null to the task's order.
 - Unit: each handler passes only its error and fields to the canonical mapping,
   which always returns the complete task.
+
+## Amendment 2026-12-13: List edits in the Tasks sidebar
+
+### User outcome and frequency
+
+This applies the design above to the Tasks sidebar's List controls, the first
+catalog kind wired to the replica (Track B, B1b). Once the List kinds are
+turned on, an owner can create, edit, nest, reorder, archive, and restore
+Lists without a connection, and each change finishes when it is saved on the
+device. Catalog edits are weekly or rarer but cluster in reorganizing
+sessions. No kind is turned on here: until the List turn-on change, every
+control behaves exactly as today.
+
+### Existing journey and regression surface
+
+Traced in code on 2026-12-13 at `92a53763`. The authenticated app was not run:
+no List kind is advertised in any environment yet, so the new path is not
+reachable in the running app. Its whole-journey check belongs to the List
+turn-on change (see Verification). Every List control in the sidebar sends
+one request:
+
+| Control                                                                 | Request today                                       |
+| ----------------------------------------------------------------------- | --------------------------------------------------- |
+| **Create a List**                                                       | `POST /api/task-system/lists`                       |
+| **Edit List** (name, icon, colour, parent)                              | `PATCH …/lists/{id}`, action `rename`               |
+| **Archive List**, **Restore**, and the archive toast's **Undo**         | `PATCH …/lists/{id}`, action `archive` or `restore` |
+| **Move up**, **Move down**, **Nest under previous**, **Move out**, drag | `PUT …/lists/reorder` with the whole active order   |
+| **Delete List** and the toast's **Undo** for an empty List              | `DELETE …/lists/{id}`, then `POST` with its ID      |
+| Custom List icon                                                        | `PUT` or `DELETE …/custom-icon`                     |
+
+Offline, all of these are disabled with "Connect to the internet to change
+Lists.". The sidebar reads the server's Lists and, when that fails, the
+catalog saved on the device (LF-21, LF-26).
+
+Adjacent journeys that must not regress: the List hierarchy rules and keyboard
+moves, the List scope control, List removal and its confirmation, List labels,
+saved views that reference a List, the conflict Review dialog, read-only
+entitlement, and the offline shell.
+
+### Current pattern evidence
+
+This is the accepted design above, revalidated with Todoist and Linear on
+2026-11-08, and applied the same way as the Status choice in
+[offline status and List label assignment UX](./offline-status-and-list-label-assignment-ux.md):
+a command saves on the device only while its kind is advertised, and keeps
+today's online path otherwise. Further research would not change the
+decision, since the controls and their steps are unchanged.
+
+### Decision
+
+- **Saving on the device.** While the server advertises `list-create`,
+  `list-update`, `list-move`, and `list-set-archived`, and the replica holds
+  the List snapshot, the List edits in the table save on the device, online or
+  offline, and sync later. Delete and the custom icon stay online.
+- **What the sidebar shows.** While List edits save on the device, the
+  sidebar shows the replica's Lists: the server's Lists with this device's
+  queued changes. A queued change always shows. A change the page makes
+  online holds until the replica's next sync brings it:
+  - a List removed by **Delete List** stays removed;
+  - its **Undo** shows the List again;
+  - a newer version, such as after a custom icon change, stays shown.
+- **Edit List.** An edit that changes the parent saves the field changes and a
+  move to the end of the new parent, as the online edit does. Both save
+  together.
+- **Reordering.** A reorder, nest, move out, or drag that moves one List saves
+  one move between its new neighbours. Any other reorder keeps the online
+  request.
+- **Stays online.** **Delete List**, its Undo, and custom List icons keep their
+  requests and their offline state ("Connect to the internet to change
+  Lists."). Label management is unchanged until labels are wired (B2).
+- **Before saving on the device.** Before the kinds are advertised, before the
+  first List snapshot, and after a server rollback, every control keeps
+  today's request and offline state. No control appears to work and then
+  fails.
+- **Refusals.** A change the device can already tell the server would refuse
+  saves nothing and shows the existing error line:
+  - an empty name, or one over 100 characters;
+  - a destination List that is missing or archived;
+  - a move that nests Lists more than four levels deep.
+
+  A conflict with another device goes to Review, which offers Retry for List
+  edits (#853).
+
+The step delta is zero online and offline.
+
+### State, responsive, accessibility, and data contract
+
+- **Offline.** The controls in the table stay enabled. The offline notice
+  counts queued List changes with task changes. **Delete List** keeps its
+  disabled state and reason.
+- **Loading.** The saved catalog renders first, as today. The replica's Lists
+  replace it once its List snapshot is held.
+- **Empty.** The sidebar's empty Lists section is unchanged.
+- **Error.** A failed save on the device changes nothing, and uses the existing
+  error line and the unsafe-storage notice.
+- **Read-only.** Unchanged: read-only access disables every List control.
+- **Keyboard, touch, focus.** No control, accessible name, or focus target
+  changes. Focus returns as today after a form closes.
+- **Narrow viewport and reduced motion.** No layout change and no animation.
+- **Rollback.** A change the server refuses later stays in Review with the
+  attempted value. The sidebar then shows the server's List.
+- **Destructive.** Archive keeps its Undo. Delete stays online with its
+  confirmation.
+
+### Verification
+
+- Unit, `task-commands/catalog.ts`. Each command:
+  - saves on the device while its kinds are advertised and the List snapshot
+    is held;
+  - keeps the online path otherwise, or needs a connection offline;
+  - refuses what the server would refuse, saving nothing.
+
+  Also unit: the single-move rule for reorders, the read of the replica's
+  Lists, and how the sidebar holds online changes until the replica syncs.
+
+- Component, Tasks. With the List kinds advertised:
+  - offline, the List controls are enabled and save on the device;
+  - **Delete List** stays disabled.
+
+  Without them, today's offline state is unchanged.
+
+- The List turn-on change runs the whole journey in live mode, at desktop and
+  375 px: offline create, edit, nest, reorder, archive, and Undo, then reload,
+  then reconnect.
