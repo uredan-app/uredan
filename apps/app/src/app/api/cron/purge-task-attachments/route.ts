@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 
-import { withRouteTelemetry } from "@/lib/route-telemetry";
+import { annotateRouteTelemetry, withRouteTelemetry } from "@/lib/route-telemetry";
 import {
   drainTaskAttachmentCleanup,
   sweepRetriedTaskAttachmentUploads
@@ -34,6 +34,19 @@ export const GET = withRouteTelemetry(
     const cleanup = await drainTaskAttachmentCleanup(DAILY_PURGE_LIMIT);
     // ADR 0056, "Retry": the objects of retried uploads that no attachment records.
     const retriedUploads = await sweepRetriedTaskAttachmentUploads(DAILY_UPLOAD_SWEEP_LIMIT);
+    // Aggregate counts only, so the daily record shows each run's work (docs/observability.md).
+    annotateRouteTelemetry({
+      deletedObjects: cleanup.deleted,
+      failedObjects: cleanup.failed,
+      backlogLimited: cleanup.hasMore,
+      settledUploads: retriedUploads.settled,
+      sweptUploads: retriedUploads.swept,
+      deletedUploadObjects: retriedUploads.deleted,
+      unmatchedUploads: retriedUploads.unmatched,
+      changedUploads: retriedUploads.changed,
+      failedUploads: retriedUploads.failed,
+      uploadBacklogLimited: retriedUploads.hasMore
+    });
     return Response.json({ ...cleanup, retriedUploads }, { headers: NO_STORE_HEADERS });
   }
 );

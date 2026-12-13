@@ -43,6 +43,15 @@ counter with `provider: slack`. The hourly sync history retention job
 `attempted`, `processed`, `failed`, `healthy`, `pendingOwners` and
 `backlogLimited` fields.
 
+The daily task attachment cleanup (`job: purge-task-attachments`, ADR 0056)
+reports its cleanup queue as `deletedObjects` and `failedObjects`, integers from
+0 to 1,000, with `backlogLimited` when more rows wait than one run takes. Its
+retried-upload sweep reports `settledUploads`, from 0 to 2,000,000;
+`sweptUploads`, `unmatchedUploads`, `changedUploads` and `failedUploads`, from
+0 to 1,000; `deletedUploadObjects`, from 0 to 100,000; and the boolean
+`uploadBacklogLimited`. They count prefixes and objects, never a pathname,
+filename or owner.
+
 ## Record shape
 
 Every instrumented route emits exactly one `route_request` record:

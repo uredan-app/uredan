@@ -2173,6 +2173,14 @@ are returned under `retriedUploads`. Like the cleanup
 queue, the ledger has no owner foreign key and outlives account deletion until
 the sweep runs.
 
+Each run's `route_request` record also carries those counts, as the
+[observability guide](./observability.md) lists them: `deletedObjects`,
+`failedObjects`, and `backlogLimited` for the cleanup queue, and
+`settledUploads`, `sweptUploads`, `deletedUploadObjects`, `unmatchedUploads`,
+`changedUploads`, `failedUploads`, and `uploadBacklogLimited` for the sweep.
+Watch `failedObjects`, `unmatchedUploads`, and `failedUploads` against zero, and
+either backlog flag staying true across runs.
+
 The sweep also deletes the whole prefix of an attachment that was recorded and
 then removed, directly or with its task, and forgets it. Right before each
 delete it reads the prefix again; if a token was issued or the recorded object

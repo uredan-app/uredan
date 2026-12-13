@@ -62,6 +62,15 @@ export const TELEMETRY_DETAIL_KEYS = [
   "oldestReconciliationSeconds",
   "backlogLimited",
   "oldestPendingSeconds",
+  "deletedObjects",
+  "failedObjects",
+  "settledUploads",
+  "sweptUploads",
+  "deletedUploadObjects",
+  "unmatchedUploads",
+  "changedUploads",
+  "failedUploads",
+  "uploadBacklogLimited",
   "failed",
   "healthy",
   "job",
@@ -153,7 +162,16 @@ const MAINTENANCE_COUNTER_MAXIMUM: Readonly<Record<string, number>> = {
   oldestReconciliationSeconds: 2147483647,
   oldestPendingSeconds: 2147483647,
   prunedTaskChanges: 2_000_000,
-  prunedSyncReceipts: 2_000_000
+  prunedSyncReceipts: 2_000_000,
+  // The daily task attachment cleanup (ADR 0056): its queue and its retried-upload sweep.
+  deletedObjects: 1_000,
+  failedObjects: 1_000,
+  settledUploads: 2_000_000,
+  sweptUploads: 1_000,
+  deletedUploadObjects: 100_000,
+  unmatchedUploads: 1_000,
+  changedUploads: 1_000,
+  failedUploads: 1_000
 };
 
 const DETAIL_KEYS = new Set<string>(TELEMETRY_DETAIL_KEYS);
@@ -287,7 +305,8 @@ export function sanitizeTelemetryDetail(
           !Number.isSafeInteger(value) ||
           value < 0 ||
           value > maximum)) ||
-      ((key === "backlogLimited" || key === "idleBatch") && typeof value !== "boolean")
+      ((key === "backlogLimited" || key === "idleBatch" || key === "uploadBacklogLimited") &&
+        typeof value !== "boolean")
     ) {
       redactedFieldCount += 1;
       continue;
