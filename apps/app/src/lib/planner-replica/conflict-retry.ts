@@ -1,4 +1,4 @@
-import { checklistPosition, planChecklistGroup } from "../checklist-rules";
+import { checklistPosition } from "../checklist-rules";
 import type {
   PlannerSyncMutation,
   SyncEntityKind,
@@ -9,6 +9,7 @@ import type {
 import {
   compareInServerOrder,
   groupAsChecklistMutation,
+  groupRetryDestination,
   groupRetryRefusal,
   planChecklistAddRetry,
   planChecklistRemoveRetry,
@@ -183,14 +184,18 @@ export const CONFLICT_RETRY_REBUILDERS: {
   // current placement and List, as a first group would (`groupAsChecklistMutation`, which the
   // command also runs). A source this device no longer holds, or one a grouping rule now
   // refuses, keeps the conflict for Discard (`groupRetryRefusal`): Group again never groups
-  // fewer tasks than the owner chose.
+  // fewer tasks than the owner chose. So do sources that no longer share the day or List they
+  // shared when grouped (`groupRetryDestination`, which Review also runs): grouping them would
+  // pull them out of where another device put them.
   "group-as-checklist": async (mutation, replica) => {
     const { result } = await replica.write(async (write): Promise<ConflictRetryOutcome> => {
       if (await write.get(mutation.taskId)) return "unavailable";
       const rows = await Promise.all(mutation.sources.map(({ taskId }) => write.get(taskId)));
       if (groupRetryRefusal(rows) !== null) return "unavailable";
       const sources = rows as SyncTask[];
-      const plan = planChecklistGroup(sources);
+      const destination = groupRetryDestination(mutation.sources, sources);
+      if (destination.kind === "apart") return "unavailable";
+      const plan = destination.plan;
       const inOrder = async (
         tasks: readonly { id: string }[],
         key: (task: SyncTask) => string | number

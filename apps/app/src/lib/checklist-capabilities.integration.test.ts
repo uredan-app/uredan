@@ -27,7 +27,10 @@ import {
 } from "./checklist-rules";
 import { comparePositionKeys } from "./planner-position";
 import { syncMutationSchema, type SyncTask } from "./planner-sync-protocol";
-import { groupAsChecklistMutation } from "./planner-sync-protocol/checklists";
+import {
+  groupAsChecklistMutation,
+  groupRetryDestination
+} from "./planner-sync-protocol/checklists";
 import { createPostgresSyncPersistence } from "./planner-sync-server";
 import {
   createCanonicalAdvancedSyncApplication,
@@ -1198,21 +1201,30 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
         expect(childOrder(required(current, groupParentId))).toEqual([first, second]);
       });
 
-      // Review offers Group again for this conflict, which carries no server task.
-      it("answers a source moved to another List with a listId conflict, then takes Group again", async () => {
-        const first = await createTask("First", { listId: firstList, plannedDate: day });
-        const second = await createTask("Second", { listId: firstList, plannedDate: day });
-        const send = await groupOf([first, second]);
-        // Another device moves the second source to another List first.
+      /** Another device moves `taskIds` to the second List first. */
+      async function moveToSecondList(taskIds: string[]) {
         const { canonical } = applications();
         const list = await createTaskListRepository(harness.database).getById(ownerId, secondList);
+        const tasks = await pullAll();
         await canonical.application.assignOrganization(canonical.principal, {
           mutationId: randomUUID(),
-          taskIds: [second],
+          taskIds,
           organization: { kind: "list", listId: secondList },
-          expectedVersions: { [second]: required(await pullAll(), second).version },
+          expectedVersions: Object.fromEntries(
+            taskIds.map((id) => [id, required(tasks, id).version])
+          ),
           expectedListVersion: list!.version
         });
+      }
+
+      // Review offers Group again for this conflict, which carries no server task, and names
+      // where it puts the checklist: the List and day the sources share now.
+      it("answers sources moved together to another List with a listId conflict, then Group again puts the checklist there", async () => {
+        const first = await createTask("First", { listId: firstList, plannedDate: day });
+        const second = await createTask("Second", { listId: firstList, plannedDate: day });
+        const grouped = await pullAll();
+        const send = await groupOf([first, second]);
+        await moveToSecondList([first, second]);
 
         expect(await send()).toMatchObject({
           status: "conflict",
@@ -1222,7 +1234,19 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
         });
         const refused = await pullAll();
         expect(refused.has(groupParentId)).toBe(false);
-        expect(required(refused, second)).toMatchObject({ parentTaskId: null, listId: secondList });
+        expect(
+          groupRetryDestination(
+            [first, second].map((id) => required(grouped, id)),
+            [first, second].map((id) => required(refused, id))
+          )
+        ).toEqual({
+          kind: "moved",
+          plan: {
+            listId: secondList,
+            sharesList: true,
+            placement: { plannedDate: day, backlogWeekStart: null }
+          }
+        });
 
         // Group again: a new mutation ID, the same parent and item IDs, the sources as they are.
         const again = await (await groupOf([first, second]))();
@@ -1234,14 +1258,38 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
         const parent = required(regrouped, groupParentId);
         expect(childOrder(parent)).toEqual([first, second]);
         expect(parent.checklistItems?.map(({ id }) => id)).toEqual(groupItemIds);
-        // The sources no longer share a List, so the parent and both sources take none.
-        expect(parent.listId).toBeNull();
+        expect(parent).toMatchObject({ listId: secondList, plannedDate: day });
         for (const id of [first, second]) {
           expect(required(regrouped, id)).toMatchObject({
             parentTaskId: groupParentId,
-            listId: null
+            listId: secondList
           });
         }
+      });
+
+      // Grouping them now would pull the moved source out of the List another device put it in.
+      it("answers one source moved to another List with a listId conflict that Group again refuses", async () => {
+        const first = await createTask("First", { listId: firstList, plannedDate: day });
+        const second = await createTask("Second", { listId: firstList, plannedDate: day });
+        const grouped = await pullAll();
+        const send = await groupOf([first, second]);
+        await moveToSecondList([second]);
+
+        expect(await send()).toMatchObject({
+          status: "conflict",
+          reason: "changed-field",
+          fields: ["listId"],
+          serverTask: null
+        });
+        const refused = await pullAll();
+        expect(refused.has(groupParentId)).toBe(false);
+        expect(required(refused, second)).toMatchObject({ parentTaskId: null, listId: secondList });
+        expect(
+          groupRetryDestination(
+            [first, second].map((id) => required(grouped, id)),
+            [first, second].map((id) => required(refused, id))
+          )
+        ).toEqual({ kind: "apart", placement: false, list: true });
       });
 
       it("answers a source deleted forever with a task conflict and applies nothing", async () => {

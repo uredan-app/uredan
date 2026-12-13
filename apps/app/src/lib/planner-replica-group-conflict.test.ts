@@ -22,8 +22,10 @@ import { groupAsChecklistCommand } from "./task-commands/checklist";
  * Group again for a conflicted `group-as-checklist` (`CONFLICT_RETRY_REBUILDERS`, ADR 0034,
  * 2026-11-08 amendment): the real replica against a scripted `/api/sync`. Group again queues the
  * same tasks, in the same order, under the same title, parent, and item IDs, grouped as this
- * device shows them now. It never groups fewer: a source that is gone, or that a grouping rule
- * now refuses, keeps the conflict for Discard.
+ * device shows them now, and puts the checklist where they all are. It never groups fewer, and
+ * never pulls a task out of where another device put it: a source that is gone, one a grouping
+ * rule now refuses, or sources that no longer share the day or List they shared keep the
+ * conflict for Discard.
  */
 
 const firstId = "00000000-0000-4000-8000-0000000000a1";
@@ -134,7 +136,7 @@ async function groupedOnThisDevice() {
       return reopened;
     },
     /** Uploads the group, which conflicts on `fields` while the pull brings `changes`. */
-    async conflictOn(fields: string[], changes: Change[]) {
+    async conflictOn(fields: string[], changes: Change[], parentShown = false) {
       reply = { fields, changes };
       await replica.sync();
       reply = null;
@@ -144,7 +146,7 @@ async function groupedOnThisDevice() {
       ]);
       expect(replica.getSnapshot().queuedChanges).toEqual([]);
       // The conflict leaves the tasks as the server has them: no parent, both sources unlinked.
-      expect(replica.getTask(parentId)).toBeUndefined();
+      if (!parentShown) expect(replica.getTask(parentId)).toBeUndefined();
       return conflicts[0]!;
     }
   };
@@ -159,16 +161,18 @@ function grouping(shownBy: PlannerReplica) {
 }
 
 describe("conflict Group again for group-as-checklist (ADR 0034, 2026-11-08 amendment)", () => {
-  it("groups the same tasks again as they are now, also after reopening", async () => {
+  it("groups the same tasks again where they all moved, also after reopening", async () => {
     const { replica, original, conflictOn, reopen } = await groupedOnThisDevice();
-    // Another device moved the second task to the next day first.
-    const moved = { ...second, plannedDate: "2026-07-29", revision: "6", version: 1 };
+    // Another device moved both tasks to the next day first.
+    const next = "2026-07-29";
     const conflict = await conflictOn(
       ["placement"],
-      [{ kind: "upsert", revision: "6", task: moved }]
+      [
+        { kind: "upsert", revision: "6", task: { ...first, plannedDate: next, revision: "6" } },
+        { kind: "upsert", revision: "6", task: { ...second, plannedDate: next, revision: "6" } }
+      ]
     );
     expect(grouping(replica).sourceParents).toEqual([null, null]);
-    expect(replica.getTask(secondId)?.plannedDate).toBe("2026-07-29");
 
     await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(true);
 
@@ -176,16 +180,16 @@ describe("conflict Group again for group-as-checklist (ADR 0034, 2026-11-08 amen
     const queued = replica.getSnapshot().queuedChanges.map(({ mutation }) => mutation);
     expect(queued).toHaveLength(1);
     expect(queued[0]).not.toMatchObject({ mutationId: original.mutationId });
-    // The same tasks, order, title, parent, and items; the sources as they are now. The
-    // placements now differ, so the parent goes to the top of the unplaced tasks.
+    // The same tasks, order, title, parent, and items; the sources as they are now, and the
+    // parent on the day they share now, at the first task's place.
     expect(queued[0]).toMatchObject({
       kind: "group-as-checklist",
       taskId: parentId,
       title: "Admin",
-      parent: { listId: null, plannedDate: null, backlogWeekStart: null },
+      parent: { listId: null, plannedDate: next, backlogWeekStart: null },
       sources: [
-        { taskId: firstId, itemId: itemIds[0], baseRevision: "3", plannedDate: day },
-        { taskId: secondId, itemId: itemIds[1], baseRevision: "6", plannedDate: "2026-07-29" }
+        { taskId: firstId, itemId: itemIds[0], baseRevision: "6", plannedDate: next },
+        { taskId: secondId, itemId: itemIds[1], baseRevision: "6", plannedDate: next }
       ],
       affectedTaskIds: [firstId, secondId]
     });
@@ -197,9 +201,11 @@ describe("conflict Group again for group-as-checklist (ADR 0034, 2026-11-08 amen
       sourceParents: [parentId, parentId]
     };
     expect(grouping(replica)).toEqual(grouped);
+    expect(replica.getTask(parentId)?.plannedDate).toBe(next);
     const reopened = await reopen();
     expect(reopened.getSnapshot().queuedChanges).toHaveLength(1);
     expect(grouping(reopened)).toEqual(grouped);
+    expect(reopened.getTask(parentId)?.plannedDate).toBe(next);
     reopened.close();
   });
 
@@ -219,10 +225,56 @@ describe("conflict Group again for group-as-checklist (ADR 0034, 2026-11-08 amen
           task: { ...second, recurrenceStatus: "active", revision: "6", version: 1 }
         }
       ] as Change[]
+    ],
+    [
+      "one task moved to another day, so they no longer share one",
+      ["placement"],
+      [
+        {
+          kind: "upsert",
+          revision: "6",
+          task: { ...second, plannedDate: "2026-07-29", revision: "6" }
+        }
+      ] as Change[]
+    ],
+    [
+      "one task moved to a List, so they no longer share one",
+      ["listId"],
+      [
+        {
+          kind: "upsert",
+          revision: "6",
+          task: { ...second, listId: "00000000-0000-4000-8000-0000000000c1", revision: "6" }
+        }
+      ] as Change[]
+    ],
+    [
+      "a task with the parent's ID arrived from another device",
+      ["placement"],
+      [
+        {
+          kind: "upsert",
+          revision: "6",
+          task: { ...first, plannedDate: "2026-07-29", revision: "6" }
+        },
+        {
+          kind: "upsert",
+          revision: "6",
+          task: { ...second, plannedDate: "2026-07-29", revision: "6" }
+        },
+        {
+          kind: "upsert",
+          revision: "6",
+          task: task({ id: parentId, title: "Admin", revision: "6" })
+        }
+      ] as Change[]
     ]
   ])("keeps the conflict, grouping nothing, when %s", async (_case, fields, changes) => {
     const { replica, conflictOn } = await groupedOnThisDevice();
-    const conflict = await conflictOn(fields, changes);
+    const parentShown = changes.some(
+      (change) => change.kind === "upsert" && change.task.id === parentId
+    );
+    const conflict = await conflictOn(fields, changes, parentShown);
 
     await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(false);
 
@@ -230,7 +282,7 @@ describe("conflict Group again for group-as-checklist (ADR 0034, 2026-11-08 amen
       expect.objectContaining({ mutationId: conflict.mutationId })
     ]);
     expect(replica.getSnapshot().queuedChanges).toEqual([]);
-    expect(grouping(replica).items).toBeUndefined();
+    expect(grouping(replica).sourceParents).toEqual([null, null]);
     replica.close();
   });
 

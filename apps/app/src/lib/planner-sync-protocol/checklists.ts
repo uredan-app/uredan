@@ -8,6 +8,7 @@ import {
   groupParentPosition,
   groupSourceViolation,
   newChecklistAdditions,
+  planChecklistGroup,
   removeChecklistItem,
   reorderChecklistItem,
   type ChecklistGroupPlan,
@@ -622,4 +623,42 @@ export function groupRetryRefusal(
     if (violation) return violation;
   }
   return null;
+}
+
+/** Where a group's source is, which the parent's placement and List follow. */
+export type GroupSourcePlacement = Pick<SyncTask, "listId" | "plannedDate" | "backlogWeekStart">;
+
+/**
+ * Where Group again would put the checklist, against where the owner grouped it (ADR 0034,
+ * 2026-11-08 amendment), from the sources as the owner grouped them and as they are now:
+ *
+ * - `apart`: the sources no longer share the day (`placement`) or List (`list`) they shared when
+ *   grouped. Grouping them now would pull them out of where another device put them, so Group
+ *   again is not offered and its rebuilder keeps the conflict for Discard.
+ * - `moved`: they still share what they shared, but another day or List, or now share one they
+ *   did not. Group again puts the checklist there, and Review names it.
+ * - `same`: the checklist goes where the owner saw it go.
+ */
+export type GroupRetryDestination =
+  | { kind: "same" | "moved"; plan: ChecklistGroupPlan }
+  | { kind: "apart"; placement: boolean; list: boolean };
+
+export function groupRetryDestination(
+  grouped: readonly GroupSourcePlacement[],
+  current: readonly GroupSourcePlacement[]
+): GroupRetryDestination {
+  const before = planChecklistGroup(grouped);
+  const now = planChecklistGroup(current);
+  const placementApart = before.placement !== null && now.placement === null;
+  const listApart = before.sharesList && !now.sharesList;
+  if (placementApart || listApart) {
+    return { kind: "apart", placement: placementApart, list: listApart };
+  }
+  const placementKey = ({ placement }: ChecklistGroupPlan) =>
+    placement === null ? null : `${placement.plannedDate}|${placement.backlogWeekStart}`;
+  const same =
+    placementKey(before) === placementKey(now) &&
+    before.sharesList === now.sharesList &&
+    before.listId === now.listId;
+  return { kind: same ? "same" : "moved", plan: now };
 }
