@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 
 import {
   createIntegrationSourceIdentityDigestV1,
@@ -6,7 +6,7 @@ import {
   workSourceCapabilityRegistry,
   type ApplicationScope
 } from "@uredan/application";
-import { createTaskRepository } from "@uredan/db";
+import { createTaskListRepository, createTaskRepository } from "@uredan/db";
 import { createPostgresTestHarness, type PostgresTestHarness } from "@uredan/db/testing";
 import { createMockMcpToken, resolveMcpConfig } from "@uredan/mcp/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -794,6 +794,28 @@ describePostgres("MCP and browser conformance with disposable PostgreSQL", () =>
       "select count(*)::integer as count from mcp_audit_events where outcome = 'failed' and reason = 'invalid_input'"
     );
     expect(failed?.count).toBe(3);
+  });
+
+  it("refuses a List v5 create that reuses a removed List's ID, as sync does (ADR 0055)", async () => {
+    const listId = "b7000000-0000-4000-8000-000000000001";
+    const created: ToolResult = await rpc("tools/call", {
+      name: "lists_create_v5",
+      arguments: { mutationId: randomUUID(), listId, name: "Errands" }
+    });
+    expect(created.isError).not.toBe(true);
+    expect(created.structuredContent).toMatchObject({ list: { id: listId, name: "Errands" } });
+    await createTaskListRepository().remove(ownerA, listId, {});
+
+    const recreated = await call("lists_create_v5", {
+      mutationId: randomUUID(),
+      listId,
+      name: "Errands again"
+    });
+    expect(errorCode(recreated)).toBe("CONFLICT");
+    expect(JSON.parse(recreated.content[0]!.text).error.conflict).toEqual({
+      reason: "already-exists"
+    });
+    expect(await createTaskListRepository().getById(ownerA, listId)).toBeNull();
   });
 
   it("rejects unknown tools and experimental task execution before any mutation", async () => {
