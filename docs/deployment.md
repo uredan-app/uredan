@@ -1933,11 +1933,15 @@ until each kind's own turn-on change. The gate rules are in
     the Tasks context menu and More actions, and the details label editor.
     Planner and Tasks Quick Add and the Tasks view composer save a task's
     List labels with the task itself, and the server applies the create, its
-    List, its labels, then its List labels. Duplicate copies them the same
-    way. Checklist tasks, which the replica does not hold, keep the online
+    List, its labels, then its List labels. Duplicate queues the source's
+    List labels with the copy only when the cache holds each one, unarchived,
+    in the copy's List. Otherwise it keeps the request after the copy, and
+    offline it still says the List labels can be copied only while online.
+    Checklist tasks, which the replica does not hold, keep the online
     request.
-  - **Offline**, these no longer show "Connect to the internet to change List
-    labels.", and the composers no longer disable a List's labels.
+  - **Offline**, the pickers, card menus, and details editor no longer
+    disable a List's labels with their connection reason, and the composers
+    no longer leave a List's labels out.
   - **Refusals and conflicts.** A choice the server would refuse is refused
     on the device before anything is saved, in the server's words, such as
     "Restore the archived label before assigning it.". The server checks each
@@ -1947,12 +1951,12 @@ until each kind's own turn-on change. The gate rules are in
     its reason.
   - **Verify** once both are listed. Online in Planner or Tasks, add a label
     from a task's List: the card shows it at once, `/api/sync` uploads one
-    `set-list-labels`, no `PUT` to `/list-labels` is sent, and a reload shows
-    it from the server. Then go offline and remove it: it saves without the
-    connection note, and uploads on reconnecting. Still offline, Quick Add a
-    task with a List and one of its labels: the card shows the label, and on
-    reconnecting `/api/sync` uploads `create`, `assign-list`, then
-    `set-list-labels` for it.
+    `set-list-labels`, no `PUT` to `/api/task-system/tasks/<id>/list-labels` is
+    sent, and a reload shows it from the server. Then go offline and remove it:
+    the picker still offers the List's labels, the change saves, and it uploads
+    on reconnecting. Still offline, Quick Add a task with a List and one of its
+    labels: the card shows the label, and on reconnecting `/api/sync` uploads
+    `create`, `assign-list`, then `set-list-labels` for it.
   - **Watch** `planner_sync_completed` records whose `mutationKinds` count
     `set-list-labels`. Their `resultStatuses` and `resultReasons` count every
     change in the request, so compare those requests' conflicts with the days
@@ -1972,7 +1976,8 @@ until each kind's own turn-on change. The gate rules are in
     - **Checklist changes spread the hold**, as for `set-status`:
       `checklist-add`, `checklist-remove`, `checklist-restore`,
       `split-duration`, and `group-as-checklist` also write other tasks, so a
-      later one of these on, or including, a held task holds those tasks too.
+      later one of these on, or including, a held task holds those tasks too,
+      and their later changes in turn.
     - **What users see.** On that device those tasks keep the local changes,
       and the sync status counts them as waiting, with no error and nothing in
       Review's conflicts. They wait until `set-list-labels` is listed again,
