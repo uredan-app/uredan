@@ -745,12 +745,13 @@ Retry button where it can succeed.
   - A rebuilt reorder carries a provisional key computed as the server
     computes its own: the integer midpoint when every sibling has a key, else
     the renumbered position.
-- **Reorder in a scope without keys.** Every label created online has no key,
-  so the first reorder of a scope renumbers the whole scope on the server. This
-  device now does the same in that revision, for a queued move and for a
-  settled one: it keys the scope's active labels in their new order. Otherwise
-  the moved label alone would have a key and show before every other label
-  until sync. B2b's sidebar reorder relies on this, and so does Retry.
+- **Reorder that renumbers the scope.** The server renumbers a scope's active
+  labels when one of them has no key, which every label created online lacks,
+  so the first reorder of a scope always renumbers it. It also renumbers when no
+  integer midpoint fits between the new neighbours' keys. This device now does
+  the same in that revision, for a queued move and for a settled one: it keys
+  the scope's active labels in their new order. Otherwise the moved label alone
+  would have a new key and show out of place until sync. B2b's sidebar reorder relies on this, and so does Retry.
 
 ### Verification plan
 
@@ -761,9 +762,10 @@ Retry button where it can succeed.
     taken name;
   - its provisional reorder key matches the server's integer midpoint and
     renumbering.
-- Unit, replica folds: a move in a scope without keys keys the whole scope,
-  only that scope's active labels, both while queued and once settled. A keyed
-  scope changes only the moved label.
+- Unit, replica folds: a move in a scope without keys, or between neighbours
+  with adjacent keys, keys the whole scope, only that scope's active labels,
+  both while queued and once settled. A move that takes an integer midpoint
+  changes only the moved label.
 - Unit, the shared order helpers: List Retry and the List commands give the
   same results as before (the existing List suites, unchanged).
 - Unit, replica: **Try my change again** re-queues each label edit kind with a
