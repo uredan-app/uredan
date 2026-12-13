@@ -1135,4 +1135,47 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
     expect(shown.text).not.toContain("to the end");
     expect(shown.retry).toBe(true);
   });
+
+  /** A conflicted removal of Cash, against `server`'s parent. */
+  function removeConflict(server: Parameters<typeof syncTask>[0]): PlannerReplicaConflict {
+    return {
+      ...conflict,
+      mutation: {
+        ...conflict.mutation,
+        kind: "checklist-remove",
+        childTaskId: cash.taskId,
+        affectedTaskIds: [cash.taskId]
+      } as unknown as PlannerReplicaConflict["mutation"],
+      fields: ["checklist"],
+      localTask: syncTask({ id: conflict.taskId, checklistItems: [first, second] }),
+      serverTask: syncTask({ id: conflict.taskId, revision: "5", ...server })
+    };
+  }
+
+  it.each([
+    [
+      "the checklist changed",
+      { checklistItems: [first, cash, second, item(4, "Keys")] },
+      "The checklist changed on another device. Retry removes the item and moves it to Trash.",
+      true
+    ],
+    [
+      // The server applies a removal of an item that is already gone as done, so Retry resolves.
+      "the item already left the checklist",
+      { checklistItems: [first, second] },
+      "This item is no longer on the checklist, so there is nothing to remove.",
+      true
+    ],
+    [
+      // The server checks no checklist rule for a removal, so Retry stays available.
+      "the parent became recurring",
+      { checklistItems: [first, cash, second], recurrenceStatus: "active" as const },
+      "The checklist changed on another device. Retry removes the item and moves it to Trash.",
+      true
+    ]
+  ])("removing an item when %s", async (_case, server, summary, retry) => {
+    const shown = await review(removeConflict(server));
+    expect(shown.text).toContain(`${summary} ${retained}`);
+    expect(shown.retry).toBe(retry);
+  });
 });

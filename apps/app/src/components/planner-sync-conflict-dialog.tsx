@@ -9,6 +9,7 @@ import { CHECKLIST_RULE_MESSAGES } from "@/lib/checklist-rules";
 import { PlannerQueueRecoveryError } from "@/lib/planner-queue-recovery-error";
 import {
   planChecklistAddRetry,
+  planChecklistRemoveRetry,
   planChecklistReorderRetry
 } from "@/lib/planner-sync-protocol/checklists";
 import { planStatusRetry } from "@/lib/planner-sync-protocol/status";
@@ -251,6 +252,16 @@ function checklistReview(
       };
     }
     return { summary: `The checklist changed on another device. ${retained}`, retry: true };
+  }
+  if (mutation.kind === "checklist-remove") {
+    const plan = planChecklistRemoveRetry(server, mutation);
+    return {
+      summary:
+        plan.kind === "unchanged"
+          ? `This item is no longer on the checklist, so there is nothing to remove. ${retained}`
+          : `The checklist changed on another device. Retry removes the item and moves it to Trash. ${retained}`,
+      retry: true
+    };
   }
   return null;
 }
