@@ -274,12 +274,14 @@ describePostgres("account export with disposable PostgreSQL", () => {
     await harness.queryRows('delete from neon_auth."user" where id = $1', [ownerId]);
 
     // Include every owner column in the migrated schema, not just the fixture's
-    // current tables. The blob-deletion outbox deliberately survives the owner.
+    // current tables. The blob-deletion outbox deliberately survives the owner,
+    // and so does the upload ledger, whose sweep deletes the owner's retried
+    // uploads after the account is gone (ADR 0056, "Retry").
     const ownerTables = await harness.queryRows<{ table_name: string; column_name: string }>(
       `select table_name, column_name from information_schema.columns
        where table_schema = 'public' and data_type = 'uuid'
          and (column_name = 'owner_id' or (table_name = 'profiles' and column_name = 'user_id'))
-         and table_name <> 'task_attachment_cleanup'`
+         and table_name not in ('task_attachment_cleanup', 'task_attachment_uploads')`
     );
     expect(ownerTables.length).toBeGreaterThan(30);
     for (const { table_name: table, column_name: column } of ownerTables) {

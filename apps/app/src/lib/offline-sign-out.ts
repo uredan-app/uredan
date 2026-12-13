@@ -3,6 +3,11 @@ export type OfflineCaptureSignOutState = Readonly<{
   checkFailed: boolean;
   captureCount: number;
   needsAttentionCount: number;
+  /**
+   * Files on this device that have not reached the server (ADR 0056, "Sign-out"): queued, or
+   * refused and waiting in Review. Signing out discards them with the captures.
+   */
+  fileCount?: number;
 }>;
 
 export function requiresOfflineCaptureSignOutWarning(state: OfflineCaptureSignOutState): boolean {
@@ -35,10 +40,12 @@ export function offlineCaptureSignOutWarning(
           state.needsAttentionCount === 1 ? "needs" : "need"
         } attention.`
       : "";
+  const fileCount = Math.max(state.fileCount ?? 0, 0);
+  const files = fileCount > 0 ? `, ${fileCount} ${fileCount === 1 ? "file" : "files"},` : "";
   return {
     title: "Device-local captures have not synced",
     description: `${state.captureCount} device-local ${captureLabel} not synced.${attention} Signing out anyway discards ${
       state.captureCount === 1 ? "this capture" : "these captures"
-    } and any other unsynced planner changes on this device.`
+    }${files} and any other unsynced planner changes on this device.`
   };
 }

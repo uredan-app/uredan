@@ -33,6 +33,23 @@ describe("offline capture sign-out guard", () => {
     });
   });
 
+  it("names the files on this device that have not synced, when there are any", () => {
+    const one = { ...ready, captureCount: 1, fileCount: 1 };
+    const many = { ...ready, captureCount: 3, needsAttentionCount: 1, fileCount: 2 };
+
+    expect(offlineCaptureSignOutWarning(one).description).toBe(
+      "1 device-local capture has not synced. Signing out anyway discards this capture, 1 file, and any other unsynced planner changes on this device."
+    );
+    expect(offlineCaptureSignOutWarning(many).description).toBe(
+      "3 device-local captures have not synced. 1 needs attention. Signing out anyway discards these captures, 2 files, and any other unsynced planner changes on this device."
+    );
+    // With no files, the text is as before; files alone do not change when the warning opens.
+    expect(offlineCaptureSignOutWarning({ ...one, fileCount: 0 }).description).toBe(
+      "1 device-local capture has not synced. Signing out anyway discards this capture and any other unsynced planner changes on this device."
+    );
+    expect(requiresOfflineCaptureSignOutWarning({ ...ready, fileCount: 2 })).toBe(false);
+  });
+
   it("fails safe while the queue is still loading or browser storage cannot be checked", () => {
     expect(
       requiresOfflineCaptureSignOutWarning({

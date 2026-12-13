@@ -2,7 +2,11 @@ import { put as blobPut } from "@vercel/blob/client";
 
 import { SYNC_MUTATION_GATES, syncMutationKindQueueable } from "../planner-sync-protocol";
 import { taskAttachmentUploadPathname } from "../task-attachments-client";
-import { reconcileAttachmentFiles, releaseAttachmentAdd } from "./attachment-blobs";
+import {
+  moveRefusedAttachmentAdd,
+  reconcileAttachmentFiles,
+  releaseAttachmentAdd
+} from "./attachment-blobs";
 import type {
   PlannerReplica,
   PlannerReplicaAttachmentTransfer,
@@ -68,7 +72,8 @@ type TokenOutcome = { token: string } | { refusal: AttachmentTransferRefusal };
  *   report clears once those uploads succeed or the files are removed. A reload starts again
  *   from the beginning, because the bytes are still local.
  * - **Refusal.** Any other 4xx from the token route is permanent: the file records why under
- *   `needsAttention` and is not tried again. That is reviewable state, not a transfer failure.
+ *   `needsAttention` and is not tried again, and in the same transaction its add moves to Review
+ *   (`moveRefusedAttachmentAdd`). That is reviewable state, not a transfer failure.
  */
 export function createAttachmentTransfer(
   options: AttachmentTransferOptions = {}
@@ -103,13 +108,16 @@ export function createAttachmentTransfer(
       const multipart = row.sizeBytes >= MULTIPART_THRESHOLD_BYTES;
       const outcome = await requestToken(fetcher, row, pathname, multipart, signal);
       if ("refusal" in outcome) {
-        await context.write(["attachmentBlobs"], async (tables) => {
+        const stores = ["attachmentBlobs", "outbox", "conflicts", "tasks"] as const;
+        await context.write(stores, async (tables) => {
           const current = await tables.attachmentBlobs.get([ownerId, row.attachmentId]);
           if (current?.state !== "stored") return;
+          const at = now().toISOString();
           await tables.attachmentBlobs.put({
             ...current,
-            needsAttention: { reason: outcome.refusal, at: now().toISOString() }
+            needsAttention: { reason: outcome.refusal, at }
           });
+          await moveRefusedAttachmentAdd(tables, current, outcome.refusal, at);
         });
         waits.delete(key);
         return;

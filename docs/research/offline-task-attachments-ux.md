@@ -601,3 +601,100 @@ renders exactly as before.
   - **Existing suites:** the Files view and inspector suites, and the Planner, Tasks, and route
     Quick Add characterization suites.
   - **Live check.** It runs with the turn-on change (LF-40).
+
+### Review's file step and the retried-upload sweep (2026-12-13)
+
+This section is the gate for the last commands step. A file the server will not keep appears in
+Review with its reason, **Save file**, and, where it can help, **Upload again**. Settings'
+sign-out warning names files. The Files search matches `%` and `_` literally. A daily sweep
+deletes the extra objects that retried uploads leave in storage. Unadvertised, no surface
+changes: no refused file reaches Review, and every count stays at zero.
+
+- **Journeys traced** in code and in the existing tests:
+  - **A refused upload.** The token route answers 404, 403 `read_only`, or another 4xx. Until
+    now the transfer marked the file and left its add queued, so it showed only as "Waiting to
+    sync", forever.
+  - **A refused add.** Sync files it in Review as `rejected` or `conflict`. Review showed the
+    general wording, "Attach “receipt.pdf”", and Discard. Retry was offered only for
+    `read-only`, as "Try my change again".
+  - **Settings → Sign out** warns when captures have not synced: "Signing out anyway discards
+    these captures and any other unsynced planner changes on this device."
+  - **The Files search online** sends the text to the server, where `%` matched every file.
+  - The running mock product cannot sync (LF-40), so these were traced in code.
+- **Pattern evidence.** This is the accepted brief's "Conflict and rejection" row: "Review lists a
+  refused file with its task title and reason, offering **Save file**, **Discard**, and, where it
+  applies, **Upload again**." It also follows ADR 0056's "Conflicts and recovery" table. No new
+  interaction.
+- **Options compared.**
+  - **Selected: a refused upload joins Review.** In the same transaction that marks the file, its
+    add moves to `conflicts` as sync would file it: `not-found` for a missing task, `read-only`,
+    and `invalid` for any other refusal. Review, the sign-out counts, and Discard already handle
+    such an add.
+  - **Rejected: a separate "needs attention" list for files.** It would add a second recovery
+    surface next to Review.
+  - **Selected: Save file downloads the device's copy.** The copy is retyped as
+    `application/octet-stream` behind a `download` link, and its object URL is revoked after
+    40 seconds. Nothing renders in the app's origin.
+  - **Rejected: opening the copy in a tab.** An SVG or HTML file would run in the app's origin.
+- **Review of a file, by outcome.** The attempted change reads "Attach “receipt.pdf”". Every card
+  keeps **Discard local change**.
+  - **Upload again** replaces "Try my change again" for a file. It is offered only when it can
+    help: the device keeps the file, the task is on this device, and the owner can write.
+  - **Server couldn't keep the upload** (`rejected/invalid`): "The server couldn't keep this
+    upload. Upload again sends the file from this device, or save it to keep a copy." Without
+    Upload again it reads "The server couldn't keep this upload. Save the file to keep a copy."
+  - **Task at 20 files** (`rejected/invalid`, with the server's rows showing 20): "This task
+    already has 20 files, so this one can't be attached." No Upload again.
+  - **Task deleted forever** (`rejected/not-found`): "This task was deleted forever, so the file
+    can't be attached." No Upload again.
+  - **Access changed** (`rejected/read-only`): "Your access changed before this file could
+    upload." Upload again follows the existing read-only rule.
+  - **Another file under the same identity** (`conflict`): "The server already has a different
+    file under this upload's identity." No Upload again.
+  - Each card says "Save the file to keep a copy." and shows **Save file** while the device keeps
+    the file, or says "This device no longer keeps the file." once it does not.
+  - **A removal refused** because its file moved to another task says so, with no Retry.
+- **Settings' sign-out warning** names unsynced files when there are any: "Signing out anyway
+  discards these captures, 2 files, and any other unsynced planner changes on this device." When
+  the warning opens is unchanged, so files alone, like other unsynced changes, do not open it.
+- **The Files search** escapes `%`, `_`, and `\` on the server, so it matches the device's
+  search.
+- **The retried-upload sweep** (ADR 0056, "Retry") changes no screen. A device offline for long
+  is unaffected: the sweep waits for a file's add before deleting anything under its prefix.
+- **Step delta.**
+  - Recovering a refused upload goes from impossible (it waited forever) to 1 step: Upload again,
+    Save file, or Discard.
+  - Every other flow is unchanged.
+- **Regression surface:**
+  - Review's other conflicts, their wording, Retry, Group again, and Restore;
+  - Settings' sign-out with and without captures;
+  - the online Files search;
+  - the online attachment upload;
+  - the daily cleanup cron.
+- **States.**
+  - **Loading.** Until the device's files are read, a file's card offers Discard only.
+  - **Error.** A failed read answers as if no file were kept. A failed Save file shows "The file
+    could not be saved. Try again." and keeps the card.
+  - **Read-only.** No Upload again, as for every Retry. Save file and Discard stay.
+  - **Keyboard, touch, and focus.** Save file and Upload again are ordinary buttons in the card's
+    action row. No control is shown disabled.
+  - **Narrow viewport.** The action row stacks as it does today. **Reduced motion.** No new
+    animation.
+  - **Destructive.** Discard is unchanged. The sweep deletes only objects no attachment records,
+    and only an hour after the prefix's last upload token. When a listing lacks the recorded
+    object, it deletes nothing under that prefix.
+- **Rollback.** The Review wording and Save file need no switch, because nothing reaches them
+  while the kinds are off. The sweep is forward-only cleanup: reverting the code leaves the ledger
+  table unused.
+- **Verification plan.**
+  - **Transfer tests** over a real replica: each refusal moves its add to Review with its reason,
+    task title, and rows, and a file an earlier build marked moves on the next run.
+  - **Review tests:** every outcome's wording and buttons, Upload again, Save file's download
+    type, name, and revocation, a failed save, and a card before the device's read answers.
+  - **Hook and reader tests:** no read while closed or without files, re-reads, a stale answer
+    dropped, a failed read, and the server's per-task counts gated on the `attachment` kind.
+  - **Wording tests** for Settings, and route Quick Add reporting the file count.
+  - **Search:** a unit test for the escape and an integration test over PostgreSQL.
+  - **Sweep:** ledger integration tests over PostgreSQL, sweep unit tests with Blob storage
+    faked, and token route and cron route tests.
+  - **Live check.** It runs with the turn-on change (LF-40).

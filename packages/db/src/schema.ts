@@ -318,6 +318,42 @@ export const taskAttachmentCleanup = pgTable(
   ]
 );
 
+/**
+ * Upload tokens issued per attachment (ADR 0056, "Retry"). Each token uploads a new object under
+ * `task-attachments/{owner}/{task}/{attachment}/`, and an add records one, so the daily sweep lists
+ * the prefix of an attachment issued more than one token and deletes the others. Like the cleanup
+ * queue it has no owner foreign key: after account deletion, the sweep still finds the prefix.
+ */
+export const taskAttachmentUploads = pgTable(
+  "task_attachment_uploads",
+  {
+    ownerId: uuid("owner_id").notNull(),
+    taskId: uuid("task_id").notNull(),
+    attachmentId: uuid("attachment_id").notNull(),
+    issuedCount: integer("issued_count").notNull().default(1),
+    firstIssuedAt: timestamp("first_issued_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow(),
+    lastIssuedAt: timestamp("last_issued_at", {
+      withTimezone: true,
+      mode: "date"
+    })
+      .notNull()
+      .defaultNow()
+  },
+  (table) => [
+    primaryKey({
+      name: "task_attachment_uploads_pk",
+      columns: [table.ownerId, table.taskId, table.attachmentId]
+    }),
+    index("task_attachment_uploads_last_issued_idx").on(table.lastIssuedAt),
+    check("task_attachment_uploads_issued_count_valid", sql`${table.issuedCount} >= 1`)
+  ]
+);
+
 export const syncMutationReceipts = pgTable(
   "sync_mutation_receipts",
   {
