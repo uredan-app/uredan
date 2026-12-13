@@ -11,7 +11,6 @@ import {
   type SyncTask
 } from "../planner-sync-protocol";
 
-import { entityKindServed } from "./entity-projection";
 import {
   committedTaskRowsStep,
   PlannerReplicaBase,
@@ -81,13 +80,14 @@ export interface PlannerReplicaWrite {
   /** The current projected task, including changes earlier in this write. */
   get(taskId: string): Promise<SyncTask | null>;
   /**
-   * A task in Trash as the server last sent it (ADR 0055, Track B step B4): its stored
-   * `trashed-task` row and that row's revision. Null for a task not in Trash on the server, and
-   * while the replica cannot answer for the kind (it is not advertised, the stores are stale, or
-   * its first snapshot has not completed). A task trashed only by a `delete` queued here is not in
-   * it: `get` returns null for that task, as for any task in Trash.
+   * @internal The metadata record this write read, and its transaction's tables, for page
+   * commands that read a store the engine's commands do not, such as `readTrashedTask` in
+   * `page-replica.ts`, which keeps them out of the Background Sync worker. Read only: a change
+   * made through `tables` bypasses the outbox and the projection.
    */
-  getTrashed(taskId: string): Promise<{ task: SyncTask; revision: string } | null>;
+  readonly meta: ReplicaMetaRecord;
+  /** @internal See `meta`. The transaction covers `trashedTasks` for `readTrashedTask`. */
+  readonly tables: ReplicaTransactionTables;
   create(input: PlannerReplicaCreateInput): Promise<SyncTask>;
   patch(taskId: string, values: PlannerReplicaPatch): Promise<SyncTask>;
   setCompletion(taskId: string, completed: boolean): Promise<SyncTask>;
@@ -131,7 +131,7 @@ class ReplicaWriteTransaction implements PlannerReplicaWrite {
 
   constructor(
     private readonly operations: PlannerReplicaTaskOperations,
-    private readonly tables: ReplicaTransactionTables,
+    readonly tables: ReplicaTransactionTables,
     readonly meta: ReplicaMetaRecord,
     readonly at: string,
     /** Whether the projection matches IndexedDB, so group members can come from memory. */
@@ -160,12 +160,6 @@ class ReplicaWriteTransaction implements PlannerReplicaWrite {
 
   async get(taskId: string): Promise<SyncTask | null> {
     return (await this.record(taskId)).task;
-  }
-
-  async getTrashed(taskId: string): Promise<{ task: SyncTask; revision: string } | null> {
-    if (!entityKindServed(this.meta, "trashed-task")) return null;
-    const stored = await this.tables.trashedTasks.get([this.ownerId, taskId]);
-    return stored ? { task: stored.entity.task, revision: stored.revision } : null;
   }
 
   private async require(taskId: string): Promise<SyncTask> {

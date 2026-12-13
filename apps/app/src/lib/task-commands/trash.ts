@@ -12,10 +12,14 @@ import { cancelUnsentDelete, readTrashOnDevice } from "../planner-replica/page-r
  * removed and the task is back in its place, rebuilt with the rest of its queue. Nothing reaches
  * the server, so this needs no switch.
  *
+ * While a sync holds the sync lock, in any tab or in the Background Sync worker, it waits for that
+ * sync, up to `UNSENT_DELETE_LOCK_WAIT_MS`, and decides once it has finished. So it never races an
+ * upload of the `delete`.
+ *
  * Returns null, leaving the `delete` queued, when it may have reached the server (it has a
- * delivery attempt), when a sync holds the sync lock in any tab or in the Background Sync worker,
- * when none is queued, and when the write fails, which the replica reports as a storage failure.
- * The caller then restores through the server, as before.
+ * delivery attempt), when the sync lock was not free in time, when none is queued, and when the
+ * write fails, which the replica reports as a storage failure. The caller then restores through
+ * the server, as before.
  */
 export async function restoreUnsentTrash(
   replica: object,

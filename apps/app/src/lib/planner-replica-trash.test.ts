@@ -24,7 +24,7 @@ import {
 } from "./planner-replica-tab-test-support";
 import { PLANNER_SYNC_SCHEMA_VERSION } from "./planner-sync-protocol";
 import { drainPlannerOutbox } from "./planner-replica/background-drain";
-import { cancelUnsentDelete } from "./planner-replica/page-replica";
+import { cancelUnsentDelete, readTrashedTask } from "./planner-replica/page-replica";
 import { ReplicaDatabase, syncLockName, type ReplicaOutboxRecord } from "./planner-replica/storage";
 import { restoreUnsentTrash, trashOnDevice } from "./task-commands/trash";
 
@@ -191,7 +191,33 @@ describe("local cancel of an unsent delete (ADR 0055, Task restore)", () => {
     replica.close();
   });
 
-  it("does not cancel while a sync holds the sync lock in any tab", async () => {
+  it("waits for a sync in another tab that did not send the delete, then cancels it", async () => {
+    const locks = new TestLockManager();
+    installTabCoordination(locks);
+    const { replica, database, databaseName } = await trashedTask();
+    // Another tab's sync holds the lock; it pulls and uploads nothing of this task.
+    let release!: () => void;
+    const held = locks.request(
+      syncLockName(`${databaseName}:${ownerId}`),
+      () => new Promise<void>((resolve) => (release = resolve))
+    );
+    let settled = false;
+    const cancelled = cancelUnsentDelete(replica, taskId).finally(() => {
+      settled = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(settled, "the cancel waits for the sync").toBe(false);
+    expect(await database.outbox.count()).toBe(2);
+    release();
+    await held;
+    expect(await cancelled).toMatchObject({ id: taskId, title: "Edited offline" });
+    expect((await database.outbox.toArray()).map(({ mutation }) => mutation.kind)).toEqual([
+      "patch"
+    ]);
+    replica.close();
+  });
+
+  it("keeps the delete when a sync holds the lock past the wait", async () => {
     const locks = new TestLockManager();
     installTabCoordination(locks);
     const { replica, database, databaseName } = await trashedTask();
@@ -200,10 +226,11 @@ describe("local cancel of an unsent delete (ADR 0055, Task restore)", () => {
       syncLockName(`${databaseName}:${ownerId}`),
       () => new Promise<void>((resolve) => (release = resolve))
     );
-    expect(await cancelUnsentDelete(replica, taskId)).toBeNull();
+    expect(await cancelUnsentDelete(replica, taskId, { lockWaitMs: 20 })).toBeNull();
+    expect(await database.outbox.count()).toBe(2);
     release();
     await held;
-    expect(await database.outbox.count()).toBe(2);
+    // The abandoned wait left the lock free for the next caller.
     expect(await cancelUnsentDelete(replica, taskId)).toMatchObject({ id: taskId });
     replica.close();
   });
@@ -240,7 +267,7 @@ describe("local cancel of an unsent delete (ADR 0055, Task restore)", () => {
 });
 
 describe("local cancel during a Background Sync drain (ADR 0057)", () => {
-  it("keeps the delete while the worker's drain holds the sync lock, before and after its upload starts", async () => {
+  it("waits for the worker's drain, and leaves Undo to the server once the drain sent the delete", async () => {
     const locks = installTabCoordination();
     const databaseName = `replica-trash-drain-${crypto.randomUUID()}`;
     databases.push(databaseName);
@@ -311,29 +338,37 @@ describe("local cancel during a Background Sync drain (ADR 0057)", () => {
     await tab.initialize();
 
     // The session check: the drain holds the lock and has not recorded a delivery attempt yet.
+    // Undo now must not drop the delete the drain is about to send: it waits for the drain.
     const pending = (await storage.outbox.toArray()) as ReplicaOutboxRecord[];
     expect(pending.map(({ mutation, attempts }) => [mutation.kind, attempts ?? 0])).toEqual([
       ["delete", 0]
     ]);
-    expect(await cancelUnsentDelete(tab, taskId)).toBeNull();
+    const order: string[] = [];
+    const cancelled = cancelUnsentDelete(tab, taskId).then((result) => {
+      order.push("cancel");
+      return result;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(order).toEqual([]);
     expect(await storage.outbox.count()).toBe(1);
 
-    // The upload: the worker sends the delete.
+    // The upload: the worker sends the delete while the cancel still waits.
     reachedSession = nextReached();
     steps.shift()!();
     await reachedSession;
     expect(reached).toEqual(["session", "upload"]);
-    expect(await cancelUnsentDelete(tab, taskId)).toBeNull();
-    expect(await storage.outbox.count()).toBe(1);
+    expect(order).toEqual([]);
 
     steps.shift()!();
-    await drain;
+    await drain.then(() => order.push("drain"));
+    // The cancel decided after the drain: the delete was sent and settled, so nothing is left to
+    // cancel, and Undo restores through the server, after the delete, not alongside it.
+    expect(await cancelled).toBeNull();
+    expect(order).toEqual(["drain", "cancel"]);
     expect(uploads.flatMap(({ mutations }) => mutations.map(({ kind }) => kind))).toEqual([
       "delete"
     ]);
-    // Settled: nothing is left to cancel, and Undo restores through the server.
     expect(await storage.outbox.count()).toBe(0);
-    expect(await cancelUnsentDelete(tab, taskId)).toBeNull();
     tab.close();
     storage.close();
   });
@@ -385,8 +420,8 @@ describe("the device's Trash (ADR 0055, B4)", () => {
   it("reads a stored trashed task inside a write, and nothing while the kind is not served", async () => {
     const served = await trashedTask({}, features);
     const read = await served.replica.write(async (write) => ({
-      stored: await write.getTrashed(newerTrash),
-      queuedHere: await write.getTrashed(taskId),
+      stored: await readTrashedTask(write, newerTrash),
+      queuedHere: await readTrashedTask(write, taskId),
       active: await write.get(taskId)
     }));
     expect(read.result).toEqual({
@@ -404,7 +439,7 @@ describe("the device's Trash (ADR 0055, B4)", () => {
       revision: "4",
       entity: serverTrash[1]!.entity
     } as never);
-    const none = await unserved.replica.write((write) => write.getTrashed(newerTrash));
+    const none = await unserved.replica.write((write) => readTrashedTask(write, newerTrash));
     expect(none.result).toBeNull();
     unserved.replica.close();
   });

@@ -14,6 +14,7 @@ import { retryRegisteredConflict } from "./conflict-retry";
 import { entityKindServed } from "./entity-projection";
 import { applyQueuedToRow, queuedRowIds } from "./queued-mutations";
 import { PlannerReplica, type PlannerReplicaSyncOptions } from "./replica";
+import type { PlannerReplicaWrite } from "./task-operations";
 import { committedTaskRowsStep, type ReplicaCommittedWrite } from "./replica-base";
 import {
   ACTIVE_REPLICA_META_KEY,
@@ -38,6 +39,14 @@ export type PlannerPageReplicaOptions = Omit<
   PlannerReplicaSyncOptions,
   "retryConflict" | "parseEntityMutation"
 >;
+
+/**
+ * How long Undo's local cancel waits for a sync in flight before it restores through the server
+ * instead: the Background Sync drain's per-request timeout, so a sync that uploads one batch
+ * lets go in time. A page sync has no deadline of its own, and a drain holds the lock for up to
+ * 30 seconds, longer than Undo should wait.
+ */
+export const UNSENT_DELETE_LOCK_WAIT_MS = 10_000;
 
 /** An attachment change task details can cancel while it has not left this device. */
 export type UnsentAttachmentChangeKind = "add-attachment" | "remove-attachment";
@@ -192,17 +201,23 @@ class PlannerPageReplica extends PlannerReplica {
 
   /**
    * ADR 0055, "Task restore", local cancel: Undo of a Move to Trash that never left this device.
-   * When the task's latest queued change is a `delete` with no delivery attempt and no sync is in
-   * flight in any tab, the `delete` is removed and the row is rebuilt from its server row and the
-   * rest of the queue, in one transaction. Nothing is uploaded.
+   * When the task's latest queued change is a `delete` with no delivery attempt, the `delete` is
+   * removed and the row is rebuilt from its server row and the rest of the queue, in one
+   * transaction. Nothing is uploaded.
    *
-   * Returns null when that does not hold, because the `delete` may have reached the server; the
-   * caller then restores through the server instead. The sync lock is a Web Lock, so a Background
-   * Sync drain (ADR 0057), which holds it for its whole run, keeps the `delete` too.
+   * It runs under the sync lock, a Web Lock every tab and the Background Sync drain (ADR 0057)
+   * sync under. While a sync holds it, the cancel waits, up to `lockWaitMs`, so it never races an
+   * upload: it decides once that sync has finished, from whether that sync sent the `delete`.
+   *
+   * Returns null when the `delete` may have reached the server, or when no sync let go of the lock
+   * in time; the caller then restores through the server instead.
    *
    * Pages are its only callers, so it lives here, outside the engine the worker bundles.
    */
-  async cancelUnsentDelete(taskId: string): Promise<PlannerTask | null> {
+  async cancelUnsentDelete(
+    taskId: string,
+    { lockWaitMs = UNSENT_DELETE_LOCK_WAIT_MS }: { lockWaitMs?: number } = {}
+  ): Promise<PlannerTask | null> {
     if (!this.initialized) await this.initialize();
     if (!this.initialized) return null;
     if (!this.projection.loaded) await this.reloadAll();
@@ -261,13 +276,28 @@ class PlannerPageReplica extends PlannerReplica {
       typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;
     let restored: SyncTask | null;
     if (lockManager) {
-      // Every tab syncs under this lock, and so does the Background Sync worker's drain: when it
-      // is taken, a sync is in flight somewhere.
-      restored = await lockManager.request(
-        syncLockName(this.coordinationKey),
-        { ifAvailable: true },
-        async (lock) => (lock ? await cancel() : null)
-      );
+      // Every tab syncs under this lock, and so does the Background Sync worker's drain. Waiting
+      // for it orders the cancel after any sync in flight.
+      const waited = new AbortController();
+      const timer = setTimeout(() => waited.abort(), lockWaitMs);
+      try {
+        restored = await lockManager.request(
+          syncLockName(this.coordinationKey),
+          { signal: waited.signal },
+          async () => {
+            clearTimeout(timer);
+            return await cancel();
+          }
+        );
+      } catch (error) {
+        // The lock was still held when the wait ran out; the `delete` stays.
+        if (waited.signal.aborted && error instanceof DOMException && error.name === "AbortError") {
+          return null;
+        }
+        throw error;
+      } finally {
+        clearTimeout(timer);
+      }
     } else {
       // Without locks, only an offline tab with no sync running can rule out an upload.
       if (this.isOnline() || this.syncActive() || this.syncPromise) return null;
@@ -437,9 +467,13 @@ export function cancelUnsentAttachmentChange(
  * {@link PlannerPageReplica.cancelUnsentDelete} for a page's replica; null for any other replica,
  * which never queues a Move to Trash.
  */
-export function cancelUnsentDelete(replica: object, taskId: string): Promise<PlannerTask | null> {
+export function cancelUnsentDelete(
+  replica: object,
+  taskId: string,
+  options?: { lockWaitMs?: number }
+): Promise<PlannerTask | null> {
   return replica instanceof PlannerPageReplica
-    ? replica.cancelUnsentDelete(taskId)
+    ? replica.cancelUnsentDelete(taskId, options)
     : Promise.resolve(null);
 }
 
@@ -480,4 +514,23 @@ export async function readTrashOnDevice(replica: object): Promise<PlannerTask[] 
   // The conversion orders tasks by placement; Trash keeps the read's order.
   const converted = new Map(syncTasksToPlannerTasks(trash).map((task) => [task.id, task]));
   return trash.flatMap(({ id }) => converted.get(id) ?? []);
+}
+
+/**
+ * Inside a replica write, a task in Trash as the server last sent it (ADR 0055, Track B step B4):
+ * its stored `trashed-task` row and that row's revision. B4b's queued `restore` and a file added to
+ * a task in Trash (ADR 0056) read it; only pages do, so it lives here, outside the worker.
+ *
+ * Null for a task not in Trash on the server, and while the replica cannot answer for the kind (it
+ * is not advertised, the stores are stale, or its first snapshot has not completed). A task
+ * trashed only by a `delete` queued here is not in it: `write.get` returns null for that task, as
+ * for any task in Trash.
+ */
+export async function readTrashedTask(
+  write: PlannerReplicaWrite,
+  taskId: string
+): Promise<{ task: SyncTask; revision: string } | null> {
+  if (!entityKindServed(write.meta, "trashed-task")) return null;
+  const stored = await write.tables.trashedTasks.get([write.meta.ownerId, taskId]);
+  return stored ? { task: stored.entity.task, revision: stored.revision } : null;
 }

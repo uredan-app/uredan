@@ -173,14 +173,104 @@ function visibleCards(): string[] {
 }
 
 /** The Trash view's Restore button for a task, found in that task's row. */
-function restoreButton(taskId: string): HTMLButtonElement {
+function rowButton(taskId: string, name: string): HTMLButtonElement {
   let row: Element | null = container.querySelector(`[data-trash-test-task="${taskId}"]`);
   while (row && !row.querySelector("button")) row = row.parentElement;
   const button = [...(row?.querySelectorAll("button") ?? [])].find(
-    (candidate) => candidate.textContent === "Restore"
+    (candidate) => candidate.textContent === name
   );
-  expect(button, `Restore for ${taskId}`).toBeDefined();
+  expect(button, `${name} for ${taskId}`).toBeDefined();
   return button as HTMLButtonElement;
+}
+
+const restoreButton = (taskId: string) => rowButton(taskId, "Restore");
+const deleteButton = (taskId: string) => rowButton(taskId, "Delete permanently");
+
+const TRASH_OFFLINE_NOTE =
+  "Restore and Delete permanently need a connection, except Restore for a task moved to Trash on this device that has not synced yet.";
+
+/** A control that only the connection disables: it stays focusable and says why. */
+function expectReachableWithReason(button: HTMLButtonElement) {
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  expect(button.hasAttribute("disabled")).toBe(false);
+  expect(button.getAttribute("tabindex")).toBe("0");
+  const note = document.getElementById(button.getAttribute("aria-describedby") ?? "");
+  expect(note?.textContent?.replace(/\s+/g, " ").trim()).toBe(TRASH_OFFLINE_NOTE);
+  button.focus();
+  expect(document.activeElement).toBe(button);
+}
+
+function expectEnabled(button: HTMLButtonElement) {
+  expect(button.hasAttribute("disabled")).toBe(false);
+  expect(button.getAttribute("aria-disabled")).not.toBe("true");
+  expect(button.hasAttribute("aria-describedby")).toBe(false);
+}
+
+/** Searches the Task Library as a person does: from Filters, then submitting the field. */
+async function search(text: string) {
+  const searchField = () =>
+    container.querySelector<HTMLInputElement>('input[placeholder^="Search tasks"]');
+  if (!searchField()) {
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Filters"]')!.click();
+    });
+  }
+  const field = searchField();
+  expect(field, "search field").not.toBeNull();
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, text);
+    field!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    field!.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+}
+
+/** The server's `trashed-task` snapshot with the retired task, for the next sync. */
+function retiredSnapshot() {
+  return [
+    {
+      entityKind: "trashed-task",
+      revision: "5",
+      entities: [
+        {
+          entityId: retired.id,
+          revision: "4",
+          entity: { task: retired, trashedAt: "2026-07-01T09:00:00.000Z" }
+        }
+      ],
+      next: null
+    }
+  ];
+}
+
+/**
+ * Mounts Trash while the server advertises `trashed-task`, then syncs once more for its snapshot,
+ * goes offline, and moves the source task to Trash on this device.
+ */
+async function deviceTrashOffline() {
+  serverTrash = [retired];
+  await mount([fixtureSourceTask(), fixtureOtherTask()], {
+    view: "trash",
+    syncFeatures: "v1, entity:trashed-task"
+  });
+  // Until its first snapshot completes, the view keeps its server read.
+  await until(() => expect(visibleCards()).toEqual([retired.id]));
+  expect(trashReads).not.toHaveLength(0);
+  server.entitySnapshots = retiredSnapshot();
+  await act(async () => {
+    await replica().sync();
+  });
+  await until(() => expect(replica().getSnapshot().entityStoresStale).toBe(false));
+  requests.length = 0;
+  trashReads = [];
+
+  await goOffline();
+  // Moved to Trash on this device, as from Planner or another view: the delete is queued here.
+  await act(async () => {
+    await replica().delete(fixtureIds.source);
+  });
+  await until(() => expect(visibleCards()).toEqual([fixtureIds.source, retired.id]));
 }
 
 /** Every server read of the Trash view. */
@@ -332,48 +422,17 @@ describe("the Trash view on this device (ADR 0055, B4)", () => {
     await until(() => expect(visibleCards()).toEqual([retired.id]));
     expect(trashReads).not.toHaveLength(0);
     await goOffline();
-    expect(restoreButton(retired.id).disabled).toBe(true);
+    expectReachableWithReason(restoreButton(retired.id));
+    expectReachableWithReason(deleteButton(retired.id));
   });
 
   it("lists this device's Trash once served, offline too, and restores a Move to Trash still queued here", async () => {
-    serverTrash = [retired];
-    await mount([fixtureSourceTask(), fixtureOtherTask()], {
-      view: "trash",
-      syncFeatures: "v1, entity:trashed-task"
-    });
-    // Until its first snapshot completes, the view keeps its server read.
-    await until(() => expect(visibleCards()).toEqual([retired.id]));
-    expect(trashReads).not.toHaveLength(0);
-
-    server.entitySnapshots = [
-      {
-        entityKind: "trashed-task",
-        revision: "5",
-        entities: [
-          {
-            entityId: retired.id,
-            revision: "4",
-            entity: { task: retired, trashedAt: "2026-07-01T09:00:00.000Z" }
-          }
-        ],
-        next: null
-      }
-    ];
-    await act(async () => {
-      await replica().sync();
-    });
-    await until(() => expect(replica().getSnapshot().entityStoresStale).toBe(false));
-    requests.length = 0;
-    trashReads = [];
-
-    await goOffline();
-    // Moved to Trash on this device, as from Planner or another view: the delete is queued here.
-    await act(async () => {
-      await replica().delete(fixtureIds.source);
-    });
-    await until(() => expect(visibleCards()).toEqual([fixtureIds.source, retired.id]));
-    expect(restoreButton(fixtureIds.source).disabled).toBe(false);
-    expect(restoreButton(retired.id).disabled).toBe(true);
+    await deviceTrashOffline();
+    // Only the connection disables the rest: each stays focusable and is described by the note.
+    expectEnabled(restoreButton(fixtureIds.source));
+    expectReachableWithReason(deleteButton(fixtureIds.source));
+    expectReachableWithReason(restoreButton(retired.id));
+    expectReachableWithReason(deleteButton(retired.id));
 
     await act(async () => restoreButton(fixtureIds.source).click());
     await until(() => expect(visibleCards()).toEqual([retired.id]));
@@ -385,6 +444,20 @@ describe("the Trash view on this device (ADR 0055, B4)", () => {
     expect(server.uploads).toEqual([]);
   });
 
+  it("searches the device's Trash offline", async () => {
+    await deviceTrashOffline();
+    await search("retired");
+    await until(() => expect(visibleCards()).toEqual([retired.id]));
+    await search("draft");
+    await until(() => expect(visibleCards()).toEqual([fixtureIds.source]));
+    await search("nothing like this");
+    await until(() => expect(visibleCards()).toEqual([]));
+    expect(container.textContent).toContain("Trash is empty");
+    await search("");
+    await until(() => expect(visibleCards()).toEqual([fixtureIds.source, retired.id]));
+    expect(trashReads).toEqual([]);
+  });
+
   it("syncs instead of reading when Trash opens while the device's Trash is served", async () => {
     // The server's Trash read finds nothing, so only the device's Trash shows the retired task.
     serverTrash = [];
@@ -392,20 +465,7 @@ describe("the Trash view on this device (ADR 0055, B4)", () => {
       view: "trash",
       syncFeatures: "v1, entity:trashed-task"
     });
-    server.entitySnapshots = [
-      {
-        entityKind: "trashed-task",
-        revision: "5",
-        entities: [
-          {
-            entityId: retired.id,
-            revision: "4",
-            entity: { task: retired, trashedAt: "2026-07-01T09:00:00.000Z" }
-          }
-        ],
-        next: null
-      }
-    ];
+    server.entitySnapshots = retiredSnapshot();
     await act(async () => {
       await replica().sync();
     });

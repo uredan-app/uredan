@@ -2119,9 +2119,12 @@ ADR 0055, "Task restore". The UX brief is the B4 amendment in
   - It removes a task's queued `delete`, when that is the task's latest
     queued change, and rebuilds the row from its last synced task with the
     rest of its queue.
-  - It takes the sync lock without waiting. Every tab syncs under that lock,
-    and so does the Background Sync drain (ADR 0057) for its whole run. A held
-    lock leaves the `delete`.
+  - It runs under the sync lock. Every tab syncs under that lock, and so does
+    the Background Sync drain (ADR 0057) for its whole run. While a sync holds
+    it, the cancel waits, up to `UNSENT_DELETE_LOCK_WAIT_MS` (10 seconds, the
+    drain's per-request timeout), then decides: a `delete` that sync sent is
+    settled or has a delivery attempt, so it is left. When the wait runs out,
+    the `delete` is left too. So Undo never races an upload of the `delete`.
   - A `delete` with a delivery attempt may have reached the server, so it is
     left too. Without Web Locks, it cancels only while offline with no sync
     running.
@@ -2137,18 +2140,29 @@ ADR 0055, "Task restore". The UX brief is the B4 amendment in
   - While it answers, Tasks' Trash view reads nothing from the server.
     Opening Trash, and a refresh after Delete permanently, sync instead.
   - Offline, Restore stays available for a task whose Move to Trash is
-    queued here.
-- **Reading a trashed task in a write.** `PlannerReplicaWrite.getTrashed`
-  returns a stored `trashed-task` row and its revision. It returns null while
-  the kind is not served, and for a task trashed only by a `delete` queued
-  here. The write transaction now covers `trashedTasks`.
+    queued here. A Restore or Delete permanently that only the connection
+    disables stays focusable, described by a note above the list.
+- **Reading a trashed task in a write.** `readTrashedTask(write, taskId)` in
+  `page-replica.ts` returns a stored `trashed-task` row and its revision. It
+  returns null while the kind is not served, and for a task trashed only by a
+  `delete` queued here. It reads through the write's `meta` and `tables`,
+  which `PlannerReplicaWrite` exposes for page commands, so the engine
+  carries no Trash read. The write transaction now covers `trashedTasks`.
 - **Worker size.** Moving the local cancel out took 1,539 bytes raw and 377
-  gzip off the worker. With `getTrashed`, the worker is 403,157 bytes raw and
-  115,442 gzip, of 409,600 and 117,760. A metafile assertion keeps
-  `page-replica.ts`, `task-commands/trash.ts`, and `use-device-trash.ts` out.
+  gzip off the worker. The worker is 402,973 bytes raw and 115,555 gzip, of
+  409,600 and 117,760. Dropping `task-operations.ts`'s import of
+  `entity-projection.ts` moves five entity modules later in the bundle, which
+  costs about 170 bytes of gzip; in the same order, the Trash read's move
+  saves 179 raw and 61 gzip. A metafile assertion keeps `page-replica.ts`,
+  `task-commands/trash.ts`, and `use-device-trash.ts` out, and the source
+  check keeps out `cancelUnsentDelete`, `readTrash`, and `getTrashed`.
 - **Tests.**
   - `planner-replica-trash.test.ts` covers local cancel, before and after a
-    delivery attempt, under another tab's sync, and during a Background Sync
-    drain. It also covers the device's Trash and `getTrashed`.
-  - `tasks-client-trash.test.tsx` and `planner-client-trash.test.tsx` cover
-    the pages.
+    delivery attempt, waiting for another tab's sync, a wait that runs out,
+    and waiting for a Background Sync drain that sends the `delete`. It also
+    covers the device's Trash and `readTrashedTask`.
+  - `tasks-client-trash.test.tsx` covers offline Undo, the server read while
+    `trashed-task` is off, the device's Trash offline with focus and
+    description of the controls that need a connection, its search, and a
+    sync instead of a read on open. `planner-client-trash.test.tsx` covers
+    Planner's offline Undo.

@@ -1022,13 +1022,20 @@ research would not change the decision.
 
 - **Undo, in both pages**, through one command in `task-commands/trash.ts`:
   1. local cancel (`cancelUnsentDelete`) when the `delete` never left the
-     device: nothing is uploaded;
+     device: nothing is uploaded. While a sync is in flight, it waits for
+     that sync (up to 10 seconds) and then decides, so it never races the
+     upload;
   2. otherwise, while `restore` is open, queue `restore`: the task is back in
      its place at once, and the change uploads with the queue;
   3. otherwise, today's online request, with today's offline messages.
 - **Restore in the Trash view** uses the same steps. Offline, its button stays
   available for a task whose Move to Trash is still queued here (step 1); for
   other tasks it stays disabled until `restore` is on.
+- **Offline in the Trash view**, a Restore or Delete permanently that only the
+  connection disables stays focusable and is described by a visible note
+  above the list: "Restore and Delete permanently need a connection, except
+  Restore for a task moved to Trash on this device that has not synced yet."
+  This follows the archived labels' Delete permanently (#890).
 - **The Trash view**, while `trashed-task` is served and its first snapshot
   has completed, lists the device's tasks in Trash, newest first as the server
   orders them: the stored rows, plus tasks whose Move to Trash is queued here,
@@ -1060,9 +1067,14 @@ research would not change the decision.
 - **Read-only entitlement:** unchanged; Undo and Restore are disabled as today.
 - **Destructive:** Delete permanently keeps its exact-title confirmation and
   stays online.
-- **Keyboard, touch, focus:** no control, name, or focus target changes. Undo
-  returns focus to the restored task as today. Restore in the Trash view
-  moves focus as today.
+- **Keyboard, touch, focus:** no control or name changes. Offline, the Trash
+  view's Restore and Delete permanently stay in the tab order with
+  `aria-disabled` and `aria-describedby` pointing at the note, instead of
+  being skipped with no reason. Undo returns focus to the restored task as
+  today. Restore in the Trash view moves focus as today.
+- **Waiting:** while the cancel waits for a sync, the task shows Restore's
+  existing progress state (Tasks) or holds the Undo (Planner), as a restore
+  through the server does.
 - **Narrow viewport and reduced motion:** no layout change and no animation.
 - **Data:** the server stays authoritative. No client sends a version for
   `restore`. The `trashedTasks` store is cleared by the session-ending fence.
@@ -1090,13 +1102,14 @@ research would not change the decision.
 
 - **B4a** ships local cancel, which needs no switch, and the Trash view's
   device list, behind `trashed-task`. Both pages call
-  `task-commands/trash.ts` once each. The cancel takes the sync lock without
-  waiting, as every tab and the Background Sync drain (ADR 0057) sync under
-  it, and leaves a `delete` with a delivery attempt to the server. The cancel
-  and the device read live in `page-replica.ts`, outside the worker, which a
-  metafile assertion keeps them out of. B4a also adds a read of a stored
-  trashed task inside a replica write (`PlannerReplicaWrite.getTrashed`),
-  which B4b's queued `restore` and Track E's file added to a task in Trash
-  use.
+  `task-commands/trash.ts` once each. The cancel waits for the sync lock, up
+  to 10 seconds, as every tab and the Background Sync drain (ADR 0057) sync
+  under it. Then it leaves a `delete` that sync sent, or any `delete` with a
+  delivery attempt, to the server. When the lock stays held longer, Undo
+  restores through the server. The cancel and the device read live in
+  `page-replica.ts`, outside the worker, which a metafile assertion keeps
+  them out of. B4a also adds a read of a stored trashed task inside a replica
+  write (`readTrashedTask(write, taskId)` in `page-replica.ts`), which B4b's
+  queued `restore` and Track E's file added to a task in Trash use.
 - **B4b** adds the `restore` kind (step 2), its server handler, and Review's
   **Restore as new task**.

@@ -889,7 +889,7 @@ describe("Background Sync in the worker (ADR 0057 B)", () => {
   // Trash view's device read live in `page-replica.ts`, and the drain neither restores nor lists
   // Trash. Measured on 2026-12-13: moving the local cancel there took 1,539 bytes minified and 377
   // bytes gzipped off the worker.
-  it("leaves Trash's local cancel and device read out of the worker with the drain", async () => {
+  it("leaves Trash's local cancel and device reads out of the worker with the drain", async () => {
     const { metafile } = await buildServiceWorker({
       write: false,
       metafile: true,
@@ -900,7 +900,10 @@ describe("Background Sync in the worker (ADR 0057 B)", () => {
     expect(modules).not.toContain("src/lib/planner-replica/page-replica.ts");
     expect(modules).not.toContain("src/lib/task-commands/trash.ts");
     expect(modules).not.toContain("src/hooks/use-device-trash.ts");
+    // The Trash view's read, and the read of a trashed task inside a write (`readTrashedTask`,
+    // which the engine's write no longer carries as `getTrashed`), live in page-replica.ts.
     expect(backgroundSyncWorkerSource).not.toContain("cancelUnsentDelete");
     expect(backgroundSyncWorkerSource).not.toContain("readTrash");
+    expect(backgroundSyncWorkerSource).not.toContain("getTrashed");
   });
 });
