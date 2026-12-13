@@ -470,6 +470,44 @@ describe("Retry of a refused add: Upload again (ADR 0056, Conflicts and recovery
     await expect(files(replica.attachmentFiles())).resolves.toEqual([]);
   });
 
+  it("keeps the file when a Retry in another tab queued the add again before Discard", async () => {
+    const { replica, staged, conflict } = await refusedAdd();
+    // Another tab's Retry has queued the add again but not yet cleared the conflict.
+    await expect(
+      CONFLICT_RETRY_REBUILDERS["add-attachment"]!(
+        conflict.mutation as Extract<SyncMutation, { kind: "add-attachment" }>,
+        replica
+      )
+    ).resolves.toBe("queued");
+
+    await expect(replica.resolveConflict(conflict.mutationId, "discard")).resolves.toBe(true);
+
+    expect(replica.getSnapshot().conflicts).toEqual([]);
+    expect(adds(queued(replica))).toEqual([
+      expect.objectContaining({ attachmentId: staged.attachmentId, pathname: null })
+    ]);
+    // The queued add still has its file, so it uploads instead of waiting forever.
+    await expect(files(replica.attachmentFiles())).resolves.toEqual([
+      expect.objectContaining({ attachmentId: staged.attachmentId, state: "stored" })
+    ]);
+  });
+
+  it("queues nothing when Discard in another tab deleted the file first", async () => {
+    const { replica, conflict } = await refusedAdd();
+    await expect(replica.resolveConflict(conflict.mutationId, "discard")).resolves.toBe(true);
+
+    // The other tab's Retry, which read the conflict before the Discard, finds no file.
+    await expect(
+      CONFLICT_RETRY_REBUILDERS["add-attachment"]!(
+        conflict.mutation as Extract<SyncMutation, { kind: "add-attachment" }>,
+        replica
+      )
+    ).resolves.toBe("unavailable");
+
+    expect(queued(replica)).toEqual([]);
+    await expect(files(replica.attachmentFiles())).resolves.toEqual([]);
+  });
+
   it("stays in Review when the file is no longer on the device", async () => {
     const { replica, staged, conflict } = await refusedAdd();
     await replica
