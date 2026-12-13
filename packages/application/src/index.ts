@@ -168,15 +168,7 @@ export {
   type GmailCurrentMessageCaptureApplication
 } from "./gmail-capture/service";
 export { instantForLocalDateMinutes } from "./tasks/local-time";
-export {
-  compareTaskDuePatch,
-  compareTaskFieldPatch,
-  TASK_FIELD_PATCH_FIELDS,
-  type TaskDuePatchValues,
-  type TaskFieldPatchComparison,
-  type TaskFieldPatchField,
-  type TaskFieldPatchValues
-} from "./tasks/field-patch";
+export { compareTaskDuePatch, compareTaskFieldPatch } from "./tasks/field-patch";
 export {
   ApplicationError,
   applicationErrorCodeSchema,
