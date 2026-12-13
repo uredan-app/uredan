@@ -2,6 +2,7 @@
 
 import { errorMessage } from "@/lib/error-message";
 import type { TaskPreparationIntent } from "@/lib/planner-mutations";
+import type { PlannerReplicaQueuedChange } from "@/lib/planner-replica";
 import { openCodexTaskHandoff } from "@/lib/codex-task-deep-link";
 import { copyTaskAssistantHandoff } from "@/lib/task-assistant-handoff";
 import {
@@ -22,7 +23,18 @@ import {
   type ClientTaskAttachment,
   type ClientTaskAttachmentItem
 } from "@/lib/task-attachments-client";
+import {
+  addTaskFiles,
+  attachmentsSaveLocally,
+  departedTaskAttachments,
+  queuedTaskAttachments,
+  removeTaskAttachmentOnDevice,
+  undoTaskAttachmentRemoval,
+  type AttachmentCommandReplica,
+  type QueuedTaskAttachments
+} from "@/lib/task-commands/attachments";
 import { splitSavesLocally, type ChecklistCommandReplica } from "@/lib/task-commands/checklist";
+import { useLocalAttachmentPreviews } from "@/hooks/use-local-attachment-previews";
 import { readTaskSystemJson, taskSystemConflictMessage } from "@/lib/task-system-request";
 import {
   Button,
@@ -89,6 +101,8 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore
@@ -159,6 +173,11 @@ type TaskInspectorProps = {
    * Split stays enabled offline only then.
    */
   checklistReplica?: ChecklistCommandReplica;
+  /**
+   * The tab's replica, where task details saves files and queues removals while the server
+   * advertises `add-attachment` (ADR 0056), online or offline. Without it, attachments stay online.
+   */
+  attachmentReplica?: AttachmentCommandReplica;
   onAdvancedMetadataChange: (
     taskId: string,
     values: Partial<
@@ -212,6 +231,9 @@ type TaskInspectorSaveError = {
 const PLANNED_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const LOCAL_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const SCHEDULED_TIME_AUTOSAVE_DELAY_MS = 600;
+const NO_QUEUED_CHANGES: readonly PlannerReplicaQueuedChange[] = [];
+const NO_QUEUED_ATTACHMENTS: QueuedTaskAttachments = { files: [], removed: new Set() };
+const NO_IDS: ReadonlySet<string> = new Set();
 
 // A native time input reports every intermediate segment state, including the empty value
 // left behind by a clear that precedes a retype. Any settled, complete minute is safe to
@@ -280,6 +302,7 @@ function TaskInspector({
   statusPickerTask,
   onAssignList,
   checklistReplica,
+  attachmentReplica,
   onAdvancedMetadataChange,
   onTaskCreated,
   onSplitDuration,
@@ -376,6 +399,116 @@ function TaskInspector({
   const attachmentsRef = useRef<ClientTaskAttachmentItem[]>([]);
   const [attachmentsLoading, setAttachmentsLoading] = useState(mode === "live" && online);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const subscribeToAttachments = useCallback(
+    (listener: () => void) => attachmentReplica?.subscribe(listener) ?? (() => undefined),
+    [attachmentReplica]
+  );
+  /** Whether details saves files on this device and queues removals (ADR 0056). */
+  const attachmentsLocal = useSyncExternalStore(
+    subscribeToAttachments,
+    () => mode === "live" && attachmentsSaveLocally(attachmentReplica),
+    () => false
+  );
+  const queuedChanges = useSyncExternalStore(
+    subscribeToAttachments,
+    () => attachmentReplica?.getSnapshot().queuedChanges ?? NO_QUEUED_CHANGES,
+    () => NO_QUEUED_CHANGES
+  );
+  const queuedAttachments = useMemo(
+    () =>
+      attachmentsLocal ? queuedTaskAttachments(queuedChanges, task.id) : NO_QUEUED_ATTACHMENTS,
+    [attachmentsLocal, queuedChanges, task.id]
+  );
+  /**
+   * Queued changes that left the queue, shown as they were until they settle: while online,
+   * until the server's list loads again, so a sent file or removal never flashes in or out; and
+   * a change this view is cancelling itself, until the cancel answers.
+   */
+  const [settlingAttachments, setSettlingAttachments] =
+    useState<QueuedTaskAttachments>(NO_QUEUED_ATTACHMENTS);
+  /** Changes this view is cancelling itself: a queued file's removal, or Undo of a removal. */
+  const [ownCancels, setOwnCancels] = useState<ReadonlySet<string>>(NO_IDS);
+  const [attachmentsReload, setAttachmentsReload] = useState(0);
+  const [departureBase, setDepartureBase] = useState(queuedAttachments);
+  if (departureBase !== queuedAttachments) {
+    // Adjusted while rendering rather than in an effect, so a change that left the queue is never
+    // committed as it now stands before it is held: not even for a frame that is never painted.
+    setDepartureBase(queuedAttachments);
+    const departed = departedTaskAttachments(departureBase, queuedAttachments);
+    const held = departedTaskAttachments(
+      departureBase,
+      queuedAttachments,
+      (id) => online || ownCancels.has(id)
+    );
+    if (held.files.length + held.removed.size > 0) {
+      setSettlingAttachments({
+        files: [...settlingAttachments.files, ...held.files],
+        removed: new Set([...settlingAttachments.removed, ...held.removed])
+      });
+    }
+    const sent = [...departed.files.map(({ id }) => id), ...departed.removed].filter(
+      (id) => !ownCancels.has(id)
+    );
+    if (online && sent.length > 0) setAttachmentsReload(attachmentsReload + 1);
+  }
+  const [removalToUndo, setRemovalToUndo] = useState<ClientTaskAttachmentItem | null>(null);
+  /** Kept apart from `attachmentError`, which the list's reload after a failed Undo clears. */
+  const [undoRemovalFailed, setUndoRemovalFailed] = useState(false);
+  const undoShown =
+    !readOnly && removalToUndo !== null && queuedAttachments.removed.has(removalToUndo.id);
+  const attachmentsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const addFilesButtonRef = useRef<HTMLButtonElement>(null);
+  const undoRemovalButtonRef = useRef<HTMLButtonElement | null>(null);
+  /** Undo had focus when it left the document, so focus fell to the page. */
+  const undoLostFocusRef = useRef(false);
+  const setUndoRemovalButton = useCallback((node: HTMLButtonElement | null) => {
+    const previous = undoRemovalButtonRef.current;
+    // React detaches the ref while the button is still in the document.
+    undoLostFocusRef.current = !node && previous?.ownerDocument.activeElement === previous;
+    undoRemovalButtonRef.current = node;
+  }, []);
+  const localPreviewIds = useMemo(
+    () =>
+      queuedAttachments.files
+        .filter(({ contentType }) => contentType.startsWith("image/"))
+        .map(({ id }) => id),
+    [queuedAttachments]
+  );
+  const localPreviews = useLocalAttachmentPreviews(attachmentReplica, localPreviewIds);
+  /** What details lists: queued files first, then the server's, without queued removals. */
+  const shownAttachments = useMemo(() => {
+    if (!attachmentsLocal) return attachments;
+    const serverIds = new Set(attachments.map(({ id }) => id));
+    const hidden = new Set([...queuedAttachments.removed, ...settlingAttachments.removed]);
+    const queuedFiles = new Map(
+      [...queuedAttachments.files, ...settlingAttachments.files].map((file) => [file.id, file])
+    );
+    const queuedItems: ClientTaskAttachmentItem[] = [...queuedFiles.values()]
+      .filter(({ id }) => !serverIds.has(id) && !hidden.has(id))
+      .map((file) => ({
+        ...file,
+        taskId: task.id,
+        taskTitle: task.title,
+        taskCompleted: task.completed,
+        taskTrashed: false,
+        createdAt: "",
+        contentUrl: "",
+        state: "queued",
+        previewUrl: localPreviews.get(file.id) ?? null
+      }));
+    return [...queuedItems, ...attachments.filter(({ id }) => !hidden.has(id))];
+  }, [
+    attachments,
+    attachmentsLocal,
+    localPreviews,
+    queuedAttachments,
+    settlingAttachments,
+    task.completed,
+    task.id,
+    task.title
+  ]);
+  const shownAttachmentsRef = useRef(shownAttachments);
+  const canAttach = !readOnly && mode === "live" && !!ownerId && (online || attachmentsLocal);
   const selectedList = listOptions.find(({ id }) => id === draft.listId);
   const planningOptions = dayOptions.filter(
     (option) => option.value !== null || draft.placementGroup !== null
@@ -402,6 +535,24 @@ function TaskInspector({
   useEffect(() => {
     taskVersionRef.current = task.version;
   }, [task.version]);
+
+  useEffect(() => {
+    shownAttachmentsRef.current = shownAttachments;
+  }, [shownAttachments]);
+
+  useEffect(() => {
+    if (removalToUndo) undoRemovalButtonRef.current?.focus();
+  }, [removalToUndo]);
+
+  // Undo leaves when it is used or when the removal syncs. If it had focus, focus moves to Add
+  // files (or the section's heading while that is disabled) instead of falling to the page.
+  useLayoutEffect(() => {
+    if (undoShown || !undoLostFocusRef.current) return;
+    undoLostFocusRef.current = false;
+    const addFiles = addFilesButtonRef.current;
+    if (addFiles && !addFiles.disabled) addFiles.focus();
+    else attachmentsHeadingRef.current?.focus();
+  }, [undoShown]);
 
   useEffect(
     () => () => {
@@ -467,14 +618,16 @@ function TaskInspector({
         attachmentsRef.current = next;
         setAttachments(next);
         updateAttachmentPreview(next);
+        setSettlingAttachments(NO_QUEUED_ATTACHMENTS);
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
+        setSettlingAttachments(NO_QUEUED_ATTACHMENTS);
         setAttachmentError(errorMessage(error, "Attachments could not be loaded."));
       })
       .finally(() => setAttachmentsLoading(false));
     return () => controller.abort();
-  }, [mode, online, task.id, updateAttachmentPreview]);
+  }, [attachmentsReload, mode, online, task.id, updateAttachmentPreview]);
 
   function updateAttachments(
     updater: (current: readonly ClientTaskAttachmentItem[]) => ClientTaskAttachmentItem[],
@@ -487,7 +640,27 @@ function TaskInspector({
   }
 
   async function addAttachments(drafts: TaskAttachmentDraft[]) {
-    if (readOnly || !online || mode !== "live" || !ownerId || drafts.length === 0) return;
+    if (!canAttach || drafts.length === 0) return;
+    if (attachmentsLocal && attachmentReplica) {
+      // ADR 0056: files are saved on this device and queued; image links stay online.
+      const links = drafts.filter(({ kind }) => kind !== "file");
+      setAttachmentError(null);
+      setUndoRemovalFailed(false);
+      try {
+        await addTaskFiles(
+          attachmentReplica,
+          task.id,
+          drafts,
+          shownAttachmentsRef.current.length + links.length
+        );
+      } catch (error) {
+        setAttachmentError(errorMessage(error, "The attachment could not be added. Try again."));
+        return;
+      }
+      if (links.length === 0 || !online) return;
+      drafts = links;
+    }
+    if (!online) return;
     const previewUrls = new Map<string, string>();
     const pendingItems = drafts.map((draft) => {
       const previewUrl =
@@ -558,17 +731,18 @@ function TaskInspector({
   }
 
   function handleAttachmentPaste(event: ClipboardEvent<HTMLElement>) {
-    if (readOnly || !online || mode !== "live" || !ownerId) return;
+    if (!canAttach) return;
     const drafts = clipboardAttachmentDrafts(event);
-    if (drafts.length === 0) return;
+    // Offline, an image link stays text: the server fetches it when online (ADR 0056, A3).
+    if (drafts.length === 0 || (!online && drafts.every(({ kind }) => kind !== "file"))) return;
     event.preventDefault();
     void addAttachments(drafts);
   }
 
   function handleAttachmentDrop(event: DragEvent<HTMLElement>) {
-    if (readOnly || !online || mode !== "live" || !ownerId) return;
+    if (!canAttach) return;
     const drafts = draftsFromDataTransfer(event.dataTransfer);
-    if (drafts.length === 0) return;
+    if (drafts.length === 0 || (!online && drafts.every(({ kind }) => kind !== "file"))) return;
     event.preventDefault();
     const input = event.currentTarget;
     void addAttachments(drafts);
@@ -577,10 +751,7 @@ function TaskInspector({
 
   function allowAttachmentDrop(event: DragEvent<HTMLElement>) {
     if (
-      readOnly ||
-      !online ||
-      mode !== "live" ||
-      !ownerId ||
+      !canAttach ||
       !Array.from(event.dataTransfer.types).some((type) =>
         ["Files", "text/uri-list"].includes(type)
       )
@@ -592,7 +763,30 @@ function TaskInspector({
   }
 
   async function removeAttachment(attachment: ClientTaskAttachmentItem) {
-    if (readOnly || attachment.state !== "saved") return;
+    if (readOnly) return;
+    if (attachmentsLocal && attachmentReplica) {
+      if (attachment.state !== "saved" && attachment.state !== "queued") return;
+      // ADR 0056, "Removal": a queued file is cancelled; a saved one's removal is queued.
+      const queued = attachment.state === "queued";
+      setAttachmentError(null);
+      setUndoRemovalFailed(false);
+      if (queued) setOwnCancels((current) => new Set(current).add(attachment.id));
+      try {
+        const outcome = await removeTaskAttachmentOnDevice(
+          attachmentReplica,
+          task.id,
+          attachment.id,
+          queued
+        );
+        if (queued) settleOwnCancel(attachment.id, outcome === "cancelled");
+        if (outcome === "queued" && !queued) setRemovalToUndo(attachment);
+      } catch (error) {
+        if (queued) settleOwnCancel(attachment.id, false);
+        setAttachmentError(errorMessage(error, "The attachment could not be removed. Try again."));
+      }
+      return;
+    }
+    if (attachment.state !== "saved") return;
     const priorIndex = attachmentsRef.current.findIndex(({ id }) => id === attachment.id);
     updateAttachments((current) => current.filter(({ id }) => id !== attachment.id));
     setAttachmentError(null);
@@ -606,6 +800,36 @@ function TaskInspector({
     } catch (error) {
       updateAttachments((current) => restoreTaskAttachment(current, attachment, priorIndex));
       setAttachmentError(errorMessage(error, "The attachment could not be removed. Try again."));
+    }
+  }
+
+  async function undoAttachmentRemoval() {
+    const removal = removalToUndo;
+    if (!removal || !attachmentReplica) return;
+    setRemovalToUndo(null);
+    setUndoRemovalFailed(false);
+    setOwnCancels((current) => new Set(current).add(removal.id));
+    const undone = await undoTaskAttachmentRemoval(attachmentReplica, task.id, removal.id).catch(
+      () => false
+    );
+    settleOwnCancel(removal.id, undone);
+    if (!undone) setUndoRemovalFailed(true);
+  }
+
+  /**
+   * Ends this view's own cancel. A cancelled change shows as it now stands at once; one that could
+   * not be cancelled may have reached the server meanwhile, so the server's list is loaded again
+   * and the change stays as it was until then.
+   */
+  function settleOwnCancel(id: string, cancelled: boolean) {
+    setOwnCancels((current) => new Set([...current].filter((own) => own !== id)));
+    if (cancelled) {
+      setSettlingAttachments((current) => ({
+        files: current.files.filter((file) => file.id !== id),
+        removed: new Set([...current.removed].filter((removed) => removed !== id))
+      }));
+    } else {
+      setAttachmentsReload((value) => value + 1);
     }
   }
 
@@ -1251,7 +1475,12 @@ function TaskInspector({
         <section aria-labelledby={`${fileInputId}-heading`} className="space-y-2">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h3 id={`${fileInputId}-heading`} className="text-sm font-medium">
+              <h3
+                ref={attachmentsHeadingRef}
+                id={`${fileInputId}-heading`}
+                tabIndex={-1}
+                className="text-sm font-medium outline-none"
+              >
                 Attachments
               </h3>
               <p className="text-xs leading-5 text-muted-foreground">
@@ -1265,7 +1494,7 @@ function TaskInspector({
               multiple
               tabIndex={-1}
               className="sr-only"
-              disabled={readOnly || !online || mode !== "live" || !ownerId}
+              disabled={!canAttach}
               aria-label="Choose files to attach"
               onChange={(event) => {
                 const drafts = Array.from(event.currentTarget.files ?? []).map((file) => ({
@@ -1279,10 +1508,11 @@ function TaskInspector({
               }}
             />
             <Button
+              ref={addFilesButtonRef}
               type="button"
               size="sm"
               variant="outline"
-              disabled={readOnly || !online || mode !== "live" || !ownerId}
+              disabled={!canAttach}
               className="shrink-0"
               onClick={() => fileInputRef.current?.click()}
             >
@@ -1291,17 +1521,17 @@ function TaskInspector({
             </Button>
           </div>
 
-          {attachmentsLoading && attachments.length === 0 ? (
+          {attachmentsLoading && shownAttachments.length === 0 ? (
             <p role="status" className="text-xs text-muted-foreground">
               Loading attachments…
             </p>
-          ) : attachments.length === 0 ? (
+          ) : shownAttachments.length === 0 ? (
             <p className="rounded-md border border-dashed border-border p-3 text-xs text-muted-foreground">
               No attachments yet.
             </p>
           ) : (
             <ul className="grid gap-2 sm:grid-cols-2">
-              {attachments.map((attachment) => {
+              {shownAttachments.map((attachment) => {
                 const saved = attachment.state === "saved";
                 const previewUrl = saved ? attachment.contentUrl : attachment.previewUrl;
                 return (
@@ -1366,16 +1596,36 @@ function TaskInspector({
                           </Button>
                         </>
                       ) : (
-                        <span
-                          role="status"
-                          className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground"
-                        >
-                          <LoaderCircleIcon
-                            className="size-3.5 animate-spin motion-reduce:animate-none"
-                            aria-hidden="true"
-                          />
-                          Uploading
-                        </span>
+                        <>
+                          {attachment.state === "queued" && !online ? (
+                            <span className="shrink-0 text-xs text-muted-foreground">
+                              Uploads when online
+                            </span>
+                          ) : (
+                            <span
+                              role="status"
+                              className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground"
+                            >
+                              <LoaderCircleIcon
+                                className="size-3.5 animate-spin motion-reduce:animate-none"
+                                aria-hidden="true"
+                              />
+                              Uploading
+                            </span>
+                          )}
+                          {attachment.state === "queued" && !readOnly ? (
+                            <Button
+                              type="button"
+                              size="icon-xs"
+                              variant="ghost"
+                              aria-label={`Remove ${attachment.filename}`}
+                              onClick={() => void removeAttachment(attachment)}
+                              className="text-error-foreground"
+                            >
+                              <XIcon aria-hidden="true" />
+                            </Button>
+                          ) : null}
+                        </>
                       )}
                     </div>
                   </li>
@@ -1383,8 +1633,32 @@ function TaskInspector({
               })}
             </ul>
           )}
+          {undoShown ? (
+            <p
+              role="status"
+              className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+            >
+              <span className="min-w-0 truncate">Removed {removalToUndo.filename}.</span>
+              <Button
+                ref={setUndoRemovalButton}
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => void undoAttachmentRemoval()}
+              >
+                Undo
+              </Button>
+            </p>
+          ) : null}
           {!online && mode === "live" ? (
-            <p className="text-xs text-muted-foreground">Attachments are available when online.</p>
+            <p className="text-xs text-muted-foreground">
+              {attachmentsLocal
+                ? "Files you add upload when you're online."
+                : "Attachments are available when online."}
+            </p>
+          ) : null}
+          {undoRemovalFailed ? (
+            <InlineError>The removal already synced, so it can't be undone.</InlineError>
           ) : null}
           {attachmentError ? <InlineError>{attachmentError}</InlineError> : null}
         </section>

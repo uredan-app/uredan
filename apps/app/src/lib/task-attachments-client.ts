@@ -4,6 +4,8 @@ import { upload } from "@vercel/blob/client";
 import type { TaskAttachmentDraft } from "@uredan/ui";
 
 export const MAX_TASK_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+/** ADR 0024: a task holds at most 20 attachments, as the server's add enforces. */
+export const MAX_TASK_ATTACHMENTS = 20;
 
 export type ClientTaskAttachment = {
   id: string;
@@ -19,7 +21,11 @@ export type ClientTaskAttachment = {
 };
 
 export type ClientTaskAttachmentItem = ClientTaskAttachment & {
-  state: "saved" | "uploading";
+  /**
+   * `saved` is the server's; `uploading` is an online add in flight; `queued` is a file saved on
+   * this device until it uploads (ADR 0056), which has no `contentUrl` yet.
+   */
+  state: "saved" | "uploading" | "queued";
   previewUrl: string | null;
 };
 
