@@ -451,9 +451,17 @@ async function readListsAgain(
     entityId: WORK,
     entity: { ...WORK_LIST, colorToken: "blue", version: 2 }
   });
-  await act(async () => {
-    await replica.sync();
-  });
+  // A sync can join one already in flight, whose response predates the change, or wait out the
+  // backoff after the last one; sync again, as a Retry does, until the change has gone out.
+  for (let attempt = 0; pendingSync.changes.length > 0 && attempt < 40; attempt += 1) {
+    await act(async () => {
+      await replica.sync({ explicit: true });
+    });
+    if (pendingSync.changes.length > 0) {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    }
+  }
+  expect(pendingSync.changes).toEqual([]);
   await until(() => expect(activeReads.landed).toBeGreaterThan(landed));
   for (let flush = 0; flush < 5; flush += 1) {
     await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
