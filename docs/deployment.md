@@ -2165,20 +2165,27 @@ until each kind's own turn-on change. The gate rules are in
     - **Queued changes hold.** The server holds a List change already queued
       in a browser (a `deferred` result, `gate-closed`), and every later
       queued change to the same List. A later change that names a held List
-      waits too, such as moving a task into it (`assign-list`) or, on the
-      device, creating a label in it, and so does every later change to that
-      task.
+      waits too, such as moving a task into it (`assign-list`), a List-label
+      choice in it (`set-list-labels`), or, on the device, creating a label in
+      it, and so does every later change to that task.
+    - **Checklist changes spread the hold**, as for `set-status`:
+      `checklist-add`, `checklist-remove`, `checklist-restore`,
+      `split-duration`, and `group-as-checklist` also write other tasks, so a
+      later one of these on, or including, a held task holds those tasks too,
+      and their later changes in turn.
     - **What users see.** The sidebar shows the server's Lists again, so a
       List created or changed on the device and still held shows as the server
-      has it, or not at all, until the kinds return. The held changes stay on
-      the device, and the sync status counts them as waiting, with no error
-      and nothing in Review's conflicts. They apply in order once the kinds
-      are listed again. A task the hold reaches can be released sooner with
-      the sync status's **Review queued changes**, then **Remove from queue**
-      for the task, which keeps a copy on the device.
+      has it, or not at all, until the kinds return. On that device the held
+      Lists and tasks keep their local changes, and the sync status counts
+      them as waiting, with no error and nothing in Review's conflicts. Its
+      **Review queued changes** lists each held List change under the List's
+      name, and each task the hold reaches under the task's. They apply in
+      order once the kinds are listed again. A task can be released sooner
+      with **Remove from queue** for the task. That drops the task's whole
+      queue from the upload and keeps a copy on the device.
     - **Watch** `gateHeldMutationCount` on `planner_sync_completed`, which
-      counts every held change. It stays above zero while any device holds a
-      queued List change, so keep the rollback short.
+      counts every held change, the spread included. It stays above zero
+      while any device holds a queued List change, so keep the rollback short.
 - `label` has its turn-on change. List it in `UREDAN_SYNC_ENTITY_KINDS` only
   after `list` and the four `list-` kinds are on and verified, in its own
   change. Track C's `set-list-labels` waits for it, because every List-label
@@ -2253,13 +2260,26 @@ until each kind's own turn-on change. The gate rules are in
       waits too, such as a label choice on a task (`set-labels`) or a
       List-label choice (`set-list-labels`), and so does every later change to
       that task.
+    - **Checklist changes spread the hold**, as for `set-status`:
+      `checklist-add`, `checklist-remove`, `checklist-restore`,
+      `split-duration`, and `group-as-checklist` also write other tasks, so a
+      later one of these on, or including, a held task holds those tasks too,
+      and their later changes in turn.
     - **What users see.** The Labels section and the manager show the
       server's labels again, so a label created or changed on the device and
       still held shows as the server has it, or not at all, until the kinds
-      return. Otherwise as for the `list-` kinds: the held changes wait on the
-      device without an error, and a task the hold reaches can be released
-      with **Remove from queue**.
-    - **Watch** `gateHeldMutationCount`, and keep the rollback short.
+      return. On that device the held labels and tasks keep their local
+      changes, and the sync status counts them as waiting, with no error and
+      nothing in Review's conflicts. Its **Review queued changes** lists each
+      held label change under the label's name, and each task the hold
+      reaches under the task's. They apply in order once the kinds are listed
+      again. A task can be released sooner with **Remove from queue** for the
+      task. That drops the task's whole queue from the upload and keeps a copy
+      on the device.
+    - **Watch** `gateHeldMutationCount` on `planner_sync_completed`, which
+      counts every held change, the spread included. It stays above zero
+      while any device holds a queued label change, so keep the rollback
+      short.
 - `add-attachment` and `remove-attachment` (Track E, ADR 0056) are registered
   behind `UREDAN_SYNC_MUTATION_KINDS` alone, each off until its own turn-on
   change. The `attachment` entity kind does not open them. Listing
