@@ -1484,6 +1484,100 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
     expect(shown.text).toContain(`This task was removed on another device. ${retained}`);
     expect(shown.retry).toBe(false);
   });
+
+  /** A conflicted group of two tasks as "Trip", whose sources changed in `fields`. */
+  function groupConflict(fields: string[]): PlannerReplicaConflict {
+    const sources = [
+      "55555555-5555-4555-8555-555555555555",
+      "66666666-6666-4666-8666-666666666666"
+    ];
+    return {
+      ...conflict,
+      taskTitle: "Trip",
+      mutation: {
+        ...conflict.mutation,
+        kind: "group-as-checklist",
+        baseRevision: null,
+        title: "Trip",
+        parent: {
+          listId: null,
+          plannedDate: "2026-08-08",
+          backlogWeekStart: null,
+          positionKey: "a0",
+          organizationSortKey: 0
+        },
+        sources: sources.map((taskId, index) => ({
+          taskId,
+          baseRevision: "3",
+          itemId: `7777777${index}-7777-4777-8777-777777777777`,
+          title: `Source ${index + 1}`,
+          completed: false,
+          listId: null,
+          plannedDate: "2026-08-08",
+          backlogWeekStart: null
+        })),
+        affectedTaskIds: sources
+      } as unknown as PlannerReplicaConflict["mutation"],
+      fields,
+      localTask: null,
+      serverTask: null
+    };
+  }
+
+  /** Review's buttons for one conflict on its own. */
+  async function buttonsFor(item: PlannerReplicaConflict) {
+    await review(item);
+    return [...document.querySelectorAll("button")].map(({ textContent }) => textContent);
+  }
+
+  // Group again is keyed to the kind: a group's conflict never carries a server task.
+  it.each([
+    [["listId"], "A selected task moved to another List on another device."],
+    [["placement"], "A selected task was planned for another day or week on another device."],
+    [["listId", "placement"], "A selected task moved on another device."]
+  ])("grouping tasks when %j changed offers Group again", async (fields, moved) => {
+    const item = groupConflict(fields);
+    const shown = await review(item);
+    expect(shown.text).toContain(
+      `${moved} Group again groups the same tasks as they are now. ${retained}`
+    );
+    const buttons = await buttonsFor(item);
+    expect(buttons).toContain("Group again");
+    expect(buttons).not.toContain("Try my change again");
+  });
+
+  // Group again never groups fewer tasks than the owner chose.
+  it.each([
+    [
+      ["task"],
+      "A selected task was deleted or moved to Trash on another device, so the group can't include every task."
+    ],
+    [
+      ["listId", "task"],
+      "A selected task was deleted or moved to Trash on another device, so the group can't include every task."
+    ],
+    [
+      ["placement", "parentTaskId"],
+      "A selected task changed on another device. A checklist task cannot be grouped into another checklist."
+    ],
+    [
+      ["checklist"],
+      "A selected task changed on another device. A task with checklist items cannot become a checklist task."
+    ],
+    [
+      ["listId", "recurrence"],
+      "A selected task changed on another device. Recurring tasks cannot be converted into checklist tasks."
+    ],
+    [[], "A selected task changed on another device."]
+  ])("grouping tasks when %j changed offers only Discard", async (fields, summary) => {
+    const item = groupConflict(fields);
+    const shown = await review(item);
+    expect(shown.text).toContain(`${summary} ${retained}`);
+    const buttons = await buttonsFor(item);
+    expect(buttons).not.toContain("Group again");
+    expect(buttons).not.toContain("Try my change again");
+    expect(buttons).toContain("Discard local change");
+  });
 });
 
 describe("PlannerSyncConflictDialog List changes (ADR 0055, Track B)", () => {

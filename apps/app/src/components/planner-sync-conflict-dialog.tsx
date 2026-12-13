@@ -12,6 +12,7 @@ import {
 } from "@/lib/checklist-rules";
 import { PlannerQueueRecoveryError } from "@/lib/planner-queue-recovery-error";
 import {
+  groupConflictRegroups,
   planChecklistAddRetry,
   planChecklistRemoveRetry,
   planChecklistReorderRetry
@@ -385,6 +386,58 @@ const LIST_FIELD_NAMES: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Review for a conflicted group (ADR 0034, 2026-11-08 amendment), keyed to its kind. The parent
+ * was never created, so the conflict carries no server task, only the fields of the sources that
+ * changed. Group again regroups the same tasks as they are now when a source only moved to another
+ * List or placement (`groupConflictRegroups`). A source that is gone, or that a grouping rule now
+ * refuses, keeps the group for Discard: Group again never groups fewer tasks than the owner chose,
+ * and its rebuilder checks the same on this device before it queues. Null for any other change.
+ */
+function groupReview(conflict: PlannerReplicaConflict): { summary: string; retry: boolean } | null {
+  if (
+    conflict.mutation.kind !== "group-as-checklist" ||
+    conflict.status !== "conflict" ||
+    conflict.reason !== "changed-field"
+  ) {
+    return null;
+  }
+  const retained = "Your attempted change is retained below.";
+  const fields = conflict.fields;
+  if (fields.includes("task")) {
+    return {
+      summary: `A selected task was deleted or moved to Trash on another device, so the group can't include every task. ${retained}`,
+      retry: false
+    };
+  }
+  const rule = fields.includes("parentTaskId")
+    ? "nested-source"
+    : fields.includes("checklist")
+      ? "source-has-checklist"
+      : fields.includes("recurrence")
+        ? "recurring-source"
+        : null;
+  if (rule) {
+    return {
+      summary: `A selected task changed on another device. ${CHECKLIST_RULE_MESSAGES[rule]} ${retained}`,
+      retry: false
+    };
+  }
+  if (!groupConflictRegroups(fields)) {
+    return { summary: `A selected task changed on another device. ${retained}`, retry: false };
+  }
+  const moved =
+    fields.length === 2
+      ? "A selected task moved on another device."
+      : fields[0] === "listId"
+        ? "A selected task moved to another List on another device."
+        : "A selected task was planned for another day or week on another device.";
+  return {
+    summary: `${moved} Group again groups the same tasks as they are now. ${retained}`,
+    retry: true
+  };
+}
+
+/**
  * Review for List changes (ADR 0055, Track B): why the server refused the change, and whether
  * Retry can rebuild it (`CONFLICT_RETRY_REBUILDERS`). An edit runs the rebuild's own plan
  * (`planListRetry`) over the Lists this device shows, so Review offers Retry exactly where the
@@ -521,7 +574,8 @@ function conflictSummary(
   const review =
     statusOrListLabelReview(conflict, catalog, statusRetry) ??
     checklistReview(conflict) ??
-    listReview(conflict, catalog);
+    listReview(conflict, catalog) ??
+    groupReview(conflict);
   if (review) return review.summary;
   const archived = archivedReference(conflict, catalog);
   if (archived?.field === "listId") {
@@ -669,6 +723,10 @@ function canRetry(
   // server task.
   const list = listReview(conflict, catalog);
   if (list) return list.retry && (conflict.status !== "rejected" || canRetryReadOnly);
+  // Group again is keyed to its kind: a group's parent was never created, so its conflict carries
+  // no server task (`groupReview`).
+  const group = groupReview(conflict);
+  if (group) return group.retry;
   if (conflict.status === "rejected") {
     return conflict.reason === "read-only" && canRetryReadOnly;
   }
@@ -1050,7 +1108,11 @@ export function PlannerSyncConflictDialog({
                       disabled={Boolean(workingId)}
                       onClick={() => void resolve(conflict, "retry")}
                     >
-                      {working ? "Saving…" : "Try my change again"}
+                      {working
+                        ? "Saving…"
+                        : conflict.mutation.kind === "group-as-checklist"
+                          ? "Group again"
+                          : "Try my change again"}
                     </Button>
                   ) : null}
                 </div>
