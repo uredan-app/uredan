@@ -591,7 +591,9 @@ The worker is a build output (ADR 0057, "Bundling"):
   one example: the drain builds its replica with `retryConflict: null`, and
   `service-worker.test.ts` asserts `conflict-retry.ts` is not bundled. On
   2026-12-12 that took the worker from 409,544 to 404,006 bytes minified, and
-  from 117,405 to 115,787 bytes gzipped.
+  from 117,405 to 115,787 bytes gzipped. Entity folds stay in the worker by
+  design: the drain uploads without pulling, so it folds what it settles
+  ([offline planner replica](./offline-planner-replica.md#entity-mutation-schemas-outside-the-background-sync-worker-track-b-b2-preparation)).
 
 ### Background Sync
 
