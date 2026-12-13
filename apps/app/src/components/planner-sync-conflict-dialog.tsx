@@ -42,6 +42,12 @@ import {
   InlineError
 } from "@uredan/ui";
 import { getPlannerWeekStart } from "@/lib/planner";
+import {
+  saveDeviceAttachmentFile,
+  type AttachmentReviewState,
+  type DeviceAttachmentFile
+} from "@/lib/task-commands/attachments";
+import { MAX_TASK_ATTACHMENTS } from "@/lib/task-attachments-client";
 import { addDays, format, parseISO } from "date-fns";
 import { useEffect, useRef, useState, type RefObject } from "react";
 
@@ -79,6 +85,12 @@ type PlannerSyncConflictDialogProps = {
    * "today", "tomorrow", or the weekday and date. Without it, Review gives the full date.
    */
   today?: string;
+  /**
+   * This device's copy of each file in Review, and the server's file count per task
+   * (`useAttachmentReview`), so a refused file offers Save file, and Upload again only where it
+   * can help (`attachmentConflictReview`). Without it, a file's Review offers Discard only.
+   */
+  attachmentReview?: AttachmentReviewState | null;
 };
 
 /** What a group's Review reads on this device besides the conflict (`groupReview`). */
@@ -715,17 +727,88 @@ function listAttemptedChange(mutation: { kind: string; entityKind: string }): st
   }
 }
 
+/**
+ * Review of a file (ADR 0056, "Conflicts and recovery"): why the server refused it, this device's
+ * copy for Save file, and whether Upload again can help. Upload again needs that copy and the
+ * task on this device, as its rebuild does (`CONFLICT_RETRY_REBUILDERS`), and never helps a task
+ * deleted forever, one that already has 20 files, or an upload the server keeps under this
+ * identity with other values. A removal the server refused because its file is on another task
+ * says so. Null leaves any other change to the general wording and Retry rule.
+ */
+function attachmentConflictReview(
+  conflict: PlannerReplicaConflict,
+  review: AttachmentReviewState | null | undefined,
+  group: GroupReviewContext
+): { summary: string; upload: boolean; file: DeviceAttachmentFile | null } | null {
+  const { mutation } = conflict;
+  if (mutation.kind === "remove-attachment") {
+    return conflict.status === "rejected" && conflict.reason === "invalid"
+      ? {
+          summary:
+            "This file moved to another task before the removal synced. Your attempted change is retained below.",
+          upload: false,
+          file: null
+        }
+      : null;
+  }
+  if (mutation.kind !== "add-attachment") return null;
+  const file = review?.files.get(mutation.attachmentId) ?? null;
+  const copy = file
+    ? " Save the file to keep a copy."
+    : review
+      ? " This device no longer keeps the file."
+      : "";
+  if (conflict.status === "conflict") {
+    return {
+      summary: `The server already has a different file under this upload's identity.${copy}`,
+      upload: false,
+      file
+    };
+  }
+  if (conflict.reason === "not-found") {
+    return {
+      summary: `This task was deleted forever, so the file can't be attached.${copy}`,
+      upload: false,
+      file
+    };
+  }
+  const uploadable = file !== null && group.currentTask?.(conflict.taskId) !== undefined;
+  if (conflict.reason === "read-only") {
+    return {
+      summary: `Your access changed before this file could upload.${copy}`,
+      upload: uploadable,
+      file
+    };
+  }
+  if ((review?.taskFileCounts?.get(conflict.taskId) ?? 0) >= MAX_TASK_ATTACHMENTS) {
+    return {
+      summary: `This task already has ${MAX_TASK_ATTACHMENTS} files, so this one can't be attached.${copy}`,
+      upload: false,
+      file
+    };
+  }
+  return {
+    summary: uploadable
+      ? "The server couldn't keep this upload. Upload again sends the file from this device, or save it to keep a copy."
+      : `The server couldn't keep this upload.${copy}`,
+    upload: uploadable,
+    file
+  };
+}
+
 function conflictSummary(
   conflict: PlannerReplicaConflict,
   catalog: ConflictReferenceCatalog | null,
   statusRetry: StatusRetryContext,
-  group: GroupReviewContext = {}
+  group: GroupReviewContext = {},
+  attachmentReview: AttachmentReviewState | null = null
 ): string {
   const review =
     statusOrListLabelReview(conflict, catalog, statusRetry) ??
     checklistReview(conflict) ??
     listReview(conflict, catalog) ??
-    groupReview(conflict, catalog, group);
+    groupReview(conflict, catalog, group) ??
+    attachmentConflictReview(conflict, attachmentReview, group);
   if (review) return review.summary;
   const archived = archivedReference(conflict, catalog);
   if (archived?.field === "listId") {
@@ -885,7 +968,8 @@ function canRetry(
   canRetryReadOnly: boolean,
   catalog: ConflictReferenceCatalog | null,
   statusRetry: StatusRetryContext,
-  group: GroupReviewContext = {}
+  group: GroupReviewContext = {},
+  attachmentReview: AttachmentReviewState | null = null
 ): boolean {
   // A List change offers Retry only where its rebuild queues (`listReview`); it carries no
   // server task.
@@ -895,6 +979,9 @@ function canRetry(
   // no server task (`groupReview`).
   const grouping = groupReview(conflict, catalog, group);
   if (grouping) return grouping.retry;
+  // Upload again writes the queue, so it needs writable access whatever the server said.
+  const file = attachmentConflictReview(conflict, attachmentReview, group);
+  if (file) return file.upload && canRetryReadOnly;
   if (conflict.status === "rejected") {
     return conflict.reason === "read-only" && canRetryReadOnly;
   }
@@ -968,7 +1055,8 @@ export function PlannerSyncConflictDialog({
   referenceCatalog = null,
   statusCatalogs,
   currentTask,
-  today
+  today,
+  attachmentReview = null
 }: PlannerSyncConflictDialogProps) {
   const groupContext: GroupReviewContext = { currentTask, today };
   const statusRetry: StatusRetryContext = { queuedChanges, statusCatalogs, conflicts };
@@ -1241,6 +1329,8 @@ export function PlannerSyncConflictDialog({
         <div className="grid gap-3">
           {settledConflicts.map((conflict) => {
             const working = workingId === conflict.mutationId;
+            const savedFile =
+              attachmentConflictReview(conflict, attachmentReview, groupContext)?.file ?? null;
             return (
               <section
                 key={conflict.mutationId}
@@ -1249,7 +1339,13 @@ export function PlannerSyncConflictDialog({
                 <div className="grid gap-1">
                   <h3 className="font-medium">{conflict.taskTitle}</h3>
                   <p className="text-sm leading-6 text-muted-foreground">
-                    {conflictSummary(conflict, referenceCatalog, statusRetry, groupContext)}
+                    {conflictSummary(
+                      conflict,
+                      referenceCatalog,
+                      statusRetry,
+                      groupContext,
+                      attachmentReview
+                    )}
                   </p>
                 </div>
                 <div className="rounded-md border border-border bg-background px-3 py-2 text-sm">
@@ -1273,12 +1369,31 @@ export function PlannerSyncConflictDialog({
                   >
                     {working ? "Saving…" : "Discard local change"}
                   </Button>
+                  {savedFile ? (
+                    // ADR 0056: downloads this device's copy, from the click.
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={Boolean(workingId)}
+                      onClick={() => {
+                        setError(null);
+                        try {
+                          saveDeviceAttachmentFile(savedFile);
+                        } catch {
+                          setError("The file could not be saved. Try again.");
+                        }
+                      }}
+                    >
+                      Save file
+                    </Button>
+                  ) : null}
                   {canRetry(
                     conflict,
                     canRetryReadOnly,
                     referenceCatalog,
                     statusRetry,
-                    groupContext
+                    groupContext,
+                    attachmentReview
                   ) ? (
                     <Button
                       type="button"
@@ -1289,7 +1404,9 @@ export function PlannerSyncConflictDialog({
                         ? "Saving…"
                         : conflict.mutation.kind === "group-as-checklist"
                           ? "Group again"
-                          : "Try my change again"}
+                          : conflict.mutation.kind === "add-attachment"
+                            ? "Upload again"
+                            : "Try my change again"}
                     </Button>
                   ) : null}
                 </div>

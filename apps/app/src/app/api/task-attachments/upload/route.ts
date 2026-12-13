@@ -1,4 +1,4 @@
-import { TaskNotFoundError } from "@uredan/db";
+import { createTaskAttachmentUploadRepository, TaskNotFoundError } from "@uredan/db";
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { z } from "zod";
 
@@ -57,6 +57,13 @@ export async function POST(request: Request): Promise<Response> {
         if (pathname !== expectedPathname) {
           throw new UploadRefusedError("The upload path was invalid.");
         }
+        // ADR 0056, "Retry": counted before the token exists, so the retried-upload sweep finds
+        // every object a token can store under this attachment's prefix.
+        await createTaskAttachmentUploadRepository().recordIssued({
+          ownerId: context.ownerId,
+          taskId: input.taskId,
+          attachmentId: input.attachmentId
+        });
         return {
           allowedContentTypes: [input.contentType],
           maximumSizeInBytes: MAX_TASK_ATTACHMENT_BYTES,

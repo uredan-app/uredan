@@ -2,8 +2,11 @@ import { Buffer } from "node:buffer";
 import { lookup } from "node:dns/promises";
 import { isIP, type LookupFunction } from "node:net";
 
-import { del, get, head, put, type GetBlobResult } from "@vercel/blob";
-import { createTaskAttachmentCleanupRepository } from "@uredan/db";
+import { del, get, head, list, put, type GetBlobResult } from "@vercel/blob";
+import {
+  createTaskAttachmentCleanupRepository,
+  createTaskAttachmentUploadRepository
+} from "@uredan/db";
 import sharp from "sharp";
 import { Agent, fetch as pinnedFetch } from "undici";
 
@@ -373,4 +376,74 @@ export async function drainTaskAttachmentCleanup(limit = 100): Promise<{
     }
   }
   return { deleted, failed, hasMore: rows.length > limit };
+}
+
+/**
+ * How long after an attachment's last upload token the sweep leaves its prefix alone: the token's
+ * 10 minutes, and time for an upload that started with it to finish.
+ */
+export const TASK_ATTACHMENT_UPLOAD_SWEEP_GRACE_MS = 60 * 60 * 1_000;
+
+/** Every stored object under one attachment's prefix. */
+async function listPrivateTaskAttachmentPrefix(prefix: string): Promise<string[]> {
+  const pathnames: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await list({ prefix, cursor, limit: 1_000 });
+    pathnames.push(...page.blobs.map(({ pathname }) => pathname));
+    cursor = page.hasMore ? page.cursor : undefined;
+  } while (cursor);
+  return pathnames;
+}
+
+/**
+ * The retried-upload sweep (ADR 0056, "Retry"). Each upload token stores a new object under the
+ * attachment's prefix, and its add records one. Once the grace period has passed since a prefix's
+ * last token, the sweep forgets every prefix whose only token's object was recorded, then lists
+ * up to `limit` others: it deletes every object but the recorded one, or all of them once the
+ * account is deleted. A prefix whose add is not recorded yet waits, so a device that is still
+ * offline can send it. A failed prefix stays for the next run.
+ *
+ * It fails safe: when the listing does not hold the recorded pathname exactly, it deletes nothing
+ * under that prefix, counts it as `unmatched`, and forgets it, so the recorded file is never
+ * deleted and the prefix never holds up later runs.
+ */
+export async function sweepRetriedTaskAttachmentUploads(
+  limit = 50,
+  now = new Date()
+): Promise<{
+  settled: number;
+  swept: number;
+  deleted: number;
+  unmatched: number;
+  failed: number;
+  hasMore: boolean;
+}> {
+  const repository = createTaskAttachmentUploadRepository();
+  const before = new Date(now.getTime() - TASK_ATTACHMENT_UPLOAD_SWEEP_GRACE_MS);
+  const settled = await repository.settleSingleUploads(before);
+  const due = await repository.listDue(before, limit + 1);
+  let swept = 0;
+  let deleted = 0;
+  let unmatched = 0;
+  let failed = 0;
+  for (const upload of due.slice(0, limit)) {
+    try {
+      const pathnames = await listPrivateTaskAttachmentPrefix(taskAttachmentPathPrefix(upload));
+      if (upload.keep !== null && !pathnames.includes(upload.keep)) {
+        unmatched += 1;
+      } else {
+        for (const pathname of pathnames) {
+          if (pathname === upload.keep) continue;
+          await deletePrivateTaskAttachment(pathname);
+          deleted += 1;
+        }
+        swept += 1;
+      }
+      await repository.complete(upload);
+    } catch {
+      failed += 1;
+    }
+  }
+  return { settled, swept, deleted, unmatched, failed, hasMore: due.length > limit };
 }
