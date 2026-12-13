@@ -1237,6 +1237,19 @@ lists them. Each turns on in its own change.
   which is stricter. If the kind is advertised but the label cache is missing, the change goes
   online, and offline it needs a connection.
 
+- **List-label pickers (2026-12-13).** The Planner and Tasks cards' Labels pickers, and the
+  details label editor (through `TaskInspector`'s optional `listLabelsNeedConnection`, which
+  falls back to the connection), ask `listLabelsNeedConnection` before they open, so a List's labels are disabled only when
+  `assignTaskListLabels` would need a connection. Before `set-list-labels` is advertised the
+  connection decides, as before. While it is, they need one only offline, and only until the
+  `label` cache is served or for a task the replica does not hold. Each page learns whether the
+  cache is served with `useLabelCacheServed`, which reads again whenever a sync starts or ends,
+  and reads nothing until both the kind and the `label` cache are advertised. A picker whose
+  List labels need a connection keeps its trigger for the global labels, and the trigger and
+  the popover are described by the reason. The creation composers keep their offline state,
+  because they create through capture, and checklist tasks keep theirs, because the replica
+  does not hold them.
+
 - **List moves.** A queued `assign-list` to another List clears the row's `status` and
   `statusOptions`, as the online command does (`withoutListStatus`). The server keeps one selection
   per task and effective catalog (`getForTasks`), so the status after a move depends on the target's

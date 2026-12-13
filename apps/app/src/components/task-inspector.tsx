@@ -167,6 +167,11 @@ type TaskInspectorProps = {
    * tasks; without it, the task's own options and Status.
    */
   statusPickerTask?: (task: PlannerTask) => PlannerTask;
+  /**
+   * Whether a List-label choice for a task needs a connection now (`listLabelsNeedConnection`).
+   * Without it, the List's labels need one whenever the page is offline.
+   */
+  listLabelsNeedConnection?: (task: PlannerTask) => boolean;
   onAssignList: (task: PlannerTask, listId: string | null) => Promise<void>;
   /**
    * The tab's replica, where checklist changes and a split save while their kinds are advertised.
@@ -300,6 +305,7 @@ function TaskInspector({
   onSetStatus,
   statusChoiceNeedsConnection,
   statusPickerTask,
+  listLabelsNeedConnection,
   onAssignList,
   checklistReplica,
   attachmentReplica,
@@ -2053,6 +2059,7 @@ function TaskInspector({
           planningOptions={dayOptions}
           dueOptions={dueDayOptions}
           labelOptions={labelOptions}
+          listLabelsNeedConnection={listLabelsNeedConnection}
           onSetLabels={onSetLabels}
           onSuggestLabels={onSuggestLabels}
           onTaskCreated={onTaskCreated}

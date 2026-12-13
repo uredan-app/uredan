@@ -149,6 +149,11 @@ type TaskAdvancedPropertiesProps = {
   currentMinutes?: number;
   aiSuggestionsEnabled?: boolean;
   labelOptions?: readonly TaskLabelOption[];
+  /**
+   * Whether a List-label choice for the task needs a connection now (`listLabelsNeedConnection`).
+   * Without it, the List's labels need one whenever the page is offline.
+   */
+  listLabelsNeedConnection?: (task: PlannerTask) => boolean;
   onSetLabels?: (
     task: PlannerTask,
     labels: readonly TaskLabelOption[],
@@ -426,6 +431,7 @@ function TaskAdvancedProperties({
   currentMinutes,
   aiSuggestionsEnabled = false,
   labelOptions,
+  listLabelsNeedConnection,
   onSetLabels,
   onSuggestLabels,
   onTaskCreated,
@@ -2361,7 +2367,7 @@ function TaskAdvancedProperties({
           pending={false}
           readOnly={readOnly}
           offline={!online && !onSetLabels}
-          listLabelsOffline={!online}
+          listLabelsOffline={listLabelsNeedConnection ? listLabelsNeedConnection(task) : !online}
           error={errors.labels}
           allowCreate={online}
           onSuggest={onSuggestLabels}
