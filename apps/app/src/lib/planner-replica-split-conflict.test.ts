@@ -19,9 +19,10 @@ import { splitTaskDurationCommand } from "./task-commands/checklist";
 
 /**
  * A conflicted `split-duration` is Discard only (`CONFLICT_DISCARD_ONLY_KINDS`, ADR 0034,
- * 2026-11-08 amendment): the real replica against a scripted `/api/sync`. Retry keeps the
- * conflict, and Discard puts the task back as the server has it and drops the copy the split
- * made on this device, also after a reload.
+ * 2026-11-08 amendment): the real replica against a scripted `/api/sync`. The conflict itself
+ * already shows the task as the server has it, without the copy the split made on this device;
+ * the split stays only in Review. Retry keeps the conflict, and Discard removes it, leaving the
+ * task as the server has it, also after a reload.
  */
 
 const sourceId = "00000000-0000-4000-8000-000000000001";
@@ -146,37 +147,39 @@ describe("conflict Discard for split-duration (ADR 0034, 2026-11-08 amendment)",
     replica.close();
   });
 
-  it("puts the task back as the server has it and drops the copy, also after reopening", async () => {
+  it("shows the task as the server has it, without the copy, and keeps it so on Discard and reopening", async () => {
     const { replica, conflictOn, reopen } = await splitOnThisDevice();
     const conflict = await conflictOn(reestimated);
 
-    await expect(replica.resolveConflict(conflict.mutationId, "discard")).resolves.toBe(true);
-
     const atServer = (shownBy: PlannerReplica) => {
-      expect(shownBy.getSnapshot().conflicts).toEqual([]);
       expect(shownBy.getSnapshot().queuedChanges).toEqual([]);
       expect(shownBy.getTask(sourceId)?.plannedMinutes).toBe(90);
       expect(shownBy.getTask(copyId)).toBeUndefined();
       expect(shownBy.getSnapshot().tasks.map(({ id }) => id)).toEqual([sourceId]);
     };
     atServer(replica);
+    await expect(replica.resolveConflict(conflict.mutationId, "discard")).resolves.toBe(true);
+
+    expect(replica.getSnapshot().conflicts).toEqual([]);
+    atServer(replica);
     const reopened = await reopen();
     atServer(reopened);
     reopened.close();
   });
 
-  it("drops both tasks on Discard when the task was removed on another device", async () => {
+  it("shows neither task when the task was removed on another device, also after Discard", async () => {
     const { replica, conflictOn, reopen } = await splitOnThisDevice();
     const conflict = await conflictOn({ reason: "deleted", fields: [], serverTask: null });
 
-    await expect(replica.resolveConflict(conflict.mutationId, "discard")).resolves.toBe(true);
-
     const removed = (shownBy: PlannerReplica) => {
-      expect(shownBy.getSnapshot().conflicts).toEqual([]);
       expect(shownBy.getSnapshot().queuedChanges).toEqual([]);
       expect(shownBy.getTask(sourceId)).toBeUndefined();
       expect(shownBy.getTask(copyId)).toBeUndefined();
     };
+    removed(replica);
+    await expect(replica.resolveConflict(conflict.mutationId, "discard")).resolves.toBe(true);
+
+    expect(replica.getSnapshot().conflicts).toEqual([]);
     removed(replica);
     const reopened = await reopen();
     removed(reopened);

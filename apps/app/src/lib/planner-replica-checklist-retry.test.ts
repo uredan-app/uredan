@@ -609,7 +609,7 @@ describe("conflict Discard for checklist-restore (ADR 0034, 2026-11-08 amendment
   });
 
   it.each(["changed-field", "deleted"] as const)(
-    "rolls the item back to the server's checklist on Discard after a %s conflict, also after reopening",
+    "shows the server's checklist after a %s conflict, and keeps it so on Discard and reopening",
     async (reason) => {
       const { replica, conflictOn, reopen } = await restoredSecond();
       expect(replica.getTask(parentId)?.checklistProgress).toEqual({ completed: 0, total: 3 });
@@ -623,17 +623,19 @@ describe("conflict Discard for checklist-restore (ADR 0034, 2026-11-08 amendment
         reason
       );
 
-      await expect(replica.resolveConflict(conflict.mutationId, "discard")).resolves.toBe(true);
-
       const atServer = (shownBy: PlannerReplica) => {
-        expect(shownBy.getSnapshot().conflicts).toEqual([]);
         expect(queued(shownBy)).toEqual([]);
         expect(titles(shownBy)).toEqual(["First", "Third"]);
         expect(shownBy.getTask(parentId)?.checklistProgress).toEqual({ completed: 0, total: 2 });
-        // Discard drops the child's row that the Undo restored, since this device held none
-        // before. On the server the child is not in Trash: deleted for good or elsewhere now.
+        // The conflict already drops the child's row that the Undo restored, since this device
+        // held none before; the Undo stays only in Review. On the server the child is not in
+        // Trash: deleted for good or elsewhere now.
         expect(shownBy.getTask(second!.taskId)).toBeUndefined();
       };
+      atServer(replica);
+      await expect(replica.resolveConflict(conflict.mutationId, "discard")).resolves.toBe(true);
+
+      expect(replica.getSnapshot().conflicts).toEqual([]);
       atServer(replica);
       const reopened = await reopen();
       atServer(reopened);

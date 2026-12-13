@@ -158,15 +158,26 @@ Online step counts are unchanged.
 - **A task the replica does not hold.** While online, the command pulls first.
   While offline, it shows "needs a connection" and changes nothing.
 - **Conflict.** Review shows one item per operation:
-  - "Group as checklist couldn't be applied: a selected task changed", with
-    **Group again**, which re-runs it with current tasks, and **Discard**;
+  - for a group, Review reads which fields of the selected tasks changed, since
+    the parent was never created and the server returns no task. When a selected
+    task only moved to another List or day, it says so, adds "Group again groups
+    the same tasks as they are now.", and offers **Group again** and
+    **Discard**. Group again groups the same tasks, in the same order, under the
+    same title, as this device shows them now. When a selected task was deleted
+    or moved to Trash, Review says "A selected task was deleted or moved to
+    Trash on another device, so the group can't include every task."; when a
+    grouping rule now refuses one, such as a task that became recurring, it
+    shows that rule's message. Both offer **Discard** only: Group again never
+    groups fewer tasks than the owner chose, and it checks the same on this
+    device before it queues;
   - for a split, Review reads the task as the server has it now: a split rule
     it breaks gives that rule's message, such as "A completed task cannot be
     split.", else "This task's planned time changed on another device, so the
     split no longer fits it.", with **Discard** only. The owner chose both
     durations against the estimate they saw, so neither Retry nor a second
-    split keeps their choice. Discard puts the task back as the server has it
-    and drops the copy. A task removed on another device keeps the general
+    split keeps their choice. The task already shows as the server has it, with
+    no copy, and Discard removes the split from Review. A task removed on
+    another device keeps the general
     "This task was removed on another device." wording;
   - for an item's **Undo**, "This item was deleted forever on another device,
     so Undo can't put it back." when the child was deleted forever, else "This
@@ -245,8 +256,9 @@ Online step counts are unchanged.
   rebuilder queues the change again over the server's parent, keeps it for
   Discard when a rule now refuses it, and Review offers Retry exactly when it
   queues or clears the change; a Discard-only kind keeps its conflict on Retry,
-  and its Discard rolls the projection back to the server's, also after a
-  reload.
+  and the conflict shows the server's state, which Discard keeps, also after a
+  reload; Group again queues the same tasks over their current List and
+  placement, and keeps the conflict when a source is gone or now refused.
 - **Page clients:** Planner and Tasks split through task details, advertised
   online and offline (saved on this device), and unadvertised online (the
   server route) and offline (refused, nothing changed). Task details says why

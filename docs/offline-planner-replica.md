@@ -977,10 +977,12 @@ changes.
     `conflict-retry.ts`. A restore conflicts when the child was deleted forever (`deleted`), or
     joined another checklist or gained items of its own (`changed-field`), so no rebuild puts
     the item back as it was. Retry keeps the conflict rather than sending it down the built-in
-    path, and Review offers only Discard, with a summary for each reason. Discard rolls the
-    parent back to the server's checklist, also after a reload, and drops the child's row that
-    the Undo restored on this device. Either conflict means the child is no longer in Trash: it
-    was deleted for good, or it lives elsewhere now.
+    path, and Review offers only Discard, with a summary for each reason. The conflict itself
+    already shows the parent's checklist as the server has it, without the child's row that the
+    Undo restored on this device: like every settled conflict, its rows are rebuilt from the
+    server's rows and the changes still queued. The Undo stays only in Review, and Discard
+    removes it; the server's state stays, also after a reload. Either conflict means the child
+    is no longer in Trash: it was deleted for good, or it lives elsewhere now.
     `task-commands/checklist.test.ts` checks that every kind has exactly one Retry rule: a
     rebuilder, Discard only, or still waiting for its turn-on change.
   - `split-duration` is Discard only too, in the same list. A split conflicts when the estimate
@@ -989,9 +991,23 @@ changes.
     planned time left), or when the task was removed (no server task). The owner chose both
     durations against the estimate they saw, so no rebuild, and no second split, keeps their
     choice. Review reads the server task: a rule it now breaks gives that rule's message, else it
-    says the planned time changed; a removed task keeps the general wording. Discard puts the
-    task back as the server has it and drops the copy the split made on this device, also after
-    a reload.
+    says the planned time changed; a removed task keeps the general wording. The conflict itself
+    already shows the task as the server has it, without the copy the split made on this device;
+    Discard removes the split from Review, and the server's state stays, also after a reload.
+  - `group-as-checklist` has its rebuilder: Group again, keyed to the kind. A group conflicts
+    when a source moved to another List (`listId`) or placement (`placement`), was deleted or
+    moved to Trash (`task`), or now breaks a grouping rule (`parentTaskId`, `checklist`,
+    `recurrence`). The parent was never created, so the conflict carries no server task, and the
+    conflict itself shows the sources as the server has them, with no parent. Group again queues
+    the same tasks, in the same order, under the same title, parent, and item IDs, grouped as
+    this device shows them now: the parent takes their current placement and List, as a first
+    group would (`groupAsChecklistMutation` in `planner-sync-protocol/checklists.ts`, which the
+    command also runs). It never groups fewer: a source this device no longer holds, or one a
+    grouping rule now refuses (`groupRetryRefusal`), keeps the conflict for Discard. Review's
+    `canRetry` consults the group rule by kind rather than requiring a server task: it offers
+    **Group again** only when every field is `listId` or `placement`
+    (`groupConflictRegroups`), and otherwise Discard only, with the reason. Discard removes the
+    group from Review, leaving the sources as the server has them.
   - The client queues the four item kinds only together (`syncMutationKindsQueueable` in
     `planner-sync-protocol/gates.ts`, used by `task-commands/checklist.ts`). The checklist reads
     its items and children from the replica only while all four are advertised, else from the
