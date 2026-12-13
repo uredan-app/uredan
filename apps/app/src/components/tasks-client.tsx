@@ -4322,12 +4322,30 @@ export function TasksClient({
     const selectedTasks = selectedTasksInVisibleOrder();
     const completed = !selectedTasks.every((task) => task.completed);
     if (completed) prepareTaskCompletionSound();
+    const changing = selectedTasks.filter((task) => task.completed !== completed);
+    // One message for the selection: each failure on its own would announce the same alert again,
+    // and a later task's success would clear an earlier failure.
+    const failures: string[] = [];
     let changed = false;
-    for (const task of selectedTasks) {
-      if (task.completed !== completed) {
-        changed =
-          (await mutateTask(task, "complete", { completed }, false, true, false)) || changed;
-      }
+    for (const task of changing) {
+      changed =
+        (await mutateTask(
+          task,
+          "complete",
+          { completed },
+          false,
+          (message) => failures.push(message),
+          false
+        )) || changed;
+    }
+    if (failures.length > 0) {
+      setError(
+        changing.length === 1
+          ? failures[0]!
+          : `${failures.length} of ${changing.length} tasks could not be marked ${
+              completed ? "complete" : "incomplete"
+            }: ${[...new Set(failures)].join(" ")}`
+      );
     }
     if (completed && changed) playTaskCompletionSound();
     clearTaskSelection();
@@ -6683,7 +6701,8 @@ export function TasksClient({
     action: "complete" | "trash" | "restore",
     values: Record<string, unknown> = {},
     viewScoped = true,
-    surfaceFailure = true,
+    /** Shows a failure inline (`true`), not at all (`false`), or hands it to the caller. */
+    surfaceFailure: boolean | ((message: string) => void) = true,
     sound = true
   ): Promise<boolean> {
     if (viewScoped ? taskViewReadOnly : readOnly) return false;
@@ -6855,14 +6874,17 @@ export function TasksClient({
       }
       return true;
     } catch (mutationError) {
-      if (!reconcileTaskSystemConflict(mutationError, { surfaceError: surfaceFailure })) {
-        if (surfaceFailure) {
-          setError(
-            mutationError instanceof Error
-              ? mutationError.message
-              : "The task could not be changed."
-          );
-        }
+      const report = typeof surfaceFailure === "function" ? surfaceFailure : null;
+      const conflict = reconcileTaskSystemConflict(mutationError, {
+        surfaceError: surfaceFailure === true
+      });
+      if (conflict) {
+        report?.(conflict);
+      } else {
+        const message =
+          mutationError instanceof Error ? mutationError.message : "The task could not be changed.";
+        if (report) report(message);
+        else if (surfaceFailure) setError(message);
         setRefreshRevision((current) => current + 1);
       }
       return false;
