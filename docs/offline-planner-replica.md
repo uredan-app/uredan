@@ -1256,6 +1256,13 @@ lists them. Each turns on in its own change.
   the popover are described by the reason. The creation composers keep their offline state,
   because they create through capture, and checklist tasks keep theirs, because the replica
   does not hold them.
+- **A capture's List left out (2026-12-13).** A List whose version is unknown cannot be assigned,
+  so `createTaskWithLocalDetails` leaves it out with the List labels that need it, and
+  `captureTask` reports them as a `"List labels"` failure with `"List"` instead of dropping them.
+  `retryCaptureDetails` takes the caller's `applyCaptureListLabels` step and runs it once the
+  List is applied, and afterwards repeats only that step. `applyCaptureListLabels` queues them
+  through `queueTaskListLabels` while the kind is queueable and the label cache answers, and
+  otherwise uses `assignCaptureListLabels` after the create is acknowledged.
 - **Captures with List labels (2026-12-13).** `createTaskWithLocalDetails` takes optional
   `listLabels` with the cached labels they are checked against, and queues them last in the
   create's own write through `queueTaskListLabels`, so their `set-list-labels` names no earlier

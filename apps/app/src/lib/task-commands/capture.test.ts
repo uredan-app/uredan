@@ -12,6 +12,7 @@ vi.mock("@/lib/task-attachments-client", async (importOriginal) => ({
 }));
 
 import {
+  applyCaptureListLabels,
   applyLocalTaskDetails,
   assignCaptureListLabels,
   captureTask,
@@ -643,6 +644,65 @@ describe("Quick Add capture", () => {
     }
   });
 
+  it("reports a List's labels with the List they were left out with, and applies them after it", async () => {
+    const replica = await openReplica();
+    try {
+      let version: number | null = null;
+      const result = await captureTask(
+        { replica },
+        { ...input, listId: LIST_ID, labelIds: [GLOBAL_LABEL_ID, LIST_LABEL_ID] },
+        { labelsById, listAvailable: () => true, listVersion: () => version }
+      );
+      // Not dropped: they are named with the List, and still returned to apply.
+      expect(result).toMatchObject({
+        task: { listId: null, labelIds: [GLOBAL_LABEL_ID] },
+        failures: ["List", "List labels"],
+        listLabelsQueued: false,
+        listLabels: [labelsById.get(LIST_LABEL_ID)]
+      });
+      expect(localTaskDetailFailureMessage(input.title, result.failures)).toBe(
+        "Call the printer was created, but its List and List labels still need to be applied."
+      );
+
+      const assignList = vi.spyOn(replica, "assignList");
+      let labelsFail = true;
+      const applyListLabels = vi.fn(async () => {
+        if (labelsFail) throw new Error("offline");
+      });
+      const retry = retryCaptureDetails(input.title, result.retry!, undefined, applyListLabels);
+      // The List labels need their List, so they wait for it.
+      await expect(retry()).rejects.toThrow(
+        "Call the printer was created, but its List and List labels still need to be applied."
+      );
+      expect(applyListLabels).not.toHaveBeenCalled();
+
+      version = 7;
+      await expect(retry()).rejects.toThrow(
+        "Call the printer was created, but its List labels still need to be applied."
+      );
+      expect(replica.getSnapshot().tasks.find(({ id }) => id === result.task.id)).toMatchObject({
+        listId: LIST_ID
+      });
+
+      // Once the List is applied, a retry repeats only the List labels.
+      labelsFail = false;
+      await expect(retry()).resolves.toBeUndefined();
+      expect(applyListLabels).toHaveBeenCalledTimes(2);
+      expect(assignList).toHaveBeenCalledOnce();
+    } finally {
+      replica.close();
+    }
+  });
+
+  it("names every missing detail, in order", () => {
+    expect(localTaskDetailFailureMessage("Capture", ["List labels", "labels", "List"])).toBe(
+      "Capture was created, but its List, labels, and List labels still need to be applied."
+    );
+    expect(localTaskDetailFailureMessage("Capture", ["List labels"])).toBe(
+      "Capture was created, but its List labels still need to be applied."
+    );
+  });
+
   /** A replica whose create the server has already acknowledged. */
   function acknowledgedReplica(taskId: string, version: number) {
     const snapshot = { tasks: [{ id: taskId, version }], pendingCreates: [], conflicts: [] };
@@ -685,6 +745,41 @@ describe("Quick Add capture", () => {
     );
     // Once to wait for the acknowledgement, once to read back the assignment.
     expect(replica.sync).toHaveBeenCalledTimes(2);
+  });
+
+  it("assigns a retried capture's List labels online while set-list-labels is not queueable", async () => {
+    const replica = acknowledgedReplica("task", 3);
+    const readProjectedEntities = vi.fn();
+    const fetch = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ taskId: "task", taskVersion: 4, labels: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" }
+        })
+    );
+    vi.stubGlobal("fetch", fetch);
+
+    await applyCaptureListLabels(Object.assign(replica, { readProjectedEntities }), {
+      taskId: "task",
+      listId: LIST_ID,
+      labels: [labelsById.get(LIST_LABEL_ID)!],
+      idempotencyKey: "labels-key"
+    });
+
+    // Not advertised: no label cache is read, and the server assigns them as before.
+    expect(readProjectedEntities).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/task-system/tasks/task/list-labels",
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({
+          idempotencyKey: "labels-key",
+          expectedTaskVersion: 3,
+          listId: LIST_ID,
+          labelIds: [LIST_LABEL_ID]
+        })
+      })
+    );
   });
 
   it("uploads staged attachments only after the server acknowledges the task", async () => {

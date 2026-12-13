@@ -278,6 +278,7 @@ import {
   replaceTaskInspectorHistory
 } from "./task-client/task-client-inspector-history";
 import {
+  applyCaptureListLabels,
   assignCaptureListLabels,
   captureTask,
   duplicateDetailFailures,
@@ -5962,12 +5963,28 @@ export function TasksClient({
       const created = details.task;
       let detailsFollowUp: QuickAddFollowUp | null = null;
       if (details.retry) {
-        const retryDetails = retryCaptureDetails(created.title, details.retry, (result) => {
-          if (result.task) {
-            mergeBraindumpTaskLocally(result.task);
-            mergeTaskLocally(result.task);
-          }
-        });
+        // List labels left out with their List follow it on the same retry.
+        const applyListLabels =
+          details.failures.includes("List labels") && selectedListId
+            ? () =>
+                applyCaptureListLabels(quickAddReplica, {
+                  taskId: created.id,
+                  listId: selectedListId,
+                  labels: listLabels,
+                  idempotencyKey: operationKeys.labelAssignmentIdempotencyKey
+                })
+            : undefined;
+        const retryDetails = retryCaptureDetails(
+          created.title,
+          details.retry,
+          (result) => {
+            if (result.task) {
+              mergeBraindumpTaskLocally(result.task);
+              mergeTaskLocally(result.task);
+            }
+          },
+          applyListLabels
+        );
         detailsFollowUp = {
           id: `quick-add-details:${created.id}`,
           message: localTaskDetailFailureMessage(created.title, details.failures),
