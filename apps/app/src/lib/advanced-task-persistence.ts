@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import {
   ApplicationError,
+  catalogConflictError,
   taskAdvancedChecklists,
   taskAdvancedImports,
   taskAdvancedLabelsAndSavedViews,
@@ -37,6 +38,10 @@ import {
   taskReminders,
   tasks,
   TaskConflictError,
+  TaskLabelAlreadyExistsError,
+  TaskLabelFieldConflictError,
+  TaskLabelLimitError,
+  TaskLabelScopeError,
   TaskNotFoundError,
   type Task,
   type TaskImportBatchView,
@@ -302,6 +307,81 @@ function reportTaskVersions(
   observe: AdvancedTaskVersionObserver | undefined
 ): [] | [AdvancedTaskVersionObserver] {
   return observe ? [observe] : [];
+}
+
+/**
+ * Runs an ADR 0055 label write (`labels.apply_v2`, `list_labels.apply_v2`), reporting a label
+ * repository conflict as a typed catalog conflict, so MCP clients and the sync adapter learn
+ * which fields or references conflicted. A label missing for the owner, or outside the scope the
+ * command names, is `NOT_FOUND`.
+ */
+async function withLabelCatalogConflicts<Result>(write: () => Promise<Result>): Promise<Result> {
+  try {
+    return await write();
+  } catch (error) {
+    if (error instanceof TaskLabelAlreadyExistsError) {
+      throw catalogConflictError({ reason: "already-exists" }, error.message);
+    }
+    if (error instanceof TaskLabelFieldConflictError) {
+      throw catalogConflictError(
+        { reason: "changed-field", fields: [...error.fields] },
+        error.message
+      );
+    }
+    if (error instanceof TaskLabelScopeError) {
+      throw catalogConflictError(
+        error.reason === "missing"
+          ? { reason: "reference-missing", fields: ["listId"] }
+          : { reason: "reference-archived", fields: ["listId"] },
+        error.message
+      );
+    }
+    if (error instanceof TaskLabelLimitError) {
+      throw catalogConflictError({ reason: "limit-reached" }, error.message);
+    }
+    if (error instanceof AdvancedEntityNotFoundError) {
+      throw new ApplicationError("NOT_FOUND", "The label was not found.");
+    }
+    if (error instanceof AdvancedEntityConflictError) {
+      throw new ApplicationError("CONFLICT", "The label changed. Refresh and try again.");
+    }
+    throw error;
+  }
+}
+
+/** One v2 label command against the owner's labels in `listId`'s scope (global when null). */
+async function applyLabelCommandV2(
+  repository: ReturnType<typeof createTaskLabelRepository>,
+  ownerId: string,
+  listId: string | null,
+  command: taskAdvancedLabelsAndSavedViews.LabelCommandV2
+): Promise<TaskLabel> {
+  return withLabelCatalogConflicts(() => {
+    switch (command.kind) {
+      case "create":
+        return repository.createWithId(ownerId, {
+          id: command.id,
+          listId,
+          name: command.name,
+          colorToken: command.colorToken,
+          icon: command.icon
+        });
+      case "update":
+        return repository.updateFields(
+          ownerId,
+          command.labelId,
+          { values: command.values, ...(command.expected ? { expected: command.expected } : {}) },
+          { listId }
+        );
+      case "move":
+        return repository.move(
+          ownerId,
+          command.labelId,
+          { afterId: command.afterId, beforeId: command.beforeId },
+          { listId }
+        );
+    }
+  });
 }
 
 function requireDomainResult<T>(
@@ -3325,6 +3405,16 @@ export function createAdvancedTaskPersistencePort(
       );
     },
 
+    async applyLabelV2(ownerId, command) {
+      const persisted = await applyLabelCommandV2(repositories().labels, ownerId, null, command);
+      return canonicalLabel(
+        persisted,
+        command.kind === "create"
+          ? false
+          : (await repositories().labels.getCustomIcon(ownerId, persisted.id)) !== null
+      );
+    },
+
     async assignLabels(ownerId, input) {
       const persisted = await repositories().labels.setTaskLabels(ownerId, input.taskId, {
         expectedTaskVersion: input.expectedTaskVersion,
@@ -3445,6 +3535,16 @@ export function createAdvancedTaskPersistencePort(
         command.kind === "create"
           ? false
           : (await repositories().labels.getCustomIcon(ownerId, command.labelId)) !== null
+      );
+    },
+
+    async applyListLabelV2(ownerId, listId, command) {
+      const persisted = await applyLabelCommandV2(repositories().labels, ownerId, listId, command);
+      return canonicalListLabel(
+        persisted,
+        command.kind === "create"
+          ? false
+          : (await repositories().labels.getCustomIcon(ownerId, persisted.id)) !== null
       );
     },
 
@@ -4690,6 +4790,15 @@ export async function replayAdvancedTaskMutation(input: {
       if (!label) throw new ApplicationError("NOT_FOUND", "The label was not found.");
       return { label };
     }
+    case "labels.apply_v2": {
+      const command = recordValue(payload.command);
+      const labelId = String(command.kind === "create" ? command.id : command.labelId);
+      const label = (await input.port.listLabels(input.ownerId, { archived: "all" })).find(
+        ({ id }) => id === labelId
+      );
+      if (!label) throw new ApplicationError("NOT_FOUND", "The label was not found.");
+      return { label };
+    }
     case "labels.assign":
       return input.port.getTaskLabels(input.ownerId, String(payload.taskId));
     case "labels.reorder":
@@ -4703,6 +4812,18 @@ export async function replayAdvancedTaskMutation(input: {
         version: Number(payload.expectedVersion)
       };
     case "list_labels.apply": {
+      const command = recordValue(payload.command);
+      const labelId = String(command.kind === "create" ? command.id : command.labelId);
+      const label = (
+        await input.port.listListLabels(input.ownerId, {
+          listId: String(payload.listId),
+          archived: "all"
+        })
+      ).find(({ id }) => id === labelId);
+      if (!label) throw new ApplicationError("NOT_FOUND", "The List label was not found.");
+      return { label };
+    }
+    case "list_labels.apply_v2": {
       const command = recordValue(payload.command);
       const labelId = String(command.kind === "create" ? command.id : command.labelId);
       const label = (

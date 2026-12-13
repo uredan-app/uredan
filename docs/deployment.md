@@ -1951,6 +1951,12 @@ until each kind's own turn-on change. The gate rules are in
   its task was deleted forever, keeps its add queued: Review cannot show it, so
   it can be neither saved nor discarded. Their turn-on changes come after that
   step.
+- Kinds gated by the `label` entity kind, all off: `label-create`,
+  `label-update`, `label-move`, and `label-set-archived` (Track B step B2, for
+  global and List-scoped labels). Each also needs `label` in
+  `UREDAN_SYNC_ENTITY_KINDS`. List the four together, in one change, after the
+  four `list-` kinds are on. Their turn-on change comes after the Tasks
+  sidebar saves label edits on the device.
 
 **Turning a kind off.** Removing a kind is the rollback lever:
 

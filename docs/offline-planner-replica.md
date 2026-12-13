@@ -1761,3 +1761,79 @@ it was before. Both inspectors receive the tab's replica as `attachmentReplica`.
     - a removal that syncs while Undo waits for the lock, online and with details offline;
     - a cancel online without a reload, and another view's cancel offline;
     - the 20-file refusal.
+
+## Label sync kinds (Track B, B2a)
+
+Added on 2026-12-13 for Track B of the
+[offline coverage plan](./local-first-offline-coverage-plan.md) (ADR 0055). It registers the label
+family, for global and List-scoped labels, behind the `label` entity kind. Nothing queues a label
+change yet: the Tasks sidebar's label edits come in a later step, and every kind stays off until
+its turn-on change.
+
+- **Kinds.** `label-create`, `label-update`, `label-move`, and `label-set-archived`, registered in
+  the `labels` family of both `SYNC_ENTITY_MUTATION_FAMILIES` (`entity-kinds.ts`) and
+  `SYNC_ENTITY_MUTATION_SCHEMA_FAMILIES` (`entity-schemas.ts`). Each is gated by `label` and by
+  its own kind in `UREDAN_SYNC_MUTATION_KINDS`.
+- **Wire shape.**
+  - `label-create` carries `{ listId, name, icon, colorToken }` and no key. The server counts the
+    500-label bound itself.
+  - `label-update` carries `values` and `expected` for the same fields: `name`, `icon`, or
+    `colorToken`. A label's List is fixed at creation.
+  - `label-move` carries the anchors, the browser's provisional key, and the previous key, which
+    is null for a label without one.
+  - `label-set-archived` carries the attempted and previous state.
+- **Capabilities.**
+  - A create, update, or move calls `labels.apply_v2` for a global label and
+    `list_labels.apply_v2` for a List-scoped one. MCP exposes these as `labels_apply_v2` and
+    `list_labels_apply_v2`, with scope `tasks:write`. An edit's scope comes from the stored label,
+    read for the owner under the owner lock. A create's scope comes from the mutation's `listId`.
+  - An archive or restore calls v1 `labels.apply` or `list_labels.apply` at the current version.
+    A state the label already has is applied without a write.
+  - The v1 contracts do not change.
+- **Server order.**
+  - A label without a key, such as a new one, sorts by name after the keyed labels.
+  - A move goes to the anchors' integer midpoint when every sibling has a key.
+  - Otherwise, the scope's active labels are renumbered in the move's revision. This also covers
+    the first move in a scope created online, where no label has a key yet.
+  - A field change bumps every task showing the label in the same revision.
+- **Outcomes.**
+  - A taken ID or name is `already-exists`. Names are unique per owner across every scope,
+    ignoring case and width.
+  - A field changed elsewhere is `changed-field`, naming the field.
+  - An archived List is `changed-field` on `listId`.
+  - A missing List, including another owner's, is `rejected/invalid`.
+  - A full scope is `rejected/invalid`, through the new `limit-reached` catalog conflict.
+  - A label the owner does not have, including another owner's, is `rejected/not-found`. A
+    removed one is a `deleted` conflict, and its ID is never accepted again.
+- **Replica.**
+  - `planner-replica/label-folds.ts` folds a queued change over the stored label. It computes the
+    normalized name the way the server does.
+  - A List-scoped `label-create` references its List, so it is held behind that List's create
+    while the create needs attention, and so is every later change of the label.
+- **Worker size.** The label kinds and folds add 1,151 bytes raw and 248 gzip to the Background
+  Sync worker. It is now 408,274 bytes raw and 116,898 gzip, of 409,600 and 117,760.
+- **Label folds stay in the worker.** The budget rule in [PWA](./pwa.md) ("Code the drain does
+  not need") keeps out of the worker what no drain path reaches. That covers the label schemas,
+  but not the folds. The drain folds each applied change into its stored label. It syncs with
+  `uploadsOnly` and does not pull after its last upload, so without the fold:
+  - a label it created would be missing until a tab pulls;
+  - one it edited would show its old state until a tab pulls.
+
+  A later family keeps its folds in the worker for the same reason, and trims only the schemas
+  and Review code.
+
+- **Tests.**
+  - `packages/db/tests/task-label-catalog.integration.test.ts` covers:
+    - creates, and taken IDs and names;
+    - removed IDs;
+    - another owner's label or List as scope, anchor, or target;
+    - missing and archived Lists;
+    - the limit;
+    - compare-and-set, and task version bumps;
+    - midpoint moves and renumbering.
+  - `sync-label-mutations.integration.test.ts` covers the same rules through `/api/sync`,
+    including the gate.
+  - `mcp-postgres.integration.test.ts` covers a removed ID and owner isolation through MCP.
+  - `planner-sync-server/entities-labels.test.ts` covers the handlers and outcome mapping.
+  - `planner-replica-label-folds.test.ts` covers the folds.
+  - `planner-replica-label-dependencies.test.ts` covers the dependency rule.

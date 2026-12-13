@@ -5,6 +5,7 @@ import {
   type SyncEntityPayloads
 } from "../planner-sync-protocol";
 import { advertisedEntityKinds, readEntity, writeSettledEntity } from "./entities";
+import { LABEL_MUTATION_FOLDS } from "./label-folds";
 import { LIST_MUTATION_FOLDS } from "./list-folds";
 import type {
   ReplicaEntityRecord,
@@ -35,8 +36,9 @@ export type EntityMutationFolds = {
  * theirs with the kind's schema and handler.
  */
 export const ENTITY_MUTATION_FOLDS: EntityMutationFolds = {
-  // Track B step B1 (ADR 0055).
-  list: LIST_MUTATION_FOLDS
+  // Track B steps B1 and B2 (ADR 0055).
+  list: LIST_MUTATION_FOLDS,
+  label: LABEL_MUTATION_FOLDS
 };
 
 /** A projected entity: `revision` is null and `pending` true for a create not yet synced. */

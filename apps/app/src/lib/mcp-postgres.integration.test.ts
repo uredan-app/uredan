@@ -6,7 +6,11 @@ import {
   workSourceCapabilityRegistry,
   type ApplicationScope
 } from "@uredan/application";
-import { createTaskListRepository, createTaskRepository } from "@uredan/db";
+import {
+  createTaskLabelRepository,
+  createTaskListRepository,
+  createTaskRepository
+} from "@uredan/db";
 import { createPostgresTestHarness, type PostgresTestHarness } from "@uredan/db/testing";
 import { createMockMcpToken, resolveMcpConfig } from "@uredan/mcp/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -816,6 +820,58 @@ describePostgres("MCP and browser conformance with disposable PostgreSQL", () =>
       reason: "already-exists"
     });
     expect(await createTaskListRepository().getById(ownerA, listId)).toBeNull();
+  });
+
+  it("refuses a label v2 create that reuses a removed label's ID, and isolates owners, as sync does (ADR 0055)", async () => {
+    const labelId = "b7000000-0000-4000-8000-000000000011";
+    const created: ToolResult = await rpc("tools/call", {
+      name: "labels_apply_v2",
+      arguments: {
+        command: { kind: "create", idempotencyKey: randomUUID(), id: labelId, name: "Calls" }
+      }
+    });
+    expect(created.isError).not.toBe(true);
+    expect(created.structuredContent).toMatchObject({ label: { id: labelId, name: "Calls" } });
+    const labels = createTaskLabelRepository();
+    await labels.setArchived(ownerA, labelId, true, 1);
+    await labels.remove(ownerA, labelId, { expectedVersion: 2 });
+
+    const recreated = await call("labels_apply_v2", {
+      command: { kind: "create", idempotencyKey: randomUUID(), id: labelId, name: "Calls again" }
+    });
+    expect(errorCode(recreated)).toBe("CONFLICT");
+    expect(JSON.parse(recreated.content[0]!.text).error.conflict).toEqual({
+      reason: "already-exists"
+    });
+    expect(await labels.getById(ownerA, labelId)).toBeNull();
+
+    // Another owner's List is missing as a scope, and their label is missing as a target.
+    const theirListId = "b7000000-0000-4000-8000-000000000012";
+    const theirLabelId = "b7000000-0000-4000-8000-000000000013";
+    await createTaskListRepository().createWithId(ownerB, { id: theirListId, name: "Theirs" });
+    await labels.createWithId(ownerB, { id: theirLabelId, listId: null, name: "Theirs" });
+    const inTheirList = await call("list_labels_apply_v2", {
+      listId: theirListId,
+      command: { kind: "create", idempotencyKey: randomUUID(), id: randomUUID(), name: "Mine" }
+    });
+    expect(errorCode(inTheirList)).toBe("CONFLICT");
+    expect(JSON.parse(inTheirList.content[0]!.text).error.conflict).toEqual({
+      reason: "reference-missing",
+      fields: ["listId"]
+    });
+    const renameTheirs = await call("labels_apply_v2", {
+      command: {
+        kind: "update",
+        idempotencyKey: randomUUID(),
+        labelId: theirLabelId,
+        values: { name: "Mine now" }
+      }
+    });
+    expect(errorCode(renameTheirs)).toBe("NOT_FOUND");
+    expect(await labels.getById(ownerB, theirLabelId)).toMatchObject({
+      name: "Theirs",
+      version: 1
+    });
   });
 
   it("rejects unknown tools and experimental task execution before any mutation", async () => {

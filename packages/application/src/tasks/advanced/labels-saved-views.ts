@@ -173,6 +173,101 @@ export const labelCommandSchema = z.discriminatedUnion("kind", [
     .strict()
 ]);
 
+/**
+ * The label fields a v2 field-level update may change (ADR 0055, "Field updates"). A label's List
+ * scope is fixed when it is created, so `listId` is not one of them.
+ */
+const labelFieldsV2Schema = z
+  .object({
+    name: labelNameSchema.optional(),
+    icon: labelIconSchema.nullable().optional(),
+    colorToken: labelColorTokenSchema.optional()
+  })
+  .strict();
+
+/**
+ * `labels.apply_v2` and `list_labels.apply_v2` (ADR 0055): the catalog writes an offline client
+ * queues.
+ *
+ * - `create`: the caller generates the label ID. The server counts the 500-label bound under its
+ *   lock, so there is no `expectedCount`; an ID or name that is taken is a conflict.
+ * - `update`: field-level compare-and-set. Every field in `expected` must also be in `values`. A
+ *   field that already holds its attempted value is left alone; one that holds neither the
+ *   expected nor the attempted value is a conflict naming that field. A field without an expected
+ *   value is written as given.
+ * - `move`: one label among its scope's active labels. `afterId` is the label it follows and
+ *   `beforeId` the label it precedes, each null at an edge. A missing anchor falls back to the
+ *   other anchor, then to the named edge, then to the end. The latest accepted move wins.
+ *
+ * Archive and restore stay on v1 `labels.apply` and `list_labels.apply`.
+ */
+export const labelCommandV2Schema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("create"),
+      idempotencyKey: idempotencyKeySchema,
+      id: advancedEntityIdSchema,
+      name: labelNameSchema,
+      colorToken: labelColorTokenSchema.default("stone"),
+      icon: labelIconSchema.nullable().default(null)
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("update"),
+      idempotencyKey: idempotencyKeySchema,
+      labelId: advancedEntityIdSchema,
+      values: labelFieldsV2Schema,
+      expected: labelFieldsV2Schema.optional()
+    })
+    .strict()
+    .superRefine(({ values, expected }, context) => {
+      if (Object.keys(values).length === 0) {
+        context.addIssue({
+          code: "custom",
+          message: "A label update changes at least one field.",
+          path: ["values"]
+        });
+      }
+      for (const field of Object.keys(expected ?? {})) {
+        if (!(field in values)) {
+          context.addIssue({
+            code: "custom",
+            message: "An expected value needs an attempted value for the same field.",
+            path: ["expected", field]
+          });
+        }
+      }
+    }),
+  z
+    .object({
+      kind: z.literal("move"),
+      idempotencyKey: idempotencyKeySchema,
+      labelId: advancedEntityIdSchema,
+      afterId: advancedEntityIdSchema.nullable(),
+      beforeId: advancedEntityIdSchema.nullable()
+    })
+    .strict()
+    .superRefine(({ labelId, afterId, beforeId }, context) => {
+      for (const [field, value] of Object.entries({ afterId, beforeId })) {
+        if (value === labelId) {
+          context.addIssue({
+            code: "custom",
+            message: "A label cannot be its own anchor.",
+            path: [field]
+          });
+        }
+      }
+      if (afterId !== null && afterId === beforeId) {
+        context.addIssue({
+          code: "custom",
+          message: "A label cannot follow and precede the same label.",
+          path: ["beforeId"]
+        });
+      }
+    })
+]);
+
 export const removeLabelInputSchema = z
   .object({
     idempotencyKey: idempotencyKeySchema,
@@ -192,6 +287,7 @@ export const removeLabelOutputSchema = z
 export type Label = z.output<typeof labelSchema>;
 export type ListLabel = z.output<typeof listLabelSchema>;
 export type LabelCommand = z.output<typeof labelCommandSchema>;
+export type LabelCommandV2 = z.output<typeof labelCommandV2Schema>;
 
 export type LabelTransition = Readonly<{
   labels: readonly Label[];

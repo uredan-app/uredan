@@ -10,6 +10,7 @@ import {
   applyListLabelCommand,
   applySavedTaskViewCommand,
   inspectSavedTaskViewReferences,
+  labelCommandV2Schema,
   labelIconSchema,
   labelSchema,
   savedTaskViewDefinitionSchema,
@@ -480,5 +481,75 @@ describe("advanced saved-view domain", () => {
         event: "reordered"
       }
     });
+  });
+});
+
+describe("label v2 commands (ADR 0055)", () => {
+  const idempotencyKey = "label-v2-command-0001";
+  const labelId = "00000000-0000-4000-8000-000000000001";
+  const otherId = "00000000-0000-4000-8000-000000000002";
+
+  it("creates with a caller ID and no expected count, defaulting the colour and icon", () => {
+    expect(
+      labelCommandV2Schema.parse({ kind: "create", idempotencyKey, id: labelId, name: " Calls " })
+    ).toEqual({
+      kind: "create",
+      idempotencyKey,
+      id: labelId,
+      name: "Calls",
+      colorToken: "stone",
+      icon: null
+    });
+    expect(
+      labelCommandV2Schema.safeParse({
+        kind: "create",
+        idempotencyKey,
+        id: labelId,
+        name: "Calls",
+        expectedCount: 0
+      }).success
+    ).toBe(false);
+  });
+
+  it("updates at least one field, and only expects a value for a field it changes", () => {
+    const update = { kind: "update", idempotencyKey, labelId } as const;
+    expect(
+      labelCommandV2Schema.safeParse({
+        ...update,
+        values: { name: "Phone", colorToken: "rose" },
+        expected: { name: "Calls" }
+      }).success
+    ).toBe(true);
+    expect(labelCommandV2Schema.safeParse({ ...update, values: {} }).success).toBe(false);
+    expect(
+      labelCommandV2Schema.safeParse({
+        ...update,
+        values: { name: "Phone" },
+        expected: { colorToken: "teal" }
+      }).success
+    ).toBe(false);
+    // A label's List is fixed at creation.
+    expect(labelCommandV2Schema.safeParse({ ...update, values: { listId: otherId } }).success).toBe(
+      false
+    );
+  });
+
+  it("moves between anchors, never its own and never the same one twice", () => {
+    const move = { kind: "move", idempotencyKey, labelId } as const;
+    expect(
+      labelCommandV2Schema.safeParse({ ...move, afterId: null, beforeId: otherId }).success
+    ).toBe(true);
+    expect(
+      labelCommandV2Schema.safeParse({ ...move, afterId: labelId, beforeId: null }).success
+    ).toBe(false);
+    expect(
+      labelCommandV2Schema.safeParse({ ...move, afterId: otherId, beforeId: otherId }).success
+    ).toBe(false);
+  });
+
+  it("leaves archive and restore to v1", () => {
+    expect(
+      labelCommandV2Schema.safeParse({ kind: "archive", idempotencyKey, labelId }).success
+    ).toBe(false);
   });
 });
