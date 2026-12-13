@@ -548,8 +548,9 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
             }
             for (const record of write.outbox) {
               await tables.outbox.put(record);
-              // ADR 0056, "Two-step write": a queued add needs its file on this device, and
-              // uploads it again, as Retry does.
+              // ADR 0056, "Two-step write": a queued add needs its file on this device, binds it
+              // to its task (capture saves files before the task exists), and uploads it again,
+              // as Retry does.
               if (record.mutation.kind !== "add-attachment") continue;
               const file = await tables.attachmentBlobs.get([
                 ownerId,
@@ -557,7 +558,7 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
               ]);
               if (!file) throw new ReplicaAttachmentFileMissingError();
               const { pathname: _pathname, needsAttention: _needsAttention, ...kept } = file;
-              await tables.attachmentBlobs.put({ ...kept, state: "stored" });
+              await tables.attachmentBlobs.put({ ...kept, taskId: record.taskId, state: "stored" });
             }
             write.nextMeta = withTaskRowsStamp({
               ...meta,

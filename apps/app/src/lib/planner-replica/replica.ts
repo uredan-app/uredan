@@ -2165,14 +2165,30 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     // An entity create is retried by its own command (Track B), not from here.
     if (entityCreate) return false;
     if (action === "discard") {
-      // ADR 0056: a discarded add takes its file on this device with it.
-      if (conflict.mutation.kind === "add-attachment") {
-        await this.db.attachmentBlobs.delete([
-          this.options.ownerId,
-          conflict.mutation.attachmentId
-        ]);
-      }
-      await this.db.conflicts.delete(taskKey(this.options.ownerId, mutationId));
+      const ownerId = this.options.ownerId;
+      const { kind, attachmentId } = conflict.mutation as { kind: string; attachmentId?: string };
+      await this.db.transaction(
+        "rw",
+        [this.db.conflicts, this.db.outbox, this.db.attachmentBlobs],
+        async () => {
+          // ADR 0056: a discarded add takes its file on this device with it, unless a Retry in
+          // another tab has queued the add again. One transaction checks and deletes, so the two
+          // never leave a queued add without its file.
+          const queued = await this.db.outbox
+            .where("[ownerId+taskId]")
+            .equals([ownerId, conflict.taskId])
+            .toArray();
+          if (
+            kind === "add-attachment" &&
+            !queued.some(
+              ({ mutation }) => "attachmentId" in mutation && mutation.attachmentId === attachmentId
+            )
+          ) {
+            await this.db.attachmentBlobs.delete([ownerId, attachmentId!]);
+          }
+          await this.db.conflicts.delete(taskKey(ownerId, mutationId));
+        }
+      );
       await this.refresh();
       this.notifyChanged([conflict.taskId]);
       return true;

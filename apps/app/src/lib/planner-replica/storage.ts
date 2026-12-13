@@ -275,6 +275,10 @@ export type ReplicaAttachmentRecord = ReplicaEntityRecord<"attachment"> & { task
 export type ReplicaAttachmentBlobRecord = {
   ownerId: string;
   attachmentId: string;
+  /**
+   * The task the file is for. A capture saves its files before the task exists, so a `staged`
+   * row may have `""`; queueing the add binds the row to the add's task.
+   */
   taskId: string;
   blob: Blob;
   /** The sanitized file name; the upload path and the token route's payload need it. */
