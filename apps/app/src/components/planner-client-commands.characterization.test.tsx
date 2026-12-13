@@ -4846,8 +4846,10 @@ describe("Planner Quick Add when the List's version is unknown", () => {
       return page(input, init);
     });
     await mount([fixtureSourceTask()], { awaitLists: false });
+    // The page passes each List's version with its option, which the option type leaves out.
     const offered = () =>
-      card(fixtureIds.source).listOptions.find(({ id }) => id === fixtureIds.list);
+      card(fixtureIds.source).listOptions.find(({ id }) => id === fixtureIds.list) as
+        { id: string; version?: number } | undefined;
     await until(() => expect(offered()).toMatchObject({ id: fixtureIds.list }));
     expect(offered()?.version).toBeUndefined();
 
