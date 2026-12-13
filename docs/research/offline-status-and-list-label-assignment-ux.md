@@ -249,9 +249,9 @@ Online step counts are unchanged.
       read-only, loading, or fully offline picker stays disabled and gives no
       List reason.
     - **Unchanged.** The creation composers (both Quick Add panels and the
-      Tasks view composer) create through capture, so they keep their offline
-      state until Quick Add takes List labels. Checklist tasks, which the
-      replica does not hold, keep the online request.
+      Tasks view composer) create through capture, so their List labels follow
+      the capture command instead (see "Quick Add and Duplicate"). Checklist
+      tasks, which the replica does not hold, keep the online request.
 
     Rejected:
     - enabling the List's labels whenever the kind is advertised, which offers
@@ -279,8 +279,13 @@ Online step counts are unchanged.
     composer, queue the create, its List, its global labels, and its List
     labels in one write. The card shows every label at once, and the server
     applies them in that order. Duplicate does the same for the source's List
-    labels. The composers' own offline state changes separately, so offline
-    they still disable a List's labels for now.
+    labels.
+    - **The composers offline.** The creation composers disable a List's
+      labels only while a capture could not save them: offline, unless the
+      kind is queueable and the label cache is served
+      (`captureListLabelsNeedConnection`). Online nothing changes. A composer
+      then offers a List's labels offline exactly when its submit would queue
+      them, so an enabled label never fails for want of a connection.
     - **Refusal.** A List label the server would refuse, because the cache
       holds it archived or in another List, refuses the whole capture. Nothing
       is saved, the composer keeps the draft, and the page says why in the
@@ -309,6 +314,10 @@ Online step counts are unchanged.
     - both pages' Quick Add cases: queued without the request, refused with
       the reason and nothing created, and the request kept without the cache;
     - the Tasks offline Duplicate case, with no "needs a connection" note;
+    - both pages' composer cases: the Planner's Quick Add, and the Tasks
+      Quick Add and view composer, keep a List's labels offline once cached,
+      disable them with the kind only or before advertisement, and an offline
+      capture queues its List label with its create;
     - the existing Quick Add and Duplicate characterization cases, unchanged.
 
   - **The online request's base.** The online request sends no previous
