@@ -156,7 +156,11 @@ Online step counts are unchanged.
   - "Group as checklist couldn't be applied: a selected task changed", with
     **Group again**, which re-runs it with current tasks, and **Discard**;
   - "Split couldn't be applied: the estimate changed";
-  - "Restore couldn't relink: the item was deleted";
+  - for an item's **Undo**, "This item was deleted forever on another device,
+    so Undo can't put it back." when the child was deleted forever, else "This
+    item or its checklist changed on another device, so Undo can't put it
+    back.", with **Discard** only: no rebuild puts the item back as it was.
+    Discard leaves the item removed and its child in Trash;
   - for added items, "The checklist changed on another device.", with **Try my
     change again**, which adds the same items between the same neighbours under
     the parent as it is now, where a first sync of the change would place them.
@@ -222,7 +226,9 @@ Online step counts are unchanged.
   projection, a command, and, before it is turned on, a Retry rebuilder; each
   rebuilder queues the change again over the server's parent, keeps it for
   Discard when a rule now refuses it, and Review offers Retry exactly when it
-  queues or clears the change.
+  queues or clears the change; a Discard-only kind keeps its conflict on Retry,
+  and its Discard rolls the projection back to the server's, also after a
+  reload.
 - **Page clients:** Planner and Tasks split through task details, advertised
   online and offline (saved on this device), and unadvertised online (the
   server route) and offline (refused, nothing changed). Planner and Tasks group
