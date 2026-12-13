@@ -630,7 +630,8 @@ describe("conflict Discard for checklist-restore (ADR 0034, 2026-11-08 amendment
         expect(queued(shownBy)).toEqual([]);
         expect(titles(shownBy)).toEqual(["First", "Third"]);
         expect(shownBy.getTask(parentId)?.checklistProgress).toEqual({ completed: 0, total: 2 });
-        // The child stays in Trash, where this device holds no row for it.
+        // Discard drops the child's row that the Undo restored, since this device held none
+        // before. On the server the child is not in Trash: deleted for good or elsewhere now.
         expect(shownBy.getTask(second!.taskId)).toBeUndefined();
       };
       atServer(replica);

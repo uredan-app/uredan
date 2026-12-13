@@ -17,7 +17,12 @@ const DATABASE_PATHS = [
   /^packages\/(?:application|auth|db|mcp)\//,
   /^apps\/app\/src\/app\/api\//,
   /^apps\/app\/src\/lib\/.*(?:mcp|persistence|rate-limit|reminder|server|sync|web-push)/,
-  /^scripts\/release-production(?:\.test)?\.mjs$/
+  /^scripts\/release-production(?:\.test)?\.mjs$/,
+  // Every suite the PostgreSQL job runs (each package's `test:db`), wherever it lives.
+  /\.integration\.test\.[cm]?[jt]sx?$/,
+  // The fixtures the app's PostgreSQL suites import, such as `linear-postgres.ts`. The
+  // browser-only `linear-drag/` fixtures stay out.
+  /^apps\/app\/test-fixtures\/(?!linear-drag\/)/
 ];
 
 const STORYBOOK_PATHS = [
