@@ -293,10 +293,24 @@ Online step counts are unchanged.
       it.". Duplicate never fails for this. Unless the cache holds each of the
       source's List labels, unarchived, in the copy's List, they keep the
       request after the copy's create, which reports a label it cannot copy.
-    - **Unchanged.** Before advertisement, while the label cache is not
-      served, and when the List is left out because its version is unknown, a
-      capture applies its List labels with the request after the create is
-      acknowledged, as before. Route Quick Add still offers only global labels.
+    - **A List left out (2026-12-13).** A List whose version the device does
+      not know cannot be assigned, so the capture leaves it out, and its List
+      labels, which need it, go with it. They were dropped silently before,
+      online too. Now the follow-up names them with the List: "Call the
+      printer was created, but its List and List labels still need to be
+      applied." Its Retry applies the List, then the List labels, to the same
+      task. They are queued while the kind is queueable and the label cache is
+      served, and otherwise sent with the request once the server has the
+      task. Once the List is applied, a further Retry repeats only the List
+      labels. A refused label keeps the follow-up, and the panel announces
+      that the details still could not be applied, as for any detail. The
+      composers offer only Lists with a known version, so this guards a path
+      the pages do not take today. Nothing else changes: the same follow-up,
+      Retry button, focus, and announcement.
+    - **Unchanged.** Before advertisement and while the label cache is not
+      served, a capture applies its List labels with the request after the
+      create is acknowledged, as before. Route Quick Add still offers only
+      global labels.
 
     Rejected:
     - queuing the List labels in a write of their own after the create, which
@@ -311,6 +325,12 @@ Online step counts are unchanged.
       the kind only, the cache only, or neither, and without the List, the
       request after the create remains; Duplicate queues its List labels, and
       keeps the request for an archived one;
+    - a List left out: the capture reports its List labels with it, and its
+      retry queues them after the List (replica case), or sends the request
+      while the kind is not queueable (unit case); a retry after the List
+      repeats only the labels; the Tasks follow-up names both and its Retry
+      applies the List, then the List labels; the Planner follow-up names
+      both and keeps the labels waiting while the List is unknown;
     - both pages' Quick Add cases: queued without the request, refused with
       the reason and nothing created, and the request kept without the cache;
     - the Tasks offline Duplicate case, with no "needs a connection" note;

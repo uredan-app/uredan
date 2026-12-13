@@ -15,6 +15,11 @@ export type PlannerSyncPhase = "idle" | "offline" | "syncing" | "error";
 type PlannerSyncNoticeProps = {
   phase: PlannerSyncPhase;
   pendingCount: number;
+  /**
+   * How many of the pending changes are files waiting on this device to upload (ADR 0056,
+   * `unsyncedFileCounts`): the offline notice counts them apart.
+   */
+  pendingFileCount?: number;
   conflictCount: number;
   storageError?: string | null;
   /** Unsynced changes are old enough that browser eviction could lose them (LF-04). */
@@ -42,6 +47,15 @@ function reloadPage() {
 
 function changeLabel(count: number): string {
   return `${count} ${count === 1 ? "change" : "changes"}`;
+}
+
+/** "3 changes and 2 files": the pending changes, with the files among them counted apart. */
+function pendingWorkLabel(pendingCount: number, pendingFileCount: number): string {
+  const files = Math.min(Math.max(pendingFileCount, 0), pendingCount);
+  if (files === 0) return changeLabel(pendingCount);
+  const fileLabel = `${files} ${files === 1 ? "file" : "files"}`;
+  const changes = pendingCount - files;
+  return changes === 0 ? fileLabel : `${changeLabel(changes)} and ${fileLabel}`;
 }
 
 function safeStorageDescription(storageError: string | null | undefined): string {
@@ -82,6 +96,7 @@ function updateNotification(
 export function getPlannerSyncNotification({
   phase,
   pendingCount,
+  pendingFileCount = 0,
   conflictCount,
   storageError,
   durabilityWarning,
@@ -89,7 +104,13 @@ export function getPlannerSyncNotification({
   updateState = "current"
 }: Pick<
   PlannerSyncNoticeProps,
-  "phase" | "pendingCount" | "conflictCount" | "storageError" | "durabilityWarning" | "reviewOpen"
+  | "phase"
+  | "pendingCount"
+  | "pendingFileCount"
+  | "conflictCount"
+  | "storageError"
+  | "durabilityWarning"
+  | "reviewOpen"
 > & { updateState?: PlannerSyncUpdateState }): PlannerSyncNotification | null {
   if (reviewOpen) return null;
   if (conflictCount > 0) {
@@ -140,7 +161,7 @@ export function getPlannerSyncNotification({
     tone: "info",
     message:
       pendingCount > 0
-        ? `Offline · ${changeLabel(pendingCount)} saved on this device.`
+        ? `Offline · ${pendingWorkLabel(pendingCount, pendingFileCount)} saved on this device.`
         : "Offline · Your saved tasks are available on this device.",
     persistent: phase === "offline" && pendingCount > 0
   };
@@ -149,6 +170,7 @@ export function getPlannerSyncNotification({
 export function PlannerSyncNotice({
   phase,
   pendingCount,
+  pendingFileCount = 0,
   conflictCount,
   storageError,
   durabilityWarning,
@@ -183,6 +205,7 @@ export function PlannerSyncNotice({
       const notification = getPlannerSyncNotification({
         phase,
         pendingCount,
+        pendingFileCount,
         conflictCount,
         storageError,
         durabilityWarning,
@@ -231,6 +254,7 @@ export function PlannerSyncNotice({
     conflictCount,
     durabilityWarning,
     pendingCount,
+    pendingFileCount,
     phase,
     storageError,
     reviewOpen,

@@ -212,12 +212,19 @@ describe("reading a task's queued attachment changes", () => {
     expect(changes.files).toEqual([
       {
         id: kept.id,
+        taskId,
         filename: "brief.pdf",
         contentType: "application/pdf",
         sizeBytes: "waiting bytes".length
       }
     ]);
     expect([...changes.removed]).toEqual([removedAfterAdd.id, savedId]);
+    // Without a task, every task's queued files, oldest first.
+    expect(
+      queuedTaskAttachments(replica.getSnapshot().queuedChanges).files.map(
+        ({ taskId: fileTaskId }) => fileTaskId
+      )
+    ).toEqual([taskId, otherTaskId]);
   });
 });
 

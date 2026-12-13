@@ -14,7 +14,12 @@ import {
   type PlannerSyncRequest
 } from "./planner-replica-test-support";
 import { PLANNER_SYNC_SCHEMA_VERSION, type SyncMutation } from "./planner-sync-protocol";
-import { captureTask, duplicateTask } from "./task-commands/capture";
+import {
+  applyCaptureListLabels,
+  captureTask,
+  duplicateTask,
+  retryCaptureDetails
+} from "./task-commands/capture";
 import { TaskListLabelsChoiceError } from "./task-commands/labels";
 
 /**
@@ -269,19 +274,37 @@ describe("a capture's List labels on the replica (ADR 0026, 2026-11-08 amendment
     replica.close();
   });
 
-  it("keeps the request after the create when the List is left out", async () => {
-    const { replica, applied } = await replicaWithServer(ADVERTISED);
+  it("reports them with a List left out, and its retry queues them after the List", async () => {
+    const { replica, applied, server } = await replicaWithServer(ADVERTISED);
+    let version: number | null = null;
 
     const result = await captureTask({ replica }, capture([client]), {
       ...catalog,
-      listVersion: () => null
+      listVersion: () => version
     });
 
-    expect(result.failures).toEqual(["List"]);
+    expect(result.failures).toEqual(["List", "List labels"]);
     expect(result.listLabelsQueued).toBe(false);
     expect(result.listLabels).toEqual([{ id: client, name: "Client", listId: listA }]);
     await replica.sync();
     expect(applied).toEqual(["create"]);
+
+    version = 4;
+    const retry = retryCaptureDetails("Send invoice", result.retry!, undefined, () =>
+      applyCaptureListLabels(replica, {
+        taskId: result.task.id,
+        listId: listA,
+        labels: result.listLabels,
+        idempotencyKey: "labels-key"
+      })
+    );
+    await retry();
+    await replica.sync();
+
+    // Offline-capable: queued on the device, and applied after the List, with nothing replaced.
+    expect(applied).toEqual(["create", "assign-list", "set-list-labels"]);
+    expect(server.tasks.get(result.task.id)).toEqual({ listId: listA, listLabels: [client] });
+    expect(replica.getSnapshot().conflicts).toEqual([]);
     replica.close();
   });
 });

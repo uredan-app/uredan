@@ -491,3 +491,113 @@ reader serves the Files view and task details.
     - the unadvertised path unchanged.
   - **Existing suites:** the inspector suite and the Planner and Tasks characterization suites.
   - **Live check.** It runs with the turn-on change, for the reason given above (LF-40).
+
+### The Files view, stored files offline, and "N files" (2026-12-13)
+
+This section is the gate for the rest of the commands step. While the server serves the
+`attachment` entity kind, task details and the Files view list the files the device stores when
+offline. While `add-attachment` is advertised, the Files view also lists this device's queued
+files, and the offline notice and the sign-out question count them. Unadvertised, every surface
+renders exactly as before.
+
+- **Journeys traced** in code and in the existing tests:
+  - **The Files view** (Tasks → Files, LF-20). It loads the server's list a page at a time, by
+    category (Photos or Files) and search. Offline the request fails, and the view shows "Connect
+    to load this view."
+  - **Task details.** Offline it lists nothing from the server. The 20-file check counts only the
+    files details knows, so offline it misses the server's.
+  - **The offline notice** reads "Offline · N changes saved on this device". A queued file is one
+    of the N.
+  - **Sign-out** with unsynced work asks "N planner changes have not reached the server", in
+    Planner and in Tasks. A queued file is one of the N.
+  - The running mock product cannot sync (LF-40), so these were traced in code.
+- **Pattern evidence.** This is the accepted brief's "Open the Files view" and "Open an uploaded
+  file offline" rows, the "Offline, or waiting" and "Sign-out" states, and ADR 0056's
+  "Descriptors" section. No new interaction. The public sources cited above, revalidated on
+  2026-12-13, still list stored items offline and download their content on demand.
+- **Options compared.**
+  - **Selected: the device's list offline, the server's list online.** Offline, while the kind is
+    served, both surfaces read the stored rows and the queue in one transaction, so a file being
+    acknowledged is never missing or listed twice. Online they keep the server's list, which can
+    name a task in Trash even while the `trashed-task` kind is off.
+  - **Rejected: the device's list always.** Online it would lose the title of a file's task in
+    Trash, because the device holds no Trash until `trashed-task` is on.
+  - **Rejected: the server's list offline from a cache.** It would add a second copy of the rows
+    the `attachment` kind already keeps current.
+- **What changes while the `attachment` kind is served.**
+  - **The Files view offline** lists every stored file and, while `add-attachment` is advertised,
+    every queued file, newest first. Category, search, and Load more work on the device, with the
+    server's rules: a photo is an `image/` type, the search matches the file name or the task
+    title, and a page holds 50.
+    - A stored file shows its name, its task's link and status, and "Available when online".
+      Photos show a placeholder in place of the image. A file's Download stays focusable,
+      described by that text, and does nothing.
+    - A queued file shows its local preview for images and "Uploads when online".
+    - A stored file whose task this device does not hold belongs to a task in Trash, because
+      the device holds every other task. Its link reads "A task in Trash" and opens Trash.
+  - **The Files view online**, while `add-attachment` is advertised, lists this device's queued
+    files above the server's with "Uploading", and leaves out a file whose removal is queued.
+    When a queued change leaves the queue, the view loads the server's list again and keeps
+    showing the change as it was until a list requested after it arrives, so nothing flashes. A
+    list requested before it is ignored, whichever arrives first.
+  - **Task details offline** lists the stored files with "Available when online", a described
+    Download, and Remove.
+    - Remove queues the removal, with Undo, while `remove-attachment` is advertised. Otherwise it
+      stays focusable, described by the section's note, and does nothing.
+    - **Add files** stays focusable and described while `add-attachment` is not advertised.
+    - The note says what works: "Files you add upload when you're online.", with "Removing a file
+      needs a connection." when only adding is queued, or "Adding or removing files needs a
+      connection." when neither is.
+    - The 20-file check counts the stored files.
+  - Online, task details keeps the server's list.
+- **"N files".** While `add-attachment` is advertised, the counts come from the queue.
+  - The offline notice reads "Offline · 3 changes and 2 files saved on this device", or "Offline ·
+    2 files saved on this device" when only files wait.
+  - Sign-out, in Planner and in Tasks, reads "3 planner changes and 2 files have not reached the
+    server", counting refused files waiting in Review too.
+  - **Clarification.** The accepted brief's example "3 changes and 2 files are not synced yet" is
+    worded in each surface's existing sentence. Settings' sign-out warning counts unsynced
+    captures only and is unchanged; counting files there is a follow-up.
+- **Clarification: opening a queued file.** The step table's "pending files open locally" is
+  deferred to Review's **Save file**, which downloads the device's copy. Navigating to the
+  device's blob would render an SVG or HTML file in the app's own origin. Until then a queued
+  file has no open action.
+- **Step delta.**
+  - Opening the Files view offline goes from an error to 1 step.
+  - Finding a stored file offline in details goes from absent to 0 extra steps.
+  - Online step counts are unchanged.
+- **Regression surface:**
+  - the online Files view: categories, search, paging, refresh, and its loading and error states;
+  - task details online, including add, remove, Undo, and the reload after a queued change;
+  - mock mode;
+  - read-only;
+  - the offline notice's other messages and the sign-out flow.
+- **States.**
+  - **Loading.** Offline, the view shows its loading state until the device's first read. Online
+    it is unchanged.
+  - **Empty.** The existing empty and no-match text, counted from the device offline.
+  - **Error.** Offline the view shows no error while the device lists files. A device read that
+    fails leaves the view's existing error.
+  - **Read-only.** Download and Remove stay disabled as today. The queue is not written.
+  - **Keyboard, touch, and focus.** Offline-disabled controls use `focusableWhenDisabled` and
+    `aria-describedby` (the pattern from #846), so they stay in the tab order and say why.
+  - **Narrow viewport.** Rows wrap as the server's rows do. **Reduced motion.** No new animation.
+  - **Destructive.** Unchanged from the details section above.
+- **Rollback.** Turning `attachment` off restores the server-only Files view and details. The
+  counts follow `add-attachment`.
+- **Verification plan.**
+  - **Reader tests** over a real replica: unserved, stored rows with their tasks and order, a
+    task in Trash with and without `trashed-task`, a task trashed on this device, the queue fold
+    and its gate, and the counts.
+  - **Files view tests:** the offline list, its filter and paging, the described Download, the
+    unserved view, and the online fold. They also cover the reload after a queued file is sent,
+    recording every commit so the file never leaves the list, with an older load answering first
+    or last, and a refused file leaving once the list arrives.
+  - **Hook tests:** no read and no re-render while unadvertised.
+  - **Task details tests:** the offline list, the described Download, Remove queued with Undo,
+    Remove and Add files described when their kinds are off, the 20-file count with stored
+    files, the online list, and the unserved inspector.
+  - **Wording tests** for the notice and the sign-out question.
+  - **Existing suites:** the Files view and inspector suites, and the Planner, Tasks, and route
+    Quick Add characterization suites.
+  - **Live check.** It runs with the turn-on change (LF-40).

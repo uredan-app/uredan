@@ -19,12 +19,14 @@ import {
   removeTaskAttachment,
   restoreTaskAttachment,
   savedTaskAttachmentItem,
+  storedTaskAttachmentItem,
   taskAttachmentPreview,
   type ClientTaskAttachment,
   type ClientTaskAttachmentItem
 } from "@/lib/task-attachments-client";
 import {
   addTaskFiles,
+  attachmentRemovalsSaveLocally,
   attachmentsSaveLocally,
   departedTaskAttachments,
   queuedTaskAttachments,
@@ -35,6 +37,7 @@ import {
 } from "@/lib/task-commands/attachments";
 import { splitSavesLocally, type ChecklistCommandReplica } from "@/lib/task-commands/checklist";
 import { useLocalAttachmentPreviews } from "@/hooks/use-local-attachment-previews";
+import { useTaskFilesOnDevice } from "@/hooks/use-task-files-on-device";
 import { readTaskSystemJson, taskSystemConflictMessage } from "@/lib/task-system-request";
 import {
   Button,
@@ -415,11 +418,43 @@ function TaskInspector({
     () => mode === "live" && attachmentsSaveLocally(attachmentReplica),
     () => false
   );
+  /** Whether a saved file's removal is queued too: `remove-attachment` has its own switch. */
+  const removalsLocal = useSyncExternalStore(
+    subscribeToAttachments,
+    () => attachmentsLocal && attachmentRemovalsSaveLocally(attachmentReplica),
+    () => false
+  );
   const queuedChanges = useSyncExternalStore(
     subscribeToAttachments,
     () => attachmentReplica?.getSnapshot().queuedChanges ?? NO_QUEUED_CHANGES,
     () => NO_QUEUED_CHANGES
   );
+  const deviceReadEnabled = mode === "live" && !online;
+  /** Offline, the server's files as this device stores them, while the `attachment` kind answers. */
+  const deviceFiles = useTaskFilesOnDevice(attachmentReplica, {
+    enabled: deviceReadEnabled,
+    taskId: task.id,
+    queued: false
+  });
+  const deviceListed = deviceReadEnabled && deviceFiles.files !== null;
+  const devicePending = deviceReadEnabled && !deviceFiles.read;
+  const deviceAttachments = useMemo(
+    () =>
+      (deviceReadEnabled ? deviceFiles.files : null)?.map((file) =>
+        storedTaskAttachmentItem(
+          {
+            taskId: task.id,
+            taskTitle: task.title,
+            taskCompleted: task.completed,
+            taskTrashed: false
+          },
+          file
+        )
+      ) ?? null,
+    [deviceFiles.files, deviceReadEnabled, task.completed, task.id, task.title]
+  );
+  /** The files details lists before the queue is folded in: offline, this device's. */
+  const listedAttachments = deviceAttachments ?? attachments;
   const queuedAttachments = useMemo(
     () =>
       attachmentsLocal ? queuedTaskAttachments(queuedChanges, task.id) : NO_QUEUED_ATTACHMENTS,
@@ -483,8 +518,8 @@ function TaskInspector({
   const localPreviews = useLocalAttachmentPreviews(attachmentReplica, localPreviewIds);
   /** What details lists: queued files first, then the server's, without queued removals. */
   const shownAttachments = useMemo(() => {
-    if (!attachmentsLocal) return attachments;
-    const serverIds = new Set(attachments.map(({ id }) => id));
+    if (!attachmentsLocal) return listedAttachments;
+    const serverIds = new Set(listedAttachments.map(({ id }) => id));
     const hidden = new Set([...queuedAttachments.removed, ...settlingAttachments.removed]);
     const queuedFiles = new Map(
       [...queuedAttachments.files, ...settlingAttachments.files].map((file) => [file.id, file])
@@ -502,10 +537,10 @@ function TaskInspector({
         state: "queued",
         previewUrl: localPreviews.get(file.id) ?? null
       }));
-    return [...queuedItems, ...attachments.filter(({ id }) => !hidden.has(id))];
+    return [...queuedItems, ...listedAttachments.filter(({ id }) => !hidden.has(id))];
   }, [
-    attachments,
     attachmentsLocal,
+    listedAttachments,
     localPreviews,
     queuedAttachments,
     settlingAttachments,
@@ -515,6 +550,11 @@ function TaskInspector({
   ]);
   const shownAttachmentsRef = useRef(shownAttachments);
   const canAttach = !readOnly && mode === "live" && !!ownerId && (online || attachmentsLocal);
+  const attachmentsNoteId = `${fileInputId}-note`;
+  /** Offline with this device's files listed, Add files stays focusable and says why. */
+  const addNeedsConnection = deviceListed && !readOnly && !attachmentsLocal;
+  /** Likewise a listed file's Remove, while removals need a connection. */
+  const removeNeedsConnection = deviceListed && !readOnly && !removalsLocal;
   const selectedList = listOptions.find(({ id }) => id === draft.listId);
   const planningOptions = dayOptions.filter(
     (option) => option.value !== null || draft.placementGroup !== null
@@ -770,10 +810,10 @@ function TaskInspector({
 
   async function removeAttachment(attachment: ClientTaskAttachmentItem) {
     if (readOnly) return;
-    if (attachmentsLocal && attachmentReplica) {
-      if (attachment.state !== "saved" && attachment.state !== "queued") return;
+    const queued = attachment.state === "queued";
+    if (attachmentReplica && (queued ? attachmentsLocal : removalsLocal)) {
+      if (attachment.state === "uploading") return;
       // ADR 0056, "Removal": a queued file is cancelled; a saved one's removal is queued.
-      const queued = attachment.state === "queued";
       setAttachmentError(null);
       setUndoRemovalFailed(false);
       if (queued) setOwnCancels((current) => new Set(current).add(attachment.id));
@@ -1519,6 +1559,9 @@ function TaskInspector({
               size="sm"
               variant="outline"
               disabled={!canAttach}
+              {...(addNeedsConnection
+                ? { focusableWhenDisabled: true, "aria-describedby": attachmentsNoteId }
+                : null)}
               className="shrink-0"
               onClick={() => fileInputRef.current?.click()}
             >
@@ -1527,7 +1570,7 @@ function TaskInspector({
             </Button>
           </div>
 
-          {attachmentsLoading && shownAttachments.length === 0 ? (
+          {(attachmentsLoading || devicePending) && shownAttachments.length === 0 ? (
             <p role="status" className="text-xs text-muted-foreground">
               Loading attachments…
             </p>
@@ -1579,7 +1622,40 @@ function TaskInspector({
                       <span className="min-w-0 flex-1 truncate text-xs" title={attachment.filename}>
                         {attachment.filename}
                       </span>
-                      {saved ? (
+                      {attachment.state === "stored" ? (
+                        // Offline (ADR 0056): the content needs a connection, and so does removal
+                        // while it is not queued. Both stay focusable and say why.
+                        <>
+                          <Button
+                            type="button"
+                            size="icon-xs"
+                            variant="ghost"
+                            disabled
+                            focusableWhenDisabled
+                            aria-label={`Download ${attachment.filename}`}
+                            aria-describedby={`${fileInputId}-${attachment.id}-offline`}
+                          >
+                            <DownloadIcon aria-hidden="true" />
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon-xs"
+                            variant="ghost"
+                            disabled={readOnly || removeNeedsConnection}
+                            {...(removeNeedsConnection
+                              ? {
+                                  focusableWhenDisabled: true,
+                                  "aria-describedby": attachmentsNoteId
+                                }
+                              : null)}
+                            aria-label={`Remove ${attachment.filename}`}
+                            onClick={() => void removeAttachment(attachment)}
+                            className="text-error-foreground"
+                          >
+                            <XIcon aria-hidden="true" />
+                          </Button>
+                        </>
+                      ) : saved ? (
                         <>
                           <Button
                             render={<a href={`${attachment.contentUrl}?download=1`} />}
@@ -1634,6 +1710,14 @@ function TaskInspector({
                         </>
                       )}
                     </div>
+                    {attachment.state === "stored" ? (
+                      <p
+                        id={`${fileInputId}-${attachment.id}-offline`}
+                        className="px-2 pb-2 text-xs text-muted-foreground"
+                      >
+                        Available when online
+                      </p>
+                    ) : null}
                   </li>
                 );
               })}
@@ -1657,10 +1741,19 @@ function TaskInspector({
             </p>
           ) : null}
           {!online && mode === "live" ? (
-            <p className="text-xs text-muted-foreground">
-              {attachmentsLocal
-                ? "Files you add upload when you're online."
-                : "Attachments are available when online."}
+            <p
+              id={deviceListed ? attachmentsNoteId : undefined}
+              className="text-xs text-muted-foreground"
+            >
+              {!deviceListed
+                ? attachmentsLocal
+                  ? "Files you add upload when you're online."
+                  : "Attachments are available when online."
+                : !attachmentsLocal
+                  ? "Adding or removing files needs a connection."
+                  : removalsLocal
+                    ? "Files you add upload when you're online."
+                    : "Files you add upload when you're online. Removing a file needs a connection."}
             </p>
           ) : null}
           {undoRemovalFailed ? (

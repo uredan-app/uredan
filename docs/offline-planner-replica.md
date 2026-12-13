@@ -1256,6 +1256,13 @@ lists them. Each turns on in its own change.
   the popover are described by the reason. The creation composers keep their offline state,
   because they create through capture, and checklist tasks keep theirs, because the replica
   does not hold them.
+- **A capture's List left out (2026-12-13).** A List whose version is unknown cannot be assigned,
+  so `createTaskWithLocalDetails` leaves it out with the List labels that need it, and
+  `captureTask` reports them as a `"List labels"` failure with `"List"` instead of dropping them.
+  `retryCaptureDetails` takes the caller's `applyCaptureListLabels` step and runs it once the
+  List is applied, and afterwards repeats only that step. `applyCaptureListLabels` queues them
+  through `queueTaskListLabels` while the kind is queueable and the label cache answers, and
+  otherwise uses `assignCaptureListLabels` after the create is acknowledged.
 - **Captures with List labels (2026-12-13).** `createTaskWithLocalDetails` takes optional
   `listLabels` with the cached labels they are checked against, and queues them last in the
   create's own write through `queueTaskListLabels`, so their `set-list-labels` names no earlier
@@ -1898,6 +1905,67 @@ change.
     and not `calendar-events-client.ts` or `page-replica.ts`.
   - `planner-replica-calendar-page-only.test.ts` checks that the drain's
     replica refuses each call and a page's serves it.
+
+## Files on the device: the Files view, stored files offline, and "N files" (ADR 0056)
+
+While the server serves the `attachment` entity kind, task details and the Files view list the
+files the device stores when offline. Unserved, both are the server-only views they were before,
+and nothing reads the `attachments` store.
+
+- **Reader.** `readTaskFilesOnDevice` in `task-commands/attachments.ts` reads `attachments`,
+  `outbox`, `tasks`, and `trashedTasks` with the meta record in one transaction through
+  `attachmentFiles().read`. It answers null unless `entityKindServed(meta, "attachment")`.
+  - Sync commits an acknowledgement and the entity rows it pulled in one transaction, so a file
+    being acknowledged is either queued or stored, never missing and never both.
+  - With `queued`, while `add-attachment` is queueable, it folds the outbox in sequence order: a
+    queued add lists its file, and a queued removal hides one. Task details reads the stored rows
+    alone and folds the queue itself from the snapshot, which keeps Undo synchronous.
+  - Each file carries its task: from the `tasks` row; otherwise, as trashed, from the
+    `trashed-task` row while that kind is served, or from the row's last synced task when a
+    `delete` is queued; otherwise none. The snapshot holds every task outside Trash, so a file
+    without a task belongs to one in Trash.
+  - It sorts newest first, by `createdAt` and then `id`, as the server's list does.
+- **Hook.** `useTaskFilesOnDevice` subscribes only while enabled and while the advertisement
+  lists `attachment`, so an unserved page has no new re-render. It reads again when a sync starts
+  or ends, when staleness, the advertisement, or the queue changes, and keeps the previous list
+  while a read runs or when a read finds the same files. A failed read answers as unserved.
+- **The Files view.** Offline, while the kind is served, it lists from the device and filters
+  and pages locally with the server's rules: `image/` types are photos, search matches the file
+  name or task title case-insensitively, and pages hold 50. Online it keeps the server's list,
+  because it names a file's task in Trash while `trashed-task` is off. While `add-attachment` is
+  advertised, it lists this device's queued files first, from `queuedTaskAttachments` without a
+  task, and hides files with a queued removal. A change that leaves the queue makes the view load
+  the server's list again; the change keeps showing until a load that started after it settles.
+  This is computed while rendering, as in task details. A load that started before the change is
+  superseded: whichever order the two answer in, its list is ignored. Only a departure supersedes
+  a load, so without the advertisement every load answers as before.
+- **Task details.** Offline it lists the stored rows, `storedTaskAttachmentItem` with state
+  `stored`, and counts them in the 20-file check. Removing a saved or stored file now also needs
+  `remove-attachment` to be advertised, because it has its own switch and `append` refuses a
+  closed kind. A control that needs a connection stays focusable with `aria-describedby`.
+- **"N files".** `unsyncedFileCounts(snapshot)` counts queued `add-attachment` records as
+  `pending`, and adds refused adds in Review for `unsynced`. The offline notice reads "Offline ·
+  3 changes and 2 files saved on this device". The sign-out question in Planner and Tasks reads
+  "3 planner changes and 2 files have not reached the server". With no files, both read as
+  before. The counts come from the page's snapshot, so `session.ts` and the worker are untouched.
+- **Not here.** Opening a queued file waits for Review's **Save file**, which downloads the
+  device's copy rather than rendering it in the app's origin. Settings' sign-out warning still
+  counts captures only.
+- **Worker size:** unchanged by this change: 402,841 raw and 115,232 gzip, measured against
+  `main` at 7fa7e30b.
+- **Tests.**
+  - `planner-replica-attachment-files.test.ts` covers the reader and the counts over a real
+    replica.
+  - `task-files-view-device.test.tsx` covers the Files view's device list, its filter and
+    paging, the described Download, the unserved view, and the online fold. It also covers the
+    reload after a queued file is sent, without the file leaving the list in any commit; an
+    older load answering first or last; and a refused file leaving once the list arrives.
+  - `use-task-files-on-device.test.tsx` covers the hook: no read and no re-render while
+    unadvertised or disabled, equal answers kept, and a failed read answering as unserved.
+  - `task-inspector-attachment-files.test.tsx` covers details offline: the stored list, the
+    described Download, a queued removal with Undo, Remove and Add files described while their
+    kinds are off, the 20-file count, the online list, and the unserved inspector.
+  - `planner-sync-notice.test.tsx` and `planner-sign-out-dialog.test.tsx` cover the wording.
 
 ## Label Retry and label moves that renumber their scope (Track B, B2c)
 
