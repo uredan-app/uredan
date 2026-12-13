@@ -23,6 +23,9 @@ describe("task attachment purge cron route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubEnv("CRON_SECRET", cronSecret);
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
     cronMocks.drainTaskAttachmentCleanup.mockResolvedValue({
       deleted: 3,
       failed: 0,
@@ -41,6 +44,7 @@ describe("task attachment purge cron route", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   it("drains the cleanup queue, then sweeps retried uploads, and answers only counts", async () => {
@@ -67,6 +71,40 @@ describe("task attachment purge cron route", () => {
     expect(cronMocks.drainTaskAttachmentCleanup.mock.invocationCallOrder[0]).toBeLessThan(
       cronMocks.sweepRetriedTaskAttachmentUploads.mock.invocationCallOrder[0]!
     );
+  });
+
+  it("logs the run's counts, and only counts, on its route record", async () => {
+    cronMocks.drainTaskAttachmentCleanup.mockResolvedValue({
+      deleted: 100,
+      failed: 2,
+      hasMore: true
+    });
+
+    await GET(request());
+
+    const record = vi
+      .mocked(console.info)
+      .mock.calls.flat()
+      .find(
+        (value): value is Record<string, unknown> =>
+          typeof value === "object" && value !== null && "event" in value
+      );
+    expect(record).toMatchObject({
+      event: "route_request",
+      job: "purge-task-attachments",
+      status: 200,
+      deletedObjects: 100,
+      failedObjects: 2,
+      backlogLimited: true,
+      settledUploads: 7,
+      sweptUploads: 2,
+      deletedUploadObjects: 2,
+      unmatchedUploads: 0,
+      changedUploads: 1,
+      failedUploads: 1,
+      uploadBacklogLimited: false,
+      redactedFieldCount: 0
+    });
   });
 
   it("runs neither without the cron secret", async () => {

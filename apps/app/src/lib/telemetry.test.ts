@@ -418,6 +418,52 @@ describe("sync retention telemetry privacy", () => {
   });
 });
 
+describe("task attachment cleanup telemetry privacy", () => {
+  const counts = {
+    deletedObjects: 100,
+    failedObjects: 0,
+    backlogLimited: true,
+    settledUploads: 1_200,
+    sweptUploads: 50,
+    deletedUploadObjects: 73,
+    unmatchedUploads: 0,
+    changedUploads: 1,
+    failedUploads: 2,
+    uploadBacklogLimited: false
+  };
+
+  it("accepts the cleanup queue's and the retried-upload sweep's bounded counts", () => {
+    expect(sanitizeTelemetryDetail(counts)).toEqual({ detail: counts, redactedFieldCount: 0 });
+  });
+
+  it("drops pathnames, identities, fractions, and out-of-bound counts", () => {
+    expect(
+      sanitizeTelemetryDetail({
+        deletedObjects: "task-attachments/91000000-0000-4000-8000-000000000001/receipt.pdf",
+        settledUploads: "91000000-0000-4000-8000-000000000001",
+        sweptUploads: 1.5,
+        unmatchedUploads: -1
+      })
+    ).toEqual({ detail: {}, redactedFieldCount: 4 });
+    expect(
+      sanitizeTelemetryDetail({
+        deletedObjects: 1_001,
+        failedObjects: 1_001,
+        settledUploads: 2_000_001,
+        sweptUploads: 1_001,
+        deletedUploadObjects: 100_001,
+        unmatchedUploads: 1_001,
+        changedUploads: 1_001,
+        failedUploads: 1_001
+      })
+    ).toEqual({ detail: {}, redactedFieldCount: 8 });
+    expect(sanitizeTelemetryDetail({ uploadBacklogLimited: "true" })).toEqual({
+      detail: {},
+      redactedFieldCount: 1
+    });
+  });
+});
+
 describe("Linear reconciliation telemetry privacy", () => {
   it("allows bounded numeric freshness signals", () => {
     expect(

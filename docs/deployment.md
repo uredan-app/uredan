@@ -2120,11 +2120,155 @@ until each kind's own turn-on change. The gate rules are in
   served, task details and the Files view list the files a device stores
   when offline; without it, offline details lists only queued files and the
   Files view cannot load.
-- **Do not list either attachment kind before Review's attachment step
-  lands.** Until then, a file the server refuses for good, for example because
-  its task was deleted forever, keeps its add queued: Review cannot show it, so
-  it can be neither saved nor discarded. Their turn-on changes come after that
-  step.
+- Review's attachment step (#885) and the retried-upload sweep's hardening
+  (#887) have landed, so the attachment kinds can now be turned on, in this
+  order: `attachment`, then `add-attachment`, then `remove-attachment`. Each
+  turn-on change lists one kind, after the one before it is verified. Each
+  kind's Verify is a signed-in browser check against the deployment, because
+  mock auth never calls `/api/sync` (LF-40).
+- `attachment` has its turn-on change. Listing it in `UREDAN_SYNC_ENTITY_KINDS`
+  sends each device the owner's attachment descriptors, as one snapshot and
+  then as changes: `id`, `taskId`, `filename`, `contentType`, `sizeBytes`, and
+  `createdAt`, at most 20 per task. The storage `pathname` stays on the server.
+  Online, nothing visible changes. Offline, the Files view lists the files
+  this device stores, where it could not load before, and task details lists
+  the task's files with "Adding or removing files needs a connection.", where
+  it said "Attachments are available when online." Both stay read-only until
+  `add-attachment` is listed.
+  - **Prerequisites.** None beyond the registered kind. The private Blob store
+    online attachments already use stays as it is.
+  - **Verify** in a signed-in browser with DevTools open. An `/api/sync`
+    response's `x-uredan-sync-features` header lists `attachment`, and a later
+    response carries an `entitySnapshots` page with `entityKind` `attachment`.
+    Under Application, IndexedDB, `uredan-planner-replica-v1`, the
+    `attachments` store holds one row per file the owner has, with no
+    `pathname`. Add a file to a task online: the next pull's `changes` carry
+    its `entity-upsert`. Then go offline: the Files view lists that file, and
+    so does the task's details.
+  - **Watch** `planner_sync_failed` and `planner_sync_validation_failed`
+    against the days before. A rise in either right after listing it points at
+    this kind. The daily sweep and the upload ledger do not change with this
+    kind.
+  - **Roll back** by removing `attachment` from `UREDAN_SYNC_ENTITY_KINDS`.
+    Browsers drop its floor and stop reading the stored rows. Offline, task
+    details then lists only files still waiting to upload, and the Files view
+    cannot load. Nothing queued is lost. If `add-attachment` is listed, it
+    keeps working, because this kind does not gate it.
+- `add-attachment` has its turn-on change. List it only after `attachment` is on
+  and verified. Once listed, a capture with files in Planner, Tasks, or Quick
+  Add, and a file added in task details, saves on the device at once and
+  uploads during sync, online as offline. Offline, the composers and task
+  details accept files. While files upload, the sync status's details show an
+  "Attachments" step. The offline notice and sign-out name the files, for
+  example "Offline · 3 changes and 2 files saved on this device". Files waiting
+  to upload may use at most 200 MB, or 20% of the browser's storage quota,
+  whichever is smaller; a file over that is refused on its chip. An upload the
+  server refuses for good goes to Review with its reason, and Review offers
+  **Save file**, **Upload again** where it can help, and Discard.
+  - **Prerequisites:**
+    - `attachment` listed and verified;
+    - migration 0063 applied, which the production release does;
+    - the private Blob store configured for Production, as online
+      attachments already require;
+    - the daily `purge-task-attachments` run arriving, as described in
+      [Task attachment cleanup](#task-attachment-cleanup).
+  - **Verify** once both are listed. Online, add a small PDF in a task's
+    details: it shows at once. The network shows
+    `POST /api/task-attachments/upload`, the upload to Blob storage, and an
+    `/api/sync` request that uploads one `add-attachment`, and a reload shows
+    the file from the server. Then go offline, capture a task with a file in
+    Quick Add, and reconnect: the offline notice counts the file while it
+    waits, and it uploads the same way.
+  - **Watch:**
+    - `planner_sync_completed` records whose `mutationKinds` count
+      `add-attachment`. Their `resultStatuses` and `resultReasons` count every
+      change in the request, so compare those requests' conflicts with the
+      days before, and look in Review for the reasons.
+    - `planner_sync_failed` against the days before. The server checks each
+      uploaded object with Blob storage, with a 5-second limit, and a failed
+      or timed-out check fails the whole request without a receipt, so the
+      device retries later. A rise that tracks Blob storage incidents points
+      here.
+    - **The daily sweep.** One `route_request` record a day with `job`
+      `purge-task-attachments`, `status` 200, and a `durationMs` well under
+      the route's 60-second limit. The run lists up to 50 prefixes in Blob
+      storage, so its duration grows with retried and offline uploads. The
+      record carries the run's counts (see
+      [Task attachment cleanup](#task-attachment-cleanup)): watch
+      `unmatchedUploads`, `failedUploads`, and `failedObjects` against zero,
+      and `uploadBacklogLimited` or `backlogLimited` staying true across runs.
+    - **The upload ledger** (`task_attachment_uploads`). The token route has
+      counted every upload in it since #885, online ones included. An
+      operator with read access to the production database can count its rows
+      by age (`last_issued_at`). Rows under a day old are expected. Offline
+      uploads add rows that wait for their add. Older rows are either files
+      whose add has not arrived yet (devices still offline, or uploads
+      abandoned before their add synced, which the sweep never deletes) or
+      more retried prefixes than one run's 50. A count of older rows that
+      grows day after day is the sign to look further.
+    - **Known limit.** One sync gives file uploads 120 seconds in all. A file
+      that cannot upload in that time, such as a 25 MB file on a slow
+      uplink, starts again from zero on the next sync and may never finish.
+      The file stays on the device and keeps counting as unsynced.
+  - **Roll back** by removing `add-attachment` from
+    `UREDAN_SYNC_MUTATION_KINDS`, and leave `attachment` listed. New files
+    then upload through the server online, and offline the composers and task
+    details do not accept them.
+    - **Files on devices stay there.** A file that has not uploaded stays on
+      the device and stops uploading, and its task's other changes still
+      sync. A file that has uploaded but whose add is not yet acknowledged is
+      held by the server (a `deferred` result, `gate-closed`), with every
+      later queued change to the same task and to the same file, as described
+      for `set-status` above, including the checklist kinds' spread.
+    - **What users see.** The offline notice and sign-out keep counting those
+      files, and sign-out warns before discarding them. They upload, in
+      order, once `add-attachment` is listed again.
+    - **Watch** `gateHeldMutationCount` on `planner_sync_completed`. It stays
+      above zero while any device holds an uploaded file's add, so keep the
+      rollback short. Their objects stay in the ledger as unrecorded uploads,
+      which the sweep leaves alone.
+- `remove-attachment` has its turn-on change. List it only after
+  `add-attachment` is on and verified: task details queues a removal only
+  while `add-attachment` is listed, so listing `remove-attachment` alone
+  changes nothing in browsers. Once both are listed, removing a saved file in
+  task details, online or offline, hides it at once and uploads one
+  `remove-attachment`. **Undo** cancels it while it is still on the device;
+  once it is sent, removal is permanent. The server queues the file's object
+  in `task_attachment_cleanup` in the same transaction, and the next daily run
+  deletes it. The run's retried-upload sweep then deletes anything else under
+  the file's prefix and forgets its ledger row, if one is left. A removal of a
+  file already removed elsewhere applies as a no-op. A file that moved to
+  another task goes to Review, with Discard only.
+  - **Prerequisites.** `attachment` and `add-attachment` listed and verified.
+    Until this kind is listed, removing a saved file offline needs a
+    connection. Removing a file that is still waiting to upload cancels it on
+    the device, but once it can no longer be cancelled (its upload has
+    started), details says "This change needs a connection." The add stays
+    queued and uploads, and once it syncs the file can be removed online.
+  - **Verify** once all three are listed. Online, remove a saved file in a
+    task's details: it leaves at once, `/api/sync` uploads one
+    `remove-attachment`, and a reload and the Files view no longer show it.
+    Then go offline, remove another, and choose **Undo**: it returns. Remove
+    it again and reconnect: it uploads the same way.
+  - **Watch:**
+    - `planner_sync_completed` records whose `mutationKinds` count
+      `remove-attachment`, compared as for `add-attachment`.
+    - **The daily sweep.** The same `purge-task-attachments` record. Each
+      removal adds one queued object for the run to delete, at most 100 a
+      run, and, if its prefix still has a ledger row, one prefix for the
+      retried-upload sweep to clear. A `durationMs` that approaches the
+      60-second limit means the run needs a larger limit or more frequent
+      runs.
+    - **The upload ledger.** A removed file's row, if one is left, clears on
+      the next daily run within its 50-prefix limit, so removals do not add to
+      the older rows described under `add-attachment`.
+  - **Roll back** by removing `remove-attachment` from
+    `UREDAN_SYNC_MUTATION_KINDS`, and leave the other two listed. Removing a
+    saved file then goes through the server online and needs a connection
+    offline. A removal already queued in a browser is held by the server with
+    every later queued change to the same task, as for `add-attachment`.
+    Watch `gateHeldMutationCount`, keep the rollback short, and list it again
+    once the forward fix ships.
 - Kinds gated by the `label` entity kind, all off: `label-create`,
   `label-update`, `label-move`, and `label-set-archived` (Track B step B2, for
   global and List-scoped labels). Each also needs `label` in
@@ -2172,6 +2316,14 @@ count means the sweep is skipping work and should be investigated. Its counts
 are returned under `retriedUploads`. Like the cleanup
 queue, the ledger has no owner foreign key and outlives account deletion until
 the sweep runs.
+
+Each run's `route_request` record also carries those counts, as the
+[observability guide](./observability.md) lists them: `deletedObjects`,
+`failedObjects`, and `backlogLimited` for the cleanup queue, and
+`settledUploads`, `sweptUploads`, `deletedUploadObjects`, `unmatchedUploads`,
+`changedUploads`, `failedUploads`, and `uploadBacklogLimited` for the sweep.
+Watch `failedObjects`, `unmatchedUploads`, and `failedUploads` against zero, and
+either backlog flag staying true across runs.
 
 The sweep also deletes the whole prefix of an attachment that was recorded and
 then removed, directly or with its task, and forgets it. Right before each
