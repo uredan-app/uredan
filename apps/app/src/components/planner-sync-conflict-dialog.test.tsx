@@ -1254,6 +1254,72 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
     expect(shown.text).toContain(`${summary} ${retained}`);
     expect(shown.retry).toBe(false);
   });
+
+  /** A conflicted split of a 60-minute task into 45 and 15, against `server`. */
+  function splitConflict(
+    server: Parameters<typeof syncTask>[0] | null,
+    reason: PlannerReplicaConflict["reason"] = "changed-field"
+  ): PlannerReplicaConflict {
+    return {
+      ...conflict,
+      reason,
+      mutation: {
+        ...conflict.mutation,
+        kind: "split-duration",
+        createdTaskId: "55555555-5555-4555-8555-555555555555",
+        originalPlannedMinutes: 45,
+        createdPlannedMinutes: 15,
+        expectedPlannedMinutes: 60,
+        affectedTaskIds: ["55555555-5555-4555-8555-555555555555"]
+      } as unknown as PlannerReplicaConflict["mutation"],
+      fields: server ? ["plannedMinutes"] : [],
+      localTask: syncTask({ id: conflict.taskId, plannedMinutes: 45 }),
+      serverTask:
+        server === null
+          ? null
+          : syncTask({ id: conflict.taskId, revision: "5", plannedMinutes: 60, ...server })
+    };
+  }
+
+  // Discard only (`CONFLICT_DISCARD_ONLY_KINDS`): the durations were chosen from the estimate
+  // the owner saw, so no second split keeps their choice.
+  it.each([
+    [
+      "the estimate changed",
+      { plannedMinutes: 90 },
+      "This task's planned time changed on another device, so the split no longer fits it."
+    ],
+    [
+      "the task was completed",
+      { completedAt: "2026-08-08T10:00:00.000Z" },
+      "A completed task cannot be split."
+    ],
+    [
+      "the task became recurring",
+      { recurrenceStatus: "active" as const },
+      "Recurring tasks cannot be split."
+    ],
+    [
+      "the task joined a checklist",
+      { parentTaskId: "66666666-6666-4666-8666-666666666666" },
+      "Checklist tasks cannot be split."
+    ],
+    [
+      "the estimate is unchanged",
+      {},
+      "This task changed on another device, so the split can't be applied."
+    ]
+  ])("splitting a task when %s offers only Discard", async (_case, server, summary) => {
+    const shown = await review(splitConflict(server));
+    expect(shown.text).toContain(`${summary} ${retained}`);
+    expect(shown.retry).toBe(false);
+  });
+
+  it("splitting a task removed on another device offers only Discard", async () => {
+    const shown = await review(splitConflict(null, "deleted"));
+    expect(shown.text).toContain(`This task was removed on another device. ${retained}`);
+    expect(shown.retry).toBe(false);
+  });
 });
 
 describe("PlannerSyncConflictDialog List changes (ADR 0055, Track B)", () => {
