@@ -33,9 +33,11 @@ export {
   SYNC_ENTITY_MUTATION_KINDS,
   SYNC_MUTATION_GATES,
   SYNC_MUTATION_KINDS,
-  syncEntityMutationSchema,
   syncMutationSchema
 } from "./planner-sync-protocol/registry";
+// The entity mutation schemas are parsed only on the server and in pages: importing them here
+// would put them in the Background Sync worker, which imports this entrypoint. Import
+// `syncEntityMutationSchema` from `./planner-sync-protocol/entity-schemas` instead.
 export {
   BASELINE_SYNC_MUTATION_GATE,
   entityRecordKey,
@@ -452,10 +454,10 @@ export type PlannerSyncResponse = z.infer<typeof plannerSyncResponseSchema>;
 export type PlannerSyncEntityResponse = z.infer<typeof plannerSyncEntityResponseSchema>;
 export type SyncContinuation = z.infer<typeof syncContinuationSchema>;
 export type SyncRevision = z.infer<typeof revisionSchema>;
-export {
+export type {
   listCreateMutationSchema,
   listMoveMutationSchema,
   listSetArchivedMutationSchema,
   listUpdateMutationSchema,
-  type ListMutation
+  ListMutation
 } from "./planner-sync-protocol/entities";

@@ -90,7 +90,7 @@ async function conflictingReplica(build: "drain" | "page", seed: SyncTask) {
   };
   const replica =
     build === "drain"
-      ? createPlannerReplica({ ...replicaOptions, retryConflict: null })
+      ? createPlannerReplica({ ...replicaOptions, retryConflict: null, parseEntityMutation: null })
       : createPageReplica(replicaOptions);
   await replica.initialize();
   await replica.sync();

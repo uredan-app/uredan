@@ -3,8 +3,8 @@ import { z } from "zod";
 import { attachmentMutationSchemas, attachmentRecordKeys } from "./attachments";
 import { captureMutationSchemas } from "./capture";
 import { checklistMutationSchemas, checklistRecordKeys } from "./checklists";
-import { listEntityMutations } from "./entities";
-import type { SyncEntityKind, SyncEntityMutation, SyncEntityMutationKind } from "./entity-sync";
+import { listEntityMutations } from "./entity-kinds";
+import type { SyncEntityKind, SyncEntityMutationKind } from "./entity-sync";
 import { fieldMutationSchemas, normalizeLegacyTimelinePatch } from "./fields";
 import {
   BASELINE_SYNC_MUTATION_GATE,
@@ -105,10 +105,11 @@ const ATTACHMENT_SYNC_MUTATION_GATE = switchedSyncMutationGate({
 });
 
 /**
- * One registered entity-addressed mutation kind (ADR 0055): its schema, which extends
- * `entityMutationBase` with a literal `kind` and `entityKind`, the entity kind whose switch
- * gates it, and, for a kind that writes more than the entity it addresses, the other records
- * it writes.
+ * One registered entity-addressed mutation kind (ADR 0055): the entity kind whose switch gates
+ * it and, for a kind that writes more than the entity it addresses, the other records it writes.
+ * Its schema, which extends `entityMutationBase` with a literal `kind` and `entityKind`, is
+ * registered under the same family in `./entity-schemas`, which the Background Sync worker
+ * never imports.
  *
  * `recordKeys` is fixed once a kind is registered: the server holds, and a client skips, the
  * records it names while the kind's gate is closed, so a later build that named other records
@@ -118,7 +119,6 @@ const ATTACHMENT_SYNC_MUTATION_GATE = switchedSyncMutationGate({
 export type SyncEntityMutationRegistration = {
   readonly kind: SyncEntityMutationKind;
   readonly entityKind: SyncEntityKind;
-  readonly schema: z.ZodType<SyncEntityMutation>;
   readonly recordKeys?: SyncMutationRecordKeys;
 };
 
@@ -126,17 +126,11 @@ export type SyncEntityMutationFamilies = Readonly<
   Record<string, readonly SyncEntityMutationRegistration[]>
 >;
 
-/** What the entity mutation families derive: one schema, the kinds, and their gates. */
+/** What the entity mutation families derive: the kinds and their gates. */
 export function entityMutationRegistry(families: SyncEntityMutationFamilies) {
   const registrations = Object.values(families).flat();
-  const schemas = registrations.map(({ schema }) => schema);
   return {
     kinds: Object.freeze(registrations.map(({ kind }) => kind)) as readonly string[],
-    schema: (schemas.length === 0
-      ? z.never()
-      : z.union(
-          schemas as [z.ZodType<SyncEntityMutation>, ...z.ZodType<SyncEntityMutation>[]]
-        )) as z.ZodType<SyncEntityMutation>,
     gates: Object.fromEntries(
       registrations.map(({ kind, entityKind, recordKeys }) => [
         kind,
@@ -151,8 +145,9 @@ export function entityMutationRegistry(families: SyncEntityMutationFamilies) {
  * above. Track B registers the catalog family. Every registered kind gets an `entity` gate in
  * `SYNC_MUTATION_GATES`, open only while its entity kind and the kind itself are switched on, so
  * one gate decides its advertisement, its deferral on the server (parsed or not), and its
- * command route. Until a family is registered nothing parses
- * here, so an entity mutation is settled exactly as before.
+ * command route. Each family's schemas are registered under the same name in
+ * `./entity-schemas`, which parses them for the server and pages; the Background Sync worker
+ * imports these kinds and gates without the schemas.
  */
 export const SYNC_ENTITY_MUTATION_FAMILIES: SyncEntityMutationFamilies = {
   // Track B step B1 (ADR 0055): Lists.
@@ -160,8 +155,6 @@ export const SYNC_ENTITY_MUTATION_FAMILIES: SyncEntityMutationFamilies = {
 };
 
 const entityMutations = entityMutationRegistry(SYNC_ENTITY_MUTATION_FAMILIES);
-
-export const syncEntityMutationSchema: z.ZodType<SyncEntityMutation> = entityMutations.schema;
 
 /** The entity mutation kinds this build can apply, in registry order. */
 export const SYNC_ENTITY_MUTATION_KINDS: readonly string[] = entityMutations.kinds;
