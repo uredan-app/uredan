@@ -1729,3 +1729,30 @@ it was before. Both inspectors receive the tab's replica as `attachmentReplica`.
     - a removal that syncs while Undo waits for the lock, online and with details offline;
     - a cancel online without a reload, and another view's cancel offline;
     - the 20-file refusal.
+
+## The calendar range cache outside the Background Sync worker (Track B, B2 preparation)
+
+Added on 2026-12-13 to make room in the Background Sync worker for Track B's
+label folds (ADR 0057, "Code the drain does not need"). Behaviour does not
+change.
+
+- **Page only.** `cacheCalendarEventRange`, `loadCalendarEventRange`, and
+  `reconcileCalendarProjectionEpoch` now live on `PlannerPageReplica`
+  (`page-replica.ts`), with their initialization guard, moved verbatim.
+  - Their only callers are pages. `use-planner-calendar` caches and reads
+    ranges through Planner's tab replica, which the page factory builds.
+  - The drain runs `uploadsOnly` and never touches a calendar range.
+- **The base replica refuses them.** It keeps the same signatures, so callers
+  and their types are unchanged. On the drain's replica each call throws "This
+  replica does not cache calendar events."
+- **Purges stay shared.** The base keeps the calendar purge listeners and the
+  cross-tab purge message.
+- **Imports.** `replica-base.ts` no longer imports `calendar-events-client.ts`
+  or `calendar-cache.ts`. `storage.ts` imports only a type from it.
+- **Worker size.** The worker drops from 407,123 to 401,690 bytes raw, and from
+  116,650 to 114,921 gzip, of 409,600 and 117,760.
+- **Tests.**
+  - `service-worker.test.ts` asserts that the worker bundles `replica-base.ts`,
+    and not `calendar-events-client.ts` or `page-replica.ts`.
+  - `planner-replica-calendar-page-only.test.ts` checks that the drain's
+    replica refuses each call and a page's serves it.
