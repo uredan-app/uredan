@@ -1,5 +1,5 @@
 import type { PlannerTask } from "../planner";
-import type { PlannerReplicaMutationInput } from "../planner-replica";
+import type { PlannerReplicaMutationInput, PlannerReplicaWrite } from "../planner-replica";
 import { entityRecordKey, taskRecordKey } from "../planner-sync-protocol";
 import {
   rebuildListLabelAssignment,
@@ -137,27 +137,75 @@ export async function assignTaskListLabels(
   // The mutation kind is advertised, but the labels are not cached yet.
   if (!cached) return onlineOrNeedsConnection(context);
 
-  const { result, tasks } = await context.replica.write(async (write) => {
-    const task = await write.get(input.taskId);
-    if (!task) throw new Error("The task was not found.");
-    const refusal = listLabelsRefusal(task, input, cached);
-    if (refusal) throw new TaskListLabelsChoiceError(refusal);
-    const assignment = rebuildListLabelAssignment(
-      task,
-      { listId: input.listId, labels: input.labels.map(({ id, name }) => ({ id, name })) },
-      cached
-    );
-    switch (assignment.kind) {
-      case "unavailable":
-        throw new TaskListLabelsChoiceError(LIST_LABEL_REFUSALS.listChanged);
-      case "unchanged":
-        return null;
-      case "queue":
-        await write.append(assignment.mutation as PlannerReplicaMutationInput);
-        return task.id;
-    }
-  });
+  const { result, tasks } = await context.replica.write(async (write) =>
+    (await queueTaskListLabels(write, input, cached)) ? input.taskId : null
+  );
   return { route: "outbox", task: result === null ? null : (tasks.get(result) ?? null) };
+}
+
+/**
+ * Queue a List-label change in a replica write that is already open: the command's own, or a
+ * capture's, which queues the labels with the create and its List (`createTaskWithLocalDetails`).
+ * The checks and the queued change are {@link assignTaskListLabels}'s. A refusal throws
+ * {@link TaskListLabelsChoiceError}, which rolls the whole write back. Returns whether a change was
+ * queued; a choice equal to the task's labels from that List queues nothing.
+ */
+export async function queueTaskListLabels(
+  write: Pick<PlannerReplicaWrite, "get" | "append">,
+  input: { taskId: string; listId: string; labels: readonly { id: string; name: string }[] },
+  cached: readonly ListLabelRecord[]
+): Promise<boolean> {
+  const task = await write.get(input.taskId);
+  if (!task) throw new Error("The task was not found.");
+  const refusal = listLabelsRefusal(task, input, cached);
+  if (refusal) throw new TaskListLabelsChoiceError(refusal);
+  const assignment = rebuildListLabelAssignment(
+    task,
+    { listId: input.listId, labels: input.labels.map(({ id, name }) => ({ id, name })) },
+    cached
+  );
+  switch (assignment.kind) {
+    case "unavailable":
+      throw new TaskListLabelsChoiceError(LIST_LABEL_REFUSALS.listChanged);
+    case "unchanged":
+      return false;
+    case "queue":
+      await write.append(assignment.mutation as PlannerReplicaMutationInput);
+      return true;
+  }
+}
+
+/**
+ * Whether a copy can queue its source's List labels without a refusal: the cache holds each one,
+ * unarchived, in `listId`. A Duplicate that cannot keeps its request after the create, so a label
+ * the source kept after it was archived or moved never fails the copy.
+ */
+export function listLabelsCopyable(
+  listId: string,
+  labelIds: readonly string[],
+  cached: readonly ListLabelRecord[]
+): boolean {
+  const byId = new Map(cached.map(({ id, entity }) => [id, entity]));
+  return labelIds.every((labelId) => {
+    const label = byId.get(labelId);
+    return label?.listId === listId && label.archivedAt === null;
+  });
+}
+
+/**
+ * Whether a capture can queue its List labels with its create: while `set-list-labels` is
+ * queueable. It reads only the replica's snapshot, so a capture awaits nothing more while the kind
+ * is not advertised. The capture still needs the label cache (`readProjectedEntities("label")`),
+ * and keeps its request after the create's acknowledgement (`assignCaptureListLabels`) without it.
+ */
+export function captureQueuesListLabels(replica: Pick<TaskCommandReplica, "getSnapshot">): boolean {
+  return (
+    taskCommandRoute(
+      "set-list-labels",
+      { features: replica.getSnapshot().syncFeatures, online: true },
+      []
+    ) === "outbox"
+  );
 }
 
 /** `list_labels.assign_v2`'s messages, so a refusal reads the same offline as online. */
