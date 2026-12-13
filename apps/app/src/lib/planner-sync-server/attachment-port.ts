@@ -4,6 +4,7 @@ import {
   createTaskRepository,
   enqueueTaskAttachmentCleanup,
   TaskAttachmentLimitError,
+  TASK_ATTACHMENT_FILE_QUEUED_MESSAGE,
   TaskConflictError,
   taskAttachmentFileState,
   type TaskRepositoryDatabase
@@ -118,8 +119,9 @@ function addRefusal(error: unknown): { error: unknown; fileExists: boolean } | n
  *   transaction, and so does an add that refuses its upload; the cleanup job deletes the file
  *   after the transaction commits. The browser port deletes at once because its repository has
  *   already committed.
- * - It never finalizes a file that is already queued for cleanup, from a removal or an earlier
- *   refused add: the file is about to be deleted. That add is refused like a reused ID.
+ * - It refuses a file that is already queued for cleanup, from a removal or an earlier refused
+ *   add, before asking storage. The repository's `create` refuses one for every adapter; this
+ *   only saves the storage call. Either way the add is a conflict, like a reused ID.
  * - Its storage check has a deadline (`withSyncAttachmentDeadline`), because the owner lock is held.
  *
  * Only an upload whose object is missing or does not match what its upload authorized, or a task
@@ -168,7 +170,7 @@ export function createSyncAttachmentPort(
         upload.pathname.startsWith(taskAttachmentPathPrefix({ ownerId, ...upload })) &&
         (await taskAttachmentFileState(database, ownerId, upload.pathname)) === "queued"
       ) {
-        throw new TaskConflictError("The attachment ID was already used.");
+        throw new TaskConflictError(TASK_ATTACHMENT_FILE_QUEUED_MESSAGE);
       }
       try {
         const stored = await withSyncAttachmentDeadline(timeoutMs, (abortSignal) =>

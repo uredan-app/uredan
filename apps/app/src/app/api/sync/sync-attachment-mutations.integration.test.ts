@@ -5,7 +5,8 @@ import type { AddressInfo } from "node:net";
 import {
   createProfileRepository,
   createTaskAttachmentRepository,
-  createTaskRepository
+  createTaskRepository,
+  TASK_ATTACHMENT_FILE_QUEUED_MESSAGE
 } from "@uredan/db";
 import { createPostgresTestHarness, type PostgresTestHarness } from "@uredan/db/testing";
 import { BlobNotFoundError } from "@vercel/blob";
@@ -521,6 +522,37 @@ describePostgres("add-attachment and remove-attachment through /api/sync", () =>
     // Storage was not asked: the queued file is about to be deleted either way.
     expect(blob.head).toHaveBeenCalledTimes(1);
     expect(await cleanupRows()).toHaveLength(1);
+  });
+
+  it("refuses a queued file in the repository, so browser and MCP adds refuse it too", async () => {
+    const task = await createTask("Expenses");
+    const attachments = createTaskAttachmentRepository(harness.database);
+    const file = (id: string) => ({
+      id,
+      taskId: task.id,
+      filename: "receipt.pdf",
+      contentType: "application/pdf",
+      sizeBytes: 10,
+      pathname: uploadPath(task.id, id, "receipt.pdf")
+    });
+    const removedId = randomUUID();
+    await attachments.create(ownerId, file(removedId));
+    await attachments.remove(ownerId, removedId);
+
+    // The removal queued the file without an owner; it is still this owner's file.
+    await expect(attachments.create(ownerId, file(removedId))).rejects.toThrow(
+      TASK_ATTACHMENT_FILE_QUEUED_MESSAGE
+    );
+    // A row queued for another owner does not refuse this owner's file.
+    const otherQueuedId = randomUUID();
+    await harness.queryRows(
+      `insert into task_attachment_cleanup (pathname, owner_id, ready_at) values ($1, $2, now())`,
+      [file(otherQueuedId).pathname, otherOwnerId]
+    );
+    await expect(attachments.create(ownerId, file(otherQueuedId))).resolves.toMatchObject({
+      id: otherQueuedId
+    });
+    expect(await count("task_attachments")).toBe(1);
   });
 
   it('adds to and removes from a task in Trash (ADR 0056, "Task in Trash")', async () => {

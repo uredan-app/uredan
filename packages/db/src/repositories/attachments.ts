@@ -272,6 +272,11 @@ export function createTaskAttachmentRepository<
       return runTaskTransaction(database, async (transaction) => {
         await lockTaskSyncOwner(transaction, ownerId);
         await requireOwnedTask(transaction, ownerId, input.taskId);
+        // A file queued for cleanup is about to be deleted, so no attachment may record it,
+        // whichever adapter finalizes it (ADR 0056, "Upload queue").
+        if ((await taskAttachmentFileState(transaction, ownerId, input.pathname)) === "queued") {
+          throw new TaskConflictError(TASK_ATTACHMENT_FILE_QUEUED_MESSAGE);
+        }
         const previousTaskVersion = observer.onTaskVersion
           ? await ownedTaskVersion(transaction, ownerId, input.taskId)
           : null;
@@ -463,22 +468,31 @@ export class TaskAttachmentLimitError extends TaskConflictError {
   }
 }
 
+/** Why `create` refuses a file that is already queued for cleanup. */
+export const TASK_ATTACHMENT_FILE_QUEUED_MESSAGE = "The attachment's file is queued for deletion.";
+
 /**
  * Whether a stored file is queued for cleanup or recorded by an attachment (ADR 0056, "Upload
- * queue"). Sync reads this under the owner lock before it finalizes or discards an upload: a
+ * queue"). `create` refuses a queued file for every adapter. Sync reads this under the owner lock before it finalizes or discards an upload: a
  * queued file is about to be deleted, so it is never finalized, and a recorded one belongs to its
- * attachment, so it is never discarded. A cleanup row's owner is optional, but every stored path
- * starts with its owner's prefix, which the caller checks first.
+ * attachment, so it is never discarded. A cleanup row's owner is optional, so a row is matched
+ * when it names this owner or none; every stored path also starts with its owner's prefix.
  */
 export async function taskAttachmentFileState<TQueryResult extends PgQueryResultHKT>(
   database: TaskRepositoryDatabase<TQueryResult>,
   ownerId: string,
   pathname: string
 ): Promise<"queued" | "recorded" | null> {
+  // A removal queues its file without an owner, so a row without one counts too.
   const [queued] = await database
     .select({ pathname: taskAttachmentCleanup.pathname })
     .from(taskAttachmentCleanup)
-    .where(eq(taskAttachmentCleanup.pathname, pathname))
+    .where(
+      and(
+        eq(taskAttachmentCleanup.pathname, pathname),
+        or(isNull(taskAttachmentCleanup.ownerId), eq(taskAttachmentCleanup.ownerId, ownerId))
+      )
+    )
     .limit(1);
   if (queued) return "queued";
   const [recorded] = await database

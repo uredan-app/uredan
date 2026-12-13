@@ -1370,7 +1370,8 @@ attachment commands ship.
     in the attachment's own path prefix (one that does not match its upload, a task already at 20
     files, a reused attachment ID, or a task deleted forever), unless an attachment records that
     file. The cleanup job deletes the file after commit; the device keeps its own copy for
-    Review. A file already queued for cleanup is never finalized again.
+    Review. A file already queued for cleanup is never finalized again: the repository's `create`
+    refuses it for every adapter, and the sync port refuses it before asking storage.
 - **Task in Trash.** A task in Trash keeps its attachments and can take more (ADR 0056, "Task in
   Trash"), so both kinds settle it themselves (`whenMissing`): they run against the task in Trash
   after the same base check. The browser and MCP `attachments.add`, the upload token route, and
