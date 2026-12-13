@@ -1601,6 +1601,13 @@ to queue `add-attachment` until the server advertises it.
     `pathname` null and the task's current revision as its base. `write()` includes
     `attachmentBlobs`: each queued add moves its file to `stored` and clears any earlier upload.
     A missing file aborts the whole write with `ReplicaAttachmentFileMissingError`.
+  - **A task in Trash** has no task row. While `trashed-task` is served, its add is based on its
+    stored Trash row's revision, which `readTrashedTask` (page-only) reads in the write. The
+    server's base check accepts it: a move to Trash, and every later change of a task in Trash,
+    records that row at the task's own new revision. Otherwise, including for a task in Trash
+    only through a `delete` queued here, the add is refused with "Task not found." as before. The
+    write adds no task row, and the acknowledgement updates only rows that exist, so the task
+    stays in Trash.
 - **Holding and releasing.**
   - `uploadableOutboxRecords` leaves out an add whose `pathname` is null, and any later record of
     the same attachment. The task's other records still upload. The sync loop, its uploadable
@@ -1635,8 +1642,7 @@ to queue `add-attachment` until the server advertises it.
   - Review's Save file and its wording for these kinds;
   - registering the transfer in pages.
 
-  A task in Trash has no replica row, so a file cannot be queued for it on the device, and Retry
-  keeps such an add in Review.
+  Retry still keeps an add for a task in Trash in Review: its rebuilder requires the task row.
 
 - **Tests.** `planner-replica-attachment-queue.test.ts` covers:
   - the two steps;
