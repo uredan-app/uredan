@@ -109,3 +109,44 @@ describe("ChecklistTaskCard Status picker offline", () => {
     expect(statusNeedsConnection(persistence(() => true))).toBe(true);
   });
 });
+
+describe("ChecklistTaskCard Status for a capture", () => {
+  const capture: PlannerTask = { ...child, status: undefined, statusOptions: undefined };
+
+  function trigger(saving: ChecklistTaskPersistence): string | undefined {
+    const html = renderToStaticMarkup(
+      <ChecklistTaskCard
+        task={capture}
+        today="2026-08-08"
+        mode="live"
+        readOnly={false}
+        online
+        planningOptions={[]}
+        dueOptions={[]}
+        labelOptions={[]}
+        reorderControl={null}
+        actionsControl={null}
+        persistence={saving}
+        onToggleComplete={vi.fn(async () => undefined)}
+        onTaskChange={vi.fn()}
+      />
+    );
+    return html.match(/<button[^>]*data-task-status-trigger[^>]*>/)?.[0];
+  }
+
+  it("shows no picker for a checklist task without options", () => {
+    expect(trigger(persistence())).toBeUndefined();
+  });
+
+  it("shows the options and Status the page gives it", () => {
+    const fromCache = vi.fn((task: PlannerTask) => ({
+      ...task,
+      status: statuses[0],
+      statusOptions: statuses
+    }));
+    expect(trigger({ ...persistence(), statusPickerTask: fromCache })).toContain(
+      `aria-label="Status for ${child.title}: To do"`
+    );
+    expect(fromCache).toHaveBeenCalledWith(capture);
+  });
+});
