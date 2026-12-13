@@ -967,6 +967,12 @@ changes.
     checklist (which the server also applies as nothing to move) or already sits where the move
     puts it resolves with nothing queued. Review runs the same plan and says which of these
     applies, and when both neighbours are gone, so the item goes to the end.
+  - `checklist-remove` has its rebuilder (`planChecklistRemoveRetry` in the same file). Retry
+    removes the same item again under the parent this device shows now, moving its child to
+    Trash. The server checks no rule for a removal, so nothing keeps it for Discard. An item
+    that already left the checklist (which the server also applies as a removal that already
+    happened) resolves with nothing queued. Review runs the same plan and says whether Retry
+    removes the item or there is nothing to remove.
   - The client queues the four item kinds only together (`syncMutationKindsQueueable` in
     `planner-sync-protocol/gates.ts`, used by `task-commands/checklist.ts`). The checklist reads
     its items and children from the replica only while all four are advertised, else from the

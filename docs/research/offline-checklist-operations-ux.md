@@ -171,7 +171,13 @@ Online step counts are unchanged.
     moves it to the end. No rule refuses a move, so Retry is always offered.
     When the item left the checklist, Review says there is nothing to move, and
     when another device already put it there, Review says it is already in this
-    place; Retry then clears the change.
+    place; Retry then clears the change;
+  - for a removed item, "The checklist changed on another device. Retry removes
+    the item and moves it to Trash.", with **Try my change again**, which
+    removes the same item under the parent as it is now. No rule refuses a
+    removal, so Retry is always offered. When the item already left the
+    checklist, Review says there is nothing to remove, and Retry clears the
+    change.
 
   Server state is shown on the cards after the pull.
 
