@@ -968,3 +968,114 @@ The step delta is zero online and offline.
 - The label turn-on change runs the whole journey in live mode, at desktop
   and 375 px: offline create, rename, recolour, reorder, archive and Undo, and
   a List's label edits, then reload, then reconnect.
+
+## Amendment 2026-12-13: Trash Undo and the Trash view offline
+
+### User outcome and frequency
+
+This is Track B step B4 of the accepted design above: **Undo** after Move to
+Trash, **Restore** in the Trash view, and browsing Trash, without a
+connection. Undo follows every Move to Trash. The Trash view is visited
+rarely, usually to recover something deleted by mistake.
+
+It ships behind two default-off switches, turned on in this order:
+
+1. the `trashed-task` entity kind: the Trash view reads from the device;
+2. the `restore` mutation kind (gated by `trashed-task`): Undo and Restore
+   save on the device.
+
+Until the owner turns a switch on, the switched behavior is today's. One part
+needs no switch, because nothing reaches the server: **local cancel**. An Undo
+whose Move to Trash has not left this device removes the queued `delete` and
+puts the task back, in one transaction (ADR 0055, "Task restore").
+
+### Existing journey and regression surface
+
+Traced in code on 2026-12-13 at `bf7450fc` (#894). The authenticated app was
+not run: neither kind is advertised in any environment, so the switched path
+is not reachable in the running app. Its whole-journey check belongs to each
+turn-on change (see Verification).
+
+| Journey                  | Today                                                                                                                                                                                   |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Move to Trash (Planner)  | The replica queues `delete` and syncs at once. The toast "Moved … to Trash" offers **Undo**.                                                                                            |
+| Undo (Planner)           | `PATCH …/tasks/{id}` `restore` with the task's version guessed as one higher. Offline, or before the `delete` reaches the server, it fails with "Task wasn’t restored".                 |
+| Move to Trash (Tasks)    | The replica queues `delete`; the toast offers **Undo**.                                                                                                                                 |
+| Undo and Restore (Tasks) | `PATCH …/tasks/{id}` `restore` with the version shown. Offline, blocked with "Restoring from Trash needs a connection. Try again when you’re online."                                   |
+| Trash view (Tasks)       | A server query (`view=trash`); the replica projection skips it. Offline it does not load. Empty: "Trash is empty". Delete forever and Empty Trash are online, with their confirmations. |
+| Recurring tasks          | Planner and Tasks trash and restore a recurring task through its own server transition. Unchanged by this step (ADR 0055).                                                              |
+
+Adjacent journeys that must not regress: Move to Trash and its focus moves,
+Delete forever and Empty Trash, the task details opened from the Trash view,
+search in the Trash view, files of a task in Trash (Track E), checklist
+children in Trash (Track D), conflict Review, sign-out, and read-only
+entitlement.
+
+### Current pattern evidence
+
+This is the accepted design above ("Undo Move to Trash" and "Restore from
+Trash view"), revalidated with Todoist and Linear on 2026-11-08. Its Undo and
+Restore keep their controls and steps; only where they save changes. Further
+research would not change the decision.
+
+### Decision
+
+- **Undo, in both pages**, through one command in `task-commands/trash.ts`:
+  1. local cancel (`cancelUnsentDelete`) when the `delete` never left the
+     device: nothing is uploaded;
+  2. otherwise, while `restore` is open, queue `restore`: the task is back in
+     its place at once, and the change uploads with the queue;
+  3. otherwise, today's online request, with today's offline messages.
+- **Restore in the Trash view** uses steps 2 and 3.
+- **The Trash view**, while `trashed-task` is served and its first snapshot
+  has completed, lists the device's tasks in Trash: the stored rows, plus
+  tasks whose Move to Trash is queued here, minus tasks whose restore is
+  queued here. Search filters that list as it filters other views. Online,
+  the server read still runs and replaces it, as for other views.
+- **Server.** `restore` restores a task in Trash at its current version, read
+  under the owner lock. A task that is already active is a no-op. A task
+  deleted forever elsewhere is a `deleted` conflict: Review keeps the task as
+  this device last saw it and offers **Restore as new task**.
+- **Stays online:** Delete forever, Empty Trash, and recurring tasks, with
+  their existing disabled reasons.
+
+### State, responsive, accessibility, and data contract
+
+- **Offline, switches on:** Undo and Restore finish in one step. The offline
+  notice counts the queued restore with other changes.
+- **Switches off:** today's behavior, except local cancel.
+- **Loading:** until the first `trashed-task` snapshot completes, the Trash
+  view keeps its server read, so it does not flash empty.
+- **Empty:** "Trash is empty", unchanged.
+- **Error:** a storage write failure rolls back only that Undo or Restore,
+  with the existing unsafe-storage notice; the task stays in Trash.
+- **Conflict:** the `deleted` conflict above. A restore of a task already
+  restored elsewhere applies as a no-op, so it never conflicts.
+- **Read-only entitlement:** unchanged; Undo and Restore are disabled as today.
+- **Destructive:** Delete forever and Empty Trash keep their confirmations and
+  stay online.
+- **Keyboard, touch, focus:** no control, name, or focus target changes. Undo
+  returns focus to the restored task as today. Restore in the Trash view
+  moves focus as today.
+- **Narrow viewport and reduced motion:** no layout change and no animation.
+- **Data:** the server stays authoritative. No client sends a version for
+  `restore`. The `trashedTasks` store is cleared by the session-ending fence.
+
+### Verification plan
+
+- **Unit:** local cancel before and after a delivery attempt and during a
+  sync; the queued `restore` fold, including a pull that brings the task's
+  Trash change while the restore waits; the Trash view's device list (queued
+  `delete` added, queued `restore` removed, search).
+- **Server (PostgreSQL):** restore after trash, after a restore elsewhere
+  (no-op), and after delete forever (`deleted` conflict); the receipt replay
+  of a retried `restore`.
+- **Worker:** the size budget, and metafile assertions that the Trash view
+  read and the `restore` command stay out of the worker.
+- **Pages:** Planner and Tasks Undo with each switch state; Tasks' Trash view
+  offline with `trashed-task` on, and Restore with `restore` on.
+- **At each turn-on:** go offline in Tasks, trash a task and undo, restore
+  another from the Trash view, reload offline, then reconnect and confirm the
+  server state; at desktop and 375 px.
+- **Regression:** the Trash, Delete forever, recurring trash, conflict Review,
+  and attachment-in-Trash suites.
