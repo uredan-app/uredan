@@ -839,6 +839,21 @@ export function PlannerClient({
       cancelled = true;
     };
   }, [replicaRef, syncConflictKey, syncReviewOpen]);
+  // Where a task is on this device, so a group's Review says where Group again puts the
+  // checklist, or why it cannot (ADR 0034, 2026-11-08 amendment).
+  const syncReviewTask = useCallback(
+    (taskId: string) => {
+      const task = replicaRef.current?.getTask(taskId);
+      return task
+        ? {
+            listId: task.listId ?? null,
+            plannedDate: task.plannedDate,
+            backlogWeekStart: task.backlogWeekStart
+          }
+        : undefined;
+    },
+    [replicaRef]
+  );
   const [signOutRecoveryOpen, setSignOutRecoveryOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
@@ -8183,6 +8198,7 @@ export function PlannerClient({
           canRetryReadOnly={!readOnly}
           referenceCatalog={syncReviewCatalog}
           statusCatalogs={statusWorkflows}
+          currentTask={syncReviewTask}
           onOpenChange={updateSyncReviewOpen}
           onDiscard={discardSyncConflict}
           onRetry={retrySyncConflict}
