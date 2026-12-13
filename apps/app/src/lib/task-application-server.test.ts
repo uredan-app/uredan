@@ -952,6 +952,31 @@ describe("browser TaskApplication composition", () => {
     }
   );
 
+  it("returns the committed task when a Timeline correction retry replays its receipt", async () => {
+    const committed = task({ version: 3, completedAt: new Date("2026-08-10T10:00:00.000Z") });
+    const getById = vi.fn().mockResolvedValue(committed);
+    const executeOnce = vi.fn<ExecuteOnce>(async () => ({
+      replayed: true,
+      result: { resources: [{ id: taskId, version: 3 }] }
+    }));
+    const { context } = contextWith({ baseTaskRepository: { getById }, executeOnce });
+    const browser = createBrowserTaskApplication(context);
+
+    const result = await browser.application.correctCompletedTimeline(browser.principal, {
+      mutationId,
+      taskId,
+      expectedVersion: 2,
+      plannedStartMinutes: 540,
+      plannedMinutes: 45
+    });
+
+    expect(executeOnce.mock.calls[0]?.[1]).toMatchObject({
+      mutationId,
+      operation: "tasks.correct_completed_timeline"
+    });
+    expect(result.task).toMatchObject({ id: taskId, version: 3 });
+  });
+
   it("returns the committed Lists when a lists.reorder_v4 retry replays its receipt", async () => {
     const secondListId = "66666666-6666-4666-8666-666666666666";
     const lists = new Map([
