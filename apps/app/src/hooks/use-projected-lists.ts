@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
 import type { PlannerReplica, PlannerReplicaSnapshot } from "@/lib/planner-replica";
 import { catalogLists, type CatalogList } from "@/lib/task-commands/catalog";
+
+import { useProjectedCatalog } from "./use-projected-catalog";
 
 /**
  * The Lists the replica shows (ADR 0055, Track B): the server's Lists with this device's queued
@@ -22,43 +23,6 @@ export function useProjectedLists(
     "phase" | "lastSyncedAt" | "entityStoresStale" | "syncFeatures" | "queuedChanges"
   > | null
 ): { lists: CatalogList[] | null; show(lists: CatalogList[]): void } {
-  const [lists, setLists] = useState<CatalogList[] | null>(null);
-  const show = useCallback((next: CatalogList[]) => {
-    setLists((previous) => (sameLists(previous, next) ? previous : next));
-  }, []);
-  const advertised = snapshot?.syncFeatures?.entityKinds.includes("list") ?? false;
-  const queued = snapshot
-    ? snapshot.queuedChanges
-        .filter(({ mutation }) => (mutation as { entityKind?: unknown }).entityKind === "list")
-        .map(({ mutationId }) => mutationId)
-        .join(" ")
-    : "";
-  const key =
-    replica && snapshot && advertised
-      ? `${snapshot.phase}|${snapshot.lastSyncedAt ?? ""}|${snapshot.entityStoresStale ? "stale" : "current"}|${queued}`
-      : null;
-  useEffect(() => {
-    if (!replica || key === null) return;
-    let cancelled = false;
-    void replica.readProjectedEntities("list").then(
-      (records) => {
-        if (cancelled) return;
-        const next = records ? catalogLists(records) : null;
-        setLists((previous) => (sameLists(previous, next) ? previous : next));
-      },
-      () => {
-        if (!cancelled) setLists(null);
-      }
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [replica, key]);
-  return { lists: key === null ? null : lists, show };
-}
-
-function sameLists(previous: CatalogList[] | null, next: CatalogList[] | null): boolean {
-  if (previous === next) return true;
-  if (!previous || !next || previous.length !== next.length) return false;
-  return JSON.stringify(previous) === JSON.stringify(next);
+  const { items, show } = useProjectedCatalog(replica, snapshot, "list", catalogLists);
+  return { lists: items, show };
 }

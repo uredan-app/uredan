@@ -32,6 +32,7 @@ import { azureDevOpsAvailableWorkPanelProps } from "@/lib/azure-devops-available
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useCachedStatusWorkflows } from "@/hooks/use-cached-status-workflows";
 import { useLabelCacheServed } from "@/hooks/use-label-cache-served";
+import { useProjectedLabels } from "@/hooks/use-projected-labels";
 import { useProjectedLists } from "@/hooks/use-projected-lists";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { usePlannerTabReplica } from "@/hooks/use-planner-tab-replica";
@@ -351,6 +352,14 @@ import {
   type CatalogList,
   type ListCommandResult
 } from "@/lib/task-commands/catalog";
+import {
+  labelEditsSaveOnDevice,
+  moveLabelCommand,
+  sidebarLabelCommand,
+  singleLabelMove,
+  type CatalogLabel,
+  type LabelCommandResult
+} from "@/lib/task-commands/label-catalog";
 import type { TaskCommandContext } from "@/lib/task-commands";
 import { afterReplicaSync, partialBulkChangeMessage } from "./task-client/task-client-sync";
 import {
@@ -448,6 +457,10 @@ import {
   type TaskPagePayload,
   type TasksClientProps
 } from "./tasks/task-library-core";
+import {
+  createCatalogLabelOverlay,
+  libraryLabelFromCatalog
+} from "./tasks/task-library-catalog-labels";
 import {
   createCatalogListOverlay,
   libraryListFromCatalog
@@ -583,6 +596,9 @@ export function newerVersion(
 const OFFLINE_SHELL_SERVER_MESSAGE =
   "Connect to load this view. Tasks saved on this device are still available.";
 const LIST_CHANGES_OFFLINE_MESSAGE = "Connect to the internet to change Lists.";
+/** The visible reasons that describe deletions while they need a connection. */
+const DELETE_LIST_OFFLINE_NOTE_ID = "task-library-delete-list-offline-note";
+const ARCHIVED_LABELS_OFFLINE_NOTE_ID = "archived-labels-offline-note";
 
 /** Resolves the global at call time, so a stable reference still follows a replaced `fetch`. */
 const networkFetch: typeof fetch = (input, init) => fetch(input, init);
@@ -1532,6 +1548,34 @@ export function TasksClient({
       catalogListOverlay.apply(current, shownCatalogLists, { offlineShell: offlineRestore })
     );
   }, [catalogListOverlay, lists, offlineRestore, shownCatalogLists]);
+  // ADR 0055, Track B: the replica's labels, and whether label edits save on this device. While
+  // they do, create, rename, colour, icon, reorder, archive, and restore stay enabled offline and
+  // the Labels section shows the replica's global labels; permanent deletion and custom icons
+  // still need a connection.
+  const projectedLabels = useProjectedLabels(
+    offlineCaptureEnabled ? quickAddReplica : null,
+    offlineCaptureEnabled ? localReplicaSnapshot : null
+  );
+  const labelEditsSaveLocally =
+    offlineCaptureEnabled && labelEditsSaveOnDevice(listCommandContext, projectedLabels.labels);
+  const labelChangesOffline = mode === "live" && !offlineQuickAdd.online;
+  const labelEditsOffline = labelChangesOffline && !labelEditsSaveLocally;
+  const shownGlobalLabels = useMemo(
+    () =>
+      labelEditsSaveLocally && projectedLabels.labels
+        ? projectedLabels.labels.filter(({ listId }) => listId === null)
+        : null,
+    [labelEditsSaveLocally, projectedLabels.labels]
+  );
+  const [catalogLabelOverlay] = useState(createCatalogLabelOverlay);
+  useEffect(() => {
+    // Every change to the shown labels runs it, so the overlay sees the page's own changes.
+    void labels;
+    if (!shownGlobalLabels) return;
+    setLabels((current) =>
+      catalogLabelOverlay.apply(current, shownGlobalLabels, { offlineShell: offlineRestore })
+    );
+  }, [catalogLabelOverlay, labels, offlineRestore, shownGlobalLabels]);
   const serverOnlyTaskChangesDisabled =
     destructiveChangesDisabled || (mode === "live" && !offlineQuickAdd.online);
 
@@ -5232,6 +5276,25 @@ export function TasksClient({
     ]);
   }
 
+  /**
+   * Saves a global label edit on this device while the Labels section shows the replica's labels
+   * (ADR 0055, Track B): all four label kinds are advertised and the label snapshot is loaded.
+   * Null keeps today's request, so nothing queues while the section shows the server's labels.
+   */
+  async function saveLabelChangeOnDevice(
+    command: (context: TaskCommandContext) => Promise<LabelCommandResult>
+  ): Promise<CatalogLabel[] | null> {
+    if (mode !== "live" || !labelEditsSaveLocally) return null;
+    const result = await command(listCommandContext);
+    if (result.route === "online") return null;
+    projectedLabels.show(result.labels);
+    const global = result.labels.filter(({ listId }) => listId === null);
+    setLabels((current) =>
+      catalogLabelOverlay.apply(current, global, { offlineShell: offlineRestore })
+    );
+    return result.labels;
+  }
+
   async function applyLabelCommand(
     command:
       | {
@@ -5271,8 +5334,21 @@ export function TasksClient({
           expectedVersion: number;
         }
   ): Promise<TaskLibraryLabel> {
-    if (readOnly || (mode === "live" && !offlineQuickAdd.online)) {
+    if (readOnly || labelEditsOffline) {
       throw new Error("Label changes are unavailable while Tasks is read-only or offline.");
+    }
+    const saved = await saveLabelChangeOnDevice((context) =>
+      sidebarLabelCommand(context, null, command)
+    );
+    if (saved) {
+      const labelId = command.kind === "create" ? command.id : command.labelId;
+      const shown = saved.find(({ id }) => id === labelId);
+      if (!shown) throw new Error("The label is unavailable.");
+      return libraryLabelFromCatalog(
+        shown,
+        labels.find(({ id }) => id === labelId),
+        { offlineShell: offlineRestore }
+      );
     }
     if (mode === "live") {
       const { label } = await readJson<{ label: TaskLibraryLabel }>(
@@ -5322,8 +5398,7 @@ export function TasksClient({
     return label;
   }
 
-  const labelChangesDisabled =
-    readOnly || metadataLoading || (mode === "live" && !offlineQuickAdd.online) || labelSaving;
+  const labelChangesDisabled = readOnly || metadataLoading || labelEditsOffline || labelSaving;
 
   async function reorderActiveLabels(itemIds: string[]) {
     if (labelChangesDisabled) return;
@@ -5341,6 +5416,19 @@ export function TasksClient({
 
     setLabelSaving(true);
     try {
+      const move =
+        mode === "live"
+          ? singleLabelMove(
+              activeLabels.map(({ id }) => id),
+              nextOrder.map(({ id }) => id),
+              selectedLabel?.id ?? null
+            )
+          : null;
+      if (move && (await saveLabelChangeOnDevice((context) => moveLabelCommand(context, move)))) {
+        setError(null);
+        setStatusMessage("Label order updated.");
+        return;
+      }
       let reordered: TaskLibraryLabel[];
       if (mode === "mock") {
         reordered = nextOrder.map((label) => ({ ...label, version: label.version + 1 }));
@@ -5591,6 +5679,7 @@ export function TasksClient({
       !label.archived ||
       labelRemovalConfirmation !== label.name ||
       labelChangesDisabled ||
+      labelChangesOffline ||
       destructiveChangesDisabled
     ) {
       return;
@@ -8967,10 +9056,24 @@ export function TasksClient({
             <DropdownMenuItem
               variant="destructive"
               disabled={destructiveChangesDisabled || listChangesOffline}
+              // Offline, the item stays reachable (Base UI menu items are focusable while disabled)
+              // and its second line says why it is unavailable.
+              {...(listChangesOffline
+                ? { "aria-label": "Delete List", "aria-describedby": DELETE_LIST_OFFLINE_NOTE_ID }
+                : null)}
               onClick={() => void prepareSelectedListRemoval()}
             >
               <Trash2Icon />
-              Delete List
+              {listChangesOffline ? (
+                <span className="grid">
+                  Delete List
+                  <span id={DELETE_LIST_OFFLINE_NOTE_ID} className="text-xs text-muted-foreground">
+                    Needs a connection
+                  </span>
+                </span>
+              ) : (
+                "Delete List"
+              )}
             </DropdownMenuItem>
           </>
         ) : null}
@@ -9555,7 +9658,7 @@ export function TasksClient({
             subject="label"
             hasCustomIcon={Boolean(selectedLabel.customIconUrl)}
             saving={labelIconSaving}
-            disabled={labelChangesDisabled}
+            disabled={labelChangesDisabled || labelChangesOffline}
             note={
               mode === "live" && !offlineQuickAdd.online
                 ? "Connect to the internet to change a custom label icon."
@@ -10602,6 +10705,13 @@ export function TasksClient({
                     <p className="text-sm text-muted-foreground">
                       {query ? "No archived labels match this search." : "No archived labels."}
                     </p>
+                  ) : labelChangesOffline ? (
+                    <p
+                      id={ARCHIVED_LABELS_OFFLINE_NOTE_ID}
+                      className="text-xs text-muted-foreground"
+                    >
+                      Deleting a label permanently needs a connection.
+                    </p>
                   ) : null}
                   {visibleArchivedLabels.map((label) => (
                     <div
@@ -10632,7 +10742,18 @@ export function TasksClient({
                           type="button"
                           variant="destructive"
                           size="sm"
-                          disabled={labelChangesDisabled || destructiveChangesDisabled}
+                          disabled={
+                            labelChangesDisabled ||
+                            labelChangesOffline ||
+                            destructiveChangesDisabled
+                          }
+                          // Offline, it stays reachable and is described by the note above.
+                          {...(labelChangesOffline
+                            ? {
+                                focusableWhenDisabled: true,
+                                "aria-describedby": ARCHIVED_LABELS_OFFLINE_NOTE_ID
+                              }
+                            : null)}
                           onClick={() => {
                             setLabelRemovalIntent(label);
                             setLabelRemovalConfirmation("");

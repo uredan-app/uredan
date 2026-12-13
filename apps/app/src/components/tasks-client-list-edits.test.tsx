@@ -353,6 +353,22 @@ describe("List edits in the offline Tasks shell", () => {
     const item = await openMenu();
     await until(() => expect(item("Archive List")).toBeDefined());
     expect(item("Delete List")?.getAttribute("aria-disabled")).toBe("true");
+    // Delete List stays reachable from the keyboard and says why it is unavailable.
+    const removeList = item("Delete List")!;
+    expect(removeList.getAttribute("aria-label")).toBe("Delete List");
+    expect(
+      document.getElementById(removeList.getAttribute("aria-describedby") ?? "")?.textContent
+    ).toBe("Needs a connection");
+    await until(() => expect(document.activeElement?.getAttribute("role")).toBe("menuitem"));
+    expect(document.activeElement).not.toBe(removeList);
+    for (let step = 0; step < 20 && document.activeElement !== removeList; step += 1) {
+      await act(async () => {
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
+        );
+      });
+    }
+    expect(document.activeElement).toBe(removeList);
     expect(item("Archive List")?.getAttribute("aria-disabled")).not.toBe("true");
     await act(async () => item("Archive List")!.click());
 

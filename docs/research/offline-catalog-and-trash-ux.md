@@ -774,3 +774,166 @@ Retry button where it can succeed.
 - Component: Review's label wording per kind and reason, and Retry offered
   exactly where the plan queues. The existing Review tests stay unchanged.
 - The label turn-on change verifies the whole journey in the running app.
+
+## Amendment 2026-12-13: label edits in the Tasks sidebar
+
+### User outcome and frequency
+
+This applies the List design of the amendment "List edits in the Tasks
+sidebar" to labels (Track B, B2b). Once the label kinds are turned on, an
+owner can create, rename, recolour, change the icon of, reorder, archive, and
+restore labels without a connection, both global labels in the sidebar's
+Labels section and a List's labels in its List-label manager. Each change
+finishes when it is saved on the device. Label edits are weekly or rarer and
+cluster in reorganizing sessions, like List edits. No kind is turned on here:
+until the label turn-on change, every control behaves exactly as today.
+
+It ships in two changes, B2b1 for global labels and B2b2 for the List-label
+manager, under this one decision. The label kinds are turned on only after
+both, so no one sees one surface saving on the device while the other needs a
+connection.
+
+### Existing journey and regression surface
+
+Traced in code on 2026-12-13 at `3585471d` (#876). The authenticated app was
+not run: no label kind is advertised in any environment yet, so the new path
+is not reachable in the running app. Its whole-journey check belongs to the
+label turn-on change (see Verification).
+
+Global labels: every control goes through one function, `applyLabelCommand`,
+or the reorder request:
+
+| Control                                            | Request today                                        |
+| -------------------------------------------------- | ---------------------------------------------------- |
+| **Create a label** (name, colour, icon)            | `POST /api/task-system/labels`, command `create`     |
+| **Rename**, **Change color**, **Change icon**      | the same, commands `rename`, `set_color`, `set_icon` |
+| **Archive**, the toast's **Undo**, and **Restore** | the same, commands `archive`, `restore`              |
+| **Move up**, **Move down**, and drag               | `PUT …/labels/reorder` with the whole active order   |
+| **Delete permanently** (typed confirmation)        | `DELETE …/labels/{id}`                               |
+| Custom label icon                                  | `PUT` or `DELETE …/labels/{id}/custom-icon`          |
+
+A List's labels: the List-label manager's create, rename, colour, icon,
+archive, and restore go through `applyListLabelCommand`
+(`POST …/lists/{id}/labels`). Its permanent removal and custom icons use their
+own requests. It has no reorder.
+
+Offline, every global label control is disabled (the create button's title is
+"Labels are unavailable for editing"), and the List-label manager is disabled
+with "Connect to the internet to change List labels.". The sidebar shows the
+labels it last read.
+
+Adjacent journeys that must not regress: the label filter and its match mode,
+the archive toast ("Its filter remains active"), permanent deletion and its
+confirmation, custom icons, saved views that reference a label, label
+assignment in the Labels pickers (Track C), the task details' inline
+**Create label**, the conflict Review dialog and its label Retry (#876),
+read-only entitlement, and the offline shell.
+
+### Current pattern evidence
+
+This is the accepted design above, revalidated with Todoist and Linear on
+2026-11-08 and applied to Lists in the amendment "List edits in the Tasks
+sidebar". Labels use the same controls, steps, and saving rule, so further
+research would not change the decision.
+
+### Decision
+
+- **Saving on the device.** While the server advertises `label-create`,
+  `label-update`, `label-move`, and `label-set-archived`, and the replica
+  holds the label snapshot, the label edits in the tables above save on the
+  device, online or offline, and sync later. A label that was moved this way
+  shows in its new place at once.
+- **All four kinds or none.** With only some of the four advertised, every
+  label control keeps its online request, whichever kind it writes, and shows
+  the server's labels, as for Lists.
+- **What the sidebar shows.** While label edits save on the device, the Labels
+  section and the List-label manager show the replica's labels: the server's
+  labels with this device's queued changes. They hold the page's own online
+  changes (Delete, a custom icon) until the replica's next sync, as the List
+  overlay does.
+- **One field per control.** Rename, colour, and icon each save one
+  `label-update` with the field's current value as its expected value, as
+  their requests do today.
+- **Reordering.** **Move up**, **Move down**, and a drag move one label: they
+  save one move between its new neighbours. When the move renumbers its scope,
+  because some label has no key yet or no integer midpoint fits, the device
+  keys the whole scope as the server does (#876). A reorder that moves more
+  than one label keeps the online request.
+- **Stays online.** Delete permanently, custom label icons, and the task
+  details' inline **Create label** keep their requests and offline states. The
+  inline create is a follow-up: it creates and assigns in one step, and
+  assignment belongs to Track C's Labels picker.
+- **Known limit.** The Labels pickers keep listing the labels this device last
+  read from the server, so a label created on the device can be assigned once
+  it has synced. Showing it there earlier is the same follow-up.
+- **Before saving on the device.** Before the kinds are advertised, before the
+  first label snapshot, and after a server rollback, every control keeps
+  today's request and offline state. No control appears to work and then
+  fails.
+- **Refusals.** A change the device can already tell the server would refuse
+  saves nothing and shows the existing error line, in the server's words:
+  - an empty name, or one over 100 characters;
+  - a name another label already has, in any scope and archived included: "A
+    label with that name already exists.";
+  - a 501st label: "At most 500 labels can be active or archived.";
+  - a label that is missing: "The label was not found.";
+  - for a List's label, a List that is missing or archived.
+
+  A conflict with another device goes to Review, which offers Retry for label
+  edits (#876).
+
+The step delta is zero online and offline.
+
+### State, responsive, accessibility, and data contract
+
+- **Offline.** The controls in the tables stay enabled. The offline notice
+  counts queued label changes with task changes. Delete permanently and custom
+  icons stay disabled. Delete permanently now says why, beside an enabled
+  Restore: the Archive view's Labels section shows "Deleting a label
+  permanently needs a connection.", and the button stays focusable and is
+  described by that note, as Track E's offline file controls are. Delete List
+  (B1b) gets the same treatment in the List menu: its item reads "Needs a
+  connection" on a second line and is described by it.
+- **Loading.** The labels last read render first, as today. The replica's
+  labels replace them once its label snapshot is held.
+- **Empty.** The empty Labels section and the empty List-label manager are
+  unchanged.
+- **Error.** A failed save on the device changes nothing, and uses the existing
+  error line and the unsafe-storage notice.
+- **Read-only.** Unchanged: read-only access disables every label control.
+- **Keyboard, touch, focus.** No control or focus target changes, except that
+  an unavailable deletion offline stays reachable: Delete permanently by Tab,
+  and Delete List by the menu's arrow keys, as Base UI menu items already are.
+  Each is described by its reason. Focus returns as today after a form closes.
+- **Narrow viewport and reduced motion.** No layout change and no animation.
+- **Rollback.** A change the server refuses later stays in Review with the
+  attempted value, and the sidebar then shows the server's label.
+- **Destructive.** Archive keeps its Undo toast. Delete stays online with its
+  typed confirmation.
+
+### Verification
+
+- Unit, the label commands in `task-commands/`. Each command:
+  - saves on the device while all four label kinds are advertised and the
+    label snapshot is held;
+  - keeps the online path otherwise, including with only some kinds
+    advertised, or needs a connection offline;
+  - refuses what the server would refuse, saving nothing.
+
+  Also unit: the single-move rule for reorders, the read of the replica's
+  labels, and the overlay that holds online changes until the replica syncs.
+
+- Component, Tasks. With the label kinds advertised:
+  - offline, the label controls are enabled and save on the device;
+  - Delete permanently and custom icons stay disabled. Delete permanently
+    stays focusable, is described by its connection note, and opens nothing
+    when pressed. Delete List is reached by the arrow keys and described by
+    its "Needs a connection" line.
+
+  Without all four, today's offline state is unchanged, and online, with
+  `label-create` advertised alone, **Create a label** keeps its request and
+  queues nothing.
+
+- The label turn-on change runs the whole journey in live mode, at desktop
+  and 375 px: offline create, rename, recolour, reorder, archive and Undo, and
+  a List's label edits, then reload, then reconnect.
