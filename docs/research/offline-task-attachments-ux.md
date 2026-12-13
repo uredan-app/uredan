@@ -698,3 +698,23 @@ changes: no refused file reaches Review, and every count stays at zero.
   - **Sweep:** ledger integration tests over PostgreSQL, sweep unit tests with Blob storage
     faked, and token route and cron route tests.
   - **Live check.** It runs with the turn-on change (LF-40).
+
+### Sweep hardening and Settings' file count (2026-12-13)
+
+A narrow extension of the brief above, with the same evidence and regression plan.
+
+- **Settings' sign-out warning** counts unsynced files whether or not the server still advertises
+  `add-attachment`, as Planner's notice and sign-out already do. A file queued before the kind was
+  turned off is still on this device, so the warning names it: "Signing out anyway discards these
+  captures, 1 file, and any other unsynced planner changes on this device." When the warning opens
+  is unchanged.
+- **The sweep** changes no screen. It re-reads each prefix before every delete and stops for one
+  that changed during the run. It also deletes a removed attachment's leftover uploads.
+- **Step delta.** None.
+- **Regression surface:** Settings' sign-out with and without captures, and the daily cleanup
+  cron.
+- **States.** Unchanged from the brief above. With no files the warning reads as before.
+- **Rollback.** Reverting the code restores the advertisement gate on the count, and the sweep's
+  earlier behavior. Nothing is stored differently.
+- **Verification plan.** Hook tests for the count after the advertisement is withdrawn, sweep unit
+  tests for each change during a run, and ledger integration tests over PostgreSQL.

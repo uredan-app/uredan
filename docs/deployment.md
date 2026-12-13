@@ -2173,6 +2173,14 @@ are returned under `retriedUploads`. Like the cleanup
 queue, the ledger has no owner foreign key and outlives account deletion until
 the sweep runs.
 
+The sweep also deletes the whole prefix of an attachment that was recorded and
+then removed, directly or with its task, and forgets it. Right before each
+delete it reads the prefix again; if a token was issued or the recorded object
+changed since the listing, it stops for that prefix, counts it as `changed`,
+and leaves it for the next run. An occasional `changed` count is expected. One
+that stays non-zero for the same prefixes run after run should be
+investigated.
+
 Account deletion first records pending owner cleanup, then deletes the Neon
 identity, then activates those rows. Pending rows are ineligible while their
 owner profile exists; after the profile cascade they become eligible even if
