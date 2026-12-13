@@ -1932,6 +1932,12 @@ until each kind's own turn-on change. The gate rules are in
 - Kinds gated by an entity kind, all off: `list-create`, `list-update`,
   `list-move`, and `list-set-archived` (Track B). Each also needs `list` in
   `UREDAN_SYNC_ENTITY_KINDS`.
+- **List the four `list-` kinds together, in one change.** The Tasks sidebar
+  saves List edits on the device, and shows the device's Lists, only while all
+  four are listed. Otherwise it shows the server's Lists, and a List created on
+  the device would be missing from it until sync. With a subset listed, every
+  List command keeps its online path, so the subset changes nothing in
+  browsers. List them only once each has its turn-on change.
 - `add-attachment` and `remove-attachment` (Track E, ADR 0056) are registered
   behind `UREDAN_SYNC_MUTATION_KINDS` alone, each off until its own turn-on
   change. The `attachment` entity kind does not open them. Listing
