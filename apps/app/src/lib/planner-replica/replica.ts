@@ -39,7 +39,12 @@ import {
   stageEntitySnapshotPages
 } from "./entities";
 import type { ConflictRetryOutcome, ConflictRetryReplica } from "./conflict-retry";
-import { gateHeldOutboxRecords, heldOutboxRecords, isEntityCreate } from "./entity-dependencies";
+import {
+  gateHeldOutboxRecords,
+  heldOutboxRecords,
+  isEntityCreate,
+  uploadableOutboxRecords
+} from "./entity-dependencies";
 import { foldSettledEntityMutation } from "./entity-projection";
 import {
   applyQueuedToRow,
@@ -806,7 +811,14 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
       let committed: ReplicaCommittedWrite | null = null;
       await this.db.transaction(
         "rw",
-        [this.db.tasks, this.db.outbox, this.db.meta, this.db.conflicts, ...this.entityTables()],
+        [
+          this.db.tasks,
+          this.db.outbox,
+          this.db.meta,
+          this.db.conflicts,
+          this.db.attachmentBlobs,
+          ...this.entityTables()
+        ],
         async (transaction) => {
           const tables = transactionTables(transaction);
           const ownerId = this.options.ownerId;
@@ -896,6 +908,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             const rowIds = queuedRowIds(pending.mutation);
             const record = recordById.get(pending.taskId);
             if (result.status === "applied" || result.status === "duplicate") {
+              // ADR 0056: the device copy goes once the server has the file.
+              if (pending.mutation.kind === "add-attachment") {
+                await tables.attachmentBlobs.delete([ownerId, pending.mutation.attachmentId]);
+              }
               if (
                 await foldSettledEntityMutation(
                   tables,
@@ -1249,8 +1265,7 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   ): Promise<number> {
     const queued = await this.db.outbox.where("ownerId").equals(this.options.ownerId).toArray();
     if (queued.length === 0) return 0;
-    const held = heldOutboxRecords(queued, await this.storedConflicts());
-    const uploadable = queued.filter(({ mutationId }) => !held.has(mutationId));
+    const uploadable = uploadableOutboxRecords(queued, await this.storedConflicts());
     const gated = gateHeldOutboxRecords(uploadable, gateHeld);
     return uploadable.length - gated.size;
   }
@@ -1304,6 +1319,14 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   setAttachmentTransfer(transfer: PlannerReplicaAttachmentTransfer | null): void {
     this.attachmentTransfer = this.isClosed || this.purged ? null : transfer;
     if (!this.attachmentTransfer) this.transferError = null;
+  }
+
+  /**
+   * Fenced reads and writes of the files saved on this device (ADR 0056), for the active session
+   * only, like a transfer run's. `attachment-blobs.ts` saves and sweeps files through it.
+   */
+  attachmentFiles(): Omit<PlannerReplicaAttachmentTransferContext, "signal"> {
+    return this.transferContext(new AbortController().signal);
   }
 
   /**
@@ -1489,14 +1512,14 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
           cursor: meta.cursor,
           continuation: meta.continuation ?? null
         } satisfies Omit<PlannerSyncRequest, "mutations">;
-        // A record that waits for an entity create needing attention is not uploaded (ADR 0055).
+        // A record that waits for an entity create needing attention (ADR 0055), or for a file to
+        // upload (ADR 0056), is not uploaded.
         const queued = meta.continuation
           ? []
           : (await this.db.outbox.where("ownerId").equals(this.options.ownerId).toArray()).sort(
               (left, right) => left.sequenceKey.localeCompare(right.sequenceKey)
             );
-        const held = heldOutboxRecords(queued, await this.storedConflicts());
-        const unheld = queued.filter(({ mutationId }) => !held.has(mutationId));
+        const unheld = uploadableOutboxRecords(queued, await this.storedConflicts());
         // Records a closed gate holds are skipped for the rest of this sync, so the records
         // behind them upload instead of the same held batch.
         const gateHeld = gateHeldOutboxRecords(unheld, gateDeferred);
@@ -2142,6 +2165,10 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     // An entity create is retried by its own command (Track B), not from here.
     if (entityCreate) return false;
     if (action === "discard") {
+      // ADR 0056: a discarded add takes its file on this device with it.
+      if (conflict.mutation.kind === "add-attachment") {
+        await this.db.attachmentBlobs.delete([this.options.ownerId, conflict.mutation.attachmentId]);
+      }
       await this.db.conflicts.delete(taskKey(this.options.ownerId, mutationId));
       await this.refresh();
       this.notifyChanged([conflict.taskId]);

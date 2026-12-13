@@ -258,19 +258,19 @@ export type ReplicaStatusCatalogRecord = ReplicaEntityRecord<"status-catalog"> &
 export type ReplicaAttachmentRecord = ReplicaEntityRecord<"attachment"> & { taskId: string };
 
 /**
- * A file kept on this device until it uploads (ADR 0056, "Local file storage"). Nothing writes the
- * store until the upload queue ships.
- * - `staged`: the file is written, but no `add-attachment` record refers to it yet. The startup
- *   sweep deletes only `staged` files that no `add-attachment` record refers to, in either the
- *   outbox or `conflicts`. It never looks for a descriptor row, which a waiting file does not
- *   have.
- * - `stored`: its `add-attachment` record, which carries the descriptor, was committed.
+ * A file kept on this device until it uploads (ADR 0056, "Local file storage"); see
+ * `attachment-blobs.ts`, which writes it.
+ * - `staged`: the file is written, but no `add-attachment` record refers to it yet.
+ * - `stored`: its `add-attachment` record, which carries the descriptor, was committed in the
+ *   same transaction. A queued add always resets its file to `stored`.
  * - `uploaded`: the object is in Blob storage at `pathname`, and the add can be sent.
  *
  * A rejected, conflicting, or set-aside add moves from the outbox to `conflicts`, and its
  * `stored` or `uploaded` file stays there for Review's Save file and Upload again. The row is
- * deleted once the add is acknowledged, or with its record when Review discards it. It is the
- * owner's own unsynced data, not a copy of server history, so it is never marked provisional.
+ * deleted once the add is acknowledged, or with its record when an unsynced capture is undone or
+ * Review discards it. The sweep deletes any other row no `add-attachment` record refers to, in the
+ * outbox or `conflicts`; a `staged` row only after a grace period. It is the owner's own unsynced
+ * data, not a copy of server history, so it is never marked provisional.
  */
 export type ReplicaAttachmentBlobRecord = {
   ownerId: string;
@@ -297,6 +297,14 @@ export type ReplicaAttachmentBlobRecord = {
 
 /** Why the token route refused an upload: deleted task, read-only access, or anything else. */
 export type AttachmentTransferRefusal = "not-found" | "read-only" | "refused";
+
+/** A queued `add-attachment` whose file is no longer on this device; the write commits nothing. */
+export class ReplicaAttachmentFileMissingError extends Error {
+  constructor() {
+    super("This file is no longer saved on this device.");
+    this.name = "ReplicaAttachmentFileMissingError";
+  }
+}
 
 /**
  * Every entity store (ADR 0055). Each must key its rows' owner by `ownerId`, as an index or as

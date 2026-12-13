@@ -16,8 +16,9 @@ import {
   planStatusRetry,
   queuedShownStatusChange
 } from "../planner-sync-protocol/status";
+import { appendAttachmentAdd } from "./attachment-blobs";
 import type { ProjectedEntityRecord } from "./entity-projection";
-import type { PlannerReplicaSnapshot } from "./storage";
+import { ReplicaAttachmentFileMissingError, type PlannerReplicaSnapshot } from "./storage";
 import type {
   PlannerReplicaMutationInput,
   PlannerReplicaWrite,
@@ -160,6 +161,43 @@ export const CONFLICT_RETRY_REBUILDERS: {
       const plan = planChecklistRemoveRetry(parent, mutation);
       if (plan.kind === "unchanged") return "unchanged";
       await write.append(plan.mutation as PlannerReplicaMutationInput);
+      return "queued";
+    });
+    return result;
+  },
+  // ADR 0056, "Conflicts and recovery": Upload again. The same file is queued again, and the write
+  // resets its upload, so the transfer uploads it from this device before the add is sent; an
+  // object the server refused, or queued for deletion, is never sent again. With the task or the
+  // file gone from this device, the add stays in Review for Discard. When the server's rows
+  // already show the attachment, nothing is queued, and the sweep deletes the device copy.
+  "add-attachment": async (mutation, replica) => {
+    const attachments = await replica.readProjectedEntities("attachment");
+    if (attachments?.some(({ id }) => id === mutation.attachmentId)) return "unchanged";
+    try {
+      const { result } = await replica.write(async (write): Promise<ConflictRetryOutcome> => {
+        if (!(await write.get(mutation.taskId))) return "unavailable";
+        await appendAttachmentAdd(write, mutation);
+        return "queued";
+      });
+      return result;
+    } catch (error) {
+      if (error instanceof ReplicaAttachmentFileMissingError) return "unavailable";
+      throw error;
+    }
+  },
+  // ADR 0056: the same attachment removed again, based on the task's current revision. When the
+  // server's rows show it gone, nothing is queued; on another task, the removal stays in Review.
+  "remove-attachment": async (mutation, replica) => {
+    const attachments = await replica.readProjectedEntities("attachment");
+    const current = attachments?.find(({ id }) => id === mutation.attachmentId);
+    if (attachments && !current) return "unchanged";
+    if (current && current.entity.taskId !== mutation.taskId) return "unavailable";
+    const { result } = await replica.write(async (write): Promise<ConflictRetryOutcome> => {
+      const task = await write.get(mutation.taskId);
+      if (!task) return "unavailable";
+      const { schemaVersion, kind, taskId, attachmentId } = mutation;
+      const removal = { schemaVersion, kind, taskId, attachmentId, baseRevision: task.revision };
+      await write.append(removal as PlannerReplicaMutationInput);
       return "queued";
     });
     return result;

@@ -630,3 +630,57 @@ describe("Background Sync drain hardening (ADR 0057 B, #804 review)", () => {
     storage.close();
   });
 });
+
+describe("a file waiting to upload (ADR 0056, Gating)", () => {
+  /** A queued `add-attachment` whose file has not uploaded yet, so its `pathname` is null. */
+  function heldAdd(index: number) {
+    const mutationId = `30000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+    return {
+      ownerId,
+      mutationId,
+      taskId: taskId(0),
+      entityKey: `task:${taskId(0)}`,
+      sequenceKey: `zz-${mutationId}`,
+      createdAt: instant,
+      attempts: 0,
+      mutation: {
+        schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+        kind: "add-attachment" as const,
+        mutationId,
+        clientId: "40000000-0000-4000-8000-000000000001",
+        clientSequence: "99",
+        taskId: taskId(0),
+        baseRevision: "1",
+        attachmentId: `20000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+        filename: "brief.pdf",
+        contentType: "application/pdf",
+        sizeBytes: 13,
+        sha256: "0".repeat(64),
+        pathname: null
+      }
+    };
+  }
+
+  it("leaves a held add to a tab, and uploads the changes beside it", async () => {
+    const alone = await closedTab(0);
+    await alone.storage.outbox.put(heldAdd(1));
+    const idle = server();
+    expect(await drain(alone.databaseName, idle.fetch).outcome).toBe("needs-owner");
+    // Nothing it could upload: not even the session is verified.
+    expect(idle.requests).toEqual([]);
+    alone.storage.close();
+
+    const beside = await closedTab(1);
+    await beside.storage.outbox.put(heldAdd(2));
+    const remote = server();
+    expect(await drain(beside.databaseName, remote.fetch).outcome).toBe("needs-owner");
+    const sent = remote
+      .syncRequests()
+      .flatMap(({ body }) => (body as PlannerSyncRequest).mutations.map(({ kind }) => kind));
+    expect(sent).toEqual(["patch"]);
+    expect((await beside.storage.outbox.toArray()).map(({ mutation }) => mutation.kind)).toEqual([
+      "add-attachment"
+    ]);
+    beside.storage.close();
+  });
+});
