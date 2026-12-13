@@ -987,6 +987,57 @@ describe("PlannerSyncConflictDialog Status and List-label changes", () => {
         expect(shown.retry).toBe(retry);
       }
     );
+
+    it("names the List create a queued List move waits for, when this review lists it", async () => {
+      const createId = "e0000000-0000-4000-8000-00000000000f";
+      const listCreate: PlannerReplicaConflict = {
+        ownerId: conflict.ownerId,
+        mutationId: createId,
+        taskId: listB,
+        entityKey: `list:${listB}`,
+        mutation: {
+          schemaVersion: 1,
+          mutationId: createId,
+          clientId: "client",
+          clientSequence: "1",
+          entityKind: "list",
+          entityId: listB,
+          baseRevision: null,
+          kind: "list-create",
+          name: "Errands"
+        } as unknown as PlannerReplicaConflict["mutation"],
+        status: "conflict",
+        reason: "already-exists",
+        fields: [],
+        taskTitle: "Errands",
+        localTask: null,
+        serverTask: null,
+        createdAt: conflict.createdAt
+      };
+      const held = { ...listMove, heldBy: createId };
+      const status = statusConflict({});
+      await act(async () =>
+        root.render(
+          <PlannerSyncConflictDialog
+            open
+            conflicts={[status, listCreate]}
+            onOpenChange={vi.fn()}
+            onDiscard={vi.fn()}
+            onRetry={vi.fn()}
+            canRetryReadOnly
+            queuedChanges={[held]}
+          />
+        )
+      );
+      expect(document.body.textContent).toContain(
+        `Another change to this task is waiting for the new List “Errands”, which also needs review here. Retry is available once both have synced. ${retained}`
+      );
+
+      // Once that conflict is not in this review, the general wording stays.
+      const shown = await review(status, null, { queuedChanges: [held] });
+      expect(shown.text).toContain(`${pending} ${retained}`);
+      expect(shown.retry).toBe(false);
+    });
   });
 
   it.each([

@@ -18,6 +18,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ContextMenuCheckboxItem,
+  DropdownMenuCheckboxItem,
   TaskListContextMenuSubmenu,
   TaskListDropdownMenuSubmenu,
   TaskStatusContextMenu,
@@ -5558,8 +5559,8 @@ describe("Tasks List labels while the server advertises set-list-labels", () => 
    * List-label route, which no case here expects while the change can be queued, is answered as
    * the server would.
    */
-  async function mountAdvertised(features: string) {
-    await mount([fixtureSourceTask()], { syncFeatures: features });
+  async function mountAdvertised(features: string, options: { finePointer?: boolean } = {}) {
+    await mount([fixtureSourceTask()], { syncFeatures: features, ...options });
     if (features === fixtureListLabelFeatures) {
       server.entitySnapshots = fixtureLabelSnapshots();
       await act(async () => {
@@ -5872,37 +5873,102 @@ describe("Tasks List labels while the server advertises set-list-labels", () => 
     expect(inspector.listLabelsNeedConnection, "the details' check").toBeDefined();
     return {
       card: cardListLabelsOffline(),
-      details: inspector.listLabelsNeedConnection!(inspector.task)
+      details: inspector.listLabelsNeedConnection!(inspector.task),
+      actions: actionsListLabelOffline()
     };
+  }
+
+  /** The List label Client in a menu, found by its text. */
+  function menuItem(
+    node: ReactNode,
+    type: unknown
+  ): ReactElement<{ disabled?: boolean }> | undefined {
+    for (const child of Children.toArray(node)) {
+      if (!isValidElement<{ children?: ReactNode }>(child)) continue;
+      if (child.type === type && child.props.children === "Client") {
+        return child as ReactElement<{ disabled?: boolean }>;
+      }
+      const nested = menuItem(child.props.children, type);
+      if (nested) return nested;
+    }
+    return undefined;
+  }
+
+  /** Whether the task's context menu, which runs the command for each selected task, does. */
+  async function contextMenuListLabelOffline(): Promise<boolean> {
+    const title = card(fixtureIds.source).task.title;
+    await act(async () => {
+      injected.contextMenus.get(title)!.open();
+    });
+    const item = menuItem(injected.contextMenus.get(title)!.content, ContextMenuCheckboxItem);
+    expect(item, "Client in the context menu").toBeDefined();
+    return item!.props.disabled === true;
+  }
+
+  /** Whether More actions, the narrow layout's menu, does. */
+  function actionsListLabelOffline(): boolean {
+    const item = menuItem(
+      menu(card(fixtureIds.source).task.title).children,
+      DropdownMenuCheckboxItem
+    );
+    expect(item, "Client in More actions").toBeDefined();
+    return item!.props.disabled === true;
   }
 
   it("keeps the List's labels available offline once the labels are cached", async () => {
     await mountAdvertised(fixtureListLabelFeatures);
     await settled();
     await openDetails();
-    expect(listLabelsOffline()).toEqual({ card: false, details: false });
+    expect(listLabelsOffline()).toEqual({ card: false, details: false, actions: false });
     await goOffline();
     await settled({ queued: true });
-    expect(listLabelsOffline()).toEqual({ card: false, details: false });
+    expect(listLabelsOffline()).toEqual({ card: false, details: false, actions: false });
   });
 
   it("disables the List's labels offline while the labels are not cached", async () => {
     await mountAdvertised(fixtureListLabelKindOnly);
     await settled();
     await openDetails();
-    expect(listLabelsOffline()).toEqual({ card: false, details: false });
+    expect(listLabelsOffline()).toEqual({ card: false, details: false, actions: false });
     await goOffline();
     await settled({ queued: true });
-    expect(listLabelsOffline()).toEqual({ card: true, details: true });
+    expect(listLabelsOffline()).toEqual({ card: true, details: true, actions: true });
   });
 
   it("disables the List's labels offline before set-list-labels is advertised, as before", async () => {
     await mount([fixtureSourceTask()]);
     await settled();
     await openDetails();
-    expect(listLabelsOffline()).toEqual({ card: false, details: false });
+    expect(listLabelsOffline()).toEqual({ card: false, details: false, actions: false });
     await goOffline();
     await settled({ queued: true });
-    expect(listLabelsOffline()).toEqual({ card: true, details: true });
+    expect(listLabelsOffline()).toEqual({ card: true, details: true, actions: true });
+  });
+
+  it("keeps the context menu's List labels available offline once the labels are cached", async () => {
+    await mountAdvertised(fixtureListLabelFeatures, { finePointer: true });
+    await settled();
+    expect(await contextMenuListLabelOffline()).toBe(false);
+    await goOffline();
+    await settled({ queued: true });
+    expect(await contextMenuListLabelOffline()).toBe(false);
+  });
+
+  it("disables the context menu's List labels offline while the labels are not cached", async () => {
+    await mountAdvertised(fixtureListLabelKindOnly, { finePointer: true });
+    await settled();
+    expect(await contextMenuListLabelOffline()).toBe(false);
+    await goOffline();
+    await settled({ queued: true });
+    expect(await contextMenuListLabelOffline()).toBe(true);
+  });
+
+  it("disables the context menu's List labels offline before set-list-labels is advertised, as before", async () => {
+    await mount([fixtureSourceTask()], { finePointer: true });
+    await settled();
+    expect(await contextMenuListLabelOffline()).toBe(false);
+    await goOffline();
+    await settled({ queued: true });
+    expect(await contextMenuListLabelOffline()).toBe(true);
   });
 });
