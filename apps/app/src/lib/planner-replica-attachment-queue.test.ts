@@ -1,0 +1,616 @@
+import type { PutBlobResult } from "@vercel/blob";
+import { TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE } from "@uredan/ui";
+import { afterEach } from "vitest";
+
+import {
+  createPlannerReplica,
+  describe,
+  entitlement,
+  expect,
+  indexedDB,
+  instant,
+  it,
+  options,
+  ownerId,
+  task,
+  vi,
+  type PlannerSyncRequest
+} from "./planner-replica-test-support";
+import type { PlannerReplica } from "./planner-replica";
+import {
+  appendAttachmentAdd,
+  AttachmentDeviceStorageError,
+  pendingAttachmentBudget,
+  PENDING_ATTACHMENT_FILES_MAX_BYTES,
+  reconcileAttachmentFiles,
+  stageAttachmentFile,
+  STAGED_ATTACHMENT_FILE_GRACE_MS,
+  type AttachmentFileStore
+} from "./planner-replica/attachment-blobs";
+import { createAttachmentTransfer } from "./planner-replica/attachment-transfer";
+import {
+  CONFLICT_RETRY_REBUILDERS,
+  type ConflictRetryReplica
+} from "./planner-replica/conflict-retry";
+import {
+  PlannerReplicaClosedKindError,
+  ReplicaAttachmentFileMissingError,
+  type ReplicaAttachmentBlobRecord
+} from "./planner-replica/storage";
+import type { PlannerReplicaWrite } from "./planner-replica/task-operations";
+import {
+  PLANNER_SYNC_SCHEMA_VERSION,
+  type SyncMutation,
+  type SyncMutationResult
+} from "./planner-sync-protocol";
+
+/**
+ * ADR 0056, "Local file storage" and "Upload queue", on a real replica against a scripted
+ * `/api/sync`: a file is saved in two steps, its add is held until the upload releases it, and
+ * the file leaves the device once the add is acknowledged, undone, or discarded.
+ */
+
+const taskId = "00000000-0000-4000-8000-000000000001";
+const advertised = "v1, mutation:add-attachment, mutation:remove-attachment";
+
+type Answer = (mutation: SyncMutation) => SyncMutationResult | undefined;
+
+function body(values: Record<string, unknown> = {}) {
+  return {
+    schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+    results: [],
+    changes: [],
+    cursor: "5",
+    continuation: null,
+    hasMore: false,
+    serverNow: instant,
+    entitlement,
+    ...values
+  };
+}
+
+const replicas: PlannerReplica[] = [];
+const databases: string[] = [];
+afterEach(async () => {
+  for (const replica of replicas.splice(0)) replica.close();
+  for (const name of databases.splice(0)) await indexedDB.deleteDatabase(name);
+});
+
+/**
+ * A replica holding one acknowledged task. Its server applies every upload unless `answer`
+ * settles it otherwise, and advertises the attachment kinds unless `features` says otherwise.
+ */
+async function queueingReplica({
+  answer,
+  features = advertised
+}: { answer?: Answer; features?: string } = {}) {
+  const sent: SyncMutation[] = [];
+  const connection = { online: true };
+  const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const request = JSON.parse(String(init?.body)) as PlannerSyncRequest;
+    const mutations = request.mutations as SyncMutation[];
+    sent.push(...mutations);
+    const results = mutations.map(
+      (mutation) =>
+        answer?.(mutation) ?? {
+          mutationId: mutation.mutationId,
+          status: "applied" as const,
+          revision: "6"
+        }
+    );
+    return new Response(JSON.stringify(body({ cursor: "6", results })), {
+      headers: { "content-type": "application/json", "x-uredan-sync-features": features }
+    });
+  });
+  const databaseName = `replica-attachment-queue-${crypto.randomUUID()}`;
+  databases.push(databaseName);
+  const replica = createPlannerReplica(
+    options(databaseName, {
+      initialTasks: [task({ id: taskId })],
+      fetch: fetcher as typeof fetch,
+      online: () => connection.online,
+      syncLeadership: false
+    } as never)
+  );
+  replicas.push(replica);
+  await replica.initialize();
+  // The first sync learns the advertisement.
+  await replica.sync();
+  return { replica, sent, connection };
+}
+
+let sequence = 0;
+function attachmentId() {
+  sequence += 1;
+  return `20000000-0000-4000-8000-${String(sequence).padStart(12, "0")}`;
+}
+
+function pdf(name = "brief.pdf", bytes = "waiting bytes") {
+  return new File([bytes], name, { type: "application/pdf" });
+}
+
+const noEstimate = { estimate: async () => undefined };
+
+async function files(store: AttachmentFileStore): Promise<ReplicaAttachmentBlobRecord[]> {
+  return store.read(["attachmentBlobs"], (tables) =>
+    tables.attachmentBlobs.where("ownerId").equals(store.ownerId).toArray()
+  );
+}
+
+function queued(replica: PlannerReplica): SyncMutation[] {
+  return replica.getSnapshot().queuedChanges.map(({ mutation }) => mutation as SyncMutation);
+}
+
+function adds(mutations: readonly SyncMutation[]) {
+  return mutations.filter(
+    (mutation): mutation is Extract<SyncMutation, { kind: "add-attachment" }> =>
+      mutation.kind === "add-attachment"
+  );
+}
+
+/** Saves a file and queues its add: ADR 0056's two steps. */
+async function saveAndQueue(replica: PlannerReplica, file: File = pdf()) {
+  const store = replica.attachmentFiles();
+  const staged = await stageAttachmentFile(
+    store,
+    { taskId, attachmentId: attachmentId(), file },
+    noEstimate
+  );
+  await replica.write((write) => appendAttachmentAdd(write, staged));
+  return staged;
+}
+
+/** Runs one transfer whose token route and Blob storage accept every upload. */
+async function transfer(replica: PlannerReplica) {
+  const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const { payload } = JSON.parse(String(init?.body)) as { payload: { clientPayload: string } };
+    const { attachmentId } = JSON.parse(payload.clientPayload) as { attachmentId: string };
+    return Response.json({ clientToken: `token-${attachmentId}` });
+  });
+  const put = vi.fn(async (pathname: string) => ({ pathname: `${pathname}-x1` }) as PutBlobResult);
+  await createAttachmentTransfer({ fetch: fetcher as typeof fetch, put })({
+    ...replica.attachmentFiles(),
+    signal: new AbortController().signal
+  });
+  return put;
+}
+
+describe("saving a file on the device (ADR 0056, two-step write)", () => {
+  it("writes the file staged, then stores it with its queued add in one write", async () => {
+    const { replica } = await queueingReplica();
+    const store = replica.attachmentFiles();
+    const staged = await stageAttachmentFile(
+      store,
+      { taskId, attachmentId: attachmentId(), file: pdf("a/b\u0007.pdf", "abc") },
+      noEstimate
+    );
+    expect(staged).toMatchObject({
+      ownerId,
+      taskId,
+      // Sanitized as the online upload sanitizes it.
+      filename: "a-b-.pdf",
+      contentType: "application/pdf",
+      sizeBytes: 3,
+      // SHA-256 of "abc".
+      sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      state: "staged"
+    });
+    expect(queued(replica)).toEqual([]);
+
+    await replica.write((write) => appendAttachmentAdd(write, staged));
+
+    expect(queued(replica)).toEqual([
+      expect.objectContaining({
+        kind: "add-attachment",
+        taskId,
+        baseRevision: "1",
+        attachmentId: staged.attachmentId,
+        filename: "a-b-.pdf",
+        contentType: "application/pdf",
+        sizeBytes: 3,
+        sha256: staged.sha256,
+        pathname: null
+      })
+    ]);
+    // A waiting file is pending work: it keeps its add queued until the add settles.
+    expect(replica.getSnapshot().pendingCount).toBe(1);
+    await expect(files(store)).resolves.toEqual([
+      expect.objectContaining({ attachmentId: staged.attachmentId, state: "stored" })
+    ]);
+  });
+
+  it("refuses to queue a file that is no longer on the device, and commits nothing", async () => {
+    const { replica } = await queueingReplica();
+    const store = replica.attachmentFiles();
+    const staged = await stageAttachmentFile(
+      store,
+      { taskId, attachmentId: attachmentId(), file: pdf() },
+      noEstimate
+    );
+    await store.write(["attachmentBlobs"], (tables) =>
+      tables.attachmentBlobs.delete([ownerId, staged.attachmentId])
+    );
+
+    await expect(
+      replica.write((write) => appendAttachmentAdd(write, staged))
+    ).rejects.toBeInstanceOf(ReplicaAttachmentFileMissingError);
+    expect(queued(replica)).toEqual([]);
+    expect(replica.getSnapshot().storageError).toBeNull();
+  });
+
+  it("queues nothing while the server does not advertise add-attachment", async () => {
+    const { replica } = await queueingReplica({ features: "v1" });
+    const staged = await stageAttachmentFile(
+      replica.attachmentFiles(),
+      { taskId, attachmentId: attachmentId(), file: pdf() },
+      noEstimate
+    );
+
+    await expect(
+      replica.write((write) => appendAttachmentAdd(write, staged))
+    ).rejects.toBeInstanceOf(PlannerReplicaClosedKindError);
+    expect(queued(replica)).toEqual([]);
+    // The staged file has no add; the sweep deletes it after its grace period.
+    await expect(files(replica.attachmentFiles())).resolves.toEqual([
+      expect.objectContaining({ state: "staged" })
+    ]);
+  });
+});
+
+describe("the pending-file budget (ADR 0056 decision A1)", () => {
+  it("is 200 MB or 20% of the reported quota, whichever is smaller", async () => {
+    const mb = 1024 * 1024;
+    await expect(pendingAttachmentBudget(async () => ({ quota: 10_000 * mb }))).resolves.toBe(
+      PENDING_ATTACHMENT_FILES_MAX_BYTES
+    );
+    await expect(pendingAttachmentBudget(async () => ({ quota: 100 * mb }))).resolves.toBe(20 * mb);
+    // Without a usable estimate, the 200 MB cap alone applies.
+    for (const estimate of [
+      async () => undefined,
+      async () => ({}),
+      async () => ({ quota: 0 }),
+      async () => Promise.reject(new Error("Unavailable"))
+    ]) {
+      await expect(pendingAttachmentBudget(estimate)).resolves.toBe(200 * mb);
+    }
+  });
+
+  it("refuses a file over the budget, counting every file still waiting, and writes nothing", async () => {
+    const { replica } = await queueingReplica();
+    const store = replica.attachmentFiles();
+    // 20% of 100 bytes.
+    const estimate = async () => ({ quota: 100 });
+    await stageAttachmentFile(
+      store,
+      { taskId, attachmentId: attachmentId(), file: pdf("one.pdf", "x".repeat(15)) },
+      { estimate }
+    );
+    const refusedId = attachmentId();
+
+    const refusal = stageAttachmentFile(
+      store,
+      { taskId, attachmentId: refusedId, file: pdf("two.pdf", "x".repeat(6)) },
+      { estimate }
+    );
+
+    await expect(refusal).rejects.toBeInstanceOf(AttachmentDeviceStorageError);
+    await expect(refusal).rejects.toMatchObject({
+      attachmentId: refusedId,
+      message: TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE
+    });
+    await expect(files(store)).resolves.toHaveLength(1);
+    // A field-scoped refusal, never the replica-wide unsafe-storage state.
+    expect(replica.getSnapshot().storageError).toBeNull();
+  });
+
+  it("refuses a file the device has no room for with the same field-scoped error", async () => {
+    const { replica } = await queueingReplica();
+    const store = replica.attachmentFiles();
+    const full: AttachmentFileStore = {
+      ...store,
+      write: async () => {
+        throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+      }
+    };
+
+    await expect(
+      stageAttachmentFile(full, { taskId, attachmentId: attachmentId(), file: pdf() }, noEstimate)
+    ).rejects.toBeInstanceOf(AttachmentDeviceStorageError);
+    expect(replica.getSnapshot().storageError).toBeNull();
+  });
+});
+
+describe("holding an add until its file uploads (ADR 0056, Gating)", () => {
+  it("sends the task's other changes, then the add once the upload releases it", async () => {
+    const { replica, sent } = await queueingReplica();
+    const staged = await saveAndQueue(replica);
+    await replica.patch(taskId, { title: "Renamed" });
+
+    await replica.sync();
+
+    // The rename went; the add waits for its upload.
+    expect(sent.map(({ kind }) => kind)).toEqual(["patch"]);
+    expect(adds(queued(replica))).toEqual([expect.objectContaining({ pathname: null })]);
+
+    const put = await transfer(replica);
+    expect(put).toHaveBeenCalledTimes(1);
+    const pathname = `task-attachments/${ownerId}/${taskId}/${staged.attachmentId}/brief.pdf-x1`;
+    await replica.sync();
+
+    expect(adds(sent)).toEqual([
+      expect.objectContaining({ attachmentId: staged.attachmentId, pathname })
+    ]);
+    // Acknowledged: the device copy is gone with the record.
+    expect(queued(replica)).toEqual([]);
+    await expect(files(replica.attachmentFiles())).resolves.toEqual([]);
+  });
+
+  it("holds a later removal of the same file with it", async () => {
+    const { replica, sent } = await queueingReplica();
+    const staged = await saveAndQueue(replica);
+    await replica.write(async (write) => {
+      await write.append({
+        schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+        kind: "remove-attachment",
+        taskId,
+        baseRevision: "1",
+        attachmentId: staged.attachmentId
+      } as never);
+    });
+
+    await replica.sync();
+
+    expect(sent).toEqual([]);
+    expect(queued(replica).map(({ kind }) => kind)).toEqual([
+      "add-attachment",
+      "remove-attachment"
+    ]);
+  });
+});
+
+describe("files leaving the device with their add", () => {
+  it("deletes a capture's files when the unsynced capture is undone", async () => {
+    const { replica, connection } = await queueingReplica();
+    // Without Web Locks, a capture is undone only while sync is paused.
+    connection.online = false;
+    const captureId = "00000000-0000-4000-8000-000000000002";
+    const store = replica.attachmentFiles();
+    const staged = await stageAttachmentFile(
+      store,
+      { taskId: captureId, attachmentId: attachmentId(), file: pdf() },
+      noEstimate
+    );
+    await replica.write(async (write) => {
+      await write.create({
+        id: captureId,
+        title: "Capture",
+        plannedDate: "2026-07-28",
+        backlogWeekStart: null
+      });
+      await appendAttachmentAdd(write, staged);
+    });
+    await expect(files(store)).resolves.toHaveLength(1);
+
+    await expect(replica.discardPendingCreate(captureId)).resolves.toMatchObject({
+      id: captureId
+    });
+
+    expect(queued(replica)).toEqual([]);
+    await expect(files(store)).resolves.toEqual([]);
+  });
+
+  it("keeps a refused add's file for Review, and Discard deletes it", async () => {
+    const { replica } = await queueingReplica({
+      answer: (mutation) =>
+        mutation.kind === "add-attachment"
+          ? { mutationId: mutation.mutationId, status: "rejected", reason: "invalid" }
+          : undefined
+    });
+    const staged = await saveAndQueue(replica);
+    await transfer(replica);
+    await replica.sync();
+    const [conflict] = replica.getSnapshot().conflicts;
+    expect(conflict).toMatchObject({ status: "rejected", reason: "invalid" });
+    await reconcileAttachmentFiles(replica.attachmentFiles());
+    await expect(files(replica.attachmentFiles())).resolves.toEqual([
+      expect.objectContaining({ attachmentId: staged.attachmentId, state: "uploaded" })
+    ]);
+
+    await expect(replica.resolveConflict(conflict!.mutationId, "discard")).resolves.toBe(true);
+
+    await expect(files(replica.attachmentFiles())).resolves.toEqual([]);
+  });
+});
+
+describe("Retry of a refused add: Upload again (ADR 0056, Conflicts and recovery)", () => {
+  async function refusedAdd() {
+    let refuse = true;
+    const setup = await queueingReplica({
+      answer: (mutation) =>
+        mutation.kind === "add-attachment" && refuse
+          ? { mutationId: mutation.mutationId, status: "rejected", reason: "invalid" }
+          : undefined
+    });
+    const staged = await saveAndQueue(setup.replica);
+    await transfer(setup.replica);
+    await setup.replica.sync();
+    const [conflict] = setup.replica.getSnapshot().conflicts;
+    return { ...setup, staged, conflict: conflict!, accept: () => (refuse = false) };
+  }
+
+  it("queues the file again and uploads it before the add is sent", async () => {
+    const { replica, sent, staged, conflict, accept } = await refusedAdd();
+
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(true);
+
+    expect(replica.getSnapshot().conflicts).toEqual([]);
+    const [again] = adds(queued(replica));
+    expect(again).toMatchObject({
+      attachmentId: staged.attachmentId,
+      filename: staged.filename,
+      sha256: staged.sha256,
+      pathname: null
+    });
+    expect(again!.mutationId).not.toBe(conflict.mutationId);
+    // The refused object is never sent again: the file uploads anew first.
+    const [file] = await files(replica.attachmentFiles());
+    expect(file).toMatchObject({ state: "stored" });
+    expect(file).not.toHaveProperty("pathname");
+
+    accept();
+    await replica.sync();
+    expect(adds(sent)).toHaveLength(1);
+    const put = await transfer(replica);
+    expect(put).toHaveBeenCalledTimes(1);
+    await replica.sync();
+
+    expect(adds(sent)).toHaveLength(2);
+    expect(adds(sent)[1]).toMatchObject({ mutationId: again!.mutationId });
+    expect(adds(sent)[1]!.pathname).toEqual(expect.any(String));
+    await expect(files(replica.attachmentFiles())).resolves.toEqual([]);
+  });
+
+  it("stays in Review when the file is no longer on the device", async () => {
+    const { replica, staged, conflict } = await refusedAdd();
+    await replica
+      .attachmentFiles()
+      .write(["attachmentBlobs"], (tables) =>
+        tables.attachmentBlobs.delete([ownerId, staged.attachmentId])
+      );
+
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(false);
+
+    expect(replica.getSnapshot().conflicts).toEqual([
+      expect.objectContaining({ mutationId: conflict.mutationId })
+    ]);
+    expect(queued(replica)).toEqual([]);
+  });
+});
+
+describe("reconciling files with their records", () => {
+  it("sweeps files nothing refers to, keeping a staged file through its grace period", async () => {
+    const { replica } = await queueingReplica();
+    const store = replica.attachmentFiles();
+    const now = new Date("2026-12-13T12:00:00.000Z");
+    const stage = (minutesAgo: number) =>
+      stageAttachmentFile(
+        store,
+        { taskId, attachmentId: attachmentId(), file: pdf() },
+        { ...noEstimate, now: () => new Date(now.getTime() - minutesAgo * 60_000) }
+      );
+    const fresh = await stage(STAGED_ATTACHMENT_FILE_GRACE_MS / 60_000 - 1);
+    const stale = await stage(STAGED_ATTACHMENT_FILE_GRACE_MS / 60_000);
+    // Queued long ago, so it is referenced however old it is.
+    const queuedFile = await stage(60);
+    await replica.write((write) => appendAttachmentAdd(write, queuedFile));
+    // Stored, but its record is gone: nothing can send or review it.
+    const unreferenced = await stage(0);
+    await store.write(["attachmentBlobs"], (tables) =>
+      tables.attachmentBlobs.put({ ...unreferenced, state: "stored" })
+    );
+
+    await expect(reconcileAttachmentFiles(store, now)).resolves.toBe(2);
+
+    const kept = (await files(store)).map(({ attachmentId }) => attachmentId).sort();
+    expect(kept).toEqual([fresh.attachmentId, queuedFile.attachmentId].sort());
+    expect(stale.attachmentId).not.toBe(unreferenced.attachmentId);
+  });
+});
+
+describe("the attachment Retry rebuilders and the server's rows", () => {
+  const attachment = "20000000-0000-4000-8000-0000000000ff";
+  const otherTask = "00000000-0000-4000-8000-000000000009";
+  const base = {
+    schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+    mutationId: "30000000-0000-4000-8000-0000000000ff",
+    clientId: "40000000-0000-4000-8000-000000000001",
+    clientSequence: "3",
+    taskId,
+    baseRevision: "1",
+    attachmentId: attachment
+  } as const;
+  const add = {
+    ...base,
+    kind: "add-attachment",
+    filename: "brief.pdf",
+    contentType: "application/pdf",
+    sizeBytes: 13,
+    sha256: "0".repeat(64),
+    pathname: "task-attachments/refused"
+  } as const;
+  const remove = { ...base, kind: "remove-attachment" } as const;
+
+  /** A replica whose server rows are `rows` (null: not served) and whose task is `current`. */
+  function fakeReplica(
+    rows: { id: string; taskId: string }[] | null,
+    current = task({ id: taskId, revision: "7" })
+  ) {
+    const appended: unknown[] = [];
+    const replica: ConflictRetryReplica = {
+      readProjectedEntities: (async () =>
+        rows?.map(({ id, taskId }) => ({
+          id,
+          entity: { id, taskId },
+          revision: "5",
+          pending: false
+        })) ?? null) as ConflictRetryReplica["readProjectedEntities"],
+      write: (async (command: (write: PlannerReplicaWrite) => unknown) => ({
+        result: await command({
+          get: async (id: string) => (id === current?.id ? current : null),
+          append: async (mutation: unknown) => {
+            appended.push(mutation);
+            return mutation;
+          }
+        } as unknown as PlannerReplicaWrite),
+        tasks: new Map()
+      })) as ConflictRetryReplica["write"],
+      getSnapshot: () => ({ queuedChanges: [], pendingCreates: [] })
+    };
+    return { replica, appended };
+  }
+
+  const rebuild = CONFLICT_RETRY_REBUILDERS as Record<
+    string,
+    (mutation: unknown, replica: ConflictRetryReplica) => Promise<string>
+  >;
+
+  it("resolves an add the server already has without queueing it", async () => {
+    const { replica, appended } = fakeReplica([{ id: attachment, taskId }]);
+    await expect(rebuild["add-attachment"]!(add, replica)).resolves.toBe("unchanged");
+    expect(appended).toEqual([]);
+  });
+
+  it("keeps an add for Review when its task is gone from this device", async () => {
+    const { replica, appended } = fakeReplica([], null as never);
+    await expect(rebuild["add-attachment"]!(add, replica)).resolves.toBe("unavailable");
+    expect(appended).toEqual([]);
+  });
+
+  it("queues a removal again on the task's current revision", async () => {
+    for (const rows of [null, [{ id: attachment, taskId }]]) {
+      const { replica, appended } = fakeReplica(rows);
+      await expect(rebuild["remove-attachment"]!(remove, replica)).resolves.toBe("queued");
+      expect(appended).toEqual([
+        {
+          schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+          kind: "remove-attachment",
+          taskId,
+          attachmentId: attachment,
+          baseRevision: "7"
+        }
+      ]);
+    }
+  });
+
+  it("resolves a removal the server already made, and keeps one for another task", async () => {
+    const gone = fakeReplica([]);
+    await expect(rebuild["remove-attachment"]!(remove, gone.replica)).resolves.toBe("unchanged");
+    const moved = fakeReplica([{ id: attachment, taskId: otherTask }]);
+    await expect(rebuild["remove-attachment"]!(remove, moved.replica)).resolves.toBe("unavailable");
+    const missing = fakeReplica(null, null as never);
+    await expect(rebuild["remove-attachment"]!(remove, missing.replica)).resolves.toBe(
+      "unavailable"
+    );
+    for (const { appended } of [gone, moved, missing]) expect(appended).toEqual([]);
+  });
+});

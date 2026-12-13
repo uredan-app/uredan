@@ -107,10 +107,11 @@ export function taskAttachmentUploadPathname(input: {
   attachmentId: string;
   filename: string;
 }): string {
-  return `task-attachments/${input.ownerId}/${input.taskId}/${input.attachmentId}/${sanitizeFilename(input.filename)}`;
+  return `task-attachments/${input.ownerId}/${input.taskId}/${input.attachmentId}/${sanitizeTaskAttachmentFilename(input.filename)}`;
 }
 
-function sanitizeFilename(value: string): string {
+/** The file name an attachment keeps: no control characters or slashes, at most 240 characters. */
+export function sanitizeTaskAttachmentFilename(value: string): string {
   const withoutControls = Array.from(value.normalize("NFKC"), (character) => {
     const codePoint = character.codePointAt(0) ?? 0;
     return codePoint <= 31 || codePoint === 127 ? "-" : character;
@@ -141,7 +142,10 @@ export function pendingTaskAttachmentItem(
   return {
     id: draft.id,
     ...task,
-    filename: draft.kind === "file" ? sanitizeFilename(draft.file.name) : remoteHost || "Image",
+    filename:
+      draft.kind === "file"
+        ? sanitizeTaskAttachmentFilename(draft.file.name)
+        : remoteHost || "Image",
     contentType:
       draft.kind === "file" ? draft.file.type || "application/octet-stream" : "image/remote",
     sizeBytes: draft.kind === "file" ? draft.file.size : 0,
@@ -239,7 +243,7 @@ async function attachDraft(
   if (draft.file.size < 1 || draft.file.size > MAX_TASK_ATTACHMENT_BYTES) {
     throw new Error("Each attachment must be smaller than 25 MB.");
   }
-  const filename = sanitizeFilename(draft.file.name);
+  const filename = sanitizeTaskAttachmentFilename(draft.file.name);
   const contentType = draft.file.type || "application/octet-stream";
   const pathname = taskAttachmentUploadPathname({
     ownerId,
