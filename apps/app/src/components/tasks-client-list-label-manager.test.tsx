@@ -451,9 +451,17 @@ async function readListsAgain(
     entityId: WORK,
     entity: { ...WORK_LIST, colorToken: "blue", version: 2 }
   });
-  await act(async () => {
-    await replica.sync();
-  });
+  // A sync can join one already in flight, whose response predates the change, or wait out the
+  // backoff after the last one; sync again, as a Retry does, until the change has gone out.
+  for (let attempt = 0; pendingSync.changes.length > 0 && attempt < 40; attempt += 1) {
+    await act(async () => {
+      await replica.sync({ explicit: true });
+    });
+    if (pendingSync.changes.length > 0) {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    }
+  }
+  expect(pendingSync.changes).toEqual([]);
   await until(() => expect(activeReads.landed).toBeGreaterThan(landed));
   for (let flush = 0; flush < 5; flush += 1) {
     await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
@@ -661,6 +669,27 @@ describe("the List-label manager online", () => {
     await readListsAgain(replica, pendingSync, activeReads);
     expect(manager()).not.toBeNull();
     expect(manager()!.textContent).not.toContain("Deep work");
+  });
+
+  it("keeps the open manager's archived labels when the page reads its List again", async () => {
+    // Until every label kind is advertised, a read of the active labels replaces the List's
+    // active labels; its archived ones, which only the manager's own read loads, stay.
+    const activeReads = { landed: 0 };
+    const pendingSync = { changes: [] as unknown[] };
+    const replica = await openOnlineShell(
+      [...LIST_KINDS, "mutation:label-create", "mutation:label-set-archived"],
+      { activeReads, pendingSync }
+    );
+    await openWorkLabels();
+    await until(() => {
+      expect(restoreFor("Waiting")).toBeDefined();
+      expect(activeReads.landed).toBeGreaterThan(0);
+    });
+
+    await readListsAgain(replica, pendingSync, activeReads);
+    expect(manager()).not.toBeNull();
+    expect(manager()!.textContent).toContain("Deep work");
+    expect(restoreFor("Waiting")).toBeDefined();
   });
 
   it("drops a label only a page read showed once a later read leaves it out", async () => {

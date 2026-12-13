@@ -856,7 +856,9 @@ research would not change the decision.
   when the replica does not hold that label, such as one another device
   created and deleted before this device synced; a label the replica holds
   stays until the replica changes it. Without all four kinds, each read
-  replaces the List labels, as today.
+  replaces the active labels of the Lists it reads and keeps their archived
+  labels, which only the List-label manager's own read loads, so an open
+  manager's Archived section no longer empties after a sync.
 - **One field per control.** Rename, colour, and icon each save one
   `label-update` with the field's current value as its expected value, as
   their requests do today.
@@ -948,7 +950,8 @@ The step delta is zero online and offline.
     create saves on the device too, and a read of the active labels that lands
     while the manager is open keeps its archived labels and the labels the
     replica holds, and drops an active label only the page had read. Without
-    all four, that read still drops a label deleted on the server.
+    all four, that read still drops a label deleted on the server, and the
+    manager keeps its archived labels.
 
   Without all four, today's offline state is unchanged, and online, with
   `label-create` advertised alone, **Create a label** keeps its request and
