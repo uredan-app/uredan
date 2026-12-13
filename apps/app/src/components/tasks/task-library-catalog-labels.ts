@@ -18,6 +18,26 @@ export function createCatalogLabelOverlay(): CatalogLabelOverlay {
 }
 
 /**
+ * `current` after a read of the active labels of the Lists in `readListIds`, while label edits
+ * still use their requests: those Lists' active labels are the read's, in its order, and their
+ * archived labels stay, because only the List-label manager's own read loads them. Labels of other
+ * Lists leave, as they did when the read replaced the List labels.
+ */
+export function replaceActiveListLabels(
+  current: readonly TaskLibraryLabel[],
+  read: readonly TaskLibraryLabel[],
+  readListIds: ReadonlySet<string>
+): TaskLibraryLabel[] {
+  const readIds = new Set(read.map(({ id }) => id));
+  return [
+    ...read,
+    ...current.filter(
+      (label) => label.archived && readListIds.has(label.listId ?? "") && !readIds.has(label.id)
+    )
+  ];
+}
+
+/**
  * `current` with the labels of a partial read, such as the active labels of the active Lists:
  * each read label replaces the one with its id, and new ones follow. A label the read leaves out
  * stays unless `gone` says it should have been in the read and nothing else holds it. While

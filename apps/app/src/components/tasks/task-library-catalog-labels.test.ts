@@ -4,7 +4,8 @@ import type { CatalogLabel } from "@/lib/task-commands/label-catalog";
 import {
   createCatalogLabelOverlay,
   libraryLabelFromCatalog,
-  mergeLabelsById
+  mergeLabelsById,
+  replaceActiveListLabels
 } from "./task-library-catalog-labels";
 import type { TaskLibraryLabel } from "./task-library-core";
 
@@ -82,6 +83,38 @@ describe("createCatalogLabelOverlay", () => {
     );
     const previous = { ...shown(label), customIconUrl: "blob:kept" };
     expect(libraryLabelFromCatalog(label, previous, shell).customIconUrl).toBe("blob:kept");
+  });
+});
+
+describe("replaceActiveListLabels", () => {
+  const WORK = "a0000000-0000-4000-8000-000000000001";
+  const HOME_LIST = "a0000000-0000-4000-8000-000000000002";
+  const inWork = (label: CatalogLabel) => shown({ ...label, listId: WORK });
+
+  it("takes a read List's active labels from the read and keeps its archived ones", () => {
+    const home = inWork(catalog(HOME, "Home"));
+    const urgent = inWork(catalog(URGENT, "Urgent"));
+    const later = inWork(catalog(LATER, "Later", { archivedAt: instant }));
+    const renamed = { ...urgent, name: "Now", version: 2 };
+
+    // Home left the server; Urgent was renamed; Later is archived, which the read never covers.
+    expect(replaceActiveListLabels([home, later, urgent], [renamed], new Set([WORK]))).toEqual([
+      renamed,
+      later
+    ]);
+  });
+
+  it("takes a restored label from the read and drops the labels of Lists it did not read", () => {
+    const later = inWork(catalog(LATER, "Later", { archivedAt: instant }));
+    const restored = { ...later, archived: false, version: 2 };
+    const elsewhere = shown({
+      ...catalog(HOME, "Home", { archivedAt: instant }),
+      listId: HOME_LIST
+    });
+
+    expect(replaceActiveListLabels([later, elsewhere], [restored], new Set([WORK]))).toEqual([
+      restored
+    ]);
   });
 });
 

@@ -663,6 +663,27 @@ describe("the List-label manager online", () => {
     expect(manager()!.textContent).not.toContain("Deep work");
   });
 
+  it("keeps the open manager's archived labels when the page reads its List again", async () => {
+    // Until every label kind is advertised, a read of the active labels replaces the List's
+    // active labels; its archived ones, which only the manager's own read loads, stay.
+    const activeReads = { landed: 0 };
+    const pendingSync = { changes: [] as unknown[] };
+    const replica = await openOnlineShell(
+      [...LIST_KINDS, "mutation:label-create", "mutation:label-set-archived"],
+      { activeReads, pendingSync }
+    );
+    await openWorkLabels();
+    await until(() => {
+      expect(restoreFor("Waiting")).toBeDefined();
+      expect(activeReads.landed).toBeGreaterThan(0);
+    });
+
+    await readListsAgain(replica, pendingSync, activeReads);
+    expect(manager()).not.toBeNull();
+    expect(manager()!.textContent).toContain("Deep work");
+    expect(restoreFor("Waiting")).toBeDefined();
+  });
+
   it("drops a label only a page read showed once a later read leaves it out", async () => {
     // With label edits saving on this device, a read of the active labels merges, so the labels
     // the replica holds stay. Inbox reached the page before the replica, and another device

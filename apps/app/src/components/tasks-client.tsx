@@ -460,6 +460,7 @@ import {
 import {
   createCatalogLabelOverlay,
   mergeLabelsById,
+  replaceActiveListLabels,
   libraryLabelFromCatalog
 } from "./tasks/task-library-catalog-labels";
 import {
@@ -2496,7 +2497,7 @@ export function TasksClient({
                     readListIds.has(label.listId ?? "") &&
                     !catalogListLabelOverlay.holds(label.id)
                 )
-              : scopedLabels
+              : replaceActiveListLabels(current, scopedLabels, readListIds)
           );
           void quickAddReplica
             .updateTaskMetadataCatalog({ listLabels: scopedLabels })
