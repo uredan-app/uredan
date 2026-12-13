@@ -101,6 +101,8 @@ type GroupReviewContext = {
 type StatusRetryContext = {
   queuedChanges: readonly PlannerReplicaQueuedChange[];
   statusCatalogs: readonly StatusCatalogRecord[] | null | undefined;
+  /** Every conflict this review lists, so a change held behind one of their creates names it. */
+  conflicts: readonly PlannerReplicaConflict[];
 };
 
 /**
@@ -180,6 +182,31 @@ function archivedReference(
   return null;
 }
 
+/**
+ * The entity create, listed in this review, that holds one of the task's queued changes deciding
+ * its shown status (a List move or completion change), named for a sentence, such as "the new
+ * List “Errands”". Null when none of those changes waits for a listed create.
+ */
+function shownStatusChangeBlocker(taskId: string, statusRetry: StatusRetryContext): string | null {
+  const creates = new Map(
+    statusRetry.conflicts
+      .filter(({ mutation }) => isEntityCreate(mutation))
+      .map(({ mutationId, mutation }) => [mutationId, mutation])
+  );
+  for (const change of statusRetry.queuedChanges) {
+    const { kind, taskId: changed } = change.mutation as { kind: string; taskId?: string };
+    if (changed !== taskId || (kind !== "assign-list" && kind !== "set-completion")) continue;
+    for (const id of change.heldByAll ?? (change.heldBy ? [change.heldBy] : [])) {
+      const create = creates.get(id) as { kind: string; entityKind: string } | undefined;
+      if (!create) continue;
+      const noun = ENTITY_NOUNS[create.entityKind] ?? "planner item";
+      const name = entityCreateName(create);
+      return `the new ${noun}${name ? ` “${name}”` : ""}`;
+    }
+  }
+  return null;
+}
+
 function quotedNames(names: readonly string[]): string {
   const quoted = names.map((name) => `“${name}”`);
   return quoted.length === 1
@@ -230,10 +257,15 @@ function statusOrListLabelReview(
     const rebuildable = (candidate: StatusRetryPlan) =>
       candidate.kind === "queue" || candidate.kind === "unchanged";
     const retry = rebuildable(plan);
-    // The conflict stays until the queued change syncs; Retry is offered once it has.
+    // The conflict stays until the queued change syncs; Retry is offered once it has. A change
+    // held behind a create this review lists syncs only once that conflict is resolved, so the
+    // summary names it.
     if (plan.kind === "unresolved" && shownStatusPending) {
+      const blocker = shownStatusChangeBlocker(server.id, statusRetry);
       return {
-        summary: `Another change to this task is still waiting to sync. Retry is available once it has. ${retained}`,
+        summary: blocker
+          ? `Another change to this task is waiting for ${blocker}, which also needs review here. Retry is available once both have synced. ${retained}`
+          : `Another change to this task is still waiting to sync. Retry is available once it has. ${retained}`,
         retry: false
       };
     }
@@ -979,14 +1011,31 @@ function entityAttemptedChange(mutation: {
 }): string {
   const noun = ENTITY_NOUNS[mutation.entityKind] ?? "planner item";
   const action = mutation.kind.slice(mutation.entityKind.length + 1);
-  const name =
-    typeof mutation.name === "string" && mutation.name.trim() ? ` “${mutation.name}”` : "";
+  const named =
+    entityCreateName(mutation) ??
+    (typeof mutation.name === "string" && mutation.name.trim() ? mutation.name : null);
+  const name = named ? ` “${named}”` : "";
   if (action === "create") return `Create ${noun}${name}`;
   if (action === "set-archived") {
     return mutation.archived === false ? `Restore ${noun}${name}` : `Archive ${noun}${name}`;
   }
   if (action === "move") return `Move ${noun}${name}`;
   return `Change ${noun}${name}`;
+}
+
+/**
+ * The name a List or label create gives its new item, which it carries inside `list` or `label`
+ * (`listCreateMutationSchema`, `labelCreateMutationSchema`); null for any other change.
+ */
+function entityCreateName(mutation: { kind: string }): string | null {
+  const created =
+    mutation.kind === "list-create"
+      ? (mutation as { list?: { name?: unknown } }).list
+      : mutation.kind === "label-create"
+        ? (mutation as { label?: { name?: unknown } }).label
+        : undefined;
+  const name = created?.name;
+  return typeof name === "string" && name.trim() ? name : null;
 }
 
 function isEntityCreate(mutation: PlannerReplicaConflict["mutation"]): boolean {
@@ -1084,7 +1133,7 @@ export function PlannerSyncConflictDialog({
   today
 }: PlannerSyncConflictDialogProps) {
   const groupContext: GroupReviewContext = { currentTask, today };
-  const statusRetry: StatusRetryContext = { queuedChanges, statusCatalogs };
+  const statusRetry: StatusRetryContext = { queuedChanges, statusCatalogs, conflicts };
   const [workingId, setWorkingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<string | null>(null);
