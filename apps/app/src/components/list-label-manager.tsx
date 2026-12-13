@@ -56,6 +56,12 @@ type ListLabelManagerProps = {
   pending?: boolean;
   disabled?: boolean;
   disabledReason?: string;
+  /**
+   * Offline while the other changes save on this device (ADR 0055, Track B): custom icons and
+   * permanent deletion still need a connection. Delete permanently stays focusable and says why,
+   * as in the Tasks sidebar's Labels section.
+   */
+  serverChangesOffline?: boolean;
   error?: string | null;
   className?: string;
   onRetry?: () => void;
@@ -99,6 +105,7 @@ function ListLabelManager({
   pending = false,
   disabled = false,
   disabledReason,
+  serverChangesOffline = false,
   error,
   className,
   onRetry,
@@ -127,6 +134,9 @@ function ListLabelManager({
   const activeLabels = labels.filter((label) => !label.archived);
   const archivedLabels = labels.filter((label) => label.archived);
   const changesDisabled = disabled || loading || pending;
+  // Only while the other changes stay available; otherwise `disabledReason` says why.
+  const serverOnlyOffline = serverChangesOffline && !disabledReason;
+  const deleteOfflineNoteId = `${headingId}-delete-offline`;
 
   function rememberRowAction(labelId: string, element: HTMLButtonElement | null) {
     if (element) rowActionRefs.current.set(labelId, element);
@@ -534,8 +544,13 @@ function ListLabelManager({
                       subject="label"
                       hasCustomIcon={Boolean(label.customIconUrl)}
                       saving={customIconSaving === label.id}
-                      disabled={changesDisabled || Boolean(customIconSaving)}
-                      note={disabledReason ?? null}
+                      disabled={changesDisabled || serverOnlyOffline || Boolean(customIconSaving)}
+                      note={
+                        disabledReason ??
+                        (serverOnlyOffline
+                          ? "Connect to the internet to change a custom label icon."
+                          : null)
+                      }
                       preview={
                         <LabelColorIcon
                           colorToken={label.colorToken}
@@ -589,6 +604,11 @@ function ListLabelManager({
           <h3 id={`${headingId}-archived`} className="text-xs font-semibold">
             Archived
           </h3>
+          {serverOnlyOffline ? (
+            <p id={deleteOfflineNoteId} className="text-xs text-muted-foreground">
+              Deleting a label permanently needs a connection.
+            </p>
+          ) : null}
           {archivedLabels.map((label) => (
             <div
               key={label.id}
@@ -618,7 +638,10 @@ function ListLabelManager({
                   type="button"
                   variant="destructive"
                   size="sm"
-                  disabled={changesDisabled}
+                  disabled={changesDisabled || serverOnlyOffline}
+                  {...(serverOnlyOffline
+                    ? { focusableWhenDisabled: true, "aria-describedby": deleteOfflineNoteId }
+                    : null)}
                   onClick={(event) => {
                     deleteTriggerRef.current = event.currentTarget;
                     setLocalError(null);

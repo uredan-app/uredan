@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import type { CatalogLabel } from "@/lib/task-commands/label-catalog";
-import { createCatalogLabelOverlay, libraryLabelFromCatalog } from "./task-library-catalog-labels";
+import {
+  createCatalogLabelOverlay,
+  libraryLabelFromCatalog,
+  mergeLabelsById
+} from "./task-library-catalog-labels";
 import type { TaskLibraryLabel } from "./task-library-core";
 
 const instant = "2026-12-13T08:00:00.000Z";
@@ -78,5 +82,34 @@ describe("createCatalogLabelOverlay", () => {
     );
     const previous = { ...shown(label), customIconUrl: "blob:kept" };
     expect(libraryLabelFromCatalog(label, previous, shell).customIconUrl).toBe("blob:kept");
+  });
+});
+
+describe("mergeLabelsById", () => {
+  it("replaces the labels a read returns, adds new ones, and keeps the ones it leaves out", () => {
+    const archived = shown(catalog(LATER, "Later", { archivedAt: instant }));
+    const home = shown(catalog(HOME, "Home"));
+    const renamed = { ...home, name: "House", version: 2 };
+    const urgent = shown(catalog(URGENT, "Urgent"));
+
+    expect(mergeLabelsById([home, archived], [renamed, urgent])).toEqual([
+      renamed,
+      archived,
+      urgent
+    ]);
+  });
+
+  it("keeps every label the overlay holds through a read that leaves them out", () => {
+    const overlay = createCatalogLabelOverlay();
+    const labels = [catalog(HOME, "Home"), catalog(LATER, "Later", { archivedAt: instant })];
+    const result = overlay.apply([], labels, shell);
+    // A read of the active labels returns Home alone; merged, Later stays shown.
+    const merged = mergeLabelsById(result, [shown(labels[0]!)]);
+    expect(overlay.apply(merged, labels, shell).map(({ id }) => id)).toEqual([HOME, LATER]);
+    // The same read replacing the labels hides Later, as the page deleting it would.
+    const replacing = createCatalogLabelOverlay();
+    const replaced = replacing.apply([], labels, shell);
+    expect(replacing.apply([shown(labels[0]!)], labels, shell).map(({ id }) => id)).toEqual([HOME]);
+    expect(replaced).toHaveLength(2);
   });
 });
