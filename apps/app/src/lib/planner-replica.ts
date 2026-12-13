@@ -10,10 +10,20 @@ export {
   type PlannerReplicaStorageFailureCode
 } from "./planner-replica/durability";
 export { migratePlannerReplicaNamespace } from "./planner-replica/namespace";
+import { createPlannerPageReplica } from "./planner-replica/page-replica";
+
 export {
-  createPlannerPageReplica as createPlannerReplica,
+  createPlannerPageReplica,
   type PlannerPageReplicaOptions
 } from "./planner-replica/page-replica";
+
+/**
+ * `createPlannerPageReplica` under the name page callers have always imported: a replica whose
+ * Review retries conflicts through the registered rebuilders. It is not `createPlannerReplica`
+ * in `./planner-replica/replica`, which takes `retryConflict` from its caller and serves the
+ * Background Sync drain alone, with `retryConflict: null`.
+ */
+export const createPlannerReplica = createPlannerPageReplica;
 export {
   PlannerReplica,
   PlannerSyncLeaderError,

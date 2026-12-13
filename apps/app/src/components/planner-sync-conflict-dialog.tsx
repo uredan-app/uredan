@@ -7,7 +7,10 @@ import type {
 } from "@/lib/planner-replica";
 import { CHECKLIST_RULE_MESSAGES } from "@/lib/checklist-rules";
 import { PlannerQueueRecoveryError } from "@/lib/planner-queue-recovery-error";
-import { planChecklistAddRetry } from "@/lib/planner-sync-protocol/checklists";
+import {
+  planChecklistAddRetry,
+  planChecklistReorderRetry
+} from "@/lib/planner-sync-protocol/checklists";
 import {
   effectiveStatusCatalog,
   planStatusRetry,
@@ -280,6 +283,25 @@ function checklistReview(
       const them = one ? "it" : "them";
       return {
         summary: `The checklist changed on another device, and the items next to ${them} are gone. Retry adds ${them} at the end of the checklist. ${retained}`,
+        retry: true
+      };
+    }
+    return { summary: `The checklist changed on another device. ${retained}`, retry: true };
+  }
+  if (mutation.kind === "checklist-reorder") {
+    const plan = planChecklistReorderRetry(server, mutation);
+    if (plan.kind === "unchanged") {
+      return {
+        summary:
+          plan.reason === "gone"
+            ? `This item is no longer on the checklist, so there is nothing to move. ${retained}`
+            : `The item is already in this place on the checklist. ${retained}`,
+        retry: true
+      };
+    }
+    if (plan.atEnd) {
+      return {
+        summary: `The checklist changed on another device, and the items next to it are gone. Retry moves it to the end of the checklist. ${retained}`,
         retry: true
       };
     }

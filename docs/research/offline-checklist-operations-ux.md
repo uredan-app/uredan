@@ -164,7 +164,14 @@ Online step counts are unchanged.
     the parent now breaks a rule, such as becoming recurring, Review shows that
     rule's message and offers only **Discard**, because Retry never adds fewer
     items than the owner did. When the checklist already has them, Retry clears
-    the change.
+    the change;
+  - for a moved item, "The checklist changed on another device.", with **Try my
+    change again**, which moves the same item between the same neighbours under
+    the parent as it is now. When both neighbours are gone, Review says Retry
+    moves it to the end. No rule refuses a move, so Retry is always offered.
+    When the item left the checklist, Review says there is nothing to move, and
+    when another device already put it there, Review says it is already in this
+    place; Retry then clears the change.
 
   Server state is shown on the cards after the pull.
 
