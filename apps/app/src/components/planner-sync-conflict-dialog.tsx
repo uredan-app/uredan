@@ -5,7 +5,11 @@ import type {
   PlannerReplicaQueuedChange,
   PlannerReplicaTaskMetadataCatalog
 } from "@/lib/planner-replica";
-import { CHECKLIST_RULE_MESSAGES } from "@/lib/checklist-rules";
+import {
+  CHECKLIST_RULE_MESSAGES,
+  checklistRuleTask,
+  splitSourceViolation
+} from "@/lib/checklist-rules";
 import { PlannerQueueRecoveryError } from "@/lib/planner-queue-recovery-error";
 import {
   planChecklistAddRetry,
@@ -351,6 +355,22 @@ function checklistReview(
         conflict.reason === "deleted"
           ? `This item was deleted forever on another device, so Undo can't put it back. ${retained}`
           : `This item or its checklist changed on another device, so Undo can't put it back. ${retained}`,
+      retry: false
+    };
+  }
+  // Discard only (`CONFLICT_DISCARD_ONLY_KINDS`): the task stays as the server has it. Says why
+  // from the task now: a split rule it breaks, else the estimate the durations were chosen from.
+  // A task removed on another device carries no server task and keeps the general wording.
+  if (mutation.kind === "split-duration") {
+    const violation = splitSourceViolation(checklistRuleTask(server));
+    return {
+      summary: `${
+        violation !== null
+          ? CHECKLIST_RULE_MESSAGES[violation]
+          : server.plannedMinutes !== mutation.expectedPlannedMinutes
+            ? "This task's planned time changed on another device, so the split no longer fits it."
+            : "This task changed on another device, so the split can't be applied."
+      } ${retained}`,
       retry: false
     };
   }
