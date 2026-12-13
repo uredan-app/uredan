@@ -305,3 +305,86 @@ both kinds stay off on the server. This step adds no surface, control, or copy.
     - the Background Sync drain skipping a held add.
   - **Live check.** The Playwright journey in this brief's verification plan runs with the
     commands step, which gives it a caller.
+
+### Capture saves files on the device (2026-12-13)
+
+This step gives the device queue its first caller: capture. It applies only while the server
+advertises `add-attachment`, and the server advertises it only once its turn-on change lists it.
+Until then every surface keeps today's behaviour. Task details, the Files view, and the "N files"
+wording come in the next step; Review's wording and **Save file** in the Review step.
+
+- **Journeys traced.** Reviewed in code on 2026-12-13. Every surface that captures a task with
+  files reaches one of three entry points, and each of them commits the task to the replica first:
+  - Planner, through `createQuickTask`: its Quick Add panel, the day column composers, and
+    Braindump;
+  - Tasks, through `createQuickTask`: its Quick Add panel, the Braindump panel, and the composer
+    under a task view;
+  - route Quick Add, through `createReplicaQuickTask`.
+
+  Today, once the replica has the task, each of them waits for the server to acknowledge the
+  create and then uploads and finalizes each file online. Offline, the composer blocks submit
+  while files are attached (`attachmentsSavedOnDevice` unset). The running mock product cannot
+  exercise the queued path, because mock auth does not reach `/api/sync` (LF-40).
+
+- **Pattern evidence.** Unchanged: this is the accepted brief's capture row ("Paste, Enter;
+  uploads later"). No new interaction is added, so new external research would not change it.
+- **What changes when the kind is advertised.**
+  - **Offline**, the composer accepts files and each chip says "Uploads when online", as the
+    2026-12-07 record above designed. This is the first change that sets
+    `attachmentsSavedOnDevice`, on all eight composers above. A surface that does not create the
+    task in the replica (mock mode, or a page without a replica) keeps today's block.
+  - **On submit**, online or offline, each file is first saved on the device. A file over the
+    pending budget, or one the device has no room for, is refused on its chip with "Not enough
+    space on this device to keep this file until it uploads". The task is then not created, and
+    its text and every file stay in the composer. So the refusal is field-scoped and comes before
+    capture completes, as the brief requires.
+  - **After the task is created**, its files are queued behind its create, in one write, and
+    upload by themselves when the device is online. Online, capture no longer waits in the
+    foreground for the create to be acknowledged.
+  - **A pasted image link** keeps today's online ingestion after the create. Offline it stays
+    text, as before.
+  - **A failure after the task exists**, such as a storage failure while queueing, shows today's
+    partial-outcome message for that surface, unchanged.
+- **Saving at submit, not when a file is picked.** A file is written to the device only when the
+  task is submitted. A composer left open for a long time therefore never loses a file to the
+  sweep's ten-minute grace period for unqueued files. If a file is still gone when its add is
+  queued, it is saved again from the composer's copy, once.
+- **Step delta.** None. Offline capture with a file moves from blocked to the same steps as
+  online.
+- **Regression surface.**
+  - Text-only capture keeps its write and its step count.
+  - Removing a staged file before submit is unchanged.
+  - The 20-file and 25 MB limits stay in the composer.
+  - The GitHub-sourced Quick Add and every server-only create keep their online upload.
+  - With the kind unadvertised, every path is today's: no file is written, and nothing about the
+    upload changes.
+- **States.**
+  - **Read-only.** Unchanged: the attach controls are disabled.
+  - **Loading.** Saving files at submit takes the composer's existing submitting state; there is
+    no new progress indicator, because uploads stay silent (ADR 0025).
+  - **Empty, error, and destructive.** No new state. A queued file that the server refuses waits
+    for Review, which the Review step completes. The kinds therefore stay off until it lands
+    (deployment readiness).
+  - **Keyboard, touch, focus, narrow viewport, reduced motion.** Unchanged, because the composer
+    UI is the one the 2026-12-07 record shipped and tested.
+- **Review races.** Review's Discard of a refused add now keeps the file when a Retry in another
+  tab has already queued it again. Discard and that check run in one transaction, so a Retry and
+  a Discard in two tabs never leave a queued add without its file.
+- **Rollback.** Unchanged: the kinds stay off. Turning them off later leaves the files and their
+  queued adds on the device until they return, and the upload stops while they are off.
+- **Verification.**
+  - **Unit tests:**
+    - saving at submit and its refusal, which keeps the task uncreated;
+    - queueing after the create, and saving a missing file again once;
+    - a refused file in a batch, which leaves the batch's other files unsaved;
+    - the image-link split;
+    - the unadvertised path;
+    - registering the upload only while the kind is advertised;
+    - the Retry and Discard race.
+  - **Characterization tests** show each of the three entry points staying unchanged while the
+    kind is not advertised.
+  - **A route Quick Add test** with the kind advertised covers three things: the panel keeps
+    files offline; an offline capture queues its file behind the create without an online upload;
+    and a refused file creates no task and raises no page alert.
+  - **Live check.** The Playwright journey needs `/api/sync`, which mock auth does not reach
+    (LF-40). It runs with the turn-on change, against a real account.

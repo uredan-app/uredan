@@ -290,6 +290,7 @@ import {
   type DuplicateMetadataFailure,
   type LocalTaskDetailsResult
 } from "@/lib/task-commands/capture";
+import { attachmentsSaveLocally, saveCaptureFiles } from "@/lib/task-commands/attachments";
 import {
   ChecklistRuleError,
   groupAsChecklistCommand,
@@ -1346,6 +1347,11 @@ export function TasksClient({
   /** Whether grouping saves on this device; the snapshot re-renders when that changes. */
   const groupingSavesLocally =
     mode === "live" && groupSavesLocally({ replica: { getSnapshot: () => localReplicaSnapshot } });
+  /** Whether capture keeps files on this device until they upload (ADR 0056). */
+  const captureSavesFiles =
+    mode === "live" &&
+    offlineCaptureEnabled &&
+    attachmentsSaveLocally({ getSnapshot: () => localReplicaSnapshot });
   const mergeSyncedOfflineTask = useCallback(
     (task: PlannerTask) => {
       setTasks((current) =>
@@ -5889,6 +5895,8 @@ export function TasksClient({
     }
     if (mode === "live" && offlineCaptureEnabled) {
       await quickAddReplica.initialize();
+      // Files are saved on this device before the task exists; a refused file keeps the task text.
+      await saveCaptureFiles(quickAddReplica, attachments);
       const selectedListId = value.listId;
       // The task, its List, and its global labels commit as one replica write; an unavailable
       // List fails before anything is written. Only a List whose version is unknown is left out;
@@ -9055,6 +9063,7 @@ export function TasksClient({
             dueOptions={dueOptions}
             readOnly={quickAddReadOnly}
             offline={quickAddOffline}
+            attachmentsSavedOnDevice={captureSavesFiles}
             listLabelsOffline={quickAddOffline}
             resolveSourceSuggestion={
               workSourcesEnabled && !quickAddOffline ? availableWork.resolveExactUrl : undefined
@@ -9848,6 +9857,7 @@ export function TasksClient({
                 }
                 composerListLabelsOffline={mode === "live" && !offlineQuickAdd.online}
                 composerAttachmentsOffline={mode === "live" && !offlineQuickAdd.online}
+                composerAttachmentsSavedOnDevice={captureSavesFiles}
                 renderTask={renderDesktopBraindumpTask}
                 renderCompletedTask={renderDesktopBraindumpTask}
                 onClose={collapseDesktopBraindump}
@@ -10568,6 +10578,7 @@ export function TasksClient({
                   }
                   listLabelsOffline={mode === "live" && !offlineQuickAdd.online}
                   attachmentsOffline={mode === "live" && !offlineQuickAdd.online}
+                  attachmentsSavedOnDevice={captureSavesFiles}
                   readOnly={quickAddReadOnly || taskViewReadOnly}
                   value={taskCreationDrafts.contextualDraft(taskViewComposer.destinationId).value}
                   onDraftChange={updateTaskViewComposerDraft}

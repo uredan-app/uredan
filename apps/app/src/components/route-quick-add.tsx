@@ -16,6 +16,7 @@ import {
   QuickAddPanel,
   QuickAddPopup,
   cn,
+  isTaskAttachmentDraftError,
   type QuickAddFollowUp,
   type QuickAddListOption,
   type QuickAddOperationKeys,
@@ -27,7 +28,7 @@ import {
 } from "@uredan/ui";
 import { addDays, format, parseISO } from "date-fns";
 import { PlusIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
 import {
@@ -46,6 +47,7 @@ import {
   type CaptureTaskCatalog,
   type CaptureTaskResult
 } from "@/lib/task-commands/capture";
+import { attachmentsSaveLocally, saveCaptureFiles } from "@/lib/task-commands/attachments";
 
 export type RouteQuickAddProps = {
   offlineReplicaOwnerId: string | null;
@@ -157,6 +159,14 @@ export function RouteQuickAdd({
     onSyncedTask
   });
   const offline = mode === "live" && !offlineQuickAdd.online;
+  const replicaSnapshot = useSyncExternalStore(
+    offlineReplica.subscribe,
+    offlineReplica.getSnapshot,
+    offlineReplica.getSnapshot
+  );
+  /** Whether capture keeps files on this device until they upload (ADR 0056). */
+  const captureSavesFiles =
+    offlineCaptureEnabled && attachmentsSaveLocally({ getSnapshot: () => replicaSnapshot });
   // Offline capture needs working local storage; online, Quick Add can still use the server.
   const readOnly =
     !canWrite || (offline && (!offlineCaptureEnabled || offlineQuickAdd.storageError !== null));
@@ -330,6 +340,8 @@ export function RouteQuickAdd({
       if (listError instanceof CaptureListUnavailableError) setError(listError.message);
       throw listError;
     }
+    // Files are saved on this device before the task exists; a refused file keeps the task text.
+    await saveCaptureFiles(offlineReplica, attachments);
     const placement = placementForGroup(value.plannedDestination ?? BRAINDUMP_GROUP);
     let created: PlannerTask;
     let details: CaptureTaskResult;
@@ -442,7 +454,10 @@ export function RouteQuickAdd({
           online: () => !offline && (typeof navigator === "undefined" || navigator.onLine)
         });
       } catch (replicaError) {
-        if (replicaError instanceof Error) setError(replicaError.message);
+        // A file the device cannot keep is refused on its chip, not in the page's alert.
+        if (replicaError instanceof Error && !isTaskAttachmentDraftError(replicaError)) {
+          setError(replicaError.message);
+        }
         throw replicaError;
       }
     }
@@ -712,6 +727,7 @@ export function RouteQuickAdd({
             onFollowUpsChange={setFollowUps}
             readOnly={readOnly}
             offline={offline}
+            attachmentsSavedOnDevice={captureSavesFiles}
             onSubmit={createQuickTask}
           />
         </QuickAddPopup>
