@@ -421,6 +421,26 @@ describe("task details attachments on the device (ADR 0056)", () => {
     expect(chipsAdded.stop()).toEqual([]);
   });
 
+  it("leaves focus where it is when Undo did not have it as it leaves", async () => {
+    serverAttachments = [saved("44444444-4444-4444-8444-444444444444", "older.pdf")];
+    await openReplica(advertised);
+    connection.online = false;
+    await render();
+    await until(() => expect(chips()).toHaveLength(1));
+    await click("Remove older.pdf");
+    await until(() => expect(document.activeElement).toBe(undoButton()));
+    const title = container.querySelector<HTMLElement>("textarea, input:not([type='file'])")!;
+    await act(async () => title.focus());
+
+    connection.online = true;
+    await act(async () => {
+      await replica.sync();
+    });
+
+    await until(() => expect(attachmentsSection().textContent).not.toContain("Undo"));
+    expect(document.activeElement).toBe(title);
+  });
+
   it("keeps the file hidden and loads the list again when the removal syncs during Undo", async () => {
     serverAttachments = [saved("44444444-4444-4444-8444-444444444444", "older.pdf")];
     await openReplica(advertised);

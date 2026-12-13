@@ -9,10 +9,14 @@ import {
   SYNC_ENTITY_MUTATION_KINDS,
   SYNC_MUTATION_GATES,
   SYNC_MUTATION_KINDS,
-  syncEntityMutationSchema,
   type SyncEntityMutation,
   type SyncMutation
 } from "../planner-sync-protocol";
+import {
+  entityMutationSchema,
+  SYNC_ENTITY_MUTATION_SCHEMA_FAMILIES,
+  syncEntityMutationSchema
+} from "../planner-sync-protocol/entity-schemas";
 import {
   entityMutationRegistry,
   SYNC_ENTITY_MUTATION_FAMILIES,
@@ -224,8 +228,30 @@ describe("entity mutation registry (ADR 0055)", () => {
   });
 
   it("registers each kind under its own schema, prefixed by its entity kind, and gates it by that kind", () => {
+    // The schema registry has the same families and kinds, in the same order, as the kinds the
+    // Background Sync worker gates without the schemas.
+    expect(
+      Object.fromEntries(
+        Object.entries(SYNC_ENTITY_MUTATION_SCHEMA_FAMILIES).map(([family, schemas]) => [
+          family,
+          Object.keys(schemas)
+        ])
+      )
+    ).toEqual(
+      Object.fromEntries(
+        Object.entries(SYNC_ENTITY_MUTATION_FAMILIES).map(([family, registrations]) => [
+          family,
+          registrations.map(({ kind }) => kind)
+        ])
+      )
+    );
+    for (const [family, registrations] of Object.entries(SYNC_ENTITY_MUTATION_FAMILIES)) {
+      for (const registration of registrations) {
+        const schema = SYNC_ENTITY_MUTATION_SCHEMA_FAMILIES[family]![registration.kind]!;
+        expect(kindOf(schema)).toBe(registration.kind);
+      }
+    }
     for (const registration of Object.values(SYNC_ENTITY_MUTATION_FAMILIES).flat()) {
-      expect(kindOf(registration.schema)).toBe(registration.kind);
       expect(registration.kind.startsWith(`${registration.entityKind}-`)).toBe(true);
       expect(SYNC_MUTATION_GATES[registration.kind]).toEqual(
         entitySyncMutationGate(registration.entityKind)
@@ -237,23 +263,22 @@ describe("entity mutation registry (ADR 0055)", () => {
     ]);
   });
 
-  it("derives one schema, the kinds, and an entity gate per kind from the families", () => {
+  it("derives the kinds and an entity gate per kind from the families, and one schema from theirs", () => {
     const registry = entityMutationRegistry({
-      catalog: [
-        {
-          kind: "list-set-archived",
-          entityKind: "list",
-          schema: z.object({
-            ...entityMutationBase,
-            entityKind: z.literal("list"),
-            kind: z.literal("list-set-archived"),
-            archived: z.boolean()
-          }) as unknown as z.ZodType<SyncEntityMutation>
-        }
-      ]
+      catalog: [{ kind: "list-set-archived", entityKind: "list" }]
     });
     expect(registry.kinds).toEqual(["list-set-archived"]);
     expect(registry.gates).toEqual({ "list-set-archived": entitySyncMutationGate("list") });
+    const schema = entityMutationSchema({
+      catalog: {
+        "list-set-archived": z.object({
+          ...entityMutationBase,
+          entityKind: z.literal("list"),
+          kind: z.literal("list-set-archived"),
+          archived: z.boolean()
+        }) as unknown as z.ZodType<SyncEntityMutation>
+      }
+    });
     const mutation = {
       schemaVersion: 1,
       mutationId: "11111111-1111-4111-8111-111111111111",
@@ -265,25 +290,15 @@ describe("entity mutation registry (ADR 0055)", () => {
       kind: "list-set-archived",
       archived: true
     };
-    expect(registry.schema.safeParse(mutation).success).toBe(true);
-    expect(registry.schema.safeParse({ ...mutation, archived: "yes" }).success).toBe(false);
+    expect(schema.safeParse(mutation).success).toBe(true);
+    expect(schema.safeParse({ ...mutation, archived: "yes" }).success).toBe(false);
+    expect(entityMutationSchema({}).safeParse(mutation).success).toBe(false);
   });
 
   it("passes a registration's recordKeys to its entity gate", () => {
     const recordKeys = (raw: Readonly<Record<string, unknown>>) => [`list:${String(raw.listId)}`];
     const registry = entityMutationRegistry({
-      catalog: [
-        {
-          kind: "label-create",
-          entityKind: "label",
-          schema: z.object({
-            ...entityMutationBase,
-            entityKind: z.literal("label"),
-            kind: z.literal("label-create")
-          }) as unknown as z.ZodType<SyncEntityMutation>,
-          recordKeys
-        }
-      ]
+      catalog: [{ kind: "label-create", entityKind: "label", recordKeys }]
     });
     expect(registry.gates).toEqual({
       "label-create": entitySyncMutationGate("label", { recordKeys })

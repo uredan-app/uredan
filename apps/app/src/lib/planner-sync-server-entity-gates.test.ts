@@ -4,6 +4,10 @@ vi.mock("./planner-sync-protocol/registry", async (importOriginal) => {
   const { withTestEntityMutations } = await import("./planner-sync-entity-test-registry");
   return withTestEntityMutations(await importOriginal());
 });
+vi.mock("./planner-sync-protocol/entity-schemas", async (importOriginal) => {
+  const { withTestEntityMutationSchemas } = await import("./planner-sync-entity-test-registry");
+  return withTestEntityMutationSchemas(await importOriginal());
+});
 
 import { syncPlanner, type PlannerSyncPersistence } from "./planner-sync-server";
 import { advertisedSyncMutationKinds } from "./planner-sync-server/mutation-gates";

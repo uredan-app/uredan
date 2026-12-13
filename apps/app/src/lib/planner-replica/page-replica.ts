@@ -1,11 +1,19 @@
+import { syncEntityMutationSchema } from "../planner-sync-protocol/entity-schemas";
+
 import { followAttachmentUploads } from "./attachment-transfer";
 import { retryRegisteredConflict } from "./conflict-retry";
 import { PlannerReplica, type PlannerReplicaSyncOptions } from "./replica";
 import { ACTIVE_REPLICA_META_KEY, syncLockName, transactionTables } from "./storage";
 import { taskKey } from "./task-materialization";
 
-/** A page replica's options: Review's Retry is always the registered rebuilders. */
-export type PlannerPageReplicaOptions = Omit<PlannerReplicaSyncOptions, "retryConflict">;
+/**
+ * A page replica's options: Review's Retry is always the registered rebuilders, and entity
+ * changes are always parsed with the registered schemas.
+ */
+export type PlannerPageReplicaOptions = Omit<
+  PlannerReplicaSyncOptions,
+  "retryConflict" | "parseEntityMutation"
+>;
 
 /** An attachment change task details can cancel while it has not left this device. */
 export type UnsentAttachmentChangeKind = "add-attachment" | "remove-attachment";
@@ -91,12 +99,18 @@ class PlannerPageReplica extends PlannerReplica {
 /**
  * Creates a replica for a page (Planner, Tasks, Quick Add, and the offline shells), whose Review
  * retries a conflicted change through `CONFLICT_RETRY_REBUILDERS`, and whose sync uploads the files
- * saved on this device while `add-attachment` is advertised (`followAttachmentUploads`). The
- * Background Sync drain calls `createPlannerReplica` in `./replica` with `retryConflict: null`
- * instead, so the worker leaves the rebuilders, the transfer, and the page commands out.
+ * saved on this device while `add-attachment` is advertised (`followAttachmentUploads`), and
+ * which queues entity changes parsed with `syncEntityMutationSchema`. The Background Sync drain
+ * calls `createPlannerReplica` in `./replica` with `retryConflict: null` and
+ * `parseEntityMutation: null` instead, so the worker leaves the rebuilders, the transfer, the
+ * entity mutation schemas, and the page commands out.
  */
 export function createPlannerPageReplica(options: PlannerPageReplicaOptions): PlannerReplica {
-  const replica = new PlannerPageReplica({ ...options, retryConflict: retryRegisteredConflict });
+  const replica = new PlannerPageReplica({
+    ...options,
+    retryConflict: retryRegisteredConflict,
+    parseEntityMutation: (input) => syncEntityMutationSchema.parse(input)
+  });
   followAttachmentUploads(replica);
   return replica;
 }

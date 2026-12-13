@@ -852,4 +852,22 @@ describe("Background Sync in the worker (ADR 0057 B)", () => {
     expect(modules).not.toContain("src/lib/planner-replica/conflict-retry.ts");
     expect(modules).not.toContain("src/lib/planner-replica/page-replica.ts");
   });
+
+  // The drain uploads queued entity changes as stored and never parses one: it builds its replica
+  // with `parseEntityMutation: null`, and gates the entity kinds from their registrations alone.
+  // Pulling the schemas back in would spend the size budget on every entity family the catalog
+  // adds (ADR 0055, Track B).
+  it("leaves the entity mutation schemas out of the worker with the drain", async () => {
+    const { metafile } = await buildServiceWorker({
+      write: false,
+      metafile: true,
+      define: { "globalThis.__UREDAN_BACKGROUND_SYNC_ENABLED__": "true" }
+    });
+    const modules = Object.keys(metafile!.inputs);
+    expect(modules).toContain("src/lib/planner-sync-protocol/registry.ts");
+    expect(modules).toContain("src/lib/planner-sync-protocol/entity-kinds.ts");
+    expect(modules).not.toContain("src/lib/planner-sync-protocol/entity-schemas.ts");
+    expect(modules).not.toContain("src/lib/planner-sync-protocol/entities.ts");
+    expect(modules).not.toContain("src/lib/planner-sync-protocol/list-retry.ts");
+  });
 });

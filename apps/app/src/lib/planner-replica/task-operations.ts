@@ -5,7 +5,6 @@ import {
   PLANNER_SYNC_SCHEMA_VERSION,
   SYNC_MUTATION_GATES,
   syncEntityMutationKey,
-  syncEntityMutationSchema,
   syncMutationKindQueueable,
   type SyncEntityMutation,
   type SyncMutation,
@@ -251,7 +250,7 @@ class ReplicaWriteTransaction implements PlannerReplicaWrite {
     const sequence = nextSequence(this.sequence);
     // Stored in the registered schema's parsed form and uploaded exactly as stored, so a retry
     // from any later build sends the same bytes and matches its receipt.
-    const mutation = syncEntityMutationSchema.parse({
+    const mutation = this.operations.parseEntityMutation({
       ...partial,
       mutationId: this.operations.newMutationId(),
       clientId: this.meta.clientId,
@@ -485,6 +484,13 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
   }
 
   /** @internal */
+  /**
+   * Parses an entity mutation with its registered schema before it is queued. Only a replica
+   * given `parseEntityMutation` (every page replica) can queue one; the Background Sync drain's
+   * replica is not, so the worker leaves the schemas out.
+   */
+  abstract parseEntityMutation(input: unknown): SyncEntityMutation;
+
   newMutationId(): string {
     return this.randomUUID();
   }
