@@ -41,6 +41,8 @@ import {
   DialogTitle,
   InlineError
 } from "@uredan/ui";
+import { getPlannerWeekStart } from "@/lib/planner";
+import { addDays, format, parseISO } from "date-fns";
 import { useEffect, useRef, useState, type RefObject } from "react";
 
 type PlannerSyncConflictDialogProps = {
@@ -72,6 +74,17 @@ type PlannerSyncConflictDialogProps = {
    * again.
    */
   currentTask?: (taskId: string) => GroupSourcePlacement | undefined;
+  /**
+   * The owner's today in their timezone (`YYYY-MM-DD`), so Review labels a day as Planner does:
+   * "today", "tomorrow", or the weekday and date. Without it, Review gives the full date.
+   */
+  today?: string;
+};
+
+/** What a group's Review reads on this device besides the conflict (`groupReview`). */
+type GroupReviewContext = {
+  currentTask?: (taskId: string) => GroupSourcePlacement | undefined;
+  today?: string;
 };
 
 /**
@@ -442,7 +455,7 @@ const LIST_FIELD_NAMES: Readonly<Record<string, string>> = {
 function groupReview(
   conflict: PlannerReplicaConflict,
   catalog: ConflictReferenceCatalog | null,
-  currentTask: ((taskId: string) => GroupSourcePlacement | undefined) | undefined
+  { currentTask, today }: GroupReviewContext
 ): { summary: string; retry: boolean } | null {
   const mutation = conflict.mutation;
   if (
@@ -497,9 +510,10 @@ function groupReview(
     const placement = grouped.plannedDate
       ? "on the same day"
       : grouped.backlogWeekStart
-        ? "in the same week's backlog"
-        : "all unplanned";
-    const apart = [destination.placement && placement, destination.list && "in the same List"]
+        ? "in the same week’s backlog"
+        : "all in Braindump";
+    const list = grouped.listId ? "in the same List" : "all without a List";
+    const apart = [destination.placement && placement, destination.list && list]
       .filter(Boolean)
       .join(" or ");
     return {
@@ -513,24 +527,63 @@ function groupReview(
       retry: true
     };
   }
-  const { plan } = destination;
-  const listName = plan.listId
-    ? (catalog?.lists?.get(plan.listId)?.name ?? catalog?.listNames?.get(plan.listId))
-    : undefined;
+  const { plan, leaves } = destination;
+  const listName = (listId: string) =>
+    catalog?.lists?.get(listId)?.name ?? catalog?.listNames?.get(listId);
   const list = plan.listId
-    ? listName
-      ? `in “${listName}”`
+    ? listName(plan.listId)
+      ? `in “${listName(plan.listId)}”`
       : "in the List they share"
-    : "outside any List";
-  const day = plan.placement?.plannedDate
-    ? `on ${plan.placement.plannedDate}`
+    : "without a List";
+  const placement = plan.placement?.plannedDate
+    ? `planned for ${plannerDayLabel(plan.placement.plannedDate, today)}`
     : plan.placement?.backlogWeekStart
-      ? `in the backlog for ${plan.placement.backlogWeekStart}`
-      : "with no day planned";
+      ? `in ${plannerBacklogLabel(plan.placement.backlogWeekStart, today)}`
+      : "in Braindump";
+  // Every source Group again takes out of where another device moved it, by the title the owner
+  // grouped: nothing moves without Review saying so.
+  const left = leaves.map(({ index, listId, placement: from }) => {
+    const parts = [
+      listId && (listName(listId) ? `out of “${listName(listId)}”` : "out of its List"),
+      from?.plannedDate
+        ? `off ${plannerDayLabel(from.plannedDate, today)}`
+        : from?.backlogWeekStart && `out of ${plannerBacklogLabel(from.backlogWeekStart, today)}`
+    ].filter(Boolean);
+    return `“${mutation.sources[index]!.title}” ${parts.join(" and ")}`;
+  });
+  const takes = left.length > 0 ? `, and takes ${left.join(", ")}` : "";
   return {
-    summary: `${moved} Group again puts the checklist ${list} ${day}. ${retained}`,
+    summary: `${moved} Group again puts the checklist ${list}, ${placement}${takes}. ${retained}`,
     retry: true
   };
+}
+
+/**
+ * A day as Planner labels it (`createTaskDayOptions`): "today" and "tomorrow" against the owner's
+ * today in their timezone, else the weekday and date, with the year only when it differs. Without
+ * `today`, the full date (`formatAccessibleDate`).
+ */
+function plannerDayLabel(date: string, today: string | undefined): string {
+  if (!today) return format(parseISO(date), "EEEE, MMMM d, yyyy");
+  if (date === today) return "today";
+  if (date === format(addDays(parseISO(today), 1), "yyyy-MM-dd")) return "tomorrow";
+  return format(
+    parseISO(date),
+    date.slice(0, 4) === today.slice(0, 4) ? "EEEE, MMMM d" : "EEEE, MMMM d, yyyy"
+  );
+}
+
+/** A weekly backlog as Planner labels it: this or next week's, else the week's first day. */
+function plannerBacklogLabel(weekStart: string, today: string | undefined): string {
+  if (today) {
+    const thisWeek = getPlannerWeekStart(today);
+    if (weekStart === thisWeek) return "this week’s backlog";
+    if (weekStart === format(addDays(parseISO(thisWeek), 7), "yyyy-MM-dd")) {
+      return "next week’s backlog";
+    }
+  }
+  const sameYear = today !== undefined && weekStart.slice(0, 4) === today.slice(0, 4);
+  return `the backlog for the week of ${format(parseISO(weekStart), sameYear ? "MMMM d" : "MMMM d, yyyy")}`;
 }
 
 /**
@@ -666,13 +719,13 @@ function conflictSummary(
   conflict: PlannerReplicaConflict,
   catalog: ConflictReferenceCatalog | null,
   statusRetry: StatusRetryContext,
-  currentTask?: (taskId: string) => GroupSourcePlacement | undefined
+  group: GroupReviewContext = {}
 ): string {
   const review =
     statusOrListLabelReview(conflict, catalog, statusRetry) ??
     checklistReview(conflict) ??
     listReview(conflict, catalog) ??
-    groupReview(conflict, catalog, currentTask);
+    groupReview(conflict, catalog, group);
   if (review) return review.summary;
   const archived = archivedReference(conflict, catalog);
   if (archived?.field === "listId") {
@@ -815,7 +868,7 @@ function canRetry(
   canRetryReadOnly: boolean,
   catalog: ConflictReferenceCatalog | null,
   statusRetry: StatusRetryContext,
-  currentTask?: (taskId: string) => GroupSourcePlacement | undefined
+  group: GroupReviewContext = {}
 ): boolean {
   // A List change offers Retry only where its rebuild queues (`listReview`); it carries no
   // server task.
@@ -823,8 +876,8 @@ function canRetry(
   if (list) return list.retry && (conflict.status !== "rejected" || canRetryReadOnly);
   // Group again is keyed to its kind: a group's parent was never created, so its conflict carries
   // no server task (`groupReview`).
-  const group = groupReview(conflict, catalog, currentTask);
-  if (group) return group.retry;
+  const grouping = groupReview(conflict, catalog, group);
+  if (grouping) return grouping.retry;
   if (conflict.status === "rejected") {
     return conflict.reason === "read-only" && canRetryReadOnly;
   }
@@ -897,8 +950,10 @@ export function PlannerSyncConflictDialog({
   returnFocusRef,
   referenceCatalog = null,
   statusCatalogs,
-  currentTask
+  currentTask,
+  today
 }: PlannerSyncConflictDialogProps) {
+  const groupContext: GroupReviewContext = { currentTask, today };
   const statusRetry: StatusRetryContext = { queuedChanges, statusCatalogs, conflicts };
   const [workingId, setWorkingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1177,7 +1232,7 @@ export function PlannerSyncConflictDialog({
                 <div className="grid gap-1">
                   <h3 className="font-medium">{conflict.taskTitle}</h3>
                   <p className="text-sm leading-6 text-muted-foreground">
-                    {conflictSummary(conflict, referenceCatalog, statusRetry, currentTask)}
+                    {conflictSummary(conflict, referenceCatalog, statusRetry, groupContext)}
                   </p>
                 </div>
                 <div className="rounded-md border border-border bg-background px-3 py-2 text-sm">
@@ -1206,7 +1261,7 @@ export function PlannerSyncConflictDialog({
                     canRetryReadOnly,
                     referenceCatalog,
                     statusRetry,
-                    currentTask
+                    groupContext
                   ) ? (
                     <Button
                       type="button"

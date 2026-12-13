@@ -89,7 +89,7 @@ const injected = vi.hoisted(() => ({
     {
       open: () => void;
       content: ReactNode;
-      group?: { disabled?: boolean; onSelect: () => void };
+      group?: { disabled?: boolean; disabledReason?: string; onSelect: () => void };
     }
   >(),
   grouping: null as TaskGroupingDialogProps | null,
@@ -221,7 +221,7 @@ vi.mock("@uredan/ui", async (importOriginal) => {
           !isValidElement<{
             taskTitle?: string;
             children?: ReactNode;
-            group?: { disabled?: boolean; onSelect: () => void };
+            group?: { disabled?: boolean; disabledReason?: string; onSelect: () => void };
           }>(child)
         ) {
           continue;
@@ -4428,12 +4428,27 @@ describe("Tasks Group as checklist", () => {
     `);
   });
 
+  // Offline without the advertisement, the item says why, as Split task does (#862).
+  it("says Group as checklist needs a connection only while offline without the advertisement", async () => {
+    await mount(sameDay(), { finePointer: true });
+    const online = await selectBoth();
+    expect(online.group).toMatchObject({ disabled: false, disabledReason: undefined });
+
+    await goOffline();
+    const offline = await selectBoth();
+    expect(offline.group).toMatchObject({
+      disabled: true,
+      disabledReason: "Connect to the internet to group these tasks."
+    });
+  });
+
   it("groups on this device while offline when the server advertises it", async () => {
     await mount(sameDay(), { syncFeatures: advertised, finePointer: true });
     await goOffline();
 
     const menu = await selectBoth();
     const groupingDisabled = menu.group?.disabled;
+    expect(menu.group?.disabledReason).toBeUndefined();
     const outcome = await group("Brief prep", menu);
     await settled({ queued: true });
 
