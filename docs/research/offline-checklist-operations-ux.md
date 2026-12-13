@@ -160,7 +160,8 @@ Online step counts are unchanged.
   as its accessible description. Base UI keeps a disabled menu item
   focusable, so arrowing to it announces the reason; Enter and the pointer do
   nothing. Read-only selections, or one with a checklist task, stay plainly
-  disabled: connecting would not enable them (`groupMenuState`).
+  disabled: connecting would not enable them. Both pages pass the selection to
+  `groupMenuState`, which holds that rule.
 - **A task the replica does not hold.** While online, the command pulls first.
   While offline, it shows "needs a connection" and changes nothing.
 - **Conflict.** Review shows one item per operation:
@@ -299,7 +300,9 @@ Online step counts are unchanged.
   with a source the rules refuse (its message in the dialog, nothing changed),
   and unadvertised online (the server route) and offline (refused in Planner,
   disabled in Tasks; in both, the selection menu's **Group as checklist** says
-  it needs a connection). Storybook covers the menu item with and without the
+  it needs a connection, but not for a selection with a checklist task). The
+  real Planner card's menu shows the reason only when the connection is all
+  that stops grouping. Storybook covers the menu item with and without the
   reason, keyboard focus on it while disabled, and the accessibility check.
 - **Server integration:** each conflict rule; group all-or-nothing when one
   source changed its List, placement, or recurrence, or was trashed; split with
