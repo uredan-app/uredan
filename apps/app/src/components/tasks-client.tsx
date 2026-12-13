@@ -1184,6 +1184,11 @@ export function TasksClient({
     () => orderedListsByHierarchy(lists.filter((list) => !list.archivedAt)),
     [lists]
   );
+  // A capture's or copy's Retry runs after later renders, so it reads the Lists from here.
+  const activeListsRef = useRef(activeLists);
+  useEffect(() => {
+    activeListsRef.current = activeLists;
+  }, [activeLists]);
   const activeInspectedTask = useMemo(() => {
     if (!inspectedTask) return null;
     const refreshed = tasks.find((task) => task.id === inspectedTask.id);
@@ -7231,13 +7236,20 @@ export function TasksClient({
     );
   }
 
-  /** The List version this device last read, for a replica List assignment. */
+  /**
+   * The List version this device last read, for a replica List assignment: the newer of this
+   * page's Lists and the replica's catalog, which another page or tab may have refreshed. A
+   * capture's or copy's Retry calls it again later, so it reads the page's Lists as they are now.
+   */
   async function replicaListVersion(listId: string | null): Promise<number | null> {
     if (!listId) return null;
-    const known = activeLists.find(({ id }) => id === listId)?.version;
-    if (known !== undefined) return known;
+    const loaded = activeListsRef.current.find(({ id }) => id === listId)?.version;
     const catalog = await quickAddReplica.loadTaskMetadataCatalog().catch(() => null);
-    return catalog?.lists.find(({ id }) => id === listId)?.version ?? null;
+    const cached = catalog?.lists.find(({ id }) => id === listId)?.version;
+    const known = [loaded, cached].filter((version): version is number =>
+      Number.isInteger(version)
+    );
+    return known.length > 0 ? Math.max(...known) : null;
   }
 
   /**

@@ -21,7 +21,11 @@ import type {
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 60_000 });
 import { DEFAULT_PLANNER_TASK_STATUSES, type PlannerTaskStatus } from "@/lib/planner";
 import type { UpdateTaskInput } from "./planner-types";
-import type { PlannerReplica, PlannerReplicaOptions } from "@/lib/planner-replica";
+import type {
+  PlannerReplica,
+  PlannerReplicaOptions,
+  PlannerReplicaTaskMetadataList
+} from "@/lib/planner-replica";
 import {
   entitlement,
   IDBKeyRange,
@@ -64,6 +68,8 @@ import {
 const injected = vi.hoisted(() => ({
   replicaOptions: {} as Partial<PlannerReplicaOptions>,
   replicas: [] as PlannerReplica[],
+  /** Runs on each replica the page creates, before the page uses it. */
+  onReplica: null as ((replica: PlannerReplica) => void) | null,
   cards: new Map<string, SortableTaskProps>(),
   quickAddShell: null as { onActivate: (trigger: HTMLButtonElement | null) => void } | null,
   quickAdd: null as QuickAddPanelProps | null,
@@ -105,6 +111,7 @@ vi.mock("@/lib/planner-replica", async (importOriginal) => {
     createPlannerReplica(input: PlannerReplicaOptions) {
       const replica = actual.createPlannerReplica({ ...input, ...injected.replicaOptions });
       injected.replicas.push(replica);
+      injected.onReplica?.(replica);
       return replica;
     }
   };
@@ -304,6 +311,7 @@ async function mount(
   {
     syncFeatures,
     finePointer = false,
+    awaitLists = true,
     ...props
   }: {
     aiTaskSuggestionsEnabled?: boolean;
@@ -311,6 +319,8 @@ async function mount(
     syncFeatures?: string;
     /** A desktop pointer, which selecting several tasks needs. */
     finePointer?: boolean;
+    /** Wait for the Lists and labels before returning. A case that holds the Lists passes false. */
+    awaitLists?: boolean;
   } = {}
 ) {
   injected.cards.clear();
@@ -364,12 +374,14 @@ async function mount(
     await until(() => expect(replica().getSnapshot().lastSyncedAt).toBe(instant));
   }
   // Every catalog read has answered before a command runs.
-  await until(() => {
-    const props = card(fixtureIds.source);
-    expect(props.labelsLoading).toBe(false);
-    expect(props.listOptions.map(({ id }) => id)).toContain(fixtureIds.list);
-    expect(props.labelsById.has(fixtureIds.listLabel)).toBe(true);
-  });
+  if (awaitLists) {
+    await until(() => {
+      const props = card(fixtureIds.source);
+      expect(props.labelsLoading).toBe(false);
+      expect(props.listOptions.map(({ id }) => id)).toContain(fixtureIds.list);
+      expect(props.labelsById.has(fixtureIds.listLabel)).toBe(true);
+    });
+  }
   await settled();
   requests.length = 0;
   server.uploads.length = 0;
@@ -445,6 +457,7 @@ beforeEach(() => {
   requests = [];
   server = new FakeTaskServer([]);
   route = () => undefined;
+  injected.onReplica = null;
   notices = recordNotifications();
   inFlight = 0;
   vi.stubGlobal(
@@ -4719,8 +4732,8 @@ describe("Planner Quick Add when the List's version is unknown", () => {
   // The protocol cannot assign a List without its version, so the capture leaves the List out,
   // and the List labels, which need it, go with it. The follow-up names both, and its Retry
   // applies the List labels only after the List. The Planner loads its Lists once per mount, so
-  // Retry reads the version again, from the replica's catalog too, which another page or tab may
-  // have refreshed since.
+  // Retry reads the version again: the newer of the page's Lists, as they are then, and the
+  // replica's catalog, which another page or tab may have refreshed since.
   const listLabelRequests = () =>
     requests.filter(({ method, path }) => method === "PUT" && path.endsWith("/list-labels"));
   const uploadedKinds = () => server.uploads.map(({ kind }) => kind);
@@ -4797,6 +4810,86 @@ describe("Planner Quick Add when the List's version is unknown", () => {
     } finally {
       list.version = version;
     }
+  });
+
+  it("Retry uses the page's Lists as they are then, which arrived after the capture", async () => {
+    // This device saved the List from an earlier answer that lacked its version, so the page
+    // offers it from there and the capture leaves it out. The page's own Lists answer only after
+    // the capture, and saving them fails, so only the page knows the version when Retry runs.
+    const saved = { id: fixtureIds.list, name: "Work", icon: "briefcase", colorToken: null };
+    injected.onReplica = (created) => {
+      const load = created.loadTaskMetadataCatalog.bind(created);
+      const save = created.updateTaskMetadataCatalog.bind(created);
+      vi.spyOn(created, "loadTaskMetadataCatalog").mockImplementation(async () => {
+        const catalog = await load();
+        return {
+          schemaVersion: 1,
+          savedAt: instant,
+          globalLabels: [],
+          listLabels: [],
+          ...catalog,
+          lists: [saved as PlannerReplicaTaskMetadataList]
+        };
+      });
+      vi.spyOn(created, "updateTaskMetadataCatalog").mockImplementation((update) =>
+        update.lists ? Promise.reject(new Error("QuotaExceededError")) : save(update)
+      );
+    };
+    const page = globalThis.fetch;
+    let releaseLists!: () => void;
+    const listsHeld = new Promise<void>((resolve) => {
+      releaseLists = resolve;
+    });
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "https://app.uredan.test");
+      if (url.pathname === "/api/task-system/lists") await listsHeld;
+      return page(input, init);
+    });
+    await mount([fixtureSourceTask()], { awaitLists: false });
+    const offered = () =>
+      card(fixtureIds.source).listOptions.find(({ id }) => id === fixtureIds.list);
+    await until(() => expect(offered()).toMatchObject({ id: fixtureIds.list }));
+    expect(offered()?.version).toBeUndefined();
+
+    await act(async () => {
+      injected.quickAddShell!.onActivate(null);
+    });
+    await until(() => expect(injected.quickAdd).not.toBeNull());
+    let followUp: { message: string; retry: () => Promise<void> } | undefined;
+    await act(async () => {
+      const result = await Promise.resolve(
+        injected.quickAdd!.onSubmit(
+          quickAddValue({ listId: fixtureIds.list, labelIds: [] }),
+          quickAddKeys,
+          [],
+          null
+        )
+      );
+      followUp = result ? result.followUp : undefined;
+    });
+    await settled();
+    expect(followUp?.message).toBe(
+      "Call the printer was created, but its List still needs to be applied."
+    );
+    expect(server.uploads.map(({ kind }) => kind)).toEqual(["create"]);
+
+    await act(async () => {
+      releaseLists();
+    });
+    await until(() => expect(offered()?.version).toBe(3));
+    await settled();
+
+    await act(async () => {
+      await followUp!.retry();
+    });
+    await settled();
+
+    expect(server.uploads.map(({ kind }) => kind)).toEqual(["create", "assign-list"]);
+    expect(server.uploads.at(-1)).toMatchObject({
+      kind: "assign-list",
+      listId: fixtureIds.list,
+      expectedListVersion: 3
+    });
   });
 
   it("keeps the version the page loaded when the replica's catalog is older", async () => {
