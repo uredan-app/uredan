@@ -313,6 +313,14 @@ Online step counts are unchanged.
       the newer of those Lists and the replica's catalog, which another page
       or tab may have refreshed, as Tasks reads its catalog. An older replica
       catalog never replaces a version the page loaded.
+    - **Tasks' Retry reads the List again too (2026-12-13).** Tasks Quick Add,
+      the view composer, and Duplicate read the page's Lists as they were at
+      capture, and the catalog only when those did not know the version. A
+      List edit on the page updates its Lists but not the catalog, so Retry
+      could send the catalog's older version. Retry now reads the newer of
+      the page's Lists, as they are then, and the replica's catalog, as the
+      Planner does. Both pages read their Lists through a ref, since Retry
+      runs after later renders.
     - **Unchanged.** Before advertisement and while the label cache is not
       served, a capture applies its List labels with the request after the
       create is acknowledged, as before. Route Quick Add still offers only
@@ -339,7 +347,9 @@ Online step counts are unchanged.
       both and keeps the labels waiting while the List is unknown, then a
       catalog refresh lets its Retry apply the List and the List labels; a
       Planner capture keeps the version it loaded over an older replica
-      catalog;
+      catalog; the Planner's Retry uses the page's Lists that arrived after
+      the capture; a Tasks Retry uses a List edit's version over an older
+      catalog, and a newer catalog's over the edit's;
     - both pages' Quick Add cases: queued without the request, refused with
       the reason and nothing created, and the request kept without the cache;
     - the Tasks offline Duplicate case, with no "needs a connection" note;
