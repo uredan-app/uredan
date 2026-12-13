@@ -1029,6 +1029,118 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
       expect((await pullAll()).has(createdTaskId)).toBe(false);
     });
 
+    describe("split-duration", () => {
+      /** A 60-minute task, and the sync split of it into 45 and 15 minutes. */
+      async function splitOf60() {
+        const sourceId = await createTask("Source", { plannedMinutes: 60, plannedDate: day });
+        const source = required(await pullAll(), sourceId);
+        const createdTaskId = randomUUID();
+        const raw = {
+          schemaVersion: 1,
+          mutationId: randomUUID(),
+          clientId: randomUUID(),
+          clientSequence: "1",
+          taskId: sourceId,
+          baseRevision: source.revision,
+          kind: "split-duration",
+          createdTaskId,
+          originalPlannedMinutes: 45,
+          createdPlannedMinutes: 15,
+          expectedPlannedMinutes: 60,
+          created: {
+            title: "Source",
+            notes: null,
+            priority: "none",
+            plannedDate: day,
+            backlogWeekStart: null,
+            plannedStartMinutes: null,
+            positionKey: source.positionKey,
+            organizationSortKey: 0,
+            listId: null,
+            dueDate: null,
+            dueTime: null,
+            labels: []
+          },
+          affectedTaskIds: [createdTaskId]
+        };
+        const persistence = createPostgresSyncPersistence(harness.database);
+        const send = () =>
+          persistence.applyMutation({
+            ownerId,
+            mutation: syncMutationSchema.parse(raw),
+            rawMutation: raw,
+            canWrite: true,
+            now
+          });
+        return { sourceId, createdTaskId, version: source.version, send };
+      }
+
+      it("replays an applied split without making a second copy", async () => {
+        const { sourceId, createdTaskId, send } = await splitOf60();
+
+        const first = await send();
+        const split = await pullAll();
+        expect(first).toMatchObject({
+          status: "applied",
+          revision: required(split, sourceId).revision
+        });
+        expect(required(split, sourceId).plannedMinutes).toBe(45);
+        expect(required(split, createdTaskId).plannedMinutes).toBe(15);
+
+        expect(await send()).toEqual({ ...first, status: "duplicate" });
+        const current = await pullAll();
+        expect(current.size).toBe(split.size);
+        expect(required(current, sourceId)).toEqual(required(split, sourceId));
+      });
+
+      // Review offers only Discard for these, with a summary from the server's task.
+      it("answers a source completed on another device with a completion conflict", async () => {
+        const { sourceId, createdTaskId, version, send } = await splitOf60();
+        const { canonical } = applications();
+        await canonical.application.setCompleted(canonical.principal, {
+          mutationId: randomUUID(),
+          taskId: sourceId,
+          expectedVersion: version,
+          completed: true
+        });
+
+        const result = await send();
+
+        expect(result).toMatchObject({
+          status: "conflict",
+          reason: "changed-field",
+          fields: ["completion"],
+          serverTask: { id: sourceId, plannedMinutes: 60 }
+        });
+        expect(result.status === "conflict" && result.serverTask?.completedAt).toEqual(
+          expect.any(String)
+        );
+        const current = await pullAll();
+        expect(current.has(createdTaskId)).toBe(false);
+        expect(required(current, sourceId).plannedMinutes).toBe(60);
+      });
+
+      it("answers a source deleted forever with a conflict and makes no copy", async () => {
+        const { sourceId, createdTaskId, version, send } = await splitOf60();
+        const { canonical } = applications();
+        await canonical.application.trash(canonical.principal, {
+          mutationId: randomUUID(),
+          taskId: sourceId,
+          expectedVersion: version
+        });
+        const tasks = createTaskRepository(harness.database);
+        const trashed = await tasks.getByIdIncludingTrash(ownerId, sourceId);
+        await tasks.permanentlyDelete(ownerId, sourceId, { expectedVersion: trashed!.version });
+
+        const result = await send();
+
+        expect(result).toMatchObject({ status: "conflict", serverTask: null });
+        const current = await pullAll();
+        expect(current.has(sourceId)).toBe(false);
+        expect(current.has(createdTaskId)).toBe(false);
+      });
+    });
+
     it("replays an applied checklist-add without adding its items twice", async () => {
       const parentTaskId = await createTask("Trip", { plannedDate: day });
       const parent = required(await pullAll(), parentTaskId);
