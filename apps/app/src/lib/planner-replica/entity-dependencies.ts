@@ -19,6 +19,7 @@ type MutationShape = {
   entityId?: unknown;
   listId?: unknown;
   labels?: unknown;
+  label?: unknown;
 };
 
 /**
@@ -39,7 +40,16 @@ export function referencedEntityKeys(mutation: MutationShape): string[] {
     );
   }
   if (mutation.kind === "set-list-labels") return listLabelReferences(mutation);
+  if (mutation.kind === "label-create") return labelScopeReference(mutation);
   return [];
+}
+
+/** Track B: a List-scoped label's create names its List. */
+function labelScopeReference(mutation: MutationShape): string[] {
+  const label = mutation.label;
+  if (typeof label !== "object" || label === null) return [];
+  const listId = (label as { listId?: unknown }).listId;
+  return typeof listId === "string" ? [`list:${listId}`] : [];
 }
 
 /** Track C: a List-label assignment names its List and that List's labels. */
