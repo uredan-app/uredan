@@ -23,6 +23,7 @@ import {
   COMPACTION_SORT_KEY_STEP,
   PlannerReplicaClosedKindError,
   PositionCompactionRequiredError,
+  ReplicaAttachmentFileMissingError,
   syncLockName,
   type PlannerReplicaCompletedTimelineCorrection,
   type PlannerReplicaConflict,
@@ -520,9 +521,7 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
       try {
         await this.db.transaction(
           "rw",
-          this.db.tasks,
-          this.db.outbox,
-          this.db.meta,
+          [this.db.tasks, this.db.outbox, this.db.meta, this.db.attachmentBlobs],
           async (transaction) => {
             const tables = transactionTables(transaction);
             const meta = await tables.meta.get(ownerId);
@@ -547,7 +546,19 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
             if (removed.length > 0) {
               await tables.tasks.bulkDelete(removed.map(({ id }) => taskKey(ownerId, id)));
             }
-            for (const record of write.outbox) await tables.outbox.put(record);
+            for (const record of write.outbox) {
+              await tables.outbox.put(record);
+              // ADR 0056, "Two-step write": a queued add needs its file on this device, and
+              // uploads it again, as Retry does.
+              if (record.mutation.kind !== "add-attachment") continue;
+              const file = await tables.attachmentBlobs.get([
+                ownerId,
+                record.mutation.attachmentId
+              ]);
+              if (!file) throw new ReplicaAttachmentFileMissingError();
+              const { pathname: _pathname, needsAttention: _needsAttention, ...kept } = file;
+              await tables.attachmentBlobs.put({ ...kept, state: "stored" });
+            }
             write.nextMeta = withTaskRowsStamp({
               ...meta,
               clientSequence: write.sequence,
@@ -666,10 +677,13 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
         try {
           await this.db.transaction(
             "rw",
-            this.db.tasks,
-            this.db.outbox,
-            this.db.conflicts,
-            this.db.meta,
+            [
+              this.db.tasks,
+              this.db.outbox,
+              this.db.conflicts,
+              this.db.meta,
+              this.db.attachmentBlobs
+            ],
             async (transaction) => {
               const tables = transactionTables(transaction);
               const stored = await tables.meta.get(ownerId);
@@ -740,6 +754,12 @@ export abstract class PlannerReplicaTaskOperations extends PlannerReplicaBase {
                 conflicts = storedConflicts.filter((conflict) => !ownSetAside.includes(conflict));
               }
               await tables.tasks.bulkDelete([...removedRows].map((id) => taskKey(ownerId, id)));
+              // ADR 0056: the capture's files saved on this device go with it.
+              for (const { mutation } of removedRecords) {
+                if (mutation.kind === "add-attachment") {
+                  await tables.attachmentBlobs.delete([ownerId, mutation.attachmentId]);
+                }
+              }
               const rebuiltRows = new Set(
                 [...writtenRowIds(removedRecords)].filter((id) => !removedRows.has(id))
               );

@@ -8,7 +8,7 @@
  * Every guard ends the run without side effects. A transient failure, a run that used up its
  * budget, and a run that found a tab leading ask the browser to fire the tag again.
  */
-import { heldOutboxRecords } from "./entity-dependencies";
+import { uploadableOutboxRecords } from "./entity-dependencies";
 import { createPlannerReplica, type PlannerReplicaSyncBudget } from "./replica";
 import {
   ACTIVE_REPLICA_META_KEY,
@@ -116,10 +116,12 @@ async function drainTarget(
         const queued = await database.outbox.where("ownerId").equals(ownerId).toArray();
         if (queued.length === 0) return "idle";
         // Only a change the sync would upload counts: one waiting on a conflict needs the owner,
-        // and a run for it alone would only pull.
+        // one waiting for its file to upload needs a tab, and a run for either alone would only
+        // pull.
         const conflicts = await database.conflicts.where("ownerId").equals(ownerId).toArray();
-        const held = heldOutboxRecords(queued, conflicts);
-        return queued.length > held.size ? { ownerId, sessionBinding } : "needs-owner";
+        return uploadableOutboxRecords(queued, conflicts).length > 0
+          ? { ownerId, sessionBinding }
+          : "needs-owner";
       }
     );
   } catch {

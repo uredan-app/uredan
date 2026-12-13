@@ -9,8 +9,11 @@ import type { PlannerReplicaAttachmentTransferContext } from "./planner-replica/
 import {
   ReplicaDatabase,
   transactionTables,
-  type ReplicaAttachmentBlobRecord
+  type PlannerReplicaConflict,
+  type ReplicaAttachmentBlobRecord,
+  type ReplicaOutboxRecord
 } from "./planner-replica/storage";
+import { PLANNER_SYNC_SCHEMA_VERSION } from "./planner-sync-protocol";
 import {
   describe,
   expect,
@@ -113,6 +116,49 @@ function file(overrides: Partial<ReplicaAttachmentBlobRecord> = {}): ReplicaAtta
   };
 }
 
+/**
+ * The queued `add-attachment` that waits for a file, as `appendAttachmentAdd` leaves it. Its
+ * mutation ID follows the attachment's, so writing a file again keeps one record.
+ */
+function queuedAdd(row: ReplicaAttachmentBlobRecord): ReplicaOutboxRecord {
+  const mutationId = `3${row.attachmentId.slice(1)}`;
+  return {
+    ownerId: row.ownerId,
+    mutationId,
+    taskId: row.taskId,
+    sequenceKey: mutationId,
+    createdAt: row.createdAt,
+    attempts: 0,
+    mutation: {
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      kind: "add-attachment",
+      mutationId,
+      clientId: "40000000-0000-4000-8000-000000000001",
+      clientSequence: "1",
+      taskId: row.taskId,
+      baseRevision: "1",
+      attachmentId: row.attachmentId,
+      filename: row.filename,
+      contentType: row.contentType,
+      sizeBytes: row.sizeBytes,
+      sha256: row.sha256,
+      pathname: null
+    }
+  };
+}
+
+/** Writes files with the queued adds that wait for them. */
+async function seedFiles(database: ReplicaDatabase, ...rows: ReplicaAttachmentBlobRecord[]) {
+  await database.attachmentBlobs.bulkPut(rows);
+  await database.outbox.bulkPut(rows.map(queuedAdd));
+}
+
+/** The `pathname` a file's queued add carries: null until the upload releases it. */
+async function releasedPathname(database: ReplicaDatabase, row: ReplicaAttachmentBlobRecord) {
+  const record = await database.outbox.get([row.ownerId, queuedAdd(row).mutationId]);
+  return record?.mutation.kind === "add-attachment" ? record.mutation.pathname : undefined;
+}
+
 function expectedPathname(row: ReplicaAttachmentBlobRecord) {
   return `task-attachments/${row.ownerId}/${row.taskId}/${row.attachmentId}/${row.filename}`;
 }
@@ -171,7 +217,7 @@ describe("attachment upload transfer", () => {
       file({ needsAttention: { reason: "not-found", at: "2026-12-12T09:00:00.000Z" } }),
       file({ ownerId: otherOwner })
     ];
-    await database.attachmentBlobs.bulkPut([...ready, ...skipped]);
+    await seedFiles(database, ...[...ready, ...skipped]);
     const fetcher = tokenRoute();
     let inFlight = 0;
     let mostInFlight = 0;
@@ -218,18 +264,67 @@ describe("attachment upload transfer", () => {
       await expect(
         database.attachmentBlobs.get([ownerId, row.attachmentId])
       ).resolves.toMatchObject({ state: "uploaded", pathname: `${expectedPathname(row)}-x1` });
+      // The upload's own transaction releases the add that waited for it.
+      await expect(releasedPathname(database, row)).resolves.toBe(`${expectedPathname(row)}-x1`);
     }
     for (const row of skipped) {
       await expect(database.attachmentBlobs.get([row.ownerId, row.attachmentId])).resolves.toEqual(
         row
       );
     }
+    // A file that already uploaded has its add released without another upload; the others wait.
+    const [staged, uploaded, unacknowledged, refused, otherOwners] = skipped;
+    await expect(releasedPathname(database, uploaded!)).resolves.toBe(
+      "task-attachments/already/there"
+    );
+    for (const row of [staged!, unacknowledged!, refused!, otherOwners!]) {
+      await expect(releasedPathname(database, row)).resolves.toBeNull();
+    }
+  });
+
+  it("uploads only files whose add is queued, and sweeps a file nothing refers to", async () => {
+    const database = await openDatabase();
+    const queued = file();
+    // Set aside or refused: its add waits in Review, which keeps the file without uploading it.
+    const inReview = file();
+    const orphan = file();
+    await seedFiles(database, queued);
+    await database.attachmentBlobs.bulkPut([inReview, orphan]);
+    const { mutationId, mutation } = queuedAdd(inReview);
+    const conflict: PlannerReplicaConflict = {
+      ownerId,
+      mutationId,
+      taskId: inReview.taskId,
+      mutation,
+      status: "paused",
+      reason: "set-aside",
+      queuedRecord: queuedAdd(inReview),
+      fields: [],
+      taskTitle: "Task",
+      localTask: null,
+      serverTask: null,
+      createdAt: inReview.createdAt
+    };
+    await database.conflicts.put(conflict);
+    const put = blobStorage();
+
+    await createAttachmentTransfer({ fetch: tokenRoute() as typeof fetch, put })(
+      contextFor(database)
+    );
+
+    expect(put.mock.calls.map(([pathname]) => pathname)).toEqual([expectedPathname(queued)]);
+    await expect(database.attachmentBlobs.get([ownerId, inReview.attachmentId])).resolves.toEqual(
+      inReview
+    );
+    await expect(
+      database.attachmentBlobs.get([ownerId, orphan.attachmentId])
+    ).resolves.toBeUndefined();
   });
 
   it("uploads a large file in parts, as the online upload does", async () => {
     const database = await openDatabase();
     const large = file({ sizeBytes: 5 * 1024 * 1024 });
-    await database.attachmentBlobs.put(large);
+    await seedFiles(database, large);
     const fetcher = tokenRoute();
     const put = blobStorage();
 
@@ -242,7 +337,7 @@ describe("attachment upload transfer", () => {
   it("records nothing when the run is cancelled during the token request", async () => {
     const database = await openDatabase();
     const row = file();
-    await database.attachmentBlobs.put(row);
+    await seedFiles(database, row);
     const controller = new AbortController();
     const put = blobStorage();
     let cancelled = false;
@@ -271,7 +366,7 @@ describe("attachment upload transfer", () => {
   it("records nothing when the run is cancelled during the upload", async () => {
     const database = await openDatabase();
     const row = file();
-    await database.attachmentBlobs.put(row);
+    await seedFiles(database, row);
     const controller = new AbortController();
     const put = vi.fn(
       (_pathname: string, _body: unknown, options: { abortSignal?: AbortSignal }) => {
@@ -298,7 +393,7 @@ describe("attachment upload transfer", () => {
 
   it("does not start when the run is already cancelled", async () => {
     const database = await openDatabase();
-    await database.attachmentBlobs.put(file());
+    await seedFiles(database, file());
     const controller = new AbortController();
     controller.abort(new Error("Run cancelled."));
     const fetcher = tokenRoute();
@@ -314,7 +409,7 @@ describe("attachment upload transfer", () => {
   it("retries a transient failure after its backoff and reports it until the upload succeeds", async () => {
     const database = await openDatabase();
     const row = file();
-    await database.attachmentBlobs.put(row);
+    await seedFiles(database, row);
     let clock = 0;
     let unavailable = true;
     const fetcher = tokenRoute(() =>
@@ -351,7 +446,7 @@ describe("attachment upload transfer", () => {
 
   it("backs off exponentially after network failures and counts every waiting file", async () => {
     const database = await openDatabase();
-    await database.attachmentBlobs.bulkPut([file(), file()]);
+    await seedFiles(database, ...[file(), file()]);
     let clock = 0;
     const fetcher = vi.fn(async () => {
       throw new TypeError("Failed to fetch");
@@ -382,7 +477,7 @@ describe("attachment upload transfer", () => {
   it("treats a failed upload to Blob storage as transient", async () => {
     const database = await openDatabase();
     const row = file();
-    await database.attachmentBlobs.put(row);
+    await seedFiles(database, row);
     const put = vi.fn(async () => {
       throw new Error("Vercel Blob: service unavailable");
     });
@@ -396,7 +491,7 @@ describe("attachment upload transfer", () => {
   it("stops reporting a waiting retry once its file is removed", async () => {
     const database = await openDatabase();
     const row = file();
-    await database.attachmentBlobs.put(row);
+    await seedFiles(database, row);
     const transfer = createAttachmentTransfer({
       fetch: tokenRoute(() => new Response(null, { status: 502 })) as typeof fetch,
       put: blobStorage(),
@@ -416,13 +511,7 @@ describe("attachment upload transfer", () => {
     const forbidden = file();
     const unsupported = file();
     const conflicting = file();
-    await database.attachmentBlobs.bulkPut([
-      missing,
-      readOnly,
-      forbidden,
-      unsupported,
-      conflicting
-    ]);
+    await seedFiles(database, ...[missing, readOnly, forbidden, unsupported, conflicting]);
     const answers = new Map<string, Response>([
       [missing.attachmentId, refusal(404, "task_not_found")],
       [readOnly.attachmentId, refusal(403, "read_only")],
@@ -468,7 +557,7 @@ describe("attachment upload transfer", () => {
   it("retries a sign-in the session can renew and the statuses that ask for a retry", async () => {
     const database = await openDatabase();
     const rows = [file(), file(), file(), file()];
-    await database.attachmentBlobs.bulkPut(rows);
+    await seedFiles(database, ...rows);
     const statuses = [401, 408, 425, 429];
     const fetcher = tokenRoute((request) => {
       const { attachmentId } = JSON.parse(request.payload.clientPayload) as {
@@ -491,7 +580,7 @@ describe("attachment upload transfer", () => {
   it("never brings back a file removed while it uploads", async () => {
     const database = await openDatabase();
     const row = file();
-    await database.attachmentBlobs.put(row);
+    await seedFiles(database, row);
     let finish!: () => void;
     const put = vi.fn(async (pathname: string) => {
       await new Promise<void>((resolve) => {
@@ -516,7 +605,7 @@ describe("attachment upload transfer", () => {
   it("never overwrites a file another writer finished while it uploads", async () => {
     const database = await openDatabase();
     const row = file();
-    await database.attachmentBlobs.put(row);
+    await seedFiles(database, row);
     let finish!: () => void;
     const put = vi.fn(async (pathname: string) => {
       await new Promise<void>((resolve) => {
@@ -530,7 +619,7 @@ describe("attachment upload transfer", () => {
     await vi.waitFor(() => expect(put).toHaveBeenCalled());
 
     const finished = { ...row, state: "uploaded" as const, pathname: "task-attachments/earlier" };
-    await database.attachmentBlobs.put(finished);
+    await seedFiles(database, finished);
     finish();
 
     await expect(running).resolves.toBeUndefined();
@@ -542,10 +631,10 @@ describe("attachment upload transfer", () => {
   it("never marks a file refused once another writer finished it", async () => {
     const database = await openDatabase();
     const row = file();
-    await database.attachmentBlobs.put(row);
+    await seedFiles(database, row);
     const finished = { ...row, state: "uploaded" as const, pathname: "task-attachments/earlier" };
     const fetcher = tokenRoute(async () => {
-      await database.attachmentBlobs.put(finished);
+      await seedFiles(database, finished);
       return refusal(404, "task_not_found");
     });
 
@@ -561,7 +650,7 @@ describe("attachment upload transfer", () => {
   it("sends a file whose task row is gone, so the route's 404 marks it for review", async () => {
     const database = await openDatabase();
     const row = file({ taskId: removedTask });
-    await database.attachmentBlobs.put(row);
+    await seedFiles(database, row);
     const fetcher = tokenRoute(() => refusal(404, "task_not_found"));
 
     // Marked, not waiting: the run reports nothing.
@@ -581,7 +670,7 @@ describe("attachment upload transfer", () => {
   it("stops reporting a retry once the file's task is gone and the route refuses it", async () => {
     const database = await openDatabase();
     const row = file();
-    await database.attachmentBlobs.put(row);
+    await seedFiles(database, row);
     let clock = 0;
     let removed = false;
     const fetcher = tokenRoute(() =>
@@ -609,7 +698,7 @@ describe("attachment upload transfer", () => {
 
   it("honours Retry-After given as an HTTP date", async () => {
     const database = await openDatabase();
-    await database.attachmentBlobs.put(file());
+    await seedFiles(database, file());
     const wallClock = Date.parse("2026-12-12T12:00:00.000Z");
     const now = vi.spyOn(Date, "now").mockReturnValue(wallClock);
     let clock = 0;
@@ -642,7 +731,7 @@ describe("attachment upload transfer", () => {
 
   it("waits at most 10 minutes for a longer Retry-After", async () => {
     const database = await openDatabase();
-    await database.attachmentBlobs.put(file());
+    await seedFiles(database, file());
     let clock = 0;
     const fetcher = tokenRoute(
       () => new Response(null, { status: 429, headers: { "Retry-After": "3600" } })
@@ -666,7 +755,7 @@ describe("attachment upload transfer", () => {
   it("honours the wait Blob storage asks for when it rate-limits an upload", async () => {
     const database = await openDatabase();
     const row = file();
-    await database.attachmentBlobs.put(row);
+    await seedFiles(database, row);
     let clock = 0;
     let limited = true;
     const put = vi.fn(async (pathname: string) => {
