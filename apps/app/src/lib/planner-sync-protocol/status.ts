@@ -233,7 +233,9 @@ export function statusShownAfterReopen(
  *   change expects the status the server shows after that reopen (`statusShownAfterReopen`).
  *   A reopen always queues the status, even one the reopen already shows, so the row shows it
  *   before the next pull.
- * - `unchanged`, `unresolved`, and `refused`: as `resolveStatusChoice`.
+ * - `unchanged`, `unresolved`, and `refused`: as `resolveStatusChoice`. A reopen is `unresolved`
+ *   too while only the server's row can say which status the task shows (`shownStatusPending`),
+ *   as for any other choice: the status the reopen shows then depends on the queued change.
  */
 export type StatusRetryPlan =
   | { kind: "queue"; reopen: boolean; mutation: SetStatusMutationInput }
@@ -247,6 +249,9 @@ export function planStatusRetry(
   const choice = resolveStatusChoiceIn(task, change.statusId, effective);
   if (choice.kind === "queue") return { kind: "queue", reopen: false, mutation: choice.mutation };
   if (choice.kind !== "online-only") return choice;
+  // After a queued List move or completion change, the reopen's expected status is unknown, and
+  // guessing it would conflict once more.
+  if (task.shownStatusPending) return { kind: "unresolved" };
   // `online-only` follows the workflow and definition checks, so both are known here.
   const status = effective!.statuses.find(({ id }) => id === change.statusId)!;
   const previous = statusShownAfterReopen(change.previousStatusId, effective!);
