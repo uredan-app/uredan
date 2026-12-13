@@ -86,17 +86,47 @@ type FakeSyncServer = {
 };
 
 /**
- * Serves the live replica from synthetic mock shell data, as `sync-queue-recovery.spec.ts` does,
- * and answers `/api/sync` like the release that serves Track D's kinds.
+ * Runs the page's live replica on synthetic mock shell data: rewrites the two client props in the
+ * page's flight data as it is pushed, before React reads it. `sync-queue-recovery.spec.ts`
+ * rewrites the document in a route instead, which `next dev` (the CI smoke's server) cannot serve:
+ * it ties part of the page's stream to the browser's own request. This runs under both servers.
  */
-async function installFakeSyncServer(page: Page): Promise<FakeSyncServer> {
-  await page.route("**/planner?**", async (route) => {
-    const response = await route.fetch();
-    const body = (await response.text())
-      .replaceAll('\\"mode\\":\\"mock\\"', '\\"mode\\":\\"live\\"')
-      .replaceAll('\\"syncScopeToken\\":null', `\\"syncScopeToken\\":\\"${"a".repeat(64)}\\"`);
-    await route.fulfill({ response, body });
+function flipToLiveReplica(syncScopeToken: string) {
+  const rewrite = (value: unknown) =>
+    typeof value === "string"
+      ? value
+          .replaceAll('"mode":"mock"', '"mode":"live"')
+          .replaceAll('"syncScopeToken":null', `"syncScopeToken":"${syncScopeToken}"`)
+      : value;
+  const queue: unknown[] = [];
+  let handler: ((...entries: unknown[]) => unknown) | null = null;
+  // Next.js replaces `push` once it boots; the setter keeps the rewrite in front of its handler.
+  Object.defineProperty(queue, "push", {
+    configurable: true,
+    get() {
+      return (...entries: unknown[]) => {
+        const rewritten = entries.map((entry) =>
+          Array.isArray(entry) ? entry.map(rewrite) : entry
+        );
+        return handler
+          ? handler.apply(queue, rewritten)
+          : Array.prototype.push.apply(queue, rewritten);
+      };
+    },
+    set(next: (...entries: unknown[]) => unknown) {
+      handler = next;
+    }
   });
+  Object.defineProperty(globalThis, "__next_f", {
+    configurable: true,
+    writable: true,
+    value: queue
+  });
+}
+
+/** Answers `/api/sync` like the release that serves Track D's kinds. */
+async function installFakeSyncServer(page: Page): Promise<FakeSyncServer> {
+  await page.addInitScript(flipToLiveReplica, "a".repeat(64));
   await page.route("**/api/sync/session", (route) =>
     route.fulfill({ json: { ownerId: "uredan-local-user" } })
   );

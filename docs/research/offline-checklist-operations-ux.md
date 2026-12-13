@@ -315,8 +315,9 @@ Online step counts are unchanged.
   this device still shows every change; then let the upload through and check
   the server state, and reload once more to check the settled rows. Group and
   the refused delete run at 1280 px only, because selecting several tasks needs
-  a fine pointer. As in `sync-queue-recovery.spec.ts`, the page runs the live
-  replica against a fake `/api/sync`: it advertises the six kinds only in its
+  a fine pointer. The page runs the live replica (an init script switches the
+  client props, which works under both `next dev`, the smoke's server, and
+  `next start`) against a fake `/api/sync`: it advertises the six kinds only in its
   own responses (no environment change), parses every upload with the server's
   request and mutation schemas, and answers with increasing revisions and no
   rows, so each change settles through the replica's own fold. "Server state"
