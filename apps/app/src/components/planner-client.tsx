@@ -82,6 +82,7 @@ import { useTaskSourceUnlinkRevalidation } from "@/hooks/use-task-source-unlink-
 import { useLinearAvailableWork } from "@/hooks/use-linear-available-work";
 import { useAzureDevOpsAvailableWork } from "@/hooks/use-azure-devops-available-work";
 import { useCachedStatusWorkflows } from "@/hooks/use-cached-status-workflows";
+import { useLabelCacheServed } from "@/hooks/use-label-cache-served";
 import { useLinearWorkDrag } from "@/hooks/use-linear-work-drag";
 import { linearPlannerDropDestination } from "@/lib/linear-work-drop-destination";
 import { useLinearCaptureFeedback } from "@/hooks/use-linear-capture-feedback";
@@ -358,7 +359,11 @@ import {
   splitTaskDurationCommand
 } from "@/lib/task-commands/checklist";
 import { placeTask, placeTasks, placementInsertionIndex } from "@/lib/task-commands/placement";
-import { assignTaskListLabels, listLabelsOutbox } from "@/lib/task-commands/labels";
+import {
+  assignTaskListLabels,
+  listLabelsNeedConnection,
+  listLabelsOutbox
+} from "@/lib/task-commands/labels";
 import { TaskCommandNeedsConnectionError } from "@/lib/task-commands";
 import {
   chooseTaskStatus,
@@ -1360,6 +1365,22 @@ export function PlannerClient({
           { replica: quickAddReplica, online: offlineQuickAdd.online },
           task,
           statusWorkflows
+        )
+      : quickAddOffline;
+  }
+  // The Labels pickers disable a List's labels only when `assignTaskListLabels` would need a
+  // connection (ADR 0026, 2026-11-08 amendment).
+  const labelCacheServed = useLabelCacheServed(
+    mode === "live" && usesReplica ? quickAddReplica : null,
+    replicaSnapshot ?? null
+  );
+  function listLabelsNeedConnectionFor(task: PlannerTask): boolean {
+    if (mode !== "live") return false;
+    return usesReplica && replicaSnapshot
+      ? listLabelsNeedConnection(
+          { replica: quickAddReplica, online: offlineQuickAdd.online },
+          resolveTaskId(task.id),
+          labelCacheServed
         )
       : quickAddOffline;
   }
@@ -6215,7 +6236,7 @@ export function PlannerClient({
       labelsById: allTaskLabelsById,
       labelsLoading: quickAddLabelsLoading,
       labelsOffline: quickAddOffline && !usesReplica,
-      listLabelsOffline: mode === "live" && quickAddOffline,
+      listLabelsOffline: listLabelsNeedConnectionFor(task),
       statusChoiceNeedsConnection: statusChoiceNeedsConnectionFor,
       statusPickerTask: statusPickerTaskFor,
       instructionsId,
@@ -8107,6 +8128,7 @@ export function PlannerClient({
               onSetStatus={setTaskStatus}
               statusChoiceNeedsConnection={statusChoiceNeedsConnectionFor}
               statusPickerTask={statusPickerTaskFor}
+              listLabelsNeedConnection={listLabelsNeedConnectionFor}
               onAssignList={assignTaskOrganization}
               labelOptions={allTaskLabels}
               onSetLabels={setInspectorTaskLabels}

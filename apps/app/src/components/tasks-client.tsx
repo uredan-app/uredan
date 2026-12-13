@@ -31,6 +31,7 @@ import { linearAvailableWorkPanelProps } from "@/lib/linear-available-work-panel
 import { azureDevOpsAvailableWorkPanelProps } from "@/lib/azure-devops-available-work-panel-props";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useCachedStatusWorkflows } from "@/hooks/use-cached-status-workflows";
+import { useLabelCacheServed } from "@/hooks/use-label-cache-served";
 import { useProjectedLists } from "@/hooks/use-projected-lists";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { usePlannerTabReplica } from "@/hooks/use-planner-tab-replica";
@@ -328,7 +329,11 @@ import {
   statusPickerTask,
   taskStatusRoute
 } from "@/lib/task-commands/status";
-import { assignTaskListLabels, listLabelsOutbox } from "@/lib/task-commands/labels";
+import {
+  assignTaskListLabels,
+  listLabelsNeedConnection,
+  listLabelsOutbox
+} from "@/lib/task-commands/labels";
 import {
   createListCommand,
   editListCommand,
@@ -1390,6 +1395,22 @@ export function TasksClient({
           { replica: quickAddReplica, online: offlineQuickAdd.online },
           task,
           statusWorkflows
+        )
+      : !offlineQuickAdd.online;
+  }
+  // The Labels pickers disable a List's labels only when `assignTaskListLabels` would need a
+  // connection (ADR 0026, 2026-11-08 amendment).
+  const labelCacheServed = useLabelCacheServed(
+    offlineCaptureEnabled ? quickAddReplica : null,
+    offlineCaptureEnabled ? localReplicaSnapshot : null
+  );
+  function listLabelsNeedConnectionFor(task: PlannerTask): boolean {
+    if (mode !== "live") return false;
+    return offlineCaptureEnabled
+      ? listLabelsNeedConnection(
+          { replica: quickAddReplica, online: offlineQuickAdd.online },
+          task.id,
+          labelCacheServed
         )
       : !offlineQuickAdd.online;
   }
@@ -8139,7 +8160,7 @@ export function TasksClient({
                     selectedIds={plannerTask.labelIds ?? []}
                     loading={metadataLoading}
                     offline={mode === "live" && !offlineQuickAdd.online && !offlineCaptureEnabled}
-                    listLabelsOffline={mode === "live" && !offlineQuickAdd.online}
+                    listLabelsOffline={listLabelsNeedConnectionFor(plannerTask)}
                     allowCreate={false}
                     onSuggest={
                       aiTaskSuggestionsEnabled && mode === "live" && offlineQuickAdd.online
@@ -10949,9 +10970,7 @@ export function TasksClient({
                                               !offlineQuickAdd.online &&
                                               !offlineCaptureEnabled
                                             }
-                                            listLabelsOffline={
-                                              mode === "live" && !offlineQuickAdd.online
-                                            }
+                                            listLabelsOffline={listLabelsNeedConnectionFor(task)}
                                             allowCreate={false}
                                             onSuggest={
                                               aiTaskSuggestionsEnabled &&
@@ -11113,6 +11132,7 @@ export function TasksClient({
               onSetStatus={setInspectedTaskStatus}
               statusChoiceNeedsConnection={statusChoiceNeedsConnectionFor}
               statusPickerTask={statusPickerTaskFor}
+              listLabelsNeedConnection={listLabelsNeedConnectionFor}
               onAssignList={assignInspectedTaskList}
               labelOptions={allActiveLabels}
               onSetLabels={setInspectedTaskLabels}
