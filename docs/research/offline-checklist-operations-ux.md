@@ -183,7 +183,8 @@ Online step counts are unchanged.
     removes the same item under the parent as it is now. No rule refuses a
     removal, so Retry is always offered. When the item already left the
     checklist, Review says there is nothing to remove, and Retry clears the
-    change.
+    change. A removal that Retry sends shows no **Undo**, because the item's
+    panel did not make it; its child is restored from Trash instead.
 
   Server state is shown on the cards after the pull.
 
@@ -191,7 +192,9 @@ Online step counts are unchanged.
   and the existing storage notice appears.
 - **Read-only.** Entitlement read-only disables these commands as today.
 - **Destructive.** Removing a child stays recoverable through Trash and Undo.
-  Nothing new is permanent, except what a deleted unsynced capture made, below.
+  A removal sent by Review's Retry offers no Undo, and stays recoverable
+  through Trash. Nothing new is permanent, except what a deleted unsynced
+  capture made, below.
 - **Deleting an unsynced capture.** Deleting a device-local capture from
   Quick Add's offline captures discards every change queued for it, as before,
   and any of its own changes in Set aside, which could never sync without it.
