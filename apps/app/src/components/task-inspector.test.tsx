@@ -17,13 +17,20 @@ vi.mock("@uredan/ui", async (importOriginal) => {
     ...actual,
     TaskDurationPicker: ({
       onSuggest,
-      onSelect
+      onSelect,
+      disabled
     }: {
       onSuggest?: () => Promise<number>;
       onSelect?: (value: number | null) => void | Promise<void>;
+      disabled?: boolean;
     }) => (
       <div data-test-duration-suggestion={onSuggest ? "available" : "unavailable"}>
-        <button type="button" data-test-duration-value onClick={() => void onSelect?.(15)}>
+        <button
+          type="button"
+          data-test-duration-value
+          disabled={disabled}
+          onClick={() => void onSelect?.(15)}
+        >
           Set 15 minutes
         </button>
       </div>
@@ -863,7 +870,7 @@ describe("TaskInspector AI suggestions", () => {
     }
   });
 
-  it("keeps Split enabled offline only while a split saves on this device", async () => {
+  it("says why Split needs a connection offline unless a split saves on this device", async () => {
     const replicaWith = (features: SyncFeatures | null, held: PlannerTask | undefined) =>
       ({
         getSnapshot: () => ({ syncFeatures: features, queuedChanges: [] }),
@@ -873,21 +880,27 @@ describe("TaskInspector AI suggestions", () => {
         readProjectedEntities: vi.fn()
       }) as unknown as ChecklistCommandReplica;
     const advertised: SyncFeatures = { entityKinds: [], mutationKinds: ["split-duration"] };
+    const closed: SyncFeatures = { entityKinds: [], mutationKinds: [] };
+    const reason = "Connect to the internet to split this task.";
+    const onSplitDuration = vi.fn(async () => undefined);
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
-    const splitDisabled = async (checklistReplica?: ChecklistCommandReplica) => {
+    const splitTrigger = async (
+      checklistReplica: ChecklistCommandReplica | undefined,
+      { online = false, inspected = task }: { online?: boolean; inspected?: PlannerTask } = {}
+    ) => {
       await act(async () => {
         root.render(
           cloneElement(
             inspectorElement(
               false,
-              task,
+              inspected,
               false,
               vi.fn(async () => undefined),
-              false,
+              online,
               vi.fn(async () => undefined),
-              vi.fn(async () => undefined),
+              onSplitDuration,
               vi.fn(),
               "live"
             ),
@@ -895,16 +908,60 @@ describe("TaskInspector AI suggestions", () => {
           )
         );
       });
-      return container.querySelector<HTMLButtonElement>('button[aria-label="Split task"]')
-        ?.disabled;
+      return container.querySelector<HTMLButtonElement>('button[aria-label="Split task"]')!;
     };
+    const describedBy = (element: Element) =>
+      (element.getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .filter(Boolean)
+        .map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
+        .join(" ");
 
     try {
-      expect(await splitDisabled()).toBe(true);
-      const closed: SyncFeatures = { entityKinds: [], mutationKinds: [] };
-      expect(await splitDisabled(replicaWith(closed, task))).toBe(true);
-      expect(await splitDisabled(replicaWith(advertised, undefined))).toBe(true);
-      expect(await splitDisabled(replicaWith(advertised, task))).toBe(false);
+      // Offline, with no saved split: not advertised, or the replica lacks the task.
+      for (const replica of [
+        undefined,
+        replicaWith(closed, task),
+        replicaWith(advertised, undefined)
+      ]) {
+        const trigger = await splitTrigger(replica);
+        expect(trigger.disabled).toBe(false);
+        expect(describedBy(trigger)).toBe(reason);
+      }
+
+      // Opening it, by touch or keyboard alike, shows why, with every choice disabled.
+      await act(async () => (await splitTrigger(undefined)).click());
+      const dialog = document.querySelector('[role="dialog"]')!;
+      expect(describedBy(dialog)).toContain(reason);
+      const choices = [...dialog.querySelectorAll<HTMLButtonElement>("button")].filter(
+        (button) =>
+          button.hasAttribute("data-test-duration-value") ||
+          ["Keep previous duration", "Create split task"].includes(button.textContent?.trim() ?? "")
+      );
+      expect(choices).toHaveLength(4);
+      expect(choices.every((button) => button.disabled)).toBe(true);
+      await act(async () =>
+        [...dialog.querySelectorAll("button")]
+          .find((button) => button.textContent?.trim() === "Cancel")!
+          .click()
+      );
+      expect(onSplitDuration).not.toHaveBeenCalled();
+
+      // A split that saves on this device, and any split online, gives no reason.
+      for (const trigger of [
+        await splitTrigger(replicaWith(advertised, task)),
+        await splitTrigger(undefined, { online: true })
+      ]) {
+        expect(trigger.disabled).toBe(false);
+        expect(trigger.hasAttribute("aria-describedby")).toBe(false);
+      }
+
+      // A task no split accepts stays disabled, with no connection reason.
+      const completed = await splitTrigger(undefined, {
+        inspected: { ...task, completed: true }
+      });
+      expect(completed.disabled).toBe(true);
+      expect(completed.hasAttribute("aria-describedby")).toBe(false);
     } finally {
       await act(async () => root.unmount());
       container.remove();

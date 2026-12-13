@@ -983,6 +983,15 @@ changes.
     was deleted for good, or it lives elsewhere now.
     `task-commands/checklist.test.ts` checks that every kind has exactly one Retry rule: a
     rebuilder, Discard only, or still waiting for its turn-on change.
+  - `split-duration` is Discard only too, in the same list. A split conflicts when the estimate
+    changed (`changed-field` on `plannedMinutes`), when a split rule now refuses the task
+    (`completion`, `recurrence`, or `parentTaskId`, and `plannedMinutes` for a task with no
+    planned time left), or when the task was removed (no server task). The owner chose both
+    durations against the estimate they saw, so no rebuild, and no second split, keeps their
+    choice. Review reads the server task: a rule it now breaks gives that rule's message, else it
+    says the planned time changed; a removed task keeps the general wording. Discard puts the
+    task back as the server has it and drops the copy the split made on this device, also after
+    a reload.
   - The client queues the four item kinds only together (`syncMutationKindsQueueable` in
     `planner-sync-protocol/gates.ts`, used by `task-commands/checklist.ts`). The checklist reads
     its items and children from the replica only while all four are advertised, else from the
@@ -1213,10 +1222,14 @@ lists them. Each turns on in its own change.
   - A change it cannot rebuild keeps its conflict, and `resolveConflict` returns false. That
     covers a missing cached catalog, a task that left the List, a refused status, and a status
     the server's answer alone can settle (`shownStatus` unknown), such as after a queued List
-    move or completion change of the task.
+    move or completion change of the task. A reopen waits for such a change too: the status it
+    expects would be a guess, and a wrong one conflicts once more.
   - Review (`planner-sync-conflict-dialog.tsx`) offers Retry only where the rebuild succeeds. For
     a Status change it runs the same `planStatusRetry` against the workflow the server task
-    carries, which the same sync also caches. A List-label change that used a removed label
+    carries, which explains the change, and against what the rebuild reads: the Planner's cached
+    workflows (`statusCatalogs`) and the queued changes. Retry waits while a queued List move or
+    completion change of the task is unsynced, or while the cached workflow does not allow the
+    change yet, and Review says so. A List-label change that used a removed label
     (`deleted`), an archived List (`archivedList`), or a newly added archived label
     (`archivedLabel`) stays for Discard: resending it would conflict again, so Review asks the
     owner to restore what was archived instead of offering Retry. Each reason has its own

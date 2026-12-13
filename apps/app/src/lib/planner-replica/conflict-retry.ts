@@ -234,8 +234,15 @@ async function retryListEdit(
  *
  * - `checklist-restore`, an item's Undo: it conflicts when the child was deleted forever, or
  *   joined another checklist or gained items of its own. Discard leaves the item removed.
+ * - `split-duration`: it conflicts when the estimate changed, or a split rule now refuses the
+ *   task (completed, recurring, or a checklist item). The owner chose both durations against
+ *   the estimate they saw, so no rebuild, and no second split, keeps their choice. Discard
+ *   leaves the task as the server has it, with no new task.
  */
-export const CONFLICT_DISCARD_ONLY_KINDS: readonly string[] = ["checklist-restore"];
+export const CONFLICT_DISCARD_ONLY_KINDS: readonly string[] = [
+  "checklist-restore",
+  "split-duration"
+];
 
 /**
  * Retries a conflicted change through its `CONFLICT_RETRY_REBUILDERS` entry, or returns null when
