@@ -530,3 +530,77 @@ export function unsyncedFileCounts(
   ).length;
   return { pending, unsynced: pending + refused };
 }
+
+/** This device's copy of a file whose add is in Review (ADR 0056, "Conflicts and recovery"). */
+export type DeviceAttachmentFile = { blob: Blob; filename: string };
+
+/**
+ * What Review shows for files (ADR 0056, "Conflicts and recovery"): `files` holds this device's
+ * copy of each file asked for that it still keeps, and `taskFileCounts` how many files the
+ * server's rows show on each task while the `attachment` kind is served (null otherwise).
+ */
+export type AttachmentReviewState = {
+  files: ReadonlyMap<string, DeviceAttachmentFile>;
+  taskFileCounts: ReadonlyMap<string, number> | null;
+};
+
+/** Reads `AttachmentReviewState` for these attachments in one transaction. */
+export async function readAttachmentReview(
+  replica: Pick<PlannerReplica, "attachmentFiles">,
+  attachmentIds: readonly string[]
+): Promise<AttachmentReviewState> {
+  const store = replica.attachmentFiles();
+  const { ownerId } = store;
+  return store.read(["attachmentBlobs", "attachments"], async (tables) => {
+    const meta: ReplicaMetaRecord | undefined = await tables.meta.get(ownerId);
+    const [blobs, stored] = await Promise.all([
+      tables.attachmentBlobs.bulkGet(attachmentIds.map((id): [string, string] => [ownerId, id])),
+      meta && entityKindServed(meta, "attachment")
+        ? tables.attachments.where("ownerId").equals(ownerId).toArray()
+        : Promise.resolve(null)
+    ]);
+    const files = new Map<string, DeviceAttachmentFile>();
+    for (const row of blobs) {
+      if (row) files.set(row.attachmentId, { blob: row.blob, filename: row.filename });
+    }
+    let taskFileCounts: Map<string, number> | null = null;
+    if (stored) {
+      taskFileCounts = new Map();
+      for (const { entity } of stored) {
+        taskFileCounts.set(entity.taskId, (taskFileCounts.get(entity.taskId) ?? 0) + 1);
+      }
+    }
+    return { files, taskFileCounts };
+  });
+}
+
+/**
+ * How long a saved file's object URL lives: long enough for every browser to start the download
+ * (some read the URL after the click returns), then it is revoked.
+ */
+export const SAVED_FILE_URL_LIFETIME_MS = 40_000;
+
+/**
+ * Save file (ADR 0056, "Conflicts and recovery"): downloads this device's copy under its name
+ * through an object URL that is revoked afterwards. The copy is typed as a download, so even a
+ * browser that ignored the link's `download` would not render an SVG or HTML file in the app's
+ * origin. Call it from the click, so the download keeps the click's user activation.
+ */
+export function saveDeviceAttachmentFile(
+  file: DeviceAttachmentFile,
+  target: Document = document
+): void {
+  const url = URL.createObjectURL(new Blob([file.blob], { type: "application/octet-stream" }));
+  const link = target.createElement("a");
+  link.href = url;
+  link.download = file.filename;
+  link.rel = "noopener";
+  link.hidden = true;
+  target.body.append(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), SAVED_FILE_URL_LIFETIME_MS);
+  }
+}

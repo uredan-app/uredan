@@ -82,6 +82,7 @@ import { useTaskSourceUnlinkRevalidation } from "@/hooks/use-task-source-unlink-
 import { useLinearAvailableWork } from "@/hooks/use-linear-available-work";
 import { useAzureDevOpsAvailableWork } from "@/hooks/use-azure-devops-available-work";
 import { useCachedStatusWorkflows } from "@/hooks/use-cached-status-workflows";
+import { useAttachmentReview } from "@/hooks/use-attachment-review";
 import { useLabelCacheServed } from "@/hooks/use-label-cache-served";
 import { useLinearWorkDrag } from "@/hooks/use-linear-work-drag";
 import { linearPlannerDropDestination } from "@/lib/linear-work-drop-destination";
@@ -854,6 +855,11 @@ export function PlannerClient({
       cancelled = true;
     };
   }, [replicaRef, syncConflictKey, syncReviewOpen]);
+  // ADR 0056: the device's copy of each file in Review, for Save file and Upload again.
+  const syncReviewFiles = useAttachmentReview(replicaRef, {
+    open: syncReviewOpen,
+    conflicts: replicaSnapshot?.conflicts ?? []
+  });
   // Where a task is on this device, so a group's Review says where Group again puts the
   // checklist, or why it cannot (ADR 0034, 2026-11-08 amendment).
   const syncReviewTask = useCallback(
@@ -891,6 +897,11 @@ export function PlannerClient({
     () => new Set(quickAddLists.map(({ id }) => id)),
     [quickAddLists]
   );
+  // A capture's Retry runs after later renders, so it reads the Lists from here.
+  const quickAddListsRef = useRef(quickAddLists);
+  useEffect(() => {
+    quickAddListsRef.current = quickAddLists;
+  }, [quickAddLists]);
   const plannerQuickLinkOptions = usePlannerQuickLinkOptions(false, quickAddLists);
   const activePlannerQuickLinkOption = useMemo(
     () => plannerQuickLinkOptions.find((option) => option.id === plannerQuickLinkFilter) ?? null,
@@ -2828,6 +2839,22 @@ export function PlannerClient({
   }
 
   /**
+   * A List's version as this page knows it now, which a capture needs to assign the List and its
+   * Retry reads again. The page loads its Lists once per mount, but another page or tab may have
+   * refreshed the replica's catalog since. Versions only grow, so the newer of the two wins, and
+   * an older replica catalog never replaces a version the page has loaded.
+   */
+  async function currentListVersion(listId: string): Promise<number | null> {
+    const loaded = quickAddListsRef.current.find(({ id }) => id === listId)?.version;
+    const catalog = await replicaRef.current?.loadTaskMetadataCatalog().catch(() => null);
+    const cached = catalog?.lists.find(({ id }) => id === listId)?.version;
+    const known = [loaded, cached].filter((version): version is number =>
+      Number.isInteger(version)
+    );
+    return known.length > 0 ? Math.max(...known) : null;
+  }
+
+  /**
    * A checklist task belongs to its parent rather than to a planning list, so it
    * is not always a replica row. Routing one through the replica fails to find
    * the task and drops the change without reporting it, so callers fall back to
@@ -3172,8 +3199,7 @@ export function PlannerClient({
             {
               labelsById: options.listLabelIds?.length ? allTaskLabelsById : quickAddLabelsById,
               listAvailable: (listId) => quickAddLists.some(({ id }) => id === listId),
-              listVersion: (listId) =>
-                quickAddLists.find(({ id }) => id === listId)?.version ?? null
+              listVersion: currentListVersion
             }
           );
           createdInReplica = true;
@@ -8286,6 +8312,7 @@ export function PlannerClient({
           statusCatalogs={statusWorkflows}
           currentTask={syncReviewTask}
           today={today}
+          attachmentReview={syncReviewFiles}
           onOpenChange={updateSyncReviewOpen}
           onDiscard={discardSyncConflict}
           onRetry={retrySyncConflict}

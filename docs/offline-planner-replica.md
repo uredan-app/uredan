@@ -1967,6 +1967,62 @@ and nothing reads the `attachments` store.
     kinds are off, the 20-file count, the online list, and the unserved inspector.
   - `planner-sync-notice.test.tsx` and `planner-sign-out-dialog.test.tsx` cover the wording.
 
+## Review's file step and the retried-upload sweep (ADR 0056)
+
+The last commands step: a refused file reaches Review, Review offers **Save file** and **Upload
+again** where they help, and a daily sweep deletes the extra objects retried uploads leave.
+
+- **A refused upload joins Review.** `moveRefusedAttachmentAdd` (in `attachment-blobs.ts`) moves
+  the file's queued add to `conflicts` as `rejected`, with sync's reason (`not-found`,
+  `read-only`, or `invalid`), its task's title and rows, and the refusal time. The transfer calls
+  it in the transaction that marks the file. `reconcileAttachmentFiles` calls it for a file an
+  earlier build marked and left queued. The file stays, because a conflict refers to it.
+- **Review's read.** `readAttachmentReview` reads, in one transaction, this device's copy of each
+  file Review lists, and how many files the server's rows show per task while the `attachment`
+  kind is served. `useAttachmentReview` runs it while Review is open and lists an
+  `add-attachment`, and again when those conflicts change. Planner passes the answer to
+  `PlannerSyncConflictDialog` as `attachmentReview`.
+- **Review's wording and actions.** `attachmentConflictReview` follows the group review in the
+  dialog's summary and Retry chains, so it applies only to attachment kinds.
+  - **Upload again** is the add's Retry label. It needs the file, the task on this device, and
+    write access. It is not offered for `not-found`, a task the server's rows show at 20 files, or
+    a `conflict`.
+  - **Save file** (`saveDeviceAttachmentFile`) downloads the copy, retyped as
+    `application/octet-stream`, through a `download` link. Its object URL is revoked after
+    `SAVED_FILE_URL_LIFETIME_MS` (40 seconds).
+- **Settings' sign-out warning** adds `fileCount` from `unsyncedFileCounts(...).unsynced`,
+  reported by route Quick Add. When the warning opens is unchanged.
+- **The Files search** escapes `%`, `_`, and `\` with `likeLiteral` before `ilike`, on file names
+  and task titles.
+- **The retried-upload sweep.**
+  - The token route counts each token in `task_attachment_uploads` (migration 0063) before
+    returning it.
+  - The daily `purge-task-attachments` cron runs `sweepRetriedTaskAttachmentUploads(50)` after
+    the cleanup queue. It works on prefixes whose last token is over an hour old.
+  - A prefix issued one token before its attachment was recorded is forgotten in one statement.
+  - Others whose attachment is recorded are listed, and every object but the recorded one is
+    deleted. A deleted account's are deleted whole.
+  - It fails safe. If the listing lacks the recorded pathname exactly, nothing under the prefix is
+    deleted, the prefix counts as `unmatched`, and it is forgotten.
+  - A prefix whose add is not recorded yet waits.
+  - The response adds content-free counts under `retriedUploads`.
+- **Worker size:** unchanged and byte-identical: 402,841 raw and 115,232 gzip, with the same
+  SHA-256 as the branch with this change swapped out. The worker never imports Review, the
+  transfer, or the sweep.
+- **Tests.**
+  - `planner-replica-attachment-upload.test.ts` covers each refusal moving its add to Review and a
+    marked file moving on the next run.
+  - `planner-sync-conflict-dialog-attachments.test.tsx` covers every outcome's wording and buttons,
+    Upload again, Save file, a failed save, and a card before the device's read answers.
+  - `use-attachment-review.test.tsx` covers the hook. `planner-replica-attachment-files.test.ts`
+    covers the read.
+  - `offline-sign-out.test.ts` and `route-quick-add-attachments.test.tsx` cover Settings' wording
+    and the reported count.
+  - `like-literal.test.ts` and `task-attachments.integration.test.ts` cover the search escape and
+    the ledger.
+  - `task-attachment-upload-sweep.test.ts`, the token route test, and the cron route test cover
+    the sweep.
+
 ## Label Retry and label moves that renumber their scope (Track B, B2c)
 
 Added on 2026-12-13 for Track B of the

@@ -17,6 +17,7 @@ import type { PlannerReplica } from "./planner-replica";
 import { PLANNER_SYNC_SCHEMA_VERSION, type SyncMutation } from "./planner-sync-protocol";
 import {
   addTaskFiles,
+  readAttachmentReview,
   readTaskFilesOnDevice,
   removeTaskAttachmentOnDevice,
   unsyncedFileCounts
@@ -315,5 +316,44 @@ describe("files counted in the offline notice and sign-out (ADR 0056, Sign-out)"
         conflicts: [change("add-attachment"), change("remove-attachment")]
       })
     ).toEqual({ pending: 2, unsynced: 3 });
+  });
+});
+
+describe("what Review shows for files (ADR 0056, Conflicts and recovery)", () => {
+  it("reads the device's copy of each file asked for and the server's count per task", async () => {
+    const { replica, connection } = await filesReplica(allKinds);
+    connection.online = false;
+    const waiting = "e0000000-0000-4000-8000-00000000000e";
+    await addTaskFiles(replica, activeTask, [fileDraft(waiting, "notes.pdf")], 1, noEstimate);
+    const gone = "f0000000-0000-4000-8000-00000000000f";
+
+    const review = await readAttachmentReview(replica, [waiting, gone]);
+
+    expect([...review.files.keys()]).toEqual([waiting]);
+    expect(review.files.get(waiting)!.filename).toBe("notes.pdf");
+    await expect(review.files.get(waiting)!.blob.text()).resolves.toBe("waiting bytes");
+    // The queued file is not on the server, so it is not counted.
+    expect(review.taskFileCounts).toEqual(
+      new Map([
+        [activeTask, 1],
+        [completedTask, 1],
+        [trashedTask, 1],
+        [unknownTask, 1]
+      ])
+    );
+  });
+
+  it("counts nothing while the server does not serve the attachment kind", async () => {
+    const { replica, connection } = await filesReplica(
+      "v1, mutation:add-attachment, mutation:remove-attachment"
+    );
+    connection.online = false;
+    const waiting = "e0000000-0000-4000-8000-00000000000e";
+    await addTaskFiles(replica, activeTask, [fileDraft(waiting)], 0, noEstimate);
+
+    const review = await readAttachmentReview(replica, [waiting]);
+
+    expect(review.files.has(waiting)).toBe(true);
+    expect(review.taskFileCounts).toBeNull();
   });
 });

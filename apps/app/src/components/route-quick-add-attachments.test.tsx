@@ -74,7 +74,7 @@ vi.mock("@/lib/task-attachments-client", async (importOriginal) => ({
   }
 }));
 
-import { RouteQuickAdd } from "./route-quick-add";
+import { RouteQuickAdd, type RouteQuickAddOfflineQueueState } from "./route-quick-add";
 
 const advertised = "v1, mutation:add-attachment, mutation:remove-attachment";
 
@@ -86,6 +86,8 @@ let container: HTMLDivElement;
 let root: Root;
 let online: boolean;
 let quota: number | null;
+/** What Quick Add last reported for Settings' sign-out warning. */
+let reported: RouteQuickAddOfflineQueueState | null;
 
 function replica(): PlannerReplica {
   return injected.replicas[0]!;
@@ -124,6 +126,9 @@ async function mount(features: string | null) {
         mode="live"
         today="2026-07-28"
         productShellDesktopTrigger
+        onOfflineQueueStateChange={(state) => {
+          reported = state;
+        }}
       />
     );
   });
@@ -179,6 +184,7 @@ beforeEach(() => {
   vi.stubGlobal("IDBKeyRange", IDBKeyRange);
   online = true;
   quota = null;
+  reported = null;
   vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
   Object.defineProperty(navigator, "storage", {
     configurable: true,
@@ -244,6 +250,16 @@ describe("route Quick Add with files on the device", () => {
       expect.objectContaining({ attachmentId: draft.id, taskId: create!.taskId, state: "stored" })
     ]);
     expect(injected.onlineUploads).toEqual([]);
+  });
+
+  it("reports the capture's unsynced file for Settings' sign-out warning", async () => {
+    await mount(advertised);
+    expect(reported).not.toHaveProperty("fileCount");
+    online = false;
+
+    await expect(submit([fileDraft("receipt bytes")])).resolves.toEqual({ result: "created" });
+
+    await until(() => expect(reported).toMatchObject({ captureCount: 1, fileCount: 1 }));
   });
 
   it("refuses a file the device cannot keep on its chip, and creates no task", async () => {

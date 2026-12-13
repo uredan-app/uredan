@@ -1,11 +1,16 @@
 import { timingSafeEqual } from "node:crypto";
 
 import { withRouteTelemetry } from "@/lib/route-telemetry";
-import { drainTaskAttachmentCleanup } from "@/lib/task-attachment-storage";
+import {
+  drainTaskAttachmentCleanup,
+  sweepRetriedTaskAttachmentUploads
+} from "@/lib/task-attachment-storage";
 
 export const maxDuration = 60;
 
 const DAILY_PURGE_LIMIT = 100;
+/** Prefixes listed per run: only retried uploads and deleted accounts need a listing. */
+const DAILY_UPLOAD_SWEEP_LIMIT = 50;
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
 
 function isAuthorized(request: Request): boolean {
@@ -26,8 +31,9 @@ export const GET = withRouteTelemetry(
     if (!isAuthorized(request)) {
       return Response.json({ error: "Unauthorized." }, { status: 401, headers: NO_STORE_HEADERS });
     }
-    return Response.json(await drainTaskAttachmentCleanup(DAILY_PURGE_LIMIT), {
-      headers: NO_STORE_HEADERS
-    });
+    const cleanup = await drainTaskAttachmentCleanup(DAILY_PURGE_LIMIT);
+    // ADR 0056, "Retry": the objects of retried uploads that no attachment records.
+    const retriedUploads = await sweepRetriedTaskAttachmentUploads(DAILY_UPLOAD_SWEEP_LIMIT);
+    return Response.json({ ...cleanup, retriedUploads }, { headers: NO_STORE_HEADERS });
   }
 );
