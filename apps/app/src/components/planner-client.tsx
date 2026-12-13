@@ -357,6 +357,7 @@ import {
   splitTaskDurationCommand
 } from "@/lib/task-commands/checklist";
 import { placeTask, placeTasks, placementInsertionIndex } from "@/lib/task-commands/placement";
+import { assignTaskListLabels, listLabelsOutbox } from "@/lib/task-commands/labels";
 import { TaskCommandNeedsConnectionError } from "@/lib/task-commands";
 import {
   chooseTaskStatus,
@@ -4524,6 +4525,34 @@ export function PlannerClient({
         if (label.listId && mode === "live") {
           const inLabelList = (labelId: string) =>
             allTaskLabelsById.get(labelId)?.listId === label.listId;
+          // ADR 0026 (2026-11-08 amendment): while the server advertises `set-list-labels`, the
+          // change is queued in the replica; otherwise the online PUT below runs as it always has.
+          const outbox = listLabelsOutbox(
+            usesReplica ? replicaRef.current : null,
+            offlineQuickAdd.online,
+            {
+              taskId: persistedTaskId,
+              listId: label.listId,
+              labelIds: nextLabelIds.filter(inLabelList)
+            }
+          );
+          if (outbox) {
+            const queued = await assignTaskListLabels(outbox, {
+              taskId: persistedTaskId,
+              listId: label.listId,
+              labels: nextLabelIds.filter(inLabelList).flatMap((labelId) => {
+                const name = allTaskLabelsById.get(labelId)?.name ?? currentNamesById.get(labelId);
+                return name ? [{ id: labelId, name }] : [];
+              })
+            });
+            if (queued.route === "outbox") {
+              return {
+                ...(queued.task ?? currentTask(selectedTask)),
+                labelIds: nextLabelIds,
+                labels: optimisticLabels
+              };
+            }
+          }
           const payload = await assignTaskListLabelsOnline<TaskLabelOption>(
             { request: fetch, createId: createTaskId, readJson },
             {
@@ -4659,6 +4688,34 @@ export function PlannerClient({
     if (effectiveScopeListId) {
       if (effectiveScopeListId !== selectedTask.listId) {
         throw new Error("That label belongs to a different List.");
+      }
+      const scopedLabels = nextLabels.filter((label) => label.listId === effectiveScopeListId);
+      // ADR 0026 (2026-11-08 amendment): while the server advertises `set-list-labels`, the
+      // change is queued in the replica; otherwise the online PUT below runs as it always has.
+      const outbox = listLabelsOutbox(
+        usesReplica ? replicaRef.current : null,
+        offlineQuickAdd.online,
+        {
+          taskId: persistedTaskId,
+          listId: effectiveScopeListId,
+          labelIds: scopedLabels.map(({ id }) => id)
+        }
+      );
+      if (outbox) {
+        const queued = await assignTaskListLabels(outbox, {
+          taskId: persistedTaskId,
+          listId: effectiveScopeListId,
+          labels: scopedLabels.map(({ id, name }) => ({ id, name }))
+        });
+        if (queued.route === "outbox") {
+          void syncReplica();
+          cacheDiscoveredLabels();
+          return {
+            ...(queued.task ?? currentTask(selectedTask)),
+            labelIds: nextLabels.map(({ id }) => id),
+            labels: nextLabels.map(({ name }) => name)
+          };
+        }
       }
       const payload = await assignTaskListLabelsOnline<TaskLabelOption>(
         { request: fetch, createId: createTaskId, readJson },
