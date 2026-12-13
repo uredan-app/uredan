@@ -148,51 +148,77 @@ export function statusPickerTask<
 }
 
 /** Why a selection cannot take a Status choice. */
-export type SelectionStatusRefusal = "unavailable" | "needs-connection";
+export type SelectionStatusRefusal = "unavailable" | "recurring-complete" | "needs-connection";
 
 export type SelectionStatusChanges<Task> =
   /** The Status each task takes, in selection order; a task already holding it is left out. */
   | { kind: "changes"; changes: Array<{ task: Task; status: PlannerTaskStatus }> }
   | { kind: "refused"; reason: SelectionStatusRefusal; message: string };
 
+const SELECTION_STATUS_REFUSALS: Record<SelectionStatusRefusal, string> = {
+  unavailable: "That status is not available for every selected task, so nothing was changed.",
+  "recurring-complete":
+    "Recurring tasks are completed with their Complete action, so nothing was changed.",
+  "needs-connection": "Connect to the internet to change status for every selected task."
+};
+
 /**
  * A Status choice for a selection, checked for every task before anything changes, so a choice
  * one task cannot take changes none. Each task takes the Status that matches the chosen one in
  * the workflow its controls show (`statusPickerTask`, so a capture uses the cached workflow), by
  * ID or by name and category, as the selection's menu offers it (`sharedTaskStatusOptions`).
+ *
  * It is refused when a task has no such Status, or when choosing one needs a connection
- * (`statusChoiceNeedsConnection`).
+ * (`statusChoiceNeedsConnection`). Where the command applies the recurring rules (`recurring`,
+ * live mode), it follows `chooseTaskStatus` and the server from the task's own fields: a Complete
+ * status for an open recurring occurrence is refused, and a non-Complete one for a completed
+ * occurrence reopens it, which needs a connection offline. A refusal no connection changes wins
+ * over one needing a connection, wherever its task is in the selection.
  *
  * A task whose row already holds the Status is left out, as before; a capture showing a default
- * it has not stored still takes it, which the server stores, as `chooseTaskStatus` does. The
- * command can still refuse a choice this check cannot see, such as a Complete status for an
- * open recurring occurrence, once earlier tasks have changed.
+ * it has not stored still takes it, which the server stores, as `chooseTaskStatus` does. A
+ * failed request, or a refusal only the server can make, still stops the selection at that task.
  */
-export function selectionStatusChanges<Task extends Pick<PlannerTask, "status" | "statusOptions">>(
+export function selectionStatusChanges<
+  Task extends Pick<PlannerTask, "status" | "statusOptions" | "completed" | "recurrenceStatus">
+>(
   tasks: readonly Task[],
   status: PlannerTaskStatus,
-  controls: { shown: (task: Task) => Task; needsConnection: (task: Task) => boolean }
+  controls: {
+    shown: (task: Task) => Task;
+    needsConnection: (task: Task) => boolean;
+    /**
+     * The device's connection where the command applies the recurring rules (live mode). Mock
+     * mode passes null, and changes a recurring task's Status as it always has.
+     */
+    recurring: { online: boolean } | null;
+  }
 ): SelectionStatusChanges<Task> {
+  const refused = (reason: SelectionStatusRefusal): SelectionStatusChanges<Task> => ({
+    kind: "refused",
+    reason,
+    message: SELECTION_STATUS_REFUSALS[reason]
+  });
   const changes: Array<{ task: Task; status: PlannerTaskStatus }> = [];
+  let needsConnection = false;
   for (const task of tasks) {
     const matched = matchingTaskStatus(controls.shown(task), status);
-    if (!matched) {
-      return {
-        kind: "refused",
-        reason: "unavailable",
-        message: "That status is not available for every selected task, so nothing was changed."
-      };
+    if (!matched) return refused("unavailable");
+    const completing = matched.category === "complete";
+    if (
+      controls.recurring &&
+      (task.recurrenceStatus ?? null) !== null &&
+      completing !== task.completed
+    ) {
+      // Completing an occurrence generates the next one through its Complete action.
+      if (completing) return refused("recurring-complete");
+      // Reopening one trashes the generated next occurrence, which only the server does.
+      if (!controls.recurring.online) needsConnection = true;
     }
-    if (controls.needsConnection(task)) {
-      return {
-        kind: "refused",
-        reason: "needs-connection",
-        message: "Connect to the internet to change status for every selected task."
-      };
-    }
+    if (controls.needsConnection(task)) needsConnection = true;
     if (task.status?.id !== matched.id) changes.push({ task, status: matched });
   }
-  return { kind: "changes", changes };
+  return needsConnection ? refused("needs-connection") : { kind: "changes", changes };
 }
 
 /**
