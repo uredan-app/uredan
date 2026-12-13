@@ -161,14 +161,21 @@ Online step counts are unchanged.
   says so ("That status is not available for every selected task, so nothing
   was changed."). Before, a selection containing a capture had no Status
   submenu; with the submenu, checking task by task would have changed the
-  tasks before the first that could not take it. A refusal only the command
-  can see, such as a Complete status for an open recurring occurrence, still
-  stops the selection at that task, as before.
+  tasks before the first that could not take it. In live mode the check also
+  applies the recurring rules from each task's own fields, as the command and
+  the server do: a Complete status for an open recurring occurrence refuses
+  the selection ("Recurring tasks are completed with their Complete action,
+  so nothing was changed."), and reopening a completed occurrence offline
+  needs a connection. A refusal no connection changes wins over one needing
+  a connection. Mock mode leaves recurring tasks to its command, as before. A
+  failed request, or a refusal only the server can make, still stops the
+  selection at that task.
   Regression: the `statusPickerTask` and `selectionStatusChanges` cases; both
   pages' capture characterization cases (picker, choice queued, and on Tasks
   its More actions and context menus) and bulk cases (a selection of
   captures, a capture with a synced task, and a selection one task refuses,
-  which changes nothing); the real Planner card's capture cases; and the task
+  which changes nothing; an open recurring task chosen a Complete status, and
+  on the Planner a completed one reopened offline, each changing nothing); the real Planner card's capture cases; and the task
   details and checklist task capture cases.
 - **Completion coupling.** Choosing a Complete status completes the card at
   once, with the existing completion treatment. Reduced motion suppresses the

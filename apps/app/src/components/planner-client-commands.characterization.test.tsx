@@ -4197,6 +4197,65 @@ describe("Planner Status picker offline", () => {
       "That status is not available for every selected task, so nothing was changed."
     );
   });
+
+  describe("recurring tasks in a selection", () => {
+    const complete = DEFAULT_PLANNER_TASK_STATUSES.find(({ category }) => category === "complete")!;
+    const recurring = (overrides: Partial<SyncTask> = {}) =>
+      fixtureSourceTask({
+        listId: null,
+        status: todo,
+        statusOptions: DEFAULT_PLANNER_TASK_STATUSES,
+        recurrenceStatus: "active",
+        ...overrides
+      });
+    const other = () =>
+      fixtureOtherTask({
+        listId: null,
+        status: todo,
+        statusOptions: DEFAULT_PLANNER_TASK_STATUSES
+      });
+
+    it("refuses a Complete status with an open recurring task, changing nothing", async () => {
+      await mount([recurring(), other()], { finePointer: true });
+      await advertiseStatuses();
+      await goOffline();
+      const captured = await capture("Call the printer");
+      await chooseForSelection([fixtureIds.other, captured, fixtureIds.source], complete);
+      expect(queuedStatusTaskIds()).toEqual([]);
+      expect(commandNotifications().map(({ title }) => title)).toContain(
+        "Recurring tasks are completed with their Complete action, so nothing was changed."
+      );
+    });
+
+    it("needs a connection to reopen a completed recurring task, changing nothing", async () => {
+      // A synced task earlier the same day is laid out, and so chosen for, before the occurrence.
+      await mount(
+        [
+          recurring({
+            status: complete,
+            plannedDate: "2026-07-27",
+            plannedStartMinutes: 540,
+            completedAt: "2026-07-27T07:45:00.000Z"
+          }),
+          fixtureOtherTask({
+            listId: null,
+            status: todo,
+            statusOptions: DEFAULT_PLANNER_TASK_STATUSES,
+            plannedDate: "2026-07-27",
+            plannedStartMinutes: 480
+          })
+        ],
+        { finePointer: true }
+      );
+      await advertiseStatuses();
+      await goOffline();
+      await chooseForSelection([fixtureIds.other, fixtureIds.source], doing!);
+      expect(queuedStatusTaskIds()).toEqual([]);
+      expect(commandNotifications().map(({ title }) => title)).toContain(
+        "Connect to the internet to change status for every selected task."
+      );
+    });
+  });
 });
 
 describe("Planner status while the server advertises set-status", () => {
