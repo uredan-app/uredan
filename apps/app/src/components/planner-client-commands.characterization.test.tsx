@@ -4718,12 +4718,14 @@ describe("Planner List labels while the server advertises set-list-labels", () =
 describe("Planner Quick Add when the List's version is unknown", () => {
   // The protocol cannot assign a List without its version, so the capture leaves the List out,
   // and the List labels, which need it, go with it. The follow-up names both, and its Retry
-  // applies the List labels only after the List.
+  // applies the List labels only after the List. The Planner loads its Lists once per mount, so
+  // Retry reads the version again, from the replica's catalog too, which another page or tab may
+  // have refreshed since.
   const listLabelRequests = () =>
     requests.filter(({ method, path }) => method === "PUT" && path.endsWith("/list-labels"));
   const uploadedKinds = () => server.uploads.map(({ kind }) => kind);
 
-  it("names the List labels with the List, and Retry keeps them waiting for it", async () => {
+  it("names the List labels with the List, and Retry applies both once a catalog refresh knows the List", async () => {
     const list = fixtureLists[0] as { version?: number };
     const version = list.version;
     delete list.version;
@@ -4767,9 +4769,73 @@ describe("Planner Quick Add when the List's version is unknown", () => {
       await settled();
       expect(listLabelRequests()).toEqual([]);
       expect(uploadedKinds()).toEqual(["create", "set-labels"]);
+
+      // Another page refreshes the catalog after the capture; the page's own Lists stay as loaded.
+      await act(async () => {
+        await replica().updateTaskMetadataCatalog({
+          lists: [
+            { id: fixtureIds.list, name: "Work", icon: "briefcase", colorToken: null, version: 3 }
+          ]
+        });
+      });
+      await act(async () => {
+        await followUp!.retry();
+      });
+      await settled();
+
+      expect(uploadedKinds()).toEqual(["create", "set-labels", "assign-list"]);
+      expect(server.uploads.at(-1)).toMatchObject({
+        kind: "assign-list",
+        listId: fixtureIds.list,
+        expectedListVersion: 3
+      });
+      expect(listLabelRequests()).toHaveLength(1);
+      expect(listLabelRequests()[0]!.body).toMatchObject({
+        listId: fixtureIds.list,
+        labelIds: [fixtureIds.listLabel]
+      });
     } finally {
       list.version = version;
     }
+  });
+
+  it("keeps the version the page loaded when the replica's catalog is older", async () => {
+    await mount([fixtureSourceTask()]);
+    route = (method, path) => listLabelsResponse(server, method, path);
+    await act(async () => {
+      await replica().updateTaskMetadataCatalog({
+        lists: [
+          { id: fixtureIds.list, name: "Work", icon: "briefcase", colorToken: null, version: 2 }
+        ]
+      });
+    });
+    requests.length = 0;
+    server.uploads.length = 0;
+
+    await act(async () => {
+      injected.quickAddShell!.onActivate(null);
+    });
+    await until(() => expect(injected.quickAdd).not.toBeNull());
+    let outcome: Awaited<ReturnType<typeof submitOutcome>> | undefined;
+    await act(async () => {
+      outcome = await submitOutcome(() =>
+        Promise.resolve(
+          injected.quickAdd!.onSubmit(
+            quickAddValue({ listId: fixtureIds.list, labelIds: [] }),
+            quickAddKeys,
+            [],
+            null
+          )
+        )
+      );
+    });
+    await settled();
+
+    expect(outcome).toEqual({ result: "created" });
+    expect(server.uploads.find(({ kind }) => kind === "assign-list")).toMatchObject({
+      listId: fixtureIds.list,
+      expectedListVersion: 3
+    });
   });
 });
 
