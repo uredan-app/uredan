@@ -15,9 +15,11 @@ import {
 } from "./planner-replica/storage";
 
 /**
- * Track B step B2 (ADR 0055): a label move in a scope where a label has no key yet keys the whole
- * scope on this device, as the server's renumbering does in the move's revision. Every label
- * created online has no key, so the first reorder of such a scope is the common case.
+ * Track B step B2 (ADR 0055): a label move that renumbers its scope keys the whole scope on this
+ * device, as the server's renumbering does in the move's revision. The server renumbers when a
+ * label in the scope has no key yet, which every label created online lacks, so the first reorder
+ * of such a scope is the common case; it also renumbers a keyed scope when no integer midpoint
+ * fits between the new neighbours.
  */
 
 const ownerId = "11111111-1111-4111-8111-111111111111";
@@ -178,6 +180,29 @@ describe("a label move in a scope without keys (ADR 0055, Track B step B2)", () 
     ]);
   });
 
+  it("renumbers a keyed scope when no integer midpoint fits, as the server does", () => {
+    const stored = [
+      label(1, "Apple", { sortKey: 1024 }),
+      label(2, "Banana", { sortKey: 1025 }),
+      label(3, "Cherry", { sortKey: 2048 }),
+      label(4, "Damson", { sortKey: 3072 })
+    ].map((entity) => row(entity));
+    // Damson moves between Apple and Banana, whose keys are adjacent: the server renumbers.
+    const records = projectEntities("label", stored, [
+      move(4, { afterId: labelId(1), beforeId: labelId(2) }, 2048, 3072)
+    ]);
+
+    expect(shown(records)).toEqual([
+      ["Apple", 1024, false],
+      ["Damson", 2048, true],
+      ["Banana", 3072, false],
+      ["Cherry", 4096, false]
+    ]);
+    // Apple keeps its key, so it keeps its row as the server sent it.
+    expect(records.find(({ id }) => id === labelId(1))?.entity.updatedAt).toBe(createdAt);
+    expect(records.find(({ id }) => id === labelId(2))?.entity.updatedAt).toBe(at);
+  });
+
   it("keys only the moved label's scope, and never an archived label", () => {
     const stored = [
       label(1, "Apple", { listId }),
@@ -293,6 +318,33 @@ describe("a settled label move in a scope without keys", () => {
     ]);
     expect([...folded].sort()).toEqual(
       [labelId(1), labelId(2), labelId(3)].map((id) => `label:${id}`)
+    );
+    replica.close();
+  });
+
+  it("writes a keyed scope's renumbering when no integer midpoint fits", async () => {
+    const replica = await database([
+      row(label(1, "Apple", { sortKey: 1024 })),
+      row(label(2, "Banana", { sortKey: 1025 })),
+      row(label(3, "Cherry", { sortKey: 2048 })),
+      row(label(4, "Damson", { sortKey: 3072 }))
+    ]);
+
+    const folded = await settle(
+      replica,
+      move(4, { afterId: labelId(1), beforeId: labelId(2) }, 2048, 3072),
+      "9"
+    );
+
+    const rows = await replica.labels.where("ownerId").equals(ownerId).sortBy("id");
+    expect(rows.map(({ entity, revision }) => [entity.name, entity.sortKey, revision])).toEqual([
+      ["Apple", 1024, "7"],
+      ["Banana", 3072, "9"],
+      ["Cherry", 4096, "9"],
+      ["Damson", 2048, "9"]
+    ]);
+    expect([...folded].sort()).toEqual(
+      [labelId(2), labelId(3), labelId(4)].map((id) => `label:${id}`)
     );
     replica.close();
   });
