@@ -1216,6 +1216,27 @@ lists them. Each turns on in its own change.
   sets `completedAt`, and any other category clears it. `applyListLabelAssignment` replaces the
   previous List partition and leaves global labels alone. It changes nothing when the task is no
   longer in the named List.
+- **List-label command (2026-12-13).** `assignTaskListLabels` (`task-commands/labels.ts`) queues
+  `set-list-labels` in one replica write while the kind is advertised and the `label` cache is
+  served. `previousLabelIds` is the replica row's labels from that List at queue time, which the
+  cache tells apart from global ones. A change queued behind another unsynced one therefore
+  expects that change's result, and `assign_v2` applies both in order. The chosen labels take
+  the cache's current names (`rebuildListLabelAssignment`, which Retry also uses). The command
+  first refuses what `assign_v2` would refuse, in its order and with its messages
+  (`LIST_LABEL_REFUSALS`):
+  - a task that is no longer in the List on this device;
+  - a cached label from another List;
+  - a newly chosen archived label.
+
+  A label the cache lacks, and an archived List, are left for the server to settle.
+
+  The pages call `listLabelsOutbox` first. It reads only the replica's snapshot, and it returns
+  a context only when the replica holds the task and the route is `outbox`. Otherwise the
+  existing online PUT runs as before, with nothing awaited or written ahead of it. The online
+  PUT sends no `previousLabelIds`: its `expectedTaskVersion` is checked against the whole task,
+  which is stricter. If the kind is advertised but the label cache is missing, the change goes
+  online, and offline it needs a connection.
+
 - **List moves.** A queued `assign-list` to another List clears the row's `status` and
   `statusOptions`, as the online command does (`withoutListStatus`). The server keeps one selection
   per task and effective catalog (`getForTasks`), so the status after a move depends on the target's
