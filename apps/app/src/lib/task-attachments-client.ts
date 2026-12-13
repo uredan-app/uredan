@@ -23,9 +23,10 @@ export type ClientTaskAttachment = {
 export type ClientTaskAttachmentItem = ClientTaskAttachment & {
   /**
    * `saved` is the server's; `uploading` is an online add in flight; `queued` is a file saved on
-   * this device until it uploads (ADR 0056), which has no `contentUrl` yet.
+   * this device until it uploads (ADR 0056), which has no `contentUrl` yet; `stored` is the
+   * server's file as this device stores it, listed offline, whose content needs a connection.
    */
-  state: "saved" | "uploading" | "queued";
+  state: "saved" | "uploading" | "queued" | "stored";
   previewUrl: string | null;
 };
 
@@ -135,6 +136,20 @@ export function savedTaskAttachmentItem(
   attachment: ClientTaskAttachment
 ): ClientTaskAttachmentItem {
   return { ...attachment, state: "saved", previewUrl: null };
+}
+
+/** A file the server has, as this device stores it, for task details offline (ADR 0056). */
+export function storedTaskAttachmentItem(
+  task: Pick<ClientTaskAttachment, "taskId" | "taskTitle" | "taskCompleted" | "taskTrashed">,
+  file: Pick<ClientTaskAttachment, "id" | "filename" | "contentType" | "sizeBytes" | "createdAt">
+): ClientTaskAttachmentItem {
+  return {
+    ...task,
+    ...file,
+    contentUrl: `/api/task-attachments/${encodeURIComponent(file.id)}/content`,
+    state: "stored",
+    previewUrl: null
+  };
 }
 
 export function pendingTaskAttachmentItem(

@@ -337,7 +337,11 @@ import {
   type LocalTaskDetailFailure,
   type LocalTaskDetailsResult
 } from "@/lib/task-commands/capture";
-import { attachmentsSaveLocally, saveCaptureFiles } from "@/lib/task-commands/attachments";
+import {
+  attachmentsSaveLocally,
+  saveCaptureFiles,
+  unsyncedFileCounts
+} from "@/lib/task-commands/attachments";
 import {
   assignTaskList,
   assignTaskListLabelsOnline,
@@ -1097,6 +1101,8 @@ export function PlannerClient({
     usesReplica &&
     replicaSnapshot !== null &&
     attachmentsSaveLocally({ getSnapshot: () => replicaSnapshot });
+  /** Files still on this device, counted apart in the offline notice and sign-out (ADR 0056). */
+  const replicaFileCounts = unsyncedFileCounts(replicaSnapshot);
   const readOnly =
     !entitlement.canWrite ||
     replicaReadOnly ||
@@ -7504,6 +7510,7 @@ export function PlannerClient({
             <PlannerSyncNotice
               phase={replicaSnapshot.phase}
               pendingCount={replicaSnapshot.pendingCount}
+              pendingFileCount={replicaFileCounts.pending}
               conflictCount={
                 replicaSnapshot.conflicts.filter((item) => item.status !== "paused").length
               }
@@ -8336,6 +8343,7 @@ export function PlannerClient({
           open={signOutRecoveryOpen}
           pendingCount={replicaSnapshot?.pendingCount ?? 0}
           conflictCount={replicaSnapshot?.conflicts.length ?? 0}
+          fileCount={replicaFileCounts.unsynced}
           signingOut={signingOut}
           error={signOutError}
           onOpenChange={updateSignOutRecoveryOpen}

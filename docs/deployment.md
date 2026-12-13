@@ -1922,6 +1922,73 @@ until each kind's own turn-on change. The gate rules are in
       spread the hold to. It stays above zero while any device holds a queued
       choice, so keep the rollback short and list `set-status` again once the
       forward fix ships.
+- `set-list-labels` has its turn-on change. List it only after Track B's
+  `label` entity kind is on and verified, in its own turn-on change, because
+  every List-label control reads the cached labels. Without that cache, listing
+  `set-list-labels` changes nothing in browsers: each List-label change keeps
+  the online request, and offline still needs a connection. Once both are
+  listed, adding or removing a List label saves on the device at once and
+  uploads as one `set-list-labels`, online as offline.
+  - **Where.** The Labels picker on Planner and Tasks cards, the card menus,
+    the Tasks context menu and More actions, and the details label editor.
+    Planner and Tasks Quick Add and the Tasks view composer save a task's
+    List labels with the task itself, and the server applies the create, its
+    List, its labels, then its List labels. Duplicate queues the source's
+    List labels with the copy only when the cache holds each one, unarchived,
+    in the copy's List. Otherwise it keeps the request after the copy, and
+    offline it still says the List labels can be copied only while online.
+    Checklist tasks, which the replica does not hold, keep the online
+    request.
+  - **Offline**, the pickers, card menus, and details editor no longer
+    disable a List's labels with their connection reason, and the composers
+    no longer leave a List's labels out.
+  - **Refusals and conflicts.** A choice the server would refuse is refused
+    on the device before anything is saved, in the server's words, such as
+    "Restore the archived label before assigning it.". The server checks each
+    change under the owner lock: a task that moved to another List, a label
+    removed or archived on another device, an archived List, or labels
+    changed on another device since the change was made goes to Review with
+    its reason.
+  - **Verify** once both are listed. Online in Planner or Tasks, add a label
+    from a task's List: the card shows it at once, `/api/sync` uploads one
+    `set-list-labels`, no `PUT` to `/api/task-system/tasks/<id>/list-labels` is
+    sent, and a reload shows it from the server. Then go offline and remove it:
+    the picker still offers the List's labels, the change saves, and it uploads
+    on reconnecting. Still offline, Quick Add a task with a List and one of its
+    labels: the card shows the label, and on reconnecting `/api/sync` uploads
+    `create`, `assign-list`, then `set-list-labels` for it.
+  - **Watch** `planner_sync_completed` records whose `mutationKinds` count
+    `set-list-labels`. Their `resultStatuses` and `resultReasons` count every
+    change in the request, so compare those requests' conflicts with the days
+    before, and look in Review for the reasons. Also compare
+    `planner_sync_failed` with the days before.
+  - **Roll back** by removing `set-list-labels` from
+    `UREDAN_SYNC_MUTATION_KINDS`, and leave `label` listed. New List-label
+    changes then use the online request, offline the pickers and composers
+    disable a List's labels again, and a capture applies its List labels
+    with the request after its create, as before.
+    - **Queued changes hold their tasks.** The server holds a List-label
+      change already queued in a browser (a `deferred` result,
+      `gate-closed`), and with it every later queued change to the same task,
+      such as an edit, a move, a completion, or a Status. A task captured with
+      List labels still syncs its create, List, and global labels, which come
+      first; its List labels and what follows wait.
+    - **Checklist changes spread the hold**, as for `set-status`:
+      `checklist-add`, `checklist-remove`, `checklist-restore`,
+      `split-duration`, and `group-as-checklist` also write other tasks, so a
+      later one of these on, or including, a held task holds those tasks too,
+      and their later changes in turn.
+    - **What users see.** On that device those tasks keep the local changes,
+      and the sync status counts them as waiting, with no error and nothing in
+      Review's conflicts. They wait until `set-list-labels` is listed again,
+      then apply in order. The only way to release them sooner is the sync
+      status's **Review queued changes**, then **Remove from queue** for the
+      task, which drops the task's whole queue from the upload and keeps a
+      copy on the device.
+    - **Watch** `gateHeldMutationCount` on `planner_sync_completed`, which
+      counts every held change, the spread included. It stays above zero
+      while any device holds a queued List-label change, so keep the rollback
+      short.
 - `SYNC_ENTITY_KINDS` in the same script lists every entity kind that
   `UREDAN_SYNC_ENTITY_KINDS` accepts. `attachment` (Track E, ADR 0056) is
   registered and off until its own turn-on change.
@@ -2049,6 +2116,10 @@ until each kind's own turn-on change. The gate rules are in
   change. The `attachment` entity kind does not open them. Listing
   `add-attachment` makes browsers save captured files on the device and upload
   them during sync.
+- List the `attachment` entity kind before `add-attachment`. While it is
+  served, task details and the Files view list the files a device stores
+  when offline; without it, offline details lists only queued files and the
+  Files view cannot load.
 - **Do not list either attachment kind before Review's attachment step
   lands.** Until then, a file the server refuses for good, for example because
   its task was deleted forever, keeps its add queued: Review cannot show it, so
