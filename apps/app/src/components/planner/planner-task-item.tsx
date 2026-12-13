@@ -113,6 +113,7 @@ import {
 } from "@/lib/planner-drag-collision";
 import { taskLabelSelectionState } from "@/lib/task-label-context";
 import { sharedTaskStatusOptions, sharedTaskStatusValue } from "@/lib/task-status-context";
+import { groupMenuState } from "@/lib/task-commands/checklist";
 import {
   isTaskSystemConflict,
   readTaskSystemJson,
@@ -691,9 +692,10 @@ export type SortableTaskProps = {
   onDuplicate: (task: PlannerTask) => void | Promise<void>;
   duplicateDisabled: boolean;
   onGroupSelection: () => void;
-  groupingDisabled: boolean;
-  /** Why grouping is disabled, when the connection is all that stops it. */
-  groupingDisabledReason?: string;
+  /** Grouping is off for every selection here, such as read-only or a pending placement. */
+  groupingUnavailable: boolean;
+  /** Grouping needs a connection: offline, without `group-as-checklist` advertised. */
+  groupingNeedsConnection: boolean;
   onToggleSelectionCompletion: () => void | Promise<void>;
   onToggleFromMenu: (task: PlannerTask) => void | Promise<void>;
   onMoveSelection: (destination: string | null) => void | Promise<void>;
@@ -764,8 +766,8 @@ export function SortableTask({
   onDuplicate,
   duplicateDisabled,
   onGroupSelection,
-  groupingDisabled,
-  groupingDisabledReason,
+  groupingUnavailable,
+  groupingNeedsConnection,
   onToggleSelectionCompletion,
   onToggleFromMenu,
   onMoveSelection,
@@ -1211,11 +1213,11 @@ export function SortableTask({
           mutationDisabled={readOnly}
           duplicate={{ disabled: duplicateDisabled, onSelect: () => onDuplicate(task) }}
           group={{
-            disabled:
-              groupingDisabled || contextTasks.some(({ parentTaskId }) => Boolean(parentTaskId)),
-            disabledReason: contextTasks.some(({ parentTaskId }) => Boolean(parentTaskId))
-              ? undefined
-              : groupingDisabledReason,
+            ...groupMenuState({
+              tasks: contextTasks,
+              unavailable: groupingUnavailable,
+              needsConnection: groupingNeedsConnection
+            }),
             onSelect: onGroupSelection
           }}
           onCopyForAssistant={() => onCopyForAssistant(task)}

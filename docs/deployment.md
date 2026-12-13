@@ -1854,6 +1854,35 @@ until each kind's own turn-on change. The gate rules are in
 - The read-only `status-catalog` entity kind (Track C, ADR 0032) is off until
   `UREDAN_SYNC_ENTITY_KINDS` lists it. Turn it on before `set-status`, whose
   picker reads the cached catalog.
+- `status-catalog` has its turn-on change. Listing it sends each device the
+  owner's Status workflows, as one snapshot and then as changes: the global
+  one, and a row for each List whose Status settings were saved, a few small
+  rows per owner. The snapshot carries
+  every workflow, including those written before the kind existed. Browsers
+  change nothing visible while `set-status` is not listed: each Status control
+  reads the cached workflows only when a Status choice would save on the
+  device.
+  - **Verify** in a signed-in browser with DevTools open. An `/api/sync`
+    response's `x-uredan-sync-features` header lists `status-catalog`, and a
+    later response carries an `entitySnapshots` page with `entityKind`
+    `status-catalog`. Under Application, IndexedDB,
+    `uredan-planner-replica-v1`, the `statusCatalogs` store holds the global
+    workflow, plus one row for each List whose Status settings were saved.
+    That includes a List with a workflow of its own and a List that inherits
+    the global workflow with settings of its own, whose row is marked
+    `inherited`. Those inheriting rows are expected, not extra; a List never
+    configured has no row. After a status is renamed in Settings, the next
+    pull's `changes` carry that workflow's `entity-upsert` and the affected
+    tasks' rows, and the store shows the new name.
+  - **Watch** `planner_sync_failed` and `planner_sync_validation_failed`
+    against the days before. A rise in either right after listing it points at
+    this kind.
+  - **Roll back** by removing `status-catalog` from `UREDAN_SYNC_ENTITY_KINDS`.
+    Browsers drop its floor and stop reading the cache, and the stored rows
+    wait for the next snapshot. While `set-status` is listed without it, a
+    Status choice saves through the server online and needs a connection
+    offline, and Review offers no Retry for a Status conflict until the cache
+    returns. Nothing queued is lost.
 - Track D's kinds (ADR 0034, 2026-11-08 amendment) are registered behind
   `UREDAN_SYNC_MUTATION_KINDS` alone, all off: `checklist-add`,
   `checklist-reorder`, `checklist-remove`, `checklist-restore`,
