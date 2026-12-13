@@ -850,7 +850,9 @@ research would not change the decision.
   section and the List-label manager show the replica's labels: the server's
   labels with this device's queued changes. They hold the page's own online
   changes (Delete, a custom icon) until the replica's next sync, as the List
-  overlay does.
+  overlay does. The page's read of the active Lists' active labels then adds
+  to the List labels instead of replacing them, so it does not hide a List's
+  archived labels (B2b2).
 - **One field per control.** Rename, colour, and icon each save one
   `label-update` with the field's current value as its expected value, as
   their requests do today.
@@ -859,10 +861,11 @@ research would not change the decision.
   because some label has no key yet or no integer midpoint fits, the device
   keys the whole scope as the server does (#876). A reorder that moves more
   than one label keeps the online request.
-- **Stays online.** Delete permanently, custom label icons, and the task
-  details' inline **Create label** keep their requests and offline states. The
-  inline create is a follow-up: it creates and assigns in one step, and
-  assignment belongs to Track C's Labels picker.
+- **Stays online.** Delete permanently, custom label icons, and **Create**
+  in task details' Labels picker (then **Create and apply**), which shows only
+  online, keep their requests and offline states. That inline create is a
+  follow-up: it creates and assigns in one step, and assignment belongs to
+  Track C's Labels picker.
 - **Known limit.** The Labels pickers keep listing the labels this device last
   read from the server, so a label created on the device can be assigned once
   it has synced. Showing it there earlier is the same follow-up.
@@ -893,7 +896,13 @@ The step delta is zero online and offline.
   permanently needs a connection.", and the button stays focusable and is
   described by that note, as Track E's offline file controls are. Delete List
   (B1b) gets the same treatment in the List menu: its item reads "Needs a
-  connection" on a second line and is described by it.
+  connection" on a second line and is described by it. The List-label manager
+  matches the Labels section (B2b2): its Archived heading is followed by
+  "Deleting a label permanently needs a connection.", which describes each
+  focusable Delete permanently, and its custom icon field says "Connect to the
+  internet to change a custom label icon.". While its labels cannot save on
+  the device, the manager keeps today's single reason, "Connect to the
+  internet to change List labels.", and every control stays disabled.
 - **Loading.** The labels last read render first, as today. The replica's
   labels replace them once its label snapshot is held.
 - **Empty.** The empty Labels section and the empty List-label manager are
@@ -929,10 +938,17 @@ The step delta is zero online and offline.
     stays focusable, is described by its connection note, and opens nothing
     when pressed. Delete List is reached by the arrow keys and described by
     its "Needs a connection" line.
+  - in the List-label manager (B2b2), offline, create, archive, and restore
+    save on the device for that List; Delete permanently stays focusable and
+    described, and the custom icon field says it needs a connection. Online,
+    create saves on the device too, and a read of the active labels that lands
+    while the manager is open keeps its archived labels.
 
   Without all four, today's offline state is unchanged, and online, with
   `label-create` advertised alone, **Create a label** keeps its request and
-  queues nothing.
+  queues nothing. The List-label manager keeps "Connect to the internet to
+  change List labels." offline, and its **Create label** keeps its request
+  online.
 
 - The label turn-on change runs the whole journey in live mode, at desktop
   and 375 px: offline create, rename, recolour, reorder, archive and Undo, and
