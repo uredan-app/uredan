@@ -12,6 +12,12 @@ import {
   planChecklistRemoveRetry,
   planChecklistReorderRetry
 } from "@/lib/planner-sync-protocol/checklists";
+import {
+  listRetryLists,
+  parseListEdit,
+  planListRetry,
+  type ListRetryList
+} from "@/lib/planner-sync-protocol/list-retry";
 import { planStatusRetry } from "@/lib/planner-sync-protocol/status";
 import {
   Button,
@@ -53,14 +59,24 @@ export type ConflictReferenceCatalog = {
   archivedLists: ReadonlyMap<string, string>;
   /** The IDs of the active global labels. */
   activeLabelIds: ReadonlySet<string>;
+  /**
+   * The Lists this device shows, the server's with this device's queued changes folded in, when
+   * the replica serves them. A List conflict offers Retry only with them (`planListRetry`).
+   */
+  lists?: ReadonlyMap<string, ListRetryList> | null;
 };
 
-/** The reference catalog from the replica's saved task metadata catalog, or null without one. */
+/**
+ * The reference catalog from the replica's saved task metadata catalog and its projected Lists,
+ * or null without a saved catalog.
+ */
 export function conflictReferenceCatalog(
-  catalog: PlannerReplicaTaskMetadataCatalog | null
+  catalog: PlannerReplicaTaskMetadataCatalog | null,
+  projectedLists: Parameters<typeof listRetryLists>[0] | null = null
 ): ConflictReferenceCatalog | null {
   if (!catalog) return null;
   return {
+    lists: projectedLists ? listRetryLists(projectedLists) : null,
     archivedLists: new Map(
       catalog.lists
         .filter(({ archivedAt }) => Boolean(archivedAt))
@@ -286,11 +302,150 @@ function checklistReview(
   return null;
 }
 
+/** How Review names the List details a `list-update` changes. */
+const LIST_FIELD_NAMES: Readonly<Record<string, string>> = {
+  name: "name",
+  icon: "icon",
+  colorToken: "color"
+};
+
+/**
+ * Review for List changes (ADR 0055, Track B): why the server refused the change, and whether
+ * Retry can rebuild it (`CONFLICT_RETRY_REBUILDERS`). An edit runs the rebuild's own plan
+ * (`planListRetry`) over the Lists this device shows, so Review offers Retry exactly where the
+ * rebuild queues; without them it offers none. A create is never retried: the changes waiting for
+ * it were queued before it. Null for any other change.
+ */
+function listReview(
+  conflict: PlannerReplicaConflict,
+  catalog: ConflictReferenceCatalog | null
+): { summary: string; retry: boolean } | null {
+  const mutation = conflict.mutation as unknown as { kind: string; entityKind?: unknown };
+  if (mutation.entityKind !== "list" || conflict.status === "paused") return null;
+  const retained = "Your attempted change is retained below.";
+  const removed = { summary: `This List was removed on another device. ${retained}`, retry: false };
+  if (conflict.reason === "deleted" || conflict.reason === "not-found") return removed;
+  if (conflict.reason === "read-only" && mutation.kind === "list-create") {
+    return {
+      summary: "Your access changed before this device could upload the change.",
+      retry: false
+    };
+  }
+  if (mutation.kind === "list-create") {
+    return {
+      summary:
+        conflict.reason === "already-exists"
+          ? `This List was removed on another device, or its identity is already in use, so it cannot be created again. ${retained}`
+          : conflict.status === "rejected"
+            ? `The List it belongs in was removed, or this List would be nested more than four levels deep. ${retained}`
+            : `The List it belongs in was archived on another device. ${retained}`,
+      retry: false
+    };
+  }
+  const change = parseListEdit(conflict.mutation);
+  // Any other List change keeps the general wording, and no Retry.
+  if (!change) return null;
+  if (conflict.status === "rejected" && conflict.reason !== "read-only") {
+    return {
+      summary:
+        change.kind === "list-move"
+          ? `The List could not move there: the destination was removed, or the move would nest Lists more than four levels deep. ${retained}`
+          : "The server could not safely apply this older local change.",
+      retry: false
+    };
+  }
+  const plan = catalog?.lists ? planListRetry(change, catalog.lists) : null;
+  if (plan?.kind === "refused") {
+    if (plan.reason === "removed") return removed;
+    const destination =
+      change.kind === "list-move" && change.parentListId !== null
+        ? catalog?.lists?.get(change.parentListId)?.name
+        : undefined;
+    const summary =
+      plan.reason === "destination-archived"
+        ? `${
+            destination === undefined
+              ? "This change moved the List into a List that was archived on another device."
+              : `This change moved the List into ${quotedNames([destination])}, which was archived on another device.`
+          } Restore that List to try the change again.`
+        : plan.reason === "destination-missing"
+          ? "This change moved the List into a List that was removed on another device."
+          : plan.reason === "not-synced"
+            ? "This List has not synced yet, so the change can be tried again only once it has."
+            : "Moving the List there now would put it inside itself or nest Lists more than four levels deep.";
+    return { summary: `${summary} ${retained}`, retry: false };
+  }
+  const retry = plan !== null;
+  if (conflict.reason === "read-only") {
+    return { summary: "Your access changed before this device could upload the change.", retry };
+  }
+  if (plan?.kind === "unchanged") {
+    return { summary: `This List already shows your change. ${retained}`, retry };
+  }
+  if (change.kind === "list-update") {
+    const fields = conflict.fields
+      .map((field) => LIST_FIELD_NAMES[field])
+      .filter((field): field is string => field !== undefined);
+    const details =
+      fields.length === 0
+        ? "details"
+        : fields.length === 1
+          ? fields[0]!
+          : `${fields.slice(0, -1).join(", ")} and ${fields[fields.length - 1]}`;
+    return { summary: `This List's ${details} changed on another device. ${retained}`, retry };
+  }
+  if (change.kind === "list-move") {
+    return { summary: `This List moved on another device. ${retained}`, retry };
+  }
+  return { summary: `This List changed on another device. ${retained}`, retry };
+}
+
+/**
+ * List wording for a queued or conflicted List change; null for any other change, which keeps
+ * the general entity wording.
+ */
+function listAttemptedChange(mutation: { kind: string; entityKind: string }): string | null {
+  if (mutation.entityKind !== "list") return null;
+  if (mutation.kind === "list-create") {
+    const name = (mutation as { list?: { name?: unknown } }).list?.name;
+    return typeof name === "string" ? `Create List “${name}”` : null;
+  }
+  const change = parseListEdit(mutation);
+  switch (change?.kind) {
+    case "list-update": {
+      const { values } = change;
+      const parts = [
+        ...(values.name !== undefined ? [`Rename to “${values.name}”`] : []),
+        ...(values.icon !== undefined
+          ? [values.icon === null ? "Remove icon" : "Change icon"]
+          : []),
+        ...(values.colorToken !== undefined
+          ? [values.colorToken === null ? "Remove color" : "Change color"]
+          : [])
+      ];
+      return parts.join(" · ");
+    }
+    case "list-move":
+      return change.parentListId === change.previousParentListId
+        ? "Reorder List"
+        : change.parentListId === null
+          ? "Move List to the top level"
+          : "Move List into another List";
+    case "list-set-archived":
+      return change.archived ? "Archive List" : "Restore List";
+    default:
+      return null;
+  }
+}
+
 function conflictSummary(
   conflict: PlannerReplicaConflict,
   catalog: ConflictReferenceCatalog | null
 ): string {
-  const review = statusOrListLabelReview(conflict, catalog) ?? checklistReview(conflict);
+  const review =
+    statusOrListLabelReview(conflict, catalog) ??
+    checklistReview(conflict) ??
+    listReview(conflict, catalog);
   if (review) return review.summary;
   const archived = archivedReference(conflict, catalog);
   if (archived?.field === "listId") {
@@ -392,7 +547,7 @@ function attemptedChange(conflict: Pick<PlannerReplicaConflict, "mutation">): st
     case "remove-attachment":
       return "Remove attachment";
     default:
-      return entityAttemptedChange(mutation);
+      return listAttemptedChange(mutation) ?? entityAttemptedChange(mutation);
   }
 }
 
@@ -433,6 +588,10 @@ function canRetry(
   canRetryReadOnly: boolean,
   catalog: ConflictReferenceCatalog | null
 ): boolean {
+  // A List change offers Retry only where its rebuild queues (`listReview`); it carries no
+  // server task.
+  const list = listReview(conflict, catalog);
+  if (list) return list.retry && (conflict.status !== "rejected" || canRetryReadOnly);
   if (conflict.status === "rejected") {
     return conflict.reason === "read-only" && canRetryReadOnly;
   }
