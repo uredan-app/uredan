@@ -760,13 +760,25 @@ describe("statusPickerTask", () => {
 });
 
 describe("selectionStatusChanges", () => {
-  type Selected = { id: string; status?: SyncTaskStatus; statusOptions?: SyncTaskStatus[] };
-  const synced: Selected = { id: "synced", status: todo, statusOptions: [todo, doing, done] };
-  const capture: Selected = { id: "capture" };
+  type Selected = {
+    id: string;
+    completed: boolean;
+    recurrenceStatus?: "active" | "paused" | null;
+    status?: SyncTaskStatus;
+    statusOptions?: SyncTaskStatus[];
+  };
+  const synced: Selected = {
+    id: "synced",
+    completed: false,
+    status: todo,
+    statusOptions: [todo, doing, done]
+  };
+  const capture: Selected = { id: "capture", completed: false };
   /** A capture's controls show the global workflow, its open default included. */
   const shown = (task: Selected): Selected =>
     task.statusOptions ? task : { ...task, status: todo, statusOptions: [todo, doing, done] };
-  const controls = { shown, needsConnection: () => false };
+  /** Live mode, online: the command applies the recurring rules. */
+  const controls = { shown, needsConnection: () => false, recurring: { online: true } };
 
   it("matches the choice in the workflow each task shows, captures included", () => {
     expect(selectionStatusChanges([synced, capture], doing, controls)).toEqual({
@@ -780,7 +792,7 @@ describe("selectionStatusChanges", () => {
 
   it("matches a List's own Status by name and category", () => {
     const ownDoing = { ...doing, id: "00000000-0000-4000-8000-0000000000e2" };
-    const own: Selected = { id: "own", statusOptions: [ownDoing] };
+    const own: Selected = { id: "own", completed: false, statusOptions: [ownDoing] };
     expect(selectionStatusChanges([own], doing, controls)).toEqual({
       kind: "changes",
       changes: [{ task: own, status: ownDoing }]
@@ -796,7 +808,7 @@ describe("selectionStatusChanges", () => {
   });
 
   it("changes nothing when any task has no such Status, wherever it is in the selection", () => {
-    const off: Selected = { id: "off" };
+    const off: Selected = { id: "off", completed: false };
     const result = selectionStatusChanges([synced, capture, off], doing, {
       ...controls,
       shown: (task) => (task === off ? task : shown(task))
@@ -806,9 +818,97 @@ describe("selectionStatusChanges", () => {
 
   it("changes nothing when any task's choice needs a connection", () => {
     const result = selectionStatusChanges([synced, capture], doing, {
-      shown,
+      ...controls,
       needsConnection: (task) => task === capture
     });
     expect(result).toMatchObject({ kind: "refused", reason: "needs-connection" });
+  });
+
+  describe("recurring tasks, where the command applies their rules", () => {
+    const open = (recurrenceStatus: "active" | "paused"): Selected => ({
+      ...synced,
+      id: `open-${recurrenceStatus}`,
+      recurrenceStatus
+    });
+    const completed: Selected = {
+      ...synced,
+      id: "completed",
+      completed: true,
+      recurrenceStatus: "active",
+      status: done
+    };
+
+    it.each(["active", "paused"] as const)(
+      "refuses a Complete status for an open %s recurring task, wherever it is",
+      (recurrenceStatus) => {
+        expect(
+          selectionStatusChanges([synced, capture, open(recurrenceStatus)], done, controls)
+        ).toMatchObject({ kind: "refused", reason: "recurring-complete" });
+      }
+    );
+
+    it("takes a non-Complete status for an open recurring task", () => {
+      expect(selectionStatusChanges([open("active")], doing, controls)).toEqual({
+        kind: "changes",
+        changes: [{ task: open("active"), status: doing }]
+      });
+    });
+
+    it("reopens a completed recurring task online, through the command", () => {
+      expect(selectionStatusChanges([synced, completed], doing, controls)).toEqual({
+        kind: "changes",
+        changes: [
+          { task: synced, status: doing },
+          { task: completed, status: doing }
+        ]
+      });
+    });
+
+    it("needs a connection to reopen a completed recurring task offline", () => {
+      expect(
+        selectionStatusChanges([synced, completed], doing, {
+          ...controls,
+          recurring: { online: false }
+        })
+      ).toMatchObject({ kind: "refused", reason: "needs-connection" });
+    });
+
+    it("takes a Complete status for a completed recurring task, which stays complete", () => {
+      const doneAgain = { ...done, id: "00000000-0000-4000-8000-0000000000e3", name: "Shipped" };
+      const withTwo: Selected = { ...completed, statusOptions: [todo, doing, done, doneAgain] };
+      expect(
+        selectionStatusChanges([withTwo], doneAgain, { ...controls, recurring: { online: false } })
+      ).toEqual({ kind: "changes", changes: [{ task: withTwo, status: doneAgain }] });
+    });
+
+    it("prefers a refusal no connection changes over one that needs a connection", () => {
+      const needsConnection = (task: Selected) => task === synced;
+      for (const order of [
+        [synced, open("active")],
+        [open("active"), synced]
+      ]) {
+        expect(selectionStatusChanges(order, done, { ...controls, needsConnection })).toMatchObject(
+          { reason: "recurring-complete" }
+        );
+      }
+      expect(
+        selectionStatusChanges([completed, capture, open("active")], done, {
+          ...controls,
+          recurring: { online: false }
+        })
+      ).toMatchObject({ reason: "recurring-complete" });
+    });
+
+    it("leaves recurring tasks to the command in mock mode", () => {
+      const mock = { ...controls, recurring: null };
+      expect(selectionStatusChanges([open("active")], done, mock)).toEqual({
+        kind: "changes",
+        changes: [{ task: open("active"), status: done }]
+      });
+      expect(selectionStatusChanges([completed], doing, mock)).toEqual({
+        kind: "changes",
+        changes: [{ task: completed, status: doing }]
+      });
+    });
   });
 });

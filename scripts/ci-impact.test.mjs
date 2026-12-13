@@ -1,6 +1,11 @@
+import { execFileSync } from "node:child_process";
+import { posix } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { classifyCiImpact } from "./ci-impact.mjs";
+
+const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 
 describe("CI impact classification", () => {
   it("keeps documentation-only changes on the fast quality path", () => {
@@ -95,6 +100,60 @@ describe("CI impact classification", () => {
       storybook: false,
       web: false
     });
+  });
+
+  it.each([
+    [
+      "an application suite outside the sync and server paths",
+      "apps/app/src/lib/checklist-capabilities.integration.test.ts"
+    ],
+    [
+      "a characterization suite",
+      "apps/app/src/lib/checklist-rules.characterization.integration.test.ts"
+    ],
+    ["a suite under a package's tests", "packages/example/tests/storage.integration.test.ts"],
+    ["a JavaScript suite", "packages/db/tests/migrations.integration.test.mjs"],
+    [
+      "a PostgreSQL fixture the application suites import",
+      "apps/app/test-fixtures/linear-postgres.ts"
+    ]
+  ])("runs the PostgreSQL job for %s", (_description, path) => {
+    expect(classifyCiImpact([path]).database).toBe(true);
+  });
+
+  it("keeps the browser-only drag fixtures out of the PostgreSQL job", () => {
+    expect(classifyCiImpact(["apps/app/test-fixtures/linear-drag/shell.tsx"]).database).toBe(false);
+  });
+
+  it("runs the PostgreSQL job for every integration suite in the repository and its fixtures", () => {
+    const files = execFileSync("git", ["ls-files"], { cwd: repositoryRoot, encoding: "utf8" })
+      .split("\n")
+      .filter(Boolean);
+    const tracked = new Set(files);
+    const suites = files.filter((path) => /\.integration\.test\.[cm]?[jt]sx?$/.test(path));
+    expect(suites.length).toBeGreaterThan(0);
+
+    const fixtures = new Set();
+    for (const suite of suites) {
+      const source = execFileSync("git", ["show", `:${suite}`], {
+        cwd: repositoryRoot,
+        encoding: "utf8"
+      });
+      for (const [, specifier] of source.matchAll(/from\s+"([^"]+)"/g)) {
+        if (specifier === "@uredan/db/testing") fixtures.add("packages/db/src/testing.ts");
+        if (!specifier.startsWith(".") || !specifier.includes("test-fixtures/")) continue;
+        const base = posix.normalize(posix.join(posix.dirname(suite), specifier));
+        const resolved = ["", ".ts", ".tsx", ".mts", ".mjs", "/index.ts"]
+          .map((extension) => `${base}${extension}`)
+          .find((path) => tracked.has(path));
+        expect(resolved, `${suite} imports ${specifier}`).toBeDefined();
+        fixtures.add(resolved);
+      }
+    }
+    expect(fixtures.size).toBeGreaterThan(1);
+
+    const escaped = [...suites, ...fixtures].filter((path) => !classifyCiImpact([path]).database);
+    expect(escaped).toEqual([]);
   });
 
   it("keeps test and Storybook-only changes out of production releases", () => {

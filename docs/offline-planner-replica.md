@@ -978,7 +978,9 @@ changes.
     joined another checklist or gained items of its own (`changed-field`), so no rebuild puts
     the item back as it was. Retry keeps the conflict rather than sending it down the built-in
     path, and Review offers only Discard, with a summary for each reason. Discard rolls the
-    parent back to the server's checklist and leaves the child in Trash, also after a reload.
+    parent back to the server's checklist, also after a reload, and drops the child's row that
+    the Undo restored on this device. Either conflict means the child is no longer in Trash: it
+    was deleted for good, or it lives elsewhere now.
     `task-commands/checklist.test.ts` checks that every kind has exactly one Retry rule: a
     rebuilder, Discard only, or still waiting for its turn-on change.
   - The client queues the four item kinds only together (`syncMutationKindsQueueable` in
@@ -1144,7 +1146,10 @@ lists them. Each turns on in its own change.
   workflow for its List instead (`statusPickerTask`), with the Status `shownStatus` says the
   server will show; nothing is written to the row (C3d-2, 2026-12-12). A bulk choice resolves
   each selected task the same way and checks all of them before changing any
-  (`selectionStatusChanges`), so a Status one task cannot take changes none.
+  (`selectionStatusChanges`), so a Status one task cannot take changes none. In live mode that
+  check applies the recurring rules from task fields too: a Complete Status for an open
+  recurring occurrence refuses the selection, and reopening a completed one needs a connection
+  offline.
 
   The server calls `statuses.assign_v4` (ADR 0032, 2026-11-08 amendment):
   - a rename or colour change since the client read the catalog still applies;
