@@ -1267,6 +1267,11 @@ lists them. Each turns on in its own change.
   the source's List labels only when `listLabelsCopyable` holds, so a stale label never fails the
   copy, and otherwise leaves them to `copyServerDetails`.
 
+- **List-label menus (2026-12-13).** The Tasks context menu and More actions follow
+  `listLabelsNeedConnection` as the cards do. A context menu acting on a selection needs a
+  connection if any selected task does, because a bulk choice runs the List-label command for
+  each task. The Planner's card menus already followed it through the card's `listLabelsOffline`.
+
 - **List moves.** A queued `assign-list` to another List clears the row's `status` and
   `statusOptions`, as the online command does (`withoutListStatus`). The server keeps one selection
   per task and effective catalog (`getForTasks`), so the status after a move depends on the target's

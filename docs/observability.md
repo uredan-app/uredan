@@ -79,7 +79,11 @@ missed run. Health routes add `database`, `auth`, and `healthy`.
 
 Current instrumentation covers both health routes and liveness, the configured
 Vercel Schedules, the GitHub webhook, the Google Calendar notification receiver,
-and the Neon Auth proxy. Every other route still returns a stable
+the Neon Auth proxy, and the Status workflow save
+(`PATCH /api/task-system/statuses`). That save's `durationMs` includes the time
+it holds the owner's sync lock while refreshing the tasks the workflow affects,
+about 0.1 ms per task; see the `set-status` notes in
+[deployment](./deployment.md). Every other route still returns a stable
 mapped status, and `routeError` records a content-free failure for it. New
 route handlers should adopt `withRouteTelemetry`.
 
