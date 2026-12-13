@@ -449,3 +449,45 @@ export function planChecklistReorderRetry(
     atEnd: change.afterId !== null && !held(change.afterId) && !held(change.beforeId)
   };
 }
+
+type ChecklistRemoveMutation = z.output<typeof checklistRemoveMutationSchema>;
+
+/** What Review's Retry does with a conflicted `checklist-remove` (`planChecklistRemoveRetry`). */
+export type ChecklistRemoveRetryPlan =
+  | {
+      kind: "queue";
+      mutation: Omit<ChecklistRemoveMutation, "mutationId" | "clientId" | "clientSequence">;
+    }
+  /**
+   * The item is no longer on the checklist, which the server also treats as a removal that
+   * already happened, so Retry resolves with nothing to queue.
+   */
+  | { kind: "unchanged" };
+
+/**
+ * Conflict Retry for `checklist-remove` (ADR 0034, 2026-11-08 amendment), against the parent as
+ * the device or the server shows it now. The replica's rebuilder and Review both run it, so Review
+ * says what Retry does.
+ *
+ * It removes the same item again, which moves its child to Trash, where it stays recoverable. The
+ * server checks no rule for a removal, so nothing keeps it for Discard.
+ */
+export function planChecklistRemoveRetry(
+  parent: SyncTask,
+  change: Pick<ChecklistRemoveMutation, "childTaskId">
+): ChecklistRemoveRetryPlan {
+  if (!removeChecklistItem(parent.checklistItems ?? [], change.childTaskId)) {
+    return { kind: "unchanged" };
+  }
+  return {
+    kind: "queue",
+    mutation: {
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      taskId: parent.id,
+      baseRevision: parent.revision,
+      kind: "checklist-remove",
+      childTaskId: change.childTaskId,
+      affectedTaskIds: [change.childTaskId]
+    }
+  };
+}
