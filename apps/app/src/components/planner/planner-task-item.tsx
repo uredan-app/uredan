@@ -675,6 +675,11 @@ export type SortableTaskProps = {
    * for this task in its picker, and for every task the context menu would change.
    */
   statusChoiceNeedsConnection: (task: PlannerTask) => boolean;
+  /**
+   * The task as its Status controls show it (`statusPickerTask`): a capture's options and Status
+   * come from the cached workflow until its create syncs.
+   */
+  statusPickerTask: (task: PlannerTask) => PlannerTask;
   instructionsId: string;
   onToggle: (task: PlannerTask, origin: TaskCompletionOrigin) => void;
   onEdit: (task: PlannerTask, event?: ReactMouseEvent<HTMLElement>) => void;
@@ -745,6 +750,7 @@ export function SortableTask({
   labelsOffline,
   listLabelsOffline,
   statusChoiceNeedsConnection,
+  statusPickerTask,
   instructionsId,
   onToggle,
   onEdit,
@@ -847,7 +853,9 @@ export function SortableTask({
     data: sortableData
   });
 
-  const projectedTask = taskCardProjection(task, today, list, labelsById, currentMinutes);
+  // The card shows the Status its controls offer, which for a capture comes from the cache.
+  const statusTask = statusPickerTask(task);
+  const projectedTask = taskCardProjection(statusTask, today, list, labelsById, currentMinutes);
   const contextTaskCount = bulkSelected ? contextSelectionCount : 1;
   const multipleTasksSelected = contextTaskCount > 1;
   const contextTasks = bulkSelected ? selectionTasks : [task];
@@ -858,9 +866,10 @@ export function SortableTask({
   const { globalLabels: contextGlobalLabels, listLabels: contextListLabels } =
     taskContextLabelGroups(labelOptions, contextList?.id ?? null);
   const contextLabelCount = contextGlobalLabels.length + contextListLabels.length;
-  const contextStatusOptions = sharedTaskStatusOptions(contextTasks);
+  const contextStatusTasks = bulkSelected ? selectionTasks.map(statusPickerTask) : [statusTask];
+  const contextStatusOptions = sharedTaskStatusOptions(contextStatusTasks);
   const contextStatusValue = multipleTasksSelected
-    ? sharedTaskStatusValue(contextTasks, contextStatusOptions)
+    ? sharedTaskStatusValue(contextStatusTasks, contextStatusOptions)
     : (projectedTask.status ?? null);
   const { globalLabels: mobileGlobalLabels, listLabels: mobileListLabels } = taskContextLabelGroups(
     resolvedLabelOptions,
@@ -946,11 +955,11 @@ export function SortableTask({
               )
             }
             statusControl={
-              readOnly || !task.statusOptions ? undefined : (
+              readOnly || !statusTask.statusOptions ? undefined : (
                 <TaskStatusPicker
                   taskTitle={task.title}
                   value={projectedTask.status ?? null}
-                  options={task.statusOptions}
+                  options={statusTask.statusOptions}
                   readOnly={inlinePropertiesDisabled}
                   offline={statusOffline}
                   onSelect={(status) => onSetStatus(task, status)}
@@ -1157,7 +1166,7 @@ export function SortableTask({
                 />
                 <TaskStatusDropdownMenu
                   value={projectedTask.status ?? null}
-                  options={task.statusOptions ?? []}
+                  options={statusTask.statusOptions ?? []}
                   disabled={inlinePropertiesDisabled || statusOffline}
                   onSelect={(status) => onSetStatus(task, status)}
                 />

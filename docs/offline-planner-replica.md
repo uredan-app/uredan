@@ -960,6 +960,13 @@ changes.
     Review runs the same plan against the server task: it offers Retry exactly when the rebuild
     queues or resolves, shows the rule's message otherwise, and says when both neighbours are
     gone, so the items go at the end.
+  - `checklist-reorder` has its rebuilder (`planChecklistReorderRetry` in the same file). Retry
+    moves the same item between the same neighbours under the parent this device shows now,
+    with the same anchor fallback, and reads the previous neighbours again from that parent. The
+    server checks no rule for a move, so nothing keeps it for Discard. An item that left the
+    checklist (which the server also applies as nothing to move) or already sits where the move
+    puts it resolves with nothing queued. Review runs the same plan and says which of these
+    applies, and when both neighbours are gone, so the item goes to the end.
   - The client queues the four item kinds only together (`syncMutationKindsQueueable` in
     `planner-sync-protocol/gates.ts`, used by `task-commands/checklist.ts`). The checklist reads
     its items and children from the replica only while all four are advertised, else from the
@@ -1118,6 +1125,12 @@ lists them. Each turns on in its own change.
   cards' pickers, their More actions and context menus, task details, and checklist tasks in
   details and in the cards' checklists. A context menu acting on a selection needs a connection
   if any selected task does, because a bulk choice runs the Status command for each task.
+  The server attaches a task's Status options, so a capture's row has none until its create
+  syncs. While `set-status` is advertised, every Status entry point shows a capture the cached
+  workflow for its List instead (`statusPickerTask`), with the Status `shownStatus` says the
+  server will show; nothing is written to the row (C3d-2, 2026-12-12). A bulk choice resolves
+  each selected task the same way and checks all of them before changing any
+  (`selectionStatusChanges`), so a Status one task cannot take changes none.
 
   The server calls `statuses.assign_v4` (ADR 0032, 2026-11-08 amendment):
   - a rename or colour change since the client read the catalog still applies;

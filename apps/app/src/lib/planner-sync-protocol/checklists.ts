@@ -5,6 +5,8 @@ import {
   checklistChildListId,
   checklistRuleTask,
   newChecklistAdditions,
+  removeChecklistItem,
+  reorderChecklistItem,
   type ChecklistRuleViolation
 } from "../checklist-rules";
 import type { SyncTask } from "../planner-sync-protocol";
@@ -376,6 +378,73 @@ export function planChecklistAddRetry(
       beforeId: change.beforeId,
       childListId: checklistChildListId(rule),
       affectedTaskIds: change.items.map(({ taskId }) => taskId)
+    },
+    atEnd: change.afterId !== null && !held(change.afterId) && !held(change.beforeId)
+  };
+}
+
+type ChecklistReorderMutation = z.output<typeof checklistReorderMutationSchema>;
+
+/** What Review's Retry does with a conflicted `checklist-reorder` (`planChecklistReorderRetry`). */
+export type ChecklistReorderRetryPlan =
+  | {
+      kind: "queue";
+      mutation: Omit<ChecklistReorderMutation, "mutationId" | "clientId" | "clientSequence">;
+      /**
+       * True when neither item the move went between is on the checklist any longer, so the item
+       * goes to the end, as a first sync of the move would also place it (LF-39).
+       */
+      atEnd: boolean;
+    }
+  /**
+   * Retry resolves with nothing to queue: the item left the checklist, which the server also
+   * treats as nothing to move, or it is already where the move puts it.
+   */
+  | { kind: "unchanged"; reason: "gone" | "in-place" };
+
+/**
+ * Conflict Retry for `checklist-reorder` (ADR 0034, 2026-11-08 amendment), against the parent as
+ * the device or the server shows it now. The replica's rebuilder and Review both run it, so Review
+ * says what Retry does.
+ *
+ * It moves the same item between the same neighbours. The anchors fall back as on every sync
+ * (`checklistAnchorIndex`), so Retry places the item exactly where a first sync of the move
+ * would. The server checks no rule for a move, so nothing refuses it. The previous neighbours are
+ * read again from the parent now, since that is the order this move changes.
+ */
+export function planChecklistReorderRetry(
+  parent: SyncTask,
+  change: Pick<ChecklistReorderMutation, "childTaskId" | "afterId" | "beforeId">
+): ChecklistReorderRetryPlan {
+  const items = parent.checklistItems ?? [];
+  const removal = removeChecklistItem(items, change.childTaskId);
+  if (!removal) return { kind: "unchanged", reason: "gone" };
+  const moved = reorderChecklistItem(items, change.childTaskId, {
+    afterItemId: change.afterId,
+    beforeItemId: change.beforeId
+  })!;
+  if (
+    sameIds(
+      moved.map(({ id }) => id),
+      items.map(({ id }) => id)
+    )
+  ) {
+    return { kind: "unchanged", reason: "in-place" };
+  }
+  const held = (id: string | null) => id !== null && removal.items.some((item) => item.id === id);
+  return {
+    kind: "queue",
+    mutation: {
+      schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+      taskId: parent.id,
+      baseRevision: parent.revision,
+      kind: "checklist-reorder",
+      childTaskId: change.childTaskId,
+      afterId: change.afterId,
+      beforeId: change.beforeId,
+      previousAfterId: removal.anchor.afterItemId,
+      previousBeforeId: removal.anchor.beforeItemId,
+      affectedTaskIds: []
     },
     atEnd: change.afterId !== null && !held(change.afterId) && !held(change.beforeId)
   };

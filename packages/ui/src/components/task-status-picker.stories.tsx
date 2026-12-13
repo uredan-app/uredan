@@ -130,6 +130,10 @@ export const Offline: Story = {
     const doing = body.getByRole("button", { name: "Doing" });
     await waitFor(() => expect(doing).toBeVisible());
     await expect(doing).toBeDisabled();
+    // Opening it announces the reason: the note is the popover's description.
+    await expect(
+      body.getByRole("dialog", { name: "Choose status for Prepare weekly review" })
+    ).toHaveAccessibleDescription("Connect to the internet to change status.");
     await expect(
       body.getByText("Connect to the internet to change status.", { selector: "p" })
     ).toBeVisible();

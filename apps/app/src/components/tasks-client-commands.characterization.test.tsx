@@ -30,7 +30,7 @@ import {
   type TaskGroupingDialogProps,
   type TaskLabelOption
 } from "@uredan/ui";
-import { DEFAULT_PLANNER_TASK_STATUSES } from "@/lib/planner";
+import { DEFAULT_PLANNER_TASK_STATUSES, type PlannerTaskStatus } from "@/lib/planner";
 import type { UpdateTaskInput } from "./planner-types";
 import type { PlannerReplica, PlannerReplicaOptions } from "@/lib/planner-replica";
 import {
@@ -4706,9 +4706,11 @@ describe("Tasks Status picker offline", () => {
     return check!(control!.props.task);
   }
 
-  function findStatusMenu(node: ReactNode, type: unknown): { disabled?: boolean } | undefined {
+  type StatusMenuProps = { disabled?: boolean; options?: readonly unknown[] };
+
+  function findStatusMenu(node: ReactNode, type: unknown): StatusMenuProps | undefined {
     for (const child of Children.toArray(node)) {
-      if (!isValidElement<{ disabled?: boolean; children?: ReactNode }>(child)) continue;
+      if (!isValidElement<StatusMenuProps & { children?: ReactNode }>(child)) continue;
       if (child.type === type) return child.props;
       const nested = findStatusMenu(child.props.children, type);
       if (nested) return nested;
@@ -4842,6 +4844,157 @@ describe("Tasks Status picker offline", () => {
       "set-completion"
     ]);
     await until(() => expect(inspectorNeedsConnection()).toBe(true));
+  });
+
+  it("gives a capture its picker from the cached workflow while set-status is advertised", async () => {
+    await mount(seed());
+    await advertiseStatuses();
+    await goOffline();
+    await act(async () => {
+      injected.quickAddShell!.onActivate(null);
+    });
+    await until(() => expect(injected.quickAdd).not.toBeNull());
+    await act(async () => {
+      await submitOutcome(() =>
+        Promise.resolve(injected.quickAdd!.onSubmit(quickAddValue(), quickAddKeys, [], null))
+      );
+    });
+    const captured = () =>
+      [...injected.cards.values()].find(({ task }) => task.title === "Call the printer");
+    await until(() => expect(captured()).toBeDefined());
+
+    // The row has no options until its create syncs; the card's picker gets the global
+    // workflow, showing its open default because Braindump assigns by default.
+    const control = () =>
+      captured()!.statusControl as
+        | ReactElement<
+            PickerProps & {
+              value: PlannerTask["status"] | null;
+              options: NonNullable<PlannerTask["statusOptions"]>;
+            }
+          >
+        | undefined;
+    await until(() => expect(control()).toBeTruthy());
+    expect(control()!.props.options.map(({ id }) => id)).toEqual(
+      DEFAULT_PLANNER_TASK_STATUSES.map(({ id }) => id)
+    );
+    expect(control()!.props.value?.id).toBe(todo!.id);
+    expect(control()!.props.offline).toBe(false);
+
+    await act(async () => {
+      await control()!.props.onSelect(doing!);
+    });
+    await settled({ queued: true });
+    expect(queuedMutations(replica()).at(-1)?.kind).toBe("set-status");
+    await until(() => expect(control()!.props.value?.id).toBe(doing!.id));
+
+    // Its More actions and context menus offer the same workflow. Opening the context menu
+    // selects the task, which hides the card's own controls, so it comes last.
+    const title = captured()!.task.title;
+    expect(findStatusMenu(menu(title).children, TaskStatusDropdownMenu)?.options).toHaveLength(
+      DEFAULT_PLANNER_TASK_STATUSES.length
+    );
+    await act(async () => {
+      injected.contextMenus.get(title)!.open();
+    });
+    expect(
+      findStatusMenu(injected.contextMenus.get(title)!.content, TaskStatusContextMenu)?.options
+    ).toHaveLength(DEFAULT_PLANNER_TASK_STATUSES.length);
+  });
+
+  /** Captures a Braindump task through Quick Add and returns its laid-out card's task ID. */
+  async function capture(title: string): Promise<string> {
+    await act(async () => {
+      injected.quickAddShell!.onActivate(null);
+    });
+    await until(() => expect(injected.quickAdd).not.toBeNull());
+    await act(async () => {
+      await submitOutcome(() =>
+        Promise.resolve(
+          injected.quickAdd!.onSubmit(quickAddValue({ title }), quickAddKeys, [], null)
+        )
+      );
+    });
+    // The recorded cards keep earlier entries, so the capture is the one the page lays out.
+    const captured = () => {
+      const laidOut = new Set(
+        [...document.querySelectorAll<HTMLElement>("[data-task-selection-id]")].map(
+          (element) => element.dataset.taskSelectionId
+        )
+      );
+      return [...injected.cards.values()].find(
+        ({ task }) => task.title === title && laidOut.has(task.id)
+      );
+    };
+    await until(() => expect(captured()).toBeDefined());
+    return captured()!.task.id;
+  }
+
+  /** Command-clicks each task, then chooses a Status from the first one's context menu. */
+  async function chooseForSelection(taskIds: readonly string[], status: PlannerTaskStatus) {
+    for (const taskId of taskIds) {
+      await act(async () => {
+        card(taskId).onEdit?.(card(taskId).task, {
+          metaKey: true,
+          ctrlKey: false,
+          shiftKey: false,
+          preventDefault() {}
+        } as never);
+      });
+    }
+    const title = card(taskIds[0]!).task.title;
+    await act(async () => {
+      injected.contextMenus.get(title)!.open();
+    });
+    const statusMenu = findStatusMenu(
+      injected.contextMenus.get(title)!.content,
+      TaskStatusContextMenu
+    ) as { onSelect: (status: PlannerTaskStatus) => unknown } | undefined;
+    expect(statusMenu, "the context menu's Status entry").toBeDefined();
+    await act(async () => {
+      await statusMenu!.onSelect(status);
+    });
+    await settled({ queued: true });
+  }
+
+  function queuedStatusTaskIds(): string[] {
+    return queuedMutations(replica())
+      .filter(({ kind }) => kind === "set-status")
+      .map((mutation) => (mutation as { taskId: string }).taskId)
+      .sort();
+  }
+
+  it("chooses a Status for a selection of captures, queuing it for each", async () => {
+    await mount(seed(), { finePointer: true });
+    await advertiseStatuses();
+    await goOffline();
+    const first = await capture("Call the printer");
+    const second = await capture("Book the venue");
+    await chooseForSelection([first, second], doing!);
+    expect(queuedStatusTaskIds()).toEqual([first, second].sort());
+  });
+
+  it("chooses a Status for a capture and a synced task together", async () => {
+    await mount(seed(), { finePointer: true });
+    await advertiseStatuses();
+    await goOffline();
+    const captured = await capture("Call the printer");
+    await chooseForSelection([fixtureIds.other, captured], doing!);
+    expect(queuedStatusTaskIds()).toEqual([fixtureIds.other, captured].sort());
+  });
+
+  it("changes nothing when one selected task cannot take the Status", async () => {
+    // The source task's List has Statuses off, so it has no Status to take.
+    await mount(seed(), { finePointer: true });
+    await advertiseStatuses();
+    await goOffline();
+    const captured = await capture("Call the printer");
+    await chooseForSelection([fixtureIds.other, captured, fixtureIds.source], doing!);
+    expect(queuedStatusTaskIds()).toEqual([]);
+    // The page's error line, with its Try again action.
+    expect(alerts().join(" ")).toContain(
+      "That status is not available for every selected task, so nothing was changed."
+    );
   });
 });
 
@@ -5256,5 +5409,101 @@ describe("Tasks command failures stay visible", () => {
       retry: retry !== undefined,
       emptyState: container.textContent?.includes("No archived items") ?? false
     }).toEqual({ commandError: null, retry: true, emptyState: false });
+  });
+});
+
+describe("Tasks bulk completion failures", () => {
+  /** Selects the tasks, then presses E on the first, as a keyboard user completes a selection. */
+  async function toggleSelection(taskIds: string[]) {
+    for (const taskId of taskIds) {
+      await act(async () => {
+        card(taskId).onEdit?.(card(taskId).task, {
+          metaKey: true,
+          ctrlKey: false,
+          shiftKey: false,
+          preventDefault() {}
+        } as never);
+      });
+    }
+    const trigger = container.querySelector<HTMLElement>(
+      `[data-task-selection-id="${taskIds[0]}"]`
+    );
+    expect(trigger, "the task's menu trigger").not.toBeNull();
+    // This file's ContextMenuTrigger keeps the rendered element but not the real one's data-slot.
+    trigger!.setAttribute("data-slot", "context-menu-trigger");
+    await act(async () => {
+      trigger!.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true }));
+    });
+    await settled();
+  }
+
+  /** Each command failure the page mounts, as assistive technology announces it. */
+  function watchFailures() {
+    const selector = '[data-slot="task-library-command-error"]';
+    const mounted: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (!(node instanceof Element)) continue;
+          for (const alert of [
+            ...(node.matches(selector) ? [node] : []),
+            ...node.querySelectorAll(selector)
+          ]) {
+            mounted.push(alert.textContent ?? "");
+          }
+        }
+      }
+    });
+    observer.observe(container, { childList: true, subtree: true });
+    return {
+      stop() {
+        observer.disconnect();
+        return mounted;
+      }
+    };
+  }
+
+  function completedTaskIds(): string[] {
+    return replica()
+      .getSnapshot()
+      .tasks.filter(({ completed }) => completed)
+      .map(({ id }) => id);
+  }
+
+  it("reports a failure across the selection once", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()], {
+      finePointer: true,
+      initialCompletion: "any"
+    });
+    vi.spyOn(replica(), "write").mockRejectedValue(new Error("QuotaExceededError"));
+    const failures = watchFailures();
+
+    await toggleSelection([fixtureIds.source, fixtureIds.other]);
+
+    expect({ announced: failures.stop(), completed: completedTaskIds() }).toEqual({
+      announced: ["2 of 2 tasks could not be marked complete: QuotaExceededError"],
+      completed: []
+    });
+  });
+
+  it("keeps an earlier failure when a later task in the selection is saved", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()], {
+      finePointer: true,
+      initialCompletion: "any"
+    });
+    vi.spyOn(replica(), "write").mockRejectedValueOnce(new Error("QuotaExceededError"));
+    const failures = watchFailures();
+
+    await toggleSelection([fixtureIds.source, fixtureIds.other]);
+
+    expect({
+      announced: failures.stop(),
+      shown: container.querySelector('[data-slot="task-library-command-error"]')?.textContent,
+      completed: completedTaskIds().length
+    }).toEqual({
+      announced: ["1 of 2 tasks could not be marked complete: QuotaExceededError"],
+      shown: "1 of 2 tasks could not be marked complete: QuotaExceededError",
+      completed: 1
+    });
   });
 });

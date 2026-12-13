@@ -2283,6 +2283,11 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
   }
 }
 
+/**
+ * Creates a replica with the caller's `retryConflict`. Pages use `createPlannerPageReplica`
+ * (`./page-replica`), which `@/lib/planner-replica` also exports as `createPlannerReplica` and
+ * which supplies Review's Retry; the Background Sync drain calls this one with null.
+ */
 export function createPlannerReplica(options: PlannerReplicaSyncOptions): PlannerReplica {
   return new PlannerReplica(options);
 }

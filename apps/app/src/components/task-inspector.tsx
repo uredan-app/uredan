@@ -148,6 +148,11 @@ type TaskInspectorProps = {
    * Without it, the picker needs one whenever a live page is offline.
    */
   statusChoiceNeedsConnection?: (task: PlannerTask) => boolean;
+  /**
+   * The task as its Status controls show it (`statusPickerTask`), for the task and its checklist
+   * tasks; without it, the task's own options and Status.
+   */
+  statusPickerTask?: (task: PlannerTask) => PlannerTask;
   onAssignList: (task: PlannerTask, listId: string | null) => Promise<void>;
   /**
    * The tab's replica, where checklist changes and a split save while their kinds are advertised.
@@ -272,6 +277,7 @@ function TaskInspector({
   onSetDue,
   onSetStatus,
   statusChoiceNeedsConnection,
+  statusPickerTask,
   onAssignList,
   checklistReplica,
   onAdvancedMetadataChange,
@@ -304,7 +310,9 @@ function TaskInspector({
     linearEligibility.taskId === task.id && linearEligibility.ownerId === ownerId
       ? linearEligibility.value
       : null;
-  const effectiveStatus = effectivePlannerTaskStatus(task);
+  // The Status its picker offers, which for a capture comes from the cached workflow.
+  const statusTask = statusPickerTask ? statusPickerTask(task) : task;
+  const effectiveStatus = effectivePlannerTaskStatus(statusTask);
   const fieldPrefix = useId();
   const titleId = `${fieldPrefix}-title`;
   const notesId = `${fieldPrefix}-notes`;
@@ -1409,11 +1417,11 @@ function TaskInspector({
         <div className="grid gap-4 sm:grid-cols-3">
           <div className="space-y-2">
             <span className="block text-sm font-medium">Status</span>
-            {task.statusOptions ? (
+            {statusTask.statusOptions ? (
               <TaskStatusPicker
                 taskTitle={task.title}
                 value={effectiveStatus ?? null}
-                options={task.statusOptions}
+                options={statusTask.statusOptions}
                 trigger="field"
                 readOnly={readOnly}
                 offline={
@@ -1766,6 +1774,7 @@ function TaskInspector({
             setScheduledTime: onSetScheduledTime,
             setStatus: onSetStatus,
             statusChoiceNeedsConnection,
+            statusPickerTask,
             toggleLabel: async (child, label, selected) => {
               if (!onSetLabels) return;
               const currentIds = child.labelIds ?? [];
