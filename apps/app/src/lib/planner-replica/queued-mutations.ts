@@ -76,11 +76,21 @@ export function entityKindLabel(kind: string): string {
 
 function nameOf(value: unknown): string | null {
   if (typeof value !== "object" || value === null) return null;
-  const { name, task } = value as { name?: unknown; task?: unknown };
+  const { name, task, list, values } = value as {
+    name?: unknown;
+    task?: unknown;
+    list?: unknown;
+    values?: unknown;
+  };
   if (typeof name === "string" && name.trim()) return name;
   if (typeof task === "object" && task !== null) {
     const title = (task as { title?: unknown }).title;
     if (typeof title === "string" && title.trim()) return title;
+  }
+  // A `list-create` sets its name in `list`, a `list-update` in `values` (Track B).
+  for (const nested of [list, values]) {
+    const nestedName = (nested as { name?: unknown } | null | undefined)?.name;
+    if (typeof nestedName === "string" && nestedName.trim()) return nestedName;
   }
   return null;
 }

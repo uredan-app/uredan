@@ -11,6 +11,7 @@ import {
 } from "../planner-sync-protocol/checklists";
 import type { SyncEntityMutationKind } from "../planner-sync-protocol/entity-sync";
 import { rebuildListLabelAssignment } from "../planner-sync-protocol/list-labels";
+import { listRetryLists, parseListEdit, planListRetry } from "../planner-sync-protocol/list-retry";
 import {
   effectiveStatusCatalog,
   planStatusRetry,
@@ -201,8 +202,29 @@ export const CONFLICT_RETRY_REBUILDERS: {
       return "queued";
     });
     return result;
-  }
+  },
+  // ADR 0055, Track B: the same List edit over the List this device shows now (`planListRetry`,
+  // which Review also runs). A `list-create` has no entry: its waiting changes were queued
+  // before it, so it stays for Discard.
+  "list-update": retryListEdit,
+  "list-move": retryListEdit,
+  "list-set-archived": retryListEdit
 };
+
+/** Rebuilds a conflicted List edit over the projected Lists and queues it in one write. */
+async function retryListEdit(
+  mutation: SyncEntityMutation,
+  replica: ConflictRetryReplica
+): Promise<ConflictRetryOutcome> {
+  const change = parseListEdit(mutation);
+  const records = await replica.readProjectedEntities("list");
+  if (!change || !records) return "unavailable";
+  const plan = planListRetry(change, listRetryLists(records));
+  if (plan.kind === "unchanged") return "unchanged";
+  if (plan.kind !== "queue") return "unavailable";
+  await replica.write((write) => write.appendEntity(plan.mutation));
+  return "queued";
+}
 
 /**
  * Retries a conflicted change through its `CONFLICT_RETRY_REBUILDERS` entry, or returns null when
