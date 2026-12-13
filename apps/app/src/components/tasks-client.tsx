@@ -7750,10 +7750,8 @@ export function TasksClient({
         }}
         group={{
           ...groupMenuState({
-            unavailable:
-              contextMutationDisabled ||
-              contextTasks.some(({ parentTaskId }) => Boolean(parentTaskId)) ||
-              mode === "mock",
+            tasks: contextTasks,
+            unavailable: contextMutationDisabled || mode === "mock",
             needsConnection: !offlineQuickAdd.online && !groupingSavesLocally
           }),
           onSelect: openGroupingDialog
