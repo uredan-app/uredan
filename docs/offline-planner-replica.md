@@ -1700,6 +1700,16 @@ its turn-on change.
     while the create needs attention, and so is every later change of the label.
 - **Worker size.** The label kinds and folds add 1,151 bytes raw and 248 gzip to the Background
   Sync worker. It is now 408,274 bytes raw and 116,898 gzip, of 409,600 and 117,760.
+- **Label folds stay in the worker.** The budget rule in [PWA](./pwa.md) ("Code the drain does
+  not need") keeps out of the worker what no drain path reaches. That covers the label schemas,
+  but not the folds. The drain folds each applied change into its stored label. It syncs with
+  `uploadsOnly` and does not pull after its last upload, so without the fold:
+  - a label it created would be missing until a tab pulls;
+  - one it edited would show its old state until a tab pulls.
+
+  A later family keeps its folds in the worker for the same reason, and trims only the schemas
+  and Review code.
+
 - **Tests.**
   - `packages/db/tests/task-label-catalog.integration.test.ts` covers:
     - creates, and taken IDs and names;
