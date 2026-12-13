@@ -266,6 +266,23 @@ export function queuedTaskAttachments(
   return { files: [...files.values()], removed };
 }
 
+/**
+ * The queued files and removals in `before` that `after` no longer holds (sent, refused,
+ * cancelled, or discarded), keeping only those `keep` accepts.
+ */
+export function departedTaskAttachments(
+  before: QueuedTaskAttachments,
+  after: QueuedTaskAttachments,
+  keep: (id: string) => boolean = () => true
+): QueuedTaskAttachments {
+  const queued = new Set([...after.files.map(({ id }) => id), ...after.removed]);
+  const departed = (id: string) => !queued.has(id) && keep(id);
+  return {
+    files: before.files.filter(({ id }) => departed(id)),
+    removed: new Set([...before.removed].filter(departed))
+  };
+}
+
 /** Thrown when files would take a task over {@link MAX_TASK_ATTACHMENTS}. */
 export class TaskAttachmentLimitError extends Error {
   constructor() {

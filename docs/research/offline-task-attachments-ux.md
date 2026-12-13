@@ -435,9 +435,11 @@ reader serves the Files view and task details.
     status line shows "Removed {name}." with an **Undo** button while the removal is unsent.
     - Undo cancels the removal locally and the chip returns.
     - If the removal has already left the device, Undo answers "The removal already synced, so
-      it can't be undone", as ADR 0024 makes a sent removal permanent.
-  - **After a queued file leaves the queue**, uploaded or refused, the inspector loads the
-    server's list again when online. A refused file then appears in Review, which the Review step
+      it can't be undone", as ADR 0024 makes a sent removal permanent. The chip stays hidden, and
+      the server's list loads again, because the removal may have synced while Undo waited.
+  - **After a queued file or removal leaves the queue**, sent or refused, the inspector loads the
+    server's list again when online, and shows the change as it was until the list arrives, so
+    nothing flashes in or out. A refused file then appears in Review, which the Review step
     completes; the kinds stay off until it does.
   - **The card's preview image** still follows the server's list. It changes when the server's
     rows arrive, as the 2026-12-12 clarification records, and a queued change never writes it.
@@ -465,7 +467,9 @@ reader serves the Files view and task details.
   - **Destructive.** A queued removal is reversible until it is sent; a sent removal is
     permanent.
   - **Keyboard, touch, and focus.** The Undo button is a native button in the status line, which
-    is a polite live region. After a removal, focus moves to it.
+    is a polite live region. After a removal, focus moves to it. When the line leaves with focus
+    on Undo (Undo used, or the removal synced), focus moves to **Add files**, or to the
+    section's heading while Add files is disabled, rather than falling to the page.
   - **Narrow viewport.** The status line wraps under the chips.
   - **Reduced motion.** No new animation.
 - **Rollback.** Turning the kind off restores the online inspector. Queued files and removals
@@ -479,8 +483,10 @@ reader serves the Files view and task details.
     - queueing and undoing a removal, and a sent removal's Undo answer.
   - **Inspector tests** with the kind advertised cover:
     - offline controls and chips;
-    - the Undo status;
-    - the list reload after a queued file leaves the queue;
+    - the Undo status and where its focus goes;
+    - the list reload after a queued change leaves the queue, recording every commit to show the
+      file never returns, even for a frame that is never painted;
+    - a removal that syncs while Undo waits;
     - read-only;
     - the unadvertised path unchanged.
   - **Existing suites:** the inspector suite and the Planner and Tasks characterization suites.

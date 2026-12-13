@@ -1627,9 +1627,15 @@ it was before. Both inspectors receive the tab's replica as `attachmentReplica`.
   - it refuses if any record was attempted.
   - When it refuses a queued file's cancel, a removal is queued after the add.
   - Undo cancels only the removal records.
-- **After the queue.** A change that leaves the queue while online reloads the server's list. It
+- **After the queue.** A change that leaves the queue while online reloads the server's list, and
   keeps showing as it was until the list arrives, so a synced file or removal does not flash in or
-  out. A change details cancelled itself does not reload.
+  out.
+  - The departure is computed while rendering, not in an effect. Even `useLayoutEffect` would
+    commit the file once before hiding it again.
+  - A change details is cancelling itself (a queued file's removal, or Undo) is held until the
+    cancel answers, online or offline. A successful cancel shows at once without a reload. A
+    refused one loads the list again, because the change may have synced while the cancel waited
+    for the sync lock.
 - **Not here.** The card's preview image still changes only when the server's rows arrive.
 - **Next step:**
   - the Files view;
@@ -1650,6 +1656,8 @@ it was before. Both inspectors receive the tab's replica as `attachmentReplica`.
     - an offline add's chip;
     - cancelling;
     - read-only;
-    - Undo, with focus;
-    - the reload after a synced removal without a flash;
+    - Undo, with focus, and focus moving to Add files (or the heading) when the Undo line leaves;
+    - the reload after a synced removal, recording every commit so the file never returns;
+    - a removal that syncs while Undo waits for the lock, online and with details offline;
+    - a cancel online without a reload, and another view's cancel offline;
     - the 20-file refusal.

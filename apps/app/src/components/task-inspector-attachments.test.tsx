@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PlannerTask } from "@/lib/planner";
 import { createPlannerReplica, type PlannerReplica } from "@/lib/planner-replica";
+import { cancelUnsentAttachmentChange } from "@/lib/planner-replica/page-replica";
 import {
   entitlement,
   IDBKeyRange,
@@ -195,6 +196,52 @@ async function click(label: string) {
   await act(async () => button.click());
 }
 
+function undoButton(): HTMLButtonElement {
+  return [...attachmentsSection().querySelectorAll("button")].find(
+    (button) => button.textContent === "Undo"
+  )!;
+}
+
+/** Records the chips every commit adds to the list, painted or not, until `stop`. */
+function recordAddedChips() {
+  const added: string[] = [];
+  const record = (records: MutationRecord[]) => {
+    for (const { addedNodes } of records) {
+      for (const node of addedNodes) {
+        if (!(node instanceof Element)) continue;
+        for (const chip of node.matches("li") ? [node] : node.querySelectorAll("li")) {
+          added.push(chip.textContent ?? "");
+        }
+      }
+    }
+  };
+  const observer = new MutationObserver(record);
+  observer.observe(attachmentsSection(), { childList: true, subtree: true });
+  return {
+    stop() {
+      record(observer.takeRecords());
+      observer.disconnect();
+      return added;
+    }
+  };
+}
+
+const originalLocks = Object.getOwnPropertyDescriptor(navigator, "locks");
+
+/** Web Locks whose `ifAvailable` requests (the cancel's) wait for `available`. */
+function stubLocks(available: Promise<void>) {
+  const request = async (
+    name: string,
+    optionsOrCallback: unknown,
+    maybeCallback?: (lock: unknown) => Promise<unknown>
+  ) => {
+    const callback = (typeof optionsOrCallback === "function" ? optionsOrCallback : maybeCallback)!;
+    if ((optionsOrCallback as { ifAvailable?: boolean }).ifAvailable) await available;
+    return await (callback as (lock: unknown) => Promise<unknown>)({ name });
+  };
+  Object.defineProperty(navigator, "locks", { configurable: true, value: { request } });
+}
+
 function pdf(name = "brief.pdf") {
   return new File(["waiting bytes"], name, { type: "application/pdf" });
 }
@@ -225,6 +272,8 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   await replica.purge();
+  if (originalLocks) Object.defineProperty(navigator, "locks", originalLocks);
+  else Reflect.deleteProperty(navigator, "locks");
   vi.unstubAllGlobals();
 });
 
@@ -270,6 +319,40 @@ describe("task details attachments on the device (ADR 0056)", () => {
     expect(sent).toEqual([]);
   });
 
+  it("cancels a queued file online without loading the server's list again", async () => {
+    await openReplica(advertised);
+    connection.online = false;
+    await render();
+    await chooseFiles(pdf());
+    await until(() => expect(chips()).toHaveLength(1));
+
+    await click("Remove brief.pdf");
+
+    await until(() => expect(chips()).toEqual([]));
+    expect(replica.getSnapshot().queuedChanges).toEqual([]);
+    expect(listRequests).toBe(1);
+  });
+
+  it("drops a queued file at once when another view cancels it offline", async () => {
+    await openReplica(advertised);
+    connection.online = false;
+    await render({ online: false });
+    await chooseFiles(pdf());
+    await until(() => expect(chips()).toHaveLength(1));
+    const [{ mutation }] = replica.getSnapshot().queuedChanges;
+
+    await act(async () => {
+      await cancelUnsentAttachmentChange(
+        replica,
+        taskId,
+        (mutation as { attachmentId: string }).attachmentId,
+        "add-attachment"
+      );
+    });
+
+    await until(() => expect(chips()).toEqual([]));
+  });
+
   it("shows a queued file without a remove button when read-only", async () => {
     await openReplica(advertised);
     connection.online = false;
@@ -293,44 +376,130 @@ describe("task details attachments on the device (ADR 0056)", () => {
     await click("Remove older.pdf");
 
     await until(() => expect(chips()).toEqual([]));
-    const undo = [...attachmentsSection().querySelectorAll("button")].find(
-      (button) => button.textContent === "Undo"
-    )!;
     expect(attachmentsSection().textContent).toContain("Removed older.pdf.");
-    expect(document.activeElement).toBe(undo);
+    expect(document.activeElement).toBe(undoButton());
 
-    await act(async () => undo.click());
+    await act(async () => undoButton().click());
 
     await until(() =>
       expect(chips()).toEqual([{ state: "saved", text: expect.stringContaining("older.pdf") }])
     );
     expect(replica.getSnapshot().queuedChanges).toEqual([]);
     expect(attachmentsSection().textContent).not.toContain("Removed older.pdf.");
+    expect(document.activeElement).toBe(addFilesButton());
     // Undo is this view's own change: it needs no reload of the server's list.
     expect(listRequests).toBe(1);
   });
 
-  it("loads the server's list again once a queued removal syncs, without the file flashing back", async () => {
+  it("hides a synced removal until the server's list loads again, never committing it back", async () => {
     serverAttachments = [saved("44444444-4444-4444-8444-444444444444", "older.pdf")];
     await openReplica(advertised);
+    connection.online = false;
     await render();
     await until(() => expect(chips()).toHaveLength(1));
+    await click("Remove older.pdf");
+    await until(() => expect(document.activeElement).toBe(undoButton()));
+    const chipsAdded = recordAddedChips();
     let openList!: () => void;
     listGate = new Promise((resolve) => (openList = resolve));
 
-    await click("Remove older.pdf");
+    connection.online = true;
+    await act(async () => {
+      await replica.sync();
+    });
 
     // Acknowledged, and the reload is still on its way: the file stays hidden meanwhile.
-    await until(() => expect(sent.map(({ kind }) => kind)).toEqual(["remove-attachment"]));
-    await until(() => expect(replica.getSnapshot().queuedChanges).toEqual([]));
+    expect(sent.map(({ kind }) => kind)).toEqual(["remove-attachment"]);
     await until(() => expect(listRequests).toBe(2));
     expect(chips()).toEqual([]);
-    // A sent removal is permanent: Undo is gone.
+    // A sent removal is permanent: Undo is gone, and its focus moved to Add files.
     expect(attachmentsSection().textContent).not.toContain("Undo");
+    expect(document.activeElement).toBe(addFilesButton());
 
     await act(async () => openList());
-    await act(async () => undefined);
+    await until(() => expect(attachmentsSection().textContent).toContain("No attachments yet."));
+    expect(chipsAdded.stop()).toEqual([]);
+  });
+
+  it("keeps the file hidden and loads the list again when the removal syncs during Undo", async () => {
+    serverAttachments = [saved("44444444-4444-4444-8444-444444444444", "older.pdf")];
+    await openReplica(advertised);
+    connection.online = false;
+    await render();
+    await until(() => expect(chips()).toHaveLength(1));
+    await click("Remove older.pdf");
+    await until(() => expect(chips()).toEqual([]));
+    const chipsAdded = recordAddedChips();
+    let grantLock!: () => void;
+    stubLocks(new Promise((resolve) => (grantLock = resolve)));
+
+    await act(async () => undoButton().click());
+    // The removal syncs while Undo waits for the sync lock.
+    connection.online = true;
+    await act(async () => {
+      await replica.sync();
+    });
+    expect(sent.map(({ kind }) => kind)).toEqual(["remove-attachment"]);
+    await until(() => expect(replica.getSnapshot().queuedChanges).toEqual([]));
     expect(chips()).toEqual([]);
+    expect(listRequests).toBe(1);
+
+    await act(async () => grantLock());
+
+    await until(() =>
+      expect(attachmentsSection().textContent).toContain(
+        "The removal already synced, so it can't be undone."
+      )
+    );
+    await until(() => expect(attachmentsSection().textContent).toContain("No attachments yet."));
+    expect(listRequests).toBe(2);
+    expect(chipsAdded.stop()).toEqual([]);
+  });
+
+  it("keeps the file hidden when the removal syncs during Undo while details shows offline", async () => {
+    serverAttachments = [saved("44444444-4444-4444-8444-444444444444", "older.pdf")];
+    await openReplica(advertised);
+    connection.online = false;
+    await render();
+    await until(() => expect(chips()).toHaveLength(1));
+    await click("Remove older.pdf");
+    await until(() => expect(chips()).toEqual([]));
+    // The browser reports offline while the replica's sync still reaches the server.
+    await render({ online: false });
+    const chipsAdded = recordAddedChips();
+    let grantLock!: () => void;
+    stubLocks(new Promise((resolve) => (grantLock = resolve)));
+
+    await act(async () => undoButton().click());
+    connection.online = true;
+    await act(async () => {
+      await replica.sync();
+    });
+    await until(() => expect(replica.getSnapshot().queuedChanges).toEqual([]));
+    await act(async () => grantLock());
+
+    await until(() =>
+      expect(attachmentsSection().textContent).toContain(
+        "The removal already synced, so it can't be undone."
+      )
+    );
+    expect(chips()).toEqual([]);
+    expect(chipsAdded.stop()).toEqual([]);
+  });
+
+  it("moves Undo's focus to the heading when Add files is disabled", async () => {
+    serverAttachments = [saved("44444444-4444-4444-8444-444444444444", "older.pdf")];
+    await openReplica(advertised);
+    connection.online = false;
+    await render();
+    await until(() => expect(chips()).toHaveLength(1));
+    await click("Remove older.pdf");
+    await until(() => expect(document.activeElement).toBe(undoButton()));
+
+    await render({ readOnly: true });
+
+    expect(attachmentsSection().textContent).not.toContain("Removed older.pdf.");
+    expect(document.activeElement).toBe(attachmentsSection().querySelector("h3"));
   });
 
   it("refuses files that would take the task over 20", async () => {
