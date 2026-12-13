@@ -1448,6 +1448,17 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
       "A completed task cannot be split."
     ],
     [
+      // A rule comes before the estimate, as the server checks it.
+      "the task was completed and re-estimated",
+      { completedAt: "2026-08-08T10:00:00.000Z", plannedMinutes: 90 },
+      "A completed task cannot be split."
+    ],
+    [
+      "the task became recurring and was re-estimated",
+      { recurrenceStatus: "active" as const, plannedMinutes: 90 },
+      "Recurring tasks cannot be split."
+    ],
+    [
       "the task became recurring",
       { recurrenceStatus: "active" as const },
       "Recurring tasks cannot be split."
@@ -1472,6 +1483,235 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
     const shown = await review(splitConflict(null, "deleted"));
     expect(shown.text).toContain(`This task was removed on another device. ${retained}`);
     expect(shown.retry).toBe(false);
+  });
+
+  /** A conflicted group of two tasks as "Trip", whose sources changed in `fields`. */
+  function groupConflict(fields: string[]): PlannerReplicaConflict {
+    const sources = [
+      "55555555-5555-4555-8555-555555555555",
+      "66666666-6666-4666-8666-666666666666"
+    ];
+    return {
+      ...conflict,
+      taskTitle: "Trip",
+      mutation: {
+        ...conflict.mutation,
+        kind: "group-as-checklist",
+        baseRevision: null,
+        title: "Trip",
+        parent: {
+          listId: null,
+          plannedDate: "2026-08-08",
+          backlogWeekStart: null,
+          positionKey: "a0",
+          organizationSortKey: 0
+        },
+        sources: sources.map((taskId, index) => ({
+          taskId,
+          baseRevision: "3",
+          itemId: `7777777${index}-7777-4777-8777-777777777777`,
+          title: `Source ${index + 1}`,
+          completed: false,
+          listId: null,
+          plannedDate: "2026-08-08",
+          backlogWeekStart: null
+        })),
+        affectedTaskIds: sources
+      } as unknown as PlannerReplicaConflict["mutation"],
+      fields,
+      localTask: null,
+      serverTask: null
+    };
+  }
+
+  const [firstSource, secondSource] = [
+    "55555555-5555-4555-8555-555555555555",
+    "66666666-6666-4666-8666-666666666666"
+  ];
+  const errands = "88888888-8888-4888-8888-888888888888";
+  const grouped = "2026-08-08";
+  type Placement = {
+    listId: string | null;
+    plannedDate: string | null;
+    backlogWeekStart: string | null;
+  };
+  const at = (
+    plannedDate: string | null,
+    listId: string | null = null,
+    backlogWeekStart: string | null = null
+  ): Placement => ({
+    listId,
+    plannedDate,
+    backlogWeekStart
+  });
+
+  /**
+   * Review's text and buttons for one group conflict, with the sources where this device shows
+   * them (`[first, second]`), or without the device's view.
+   */
+  async function reviewGroup(item: PlannerReplicaConflict, placements?: [Placement, Placement]) {
+    const byId =
+      placements &&
+      new Map([
+        [firstSource, placements[0]],
+        [secondSource, placements[1]]
+      ]);
+    await act(async () =>
+      root.render(
+        <PlannerSyncConflictDialog
+          open
+          conflicts={[item]}
+          onOpenChange={vi.fn()}
+          onDiscard={vi.fn()}
+          onRetry={vi.fn()}
+          canRetryReadOnly
+          currentTask={byId && ((taskId) => byId.get(taskId))}
+          referenceCatalog={{
+            archivedLists: new Map(),
+            activeLabelIds: new Set(),
+            listNames: new Map([[errands, "Errands"]])
+          }}
+        />
+      )
+    );
+    return {
+      text: document.body.textContent ?? "",
+      buttons: [...document.querySelectorAll("button")].map(({ textContent }) => textContent)
+    };
+  }
+
+  // Group again is keyed to the kind: a group's conflict never carries a server task. It names
+  // where it puts the checklist when that differs from what the owner saw.
+  it.each([
+    [
+      "both were planned for another day",
+      ["placement"],
+      [at("2026-08-09"), at("2026-08-09")],
+      "A selected task was planned for another day or week on another device. Group again puts the checklist outside any List on 2026-08-09."
+    ],
+    [
+      "both moved to a List",
+      ["listId"],
+      [at(grouped, errands), at(grouped, errands)],
+      "A selected task moved to another List on another device. Group again puts the checklist in “Errands” on 2026-08-08."
+    ],
+    [
+      "both moved to a List this device has no name for",
+      ["listId"],
+      [at(grouped, secondSource), at(grouped, secondSource)],
+      "A selected task moved to another List on another device. Group again puts the checklist in the List they share on 2026-08-08."
+    ],
+    [
+      "both moved to a List's weekly backlog",
+      ["listId", "placement"],
+      [at(null, errands, "2026-08-03"), at(null, errands, "2026-08-03")],
+      "A selected task moved on another device. Group again puts the checklist in “Errands” in the backlog for 2026-08-03."
+    ],
+    [
+      "both are back where they were",
+      ["placement"],
+      [at(grouped), at(grouped)],
+      "A selected task was planned for another day or week on another device. Group again groups the same tasks as they are now."
+    ]
+  ] as const)(
+    "grouping tasks when %s offers Group again",
+    async (_case, fields, placements, summary) => {
+      const shown = await reviewGroup(groupConflict([...fields]), [...placements]);
+      expect(shown.text).toContain(`${summary} ${retained}`);
+      expect(shown.buttons).toContain("Group again");
+      expect(shown.buttons).not.toContain("Try my change again");
+    }
+  );
+
+  // Grouping tasks that no longer share their day or List would pull them out of where another
+  // device put them, and Group again never groups fewer tasks than the owner chose.
+  it.each([
+    [
+      "one was planned for another day",
+      ["placement"],
+      [at(grouped), at("2026-08-09")],
+      "A selected task was planned for another day or week on another device. These tasks are no longer on the same day, so they can't be grouped again."
+    ],
+    [
+      "one moved to a List",
+      ["listId"],
+      [at(grouped), at(grouped, errands)],
+      "A selected task moved to another List on another device. These tasks are no longer in the same List, so they can't be grouped again."
+    ],
+    [
+      "one moved to a List on another day",
+      ["listId", "placement"],
+      [at(grouped), at("2026-08-09", errands)],
+      "A selected task moved on another device. These tasks are no longer on the same day or in the same List, so they can't be grouped again."
+    ],
+    [
+      "this device does not show one",
+      ["placement"],
+      [at(grouped), undefined],
+      "A selected task was planned for another day or week on another device. This device no longer shows every selected task, so they can't be grouped again."
+    ],
+    [
+      "a task was deleted",
+      ["task"],
+      [at(grouped), at(grouped)],
+      "A selected task was deleted or moved to Trash on another device, so the group can't include every task."
+    ],
+    [
+      "a task moved and was deleted",
+      ["listId", "task"],
+      [at(grouped, errands), at(grouped, errands)],
+      "A selected task was deleted or moved to Trash on another device, so the group can't include every task."
+    ],
+    [
+      "a task joined a checklist",
+      ["placement", "parentTaskId"],
+      [at(grouped), at(grouped)],
+      "A selected task changed on another device. A checklist task cannot be grouped into another checklist."
+    ],
+    [
+      "a task gained items",
+      ["checklist"],
+      [at(grouped), at(grouped)],
+      "A selected task changed on another device. A task with checklist items cannot become a checklist task."
+    ],
+    [
+      "a task became recurring",
+      ["listId", "recurrence"],
+      [at(grouped, errands), at(grouped, errands)],
+      "A selected task changed on another device. Recurring tasks cannot be converted into checklist tasks."
+    ],
+    [
+      "another field changed with the List",
+      ["listId", "notes"],
+      [at(grouped, errands), at(grouped, errands)],
+      "A selected task changed on another device."
+    ],
+    [
+      "no field is named",
+      [],
+      [at(grouped), at(grouped)],
+      "A selected task changed on another device."
+    ]
+  ] as const)(
+    "grouping tasks when %s offers only Discard",
+    async (_case, fields, placements, summary) => {
+      const shown = await reviewGroup(groupConflict([...fields]), [...placements] as unknown as [
+        Placement,
+        Placement
+      ]);
+      expect(shown.text).toContain(`${summary} ${retained}`);
+      expect(shown.buttons).not.toContain("Group again");
+      expect(shown.buttons).not.toContain("Try my change again");
+      expect(shown.buttons).toContain("Discard local change");
+    }
+  );
+
+  it("offers no Group again without this device's view of the tasks", async () => {
+    const shown = await reviewGroup(groupConflict(["placement"]));
+    expect(shown.text).toContain(
+      `A selected task was planned for another day or week on another device. ${retained}`
+    );
+    expect(shown.buttons).not.toContain("Group again");
   });
 });
 

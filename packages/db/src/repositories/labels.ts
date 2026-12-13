@@ -11,6 +11,7 @@ import {
 } from "../advanced-task-inputs";
 import { getDb } from "../client";
 import {
+  ownerEntityChanges,
   taskLabelAssignments,
   taskLabelCustomIcons,
   taskLabels,
@@ -32,6 +33,12 @@ import {
   requireOwnedTask
 } from "./advanced-task-helpers";
 import { allocateOwnerRevision, recordOwnerEntityWrite } from "../task-sync";
+import {
+  anchoredIndex,
+  anchoredSortKeys,
+  renumberedSortKeys,
+  type OrderAnchors
+} from "./anchored-order";
 import { lockTaskOwner, runTaskTransaction, type TaskRepositoryDatabase } from "./task-helpers";
 
 /**
@@ -52,6 +59,102 @@ export class TaskLabelReferenceArchivedError extends AdvancedEntityConflictError
     super("Archived labels cannot receive new task assignments.");
     this.name = "TaskLabelReferenceArchivedError";
   }
+}
+
+/**
+ * A caller-generated label ID, or a name, that is already taken (ADR 0055, "Create" and
+ * "Labels"). An ID held by any owner, or one this owner's label held before it was removed, is
+ * taken; so is a name another of the owner's labels uses without regard to case. The message
+ * never says whose label holds the ID.
+ */
+export class TaskLabelAlreadyExistsError extends AdvancedEntityConflictError {
+  readonly field: "id" | "name";
+
+  constructor(field: "id" | "name") {
+    super(
+      field === "id"
+        ? "A label with this identity already exists."
+        : "A label with that name already exists."
+    );
+    this.name = "TaskLabelAlreadyExistsError";
+    this.field = field;
+  }
+}
+
+/**
+ * A field-level compare-and-set failure (ADR 0055, "Field updates"): each named field holds
+ * neither the expected base value nor the attempted value.
+ */
+export class TaskLabelFieldConflictError extends AdvancedEntityConflictError {
+  readonly fields: readonly string[];
+
+  constructor(fields: readonly string[]) {
+    super("The label changed while it was being saved. Refresh and try again.");
+    this.name = "TaskLabelFieldConflictError";
+    this.fields = fields;
+  }
+}
+
+/**
+ * The List a List-scoped label belongs to is unusable: `missing` when the owner has no such
+ * List, `archived` when it was archived (ADR 0026: restore the List before changing its labels).
+ */
+export class TaskLabelScopeError extends AdvancedEntityConflictError {
+  readonly reason: "missing" | "archived";
+
+  constructor(reason: "missing" | "archived") {
+    super(
+      reason === "missing"
+        ? "The List was not found."
+        : "Restore the List before changing its labels."
+    );
+    this.name = "TaskLabelScopeError";
+    this.reason = reason;
+  }
+}
+
+/** The label's scope already holds 500 labels, active or archived (ADR 0055, "Labels"). */
+export class TaskLabelLimitError extends AdvancedEntityConflictError {
+  constructor() {
+    super("At most 500 labels can be active or archived.");
+    this.name = "TaskLabelLimitError";
+  }
+}
+
+/** The label fields a field-level update (ADR 0055) may change. */
+export type TaskLabelFieldValues = {
+  name?: string;
+  icon?: string | null;
+  colorToken?: string;
+};
+
+const taskLabelFieldValuesSchema = z
+  .object({
+    name: advancedNameSchema.optional(),
+    icon: advancedLabelIconSchema.nullable().optional(),
+    colorToken: advancedLabelColorTokenSchema.optional()
+  })
+  .strict();
+
+const TASK_LABEL_FIELDS = ["name", "icon", "colorToken"] as const;
+
+const LABEL_LIMIT = 500;
+
+/** The catalog order `list` returns: keyed labels first by key, then by name, then by ID. */
+function labelSortsBefore(left: TaskLabel, right: TaskLabel): boolean {
+  if (left.sortKey !== right.sortKey) {
+    if (left.sortKey === null) return false;
+    if (right.sortKey === null) return true;
+    return left.sortKey < right.sortKey;
+  }
+  if (left.normalizedName !== right.normalizedName) {
+    return left.normalizedName < right.normalizedName;
+  }
+  return left.id < right.id;
+}
+
+function sortLabels(labels: readonly TaskLabel[]): TaskLabel[] {
+  return [...labels].sort((left, right) => (labelSortsBefore(left, right) ? -1 : 1));
 }
 
 const createLabelInputSchema = z
@@ -1053,8 +1156,279 @@ export function createTaskLabelRepository<TQueryResult extends PgQueryResultHKT 
           taskVersion
         };
       });
+    },
+
+    /**
+     * Creates a label with a caller-generated ID (ADR 0055, `labels.apply_v2` and
+     * `list_labels.apply_v2` `create`), global when `listId` is null and List-scoped otherwise.
+     * The 500-label bound is counted here under the owner lock, so no caller count is needed. An
+     * ID or name that is taken is `TaskLabelAlreadyExistsError`, an unusable List is
+     * `TaskLabelScopeError`, and a full scope is `TaskLabelLimitError`. Like a v1 create, the
+     * label has no key yet, so it sorts by name after the keyed labels.
+     */
+    async createWithId(
+      ownerId: string,
+      inputValue: {
+        id: string;
+        listId: string | null;
+        name: string;
+        colorToken?: string;
+        icon?: string | null;
+      },
+      now = new Date()
+    ): Promise<TaskLabel> {
+      const input = createLabelInputSchema.omit({ expectedCount: true }).parse(inputValue);
+      return runTaskTransaction(database, async (transaction) => {
+        await lockTaskOwner(transaction, ownerId);
+        // This owner's label with the ID, live or removed, is checked first. A removal stays in
+        // the entity change log, so a removed ID never returns and a stale offline edit to it
+        // stays a `deleted` conflict. Another owner's label with the ID fails the insert below.
+        const [existing] = await transaction
+          .select({ id: taskLabels.id })
+          .from(taskLabels)
+          .where(and(eq(taskLabels.ownerId, ownerId), eq(taskLabels.id, input.id)))
+          .limit(1);
+        if (existing) throw new TaskLabelAlreadyExistsError("id");
+        const [removed] = await transaction
+          .select({ revision: ownerEntityChanges.revision })
+          .from(ownerEntityChanges)
+          .where(
+            and(
+              eq(ownerEntityChanges.ownerId, ownerId),
+              eq(ownerEntityChanges.entityKind, "label"),
+              eq(ownerEntityChanges.entityId, input.id),
+              eq(ownerEntityChanges.changeKind, "delete")
+            )
+          )
+          .limit(1);
+        if (removed) throw new TaskLabelAlreadyExistsError("id");
+        await requireUsableScope(transaction, ownerId, input.listId);
+        const [{ value: currentCount }] = await transaction
+          .select({ value: count() })
+          .from(taskLabels)
+          .where(and(eq(taskLabels.ownerId, ownerId), labelScopeCondition(input.listId)));
+        if (currentCount >= LABEL_LIMIT) throw new TaskLabelLimitError();
+        const normalizedName = normalizeAdvancedName(input.name);
+        const [matchingName] = await transaction
+          .select({ id: taskLabels.id })
+          .from(taskLabels)
+          .where(
+            and(eq(taskLabels.ownerId, ownerId), eq(taskLabels.normalizedName, normalizedName))
+          )
+          .limit(1);
+        if (matchingName) throw new TaskLabelAlreadyExistsError("name");
+        const [created] = await transaction
+          .insert(taskLabels)
+          .values({
+            id: input.id,
+            ownerId,
+            listId: input.listId,
+            name: input.name,
+            normalizedName,
+            colorToken: input.colorToken,
+            icon: input.icon,
+            version: 1,
+            createdAt: now,
+            updatedAt: now
+          })
+          .onConflictDoNothing()
+          .returning();
+        if (!created) throw new TaskLabelAlreadyExistsError("id");
+        await recordOwnerEntityWrite(transaction, ownerId, [
+          { entityKind: "label", entityId: created.id, changeKind: "upsert" }
+        ]);
+        return created;
+      });
+    },
+
+    /**
+     * Sets a label's name, icon, or colour with field-level compare-and-set (ADR 0055,
+     * `labels.apply_v2` and `list_labels.apply_v2` `update`), for a label in `scope`: the global
+     * catalog when null, else that List's. A field that already has the attempted value is left
+     * alone; one that has neither the expected nor the attempted value fails the whole update
+     * with `TaskLabelFieldConflictError`. Fields without an expected value are written as given.
+     * An update that changes nothing keeps the version. A change and every task showing the
+     * label share one revision (ADR 0055 D2).
+     */
+    async updateFields(
+      ownerId: string,
+      labelId: string,
+      input: { values: TaskLabelFieldValues; expected?: TaskLabelFieldValues },
+      scope: { listId: string | null },
+      now = new Date()
+    ): Promise<TaskLabel> {
+      const values = taskLabelFieldValuesSchema.parse(input.values);
+      const expected = taskLabelFieldValuesSchema.parse(input.expected ?? {});
+      return runTaskTransaction(database, async (transaction) => {
+        await lockTaskOwner(transaction, ownerId);
+        const current = await requireScopedLabel(transaction, ownerId, labelId, scope.listId);
+        const changes: Partial<Pick<TaskLabel, "name" | "normalizedName" | "icon" | "colorToken">> =
+          {};
+        const conflicts: string[] = [];
+        for (const field of TASK_LABEL_FIELDS) {
+          if (!(field in values)) continue;
+          const attempted = values[field];
+          if (current[field] === attempted) continue;
+          if (field in expected && expected[field] !== current[field]) {
+            conflicts.push(field);
+            continue;
+          }
+          (changes as Record<string, unknown>)[field] = attempted;
+        }
+        if (conflicts.length > 0) throw new TaskLabelFieldConflictError(conflicts);
+        if (Object.keys(changes).length === 0) return current;
+        if (changes.name !== undefined) {
+          const normalizedName = normalizeAdvancedName(changes.name);
+          const [matchingName] = await transaction
+            .select({ id: taskLabels.id })
+            .from(taskLabels)
+            .where(
+              and(eq(taskLabels.ownerId, ownerId), eq(taskLabels.normalizedName, normalizedName))
+            )
+            .limit(1);
+          if (matchingName && matchingName.id !== labelId) {
+            throw new TaskLabelAlreadyExistsError("name");
+          }
+          changes.normalizedName = normalizedName;
+        }
+        const assignments = await transaction
+          .select({ taskId: taskLabelAssignments.taskId })
+          .from(taskLabelAssignments)
+          .where(
+            and(
+              eq(taskLabelAssignments.ownerId, ownerId),
+              eq(taskLabelAssignments.labelId, labelId)
+            )
+          )
+          .orderBy(asc(taskLabelAssignments.taskId))
+          .for("update");
+        const [updated] = await transaction
+          .update(taskLabels)
+          .set({ ...changes, version: sql`${taskLabels.version} + 1`, updatedAt: now })
+          .where(and(eq(taskLabels.ownerId, ownerId), eq(taskLabels.id, labelId)))
+          .returning();
+        if (!updated) throw new AdvancedEntityConflictError("The label changed during update.");
+        const revision = await allocateOwnerRevision(transaction, ownerId);
+        for (const { taskId } of assignments) {
+          await bumpOwnedTaskVersion(transaction, ownerId, taskId, undefined, {
+            activeOnly: false,
+            revision
+          });
+        }
+        await recordOwnerEntityWrite(
+          transaction,
+          ownerId,
+          [{ entityKind: "label", entityId: updated.id, changeKind: "upsert" }],
+          { revision }
+        );
+        return updated;
+      });
+    },
+
+    /**
+     * Moves one label among the active labels of its scope (ADR 0055, `labels.apply_v2` and
+     * `list_labels.apply_v2` `move`). The label goes between the current positions of its
+     * anchors, with the LF-39 fallbacks; its key is the anchors' integer midpoint. When no
+     * midpoint fits, or a sibling has no key yet, the scope's active labels are renumbered in the
+     * same revision. The latest accepted move wins, so there is no expected position. A move that
+     * changes nothing keeps every version.
+     */
+    async move(
+      ownerId: string,
+      labelId: string,
+      anchors: OrderAnchors,
+      scope: { listId: string | null },
+      now = new Date()
+    ): Promise<TaskLabel> {
+      return runTaskTransaction(database, async (transaction) => {
+        await lockTaskOwner(transaction, ownerId);
+        const current = await requireScopedLabel(transaction, ownerId, labelId, scope.listId);
+        const active = sortLabels(
+          await transaction
+            .select()
+            .from(taskLabels)
+            .where(
+              and(
+                eq(taskLabels.ownerId, ownerId),
+                labelScopeCondition(scope.listId),
+                isNull(taskLabels.archivedAt)
+              )
+            )
+            .for("update")
+        );
+        const siblings = active.filter(({ id }) => id !== labelId);
+        const index = anchoredIndex(siblings, anchors);
+        if (active.findIndex(({ id }) => id === labelId) === index) return current;
+        const keyed = siblings.every(({ sortKey }) => sortKey !== null);
+        const keys = keyed
+          ? anchoredSortKeys(
+              siblings.map(({ id, sortKey }) => ({ id, sortKey: sortKey! })),
+              labelId,
+              index,
+              { integer: true }
+            )
+          : renumberedSortKeys(
+              [...siblings.slice(0, index), current, ...siblings.slice(index)].map(({ id }) => id)
+            );
+        const changedIds: string[] = [];
+        let moved: TaskLabel | null = null;
+        for (const [id, sortKey] of keys) {
+          const isMoved = id === labelId;
+          const label = isMoved ? current : siblings.find((sibling) => sibling.id === id)!;
+          if (!isMoved && label.sortKey === sortKey) continue;
+          const [updated] = await transaction
+            .update(taskLabels)
+            .set({ sortKey, version: sql`${taskLabels.version} + 1`, updatedAt: now })
+            .where(and(eq(taskLabels.ownerId, ownerId), eq(taskLabels.id, id)))
+            .returning();
+          if (!updated) throw new AdvancedEntityConflictError("A label changed during the move.");
+          if (isMoved) moved = updated;
+          changedIds.push(id);
+        }
+        // The move and any renumbered siblings share one revision (ADR 0055 D2).
+        await recordOwnerEntityWrite(
+          transaction,
+          ownerId,
+          changedIds.map((id) => ({ entityKind: "label", entityId: id, changeKind: "upsert" }))
+        );
+        if (!moved) throw new AdvancedEntityConflictError("The label changed during the move.");
+        return moved;
+      });
     }
   };
+}
+
+/**
+ * The owner's label in `listId`'s scope (global when null), locked, or not found. A label of
+ * another scope or owner is not found, so a scoped command never reaches it. A List-scoped
+ * label also needs its List active.
+ */
+async function requireScopedLabel<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  labelId: string,
+  listId: string | null
+): Promise<TaskLabel> {
+  const label = await requireLabel(database, ownerId, labelId, true);
+  if ((label.listId ?? null) !== listId) throw new AdvancedEntityNotFoundError("label");
+  await requireUsableScope(database, ownerId, listId);
+  return label;
+}
+
+/** A List-scoped label's List, which must exist for the owner and be active. */
+async function requireUsableScope<TQueryResult extends PgQueryResultHKT>(
+  database: TaskRepositoryDatabase<TQueryResult>,
+  ownerId: string,
+  listId: string | null
+): Promise<void> {
+  if (listId === null) return;
+  const [list] = await database
+    .select({ archivedAt: taskLists.archivedAt })
+    .from(taskLists)
+    .where(and(eq(taskLists.ownerId, ownerId), eq(taskLists.id, listId)))
+    .limit(1);
+  if (!list) throw new TaskLabelScopeError("missing");
+  if (list.archivedAt !== null) throw new TaskLabelScopeError("archived");
 }
 
 export type TaskLabelRepository = ReturnType<typeof createTaskLabelRepository>;

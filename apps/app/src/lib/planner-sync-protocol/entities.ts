@@ -9,7 +9,7 @@ import { revisionSchema } from "./primitives";
  * and colour tokens, names, and hierarchy there, so this schema checks only the wire shape.
  */
 
-/** A List name as the browser sends it; the server trims and bounds it again. */
+/** A List or label name as the browser sends it; the server trims and bounds it again. */
 const entityNameSchema = z.string().trim().min(1).max(100);
 /** Icon and colour tokens; the canonical capability accepts only the tokens it knows. */
 const presentationTokenSchema = z.string().regex(/^[a-z][a-z0-9-]{0,63}$/);
@@ -128,3 +128,110 @@ export type ListMutation =
   | z.infer<typeof listUpdateMutationSchema>
   | z.infer<typeof listMoveMutationSchema>
   | z.infer<typeof listSetArchivedMutationSchema>;
+
+const labelBase = {
+  ...entityMutationBase,
+  entityKind: z.literal("label")
+} as const;
+
+/** The label fields a `label-update` may change; a label's List is fixed at creation. */
+const labelFieldsSchema = z
+  .object({
+    name: entityNameSchema.optional(),
+    icon: presentationTokenSchema.nullable().optional(),
+    colorToken: presentationTokenSchema.optional()
+  })
+  .strict();
+
+/**
+ * `labels.apply_v2` or `list_labels.apply_v2` `create`: a label with the ID the browser
+ * generated, global when `listId` is null and in that List otherwise. The server counts the
+ * 500-label bound itself. A new label has no key, like one created online, so it sorts by name
+ * after the keyed labels.
+ */
+export const labelCreateMutationSchema = z
+  .object({
+    ...labelBase,
+    kind: z.literal("label-create"),
+    baseRevision: z.null(),
+    label: z
+      .object({
+        listId: z.uuid().nullable(),
+        name: entityNameSchema,
+        icon: presentationTokenSchema.nullable(),
+        colorToken: presentationTokenSchema
+      })
+      .strict()
+  })
+  .strict();
+
+/** `labels.apply_v2` or `list_labels.apply_v2` `update`, each field with its expected value. */
+export const labelUpdateMutationSchema = z
+  .object({
+    ...labelBase,
+    kind: z.literal("label-update"),
+    baseRevision: revisionSchema,
+    values: labelFieldsSchema,
+    expected: labelFieldsSchema
+  })
+  .strict()
+  .refine(
+    ({ values, expected }) =>
+      Object.keys(values).length > 0 &&
+      Object.keys(values).length === Object.keys(expected).length &&
+      Object.keys(values).every((field) => field in expected),
+    "Every changed label field carries its expected base value."
+  );
+
+/**
+ * `labels.apply_v2` or `list_labels.apply_v2` `move`: anchors among the label's scope, the
+ * browser's provisional key, and the previous key (null for a label without one) so the replica
+ * can rebase it. The server computes the canonical key.
+ */
+export const labelMoveMutationSchema = z
+  .object({
+    ...labelBase,
+    kind: z.literal("label-move"),
+    baseRevision: revisionSchema,
+    afterId: z.uuid().nullable(),
+    beforeId: z.uuid().nullable(),
+    sortKey: sortKeySchema,
+    previousSortKey: sortKeySchema.nullable()
+  })
+  .strict()
+  .refine(
+    ({ entityId, afterId, beforeId }) => afterId !== entityId && beforeId !== entityId,
+    "A label cannot be its own anchor."
+  )
+  .refine(
+    ({ afterId, beforeId }) => afterId === null || afterId !== beforeId,
+    "A label cannot follow and precede the same label."
+  );
+
+/** `labels.apply` or `list_labels.apply` `archive` or `restore`; the current state is a no-op. */
+export const labelSetArchivedMutationSchema = z
+  .object({
+    ...labelBase,
+    kind: z.literal("label-set-archived"),
+    baseRevision: revisionSchema,
+    archived: z.boolean(),
+    previousArchived: z.boolean()
+  })
+  .strict();
+
+/**
+ * The label family's schemas, by kind (ADR 0055, Track B step B2). Its kinds and gates are
+ * registered in `./entity-kinds`, without these schemas.
+ */
+export const labelEntityMutationSchemas = {
+  "label-create": labelCreateMutationSchema as unknown as z.ZodType<SyncEntityMutation>,
+  "label-update": labelUpdateMutationSchema as unknown as z.ZodType<SyncEntityMutation>,
+  "label-move": labelMoveMutationSchema as unknown as z.ZodType<SyncEntityMutation>,
+  "label-set-archived": labelSetArchivedMutationSchema as unknown as z.ZodType<SyncEntityMutation>
+} as const;
+
+export type LabelMutation =
+  | z.infer<typeof labelCreateMutationSchema>
+  | z.infer<typeof labelUpdateMutationSchema>
+  | z.infer<typeof labelMoveMutationSchema>
+  | z.infer<typeof labelSetArchivedMutationSchema>;

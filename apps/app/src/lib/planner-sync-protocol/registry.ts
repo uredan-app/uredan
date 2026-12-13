@@ -3,7 +3,7 @@ import { z } from "zod";
 import { attachmentMutationSchemas, attachmentRecordKeys } from "./attachments";
 import { captureMutationSchemas } from "./capture";
 import { checklistMutationSchemas, checklistRecordKeys } from "./checklists";
-import { listEntityMutations } from "./entity-kinds";
+import { labelEntityMutations, listEntityMutations } from "./entity-kinds";
 import type { SyncEntityKind, SyncEntityMutationKind } from "./entity-sync";
 import { fieldMutationSchemas, normalizeLegacyTimelinePatch } from "./fields";
 import {
@@ -151,7 +151,9 @@ export function entityMutationRegistry(families: SyncEntityMutationFamilies) {
  */
 export const SYNC_ENTITY_MUTATION_FAMILIES: SyncEntityMutationFamilies = {
   // Track B step B1 (ADR 0055): Lists.
-  lists: listEntityMutations
+  lists: listEntityMutations,
+  // Track B step B2 (ADR 0055): global and List-scoped labels.
+  labels: labelEntityMutations
 };
 
 const entityMutations = entityMutationRegistry(SYNC_ENTITY_MUTATION_FAMILIES);

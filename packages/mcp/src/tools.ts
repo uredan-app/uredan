@@ -439,6 +439,7 @@ const taskApplicationDispatch: Record<
   "labels.get_for_task": (application, principal, input) =>
     application.getTaskLabels(principal, input),
   "labels.apply": (application, principal, input) => application.applyLabel(principal, input),
+  "labels.apply_v2": (application, principal, input) => application.applyLabelV2(principal, input),
   "labels.assign": (application, principal, input) => application.assignLabels(principal, input),
   "labels.remove": (application, principal, input) => application.removeLabel(principal, input),
   "list_labels.list": (application, principal, input) =>
@@ -447,6 +448,8 @@ const taskApplicationDispatch: Record<
     application.getTaskListLabels(principal, input),
   "list_labels.apply": (application, principal, input) =>
     application.applyListLabel(principal, input),
+  "list_labels.apply_v2": (application, principal, input) =>
+    application.applyListLabelV2(principal, input),
   "list_labels.assign": (application, principal, input) =>
     application.assignListLabels(principal, input),
   "list_labels.assign_v2": (application, principal, input) =>
@@ -602,11 +605,13 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "labels.reorder": "Reorder labels",
   "labels.get_for_task": "Get task labels",
   "labels.apply": "Apply label command",
+  "labels.apply_v2": "Create, update, or move label with expected values",
   "labels.assign": "Assign task labels",
   "labels.remove": "Permanently delete label",
   "list_labels.list": "List scoped labels",
   "list_labels.get_for_task": "Get task List labels",
   "list_labels.apply": "Apply List-label command",
+  "list_labels.apply_v2": "Create, update, or move List label with expected values",
   "list_labels.assign": "Assign task List labels",
   "list_labels.assign_v2": "Assign task List labels if unchanged",
   "list_labels.remove": "Permanently delete List label",

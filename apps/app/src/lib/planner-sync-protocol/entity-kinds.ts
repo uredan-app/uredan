@@ -17,3 +17,16 @@ export const listEntityMutations = [
   { kind: "list-move", entityKind: "list" },
   { kind: "list-set-archived", entityKind: "list" }
 ] as const satisfies readonly SyncEntityMutationRegistration[];
+
+/**
+ * The label family, global and List-scoped, in registry order (Track B step B2). Each writes only
+ * the label it addresses: a move's renumbered siblings and the tasks a field change bumps are the
+ * server's, and every replica receives them as changes. A List-scoped create references its List,
+ * which the replica's dependency rule holds it behind.
+ */
+export const labelEntityMutations = [
+  { kind: "label-create", entityKind: "label" },
+  { kind: "label-update", entityKind: "label" },
+  { kind: "label-move", entityKind: "label" },
+  { kind: "label-set-archived", entityKind: "label" }
+] as const satisfies readonly SyncEntityMutationRegistration[];

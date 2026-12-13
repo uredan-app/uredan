@@ -19,6 +19,7 @@ import {
 } from "./imports";
 import {
   labelCommandSchema,
+  labelCommandV2Schema,
   labelSchema,
   labelsSchema,
   listLabelSchema,
@@ -722,6 +723,9 @@ const getTaskLabelsOutputSchema = z
   .strict();
 const applyLabelInputSchema = z.object({ command: labelCommandSchema }).strict();
 const applyLabelOutputSchema = z.object({ label: labelSchema }).strict();
+/** `labels.apply_v2` (ADR 0055): create with a caller ID, field updates, and anchored moves. */
+const applyLabelV2InputSchema = z.object({ command: labelCommandV2Schema }).strict();
+const applyLabelV2OutputSchema = applyLabelOutputSchema;
 
 const assignLabelsInputSchema = z
   .object({
@@ -763,6 +767,11 @@ const applyListLabelInputSchema = z
   .object({ listId: z.uuid(), command: labelCommandSchema })
   .strict();
 const applyListLabelOutputSchema = z.object({ label: listLabelSchema }).strict();
+/** `list_labels.apply_v2` (ADR 0055): `labels.apply_v2` for one List's labels. */
+const applyListLabelV2InputSchema = z
+  .object({ listId: z.uuid(), command: labelCommandV2Schema })
+  .strict();
+const applyListLabelV2OutputSchema = applyListLabelOutputSchema;
 const assignListLabelsInputSchema = assignLabelsInputSchema.extend({ listId: z.uuid() }).strict();
 const assignListLabelsOutputSchema = getTaskListLabelsOutputSchema;
 /**
@@ -1130,6 +1139,10 @@ export const advancedCapabilitySchemasById = {
     input: applyLabelInputSchema,
     output: applyLabelOutputSchema
   },
+  "labels.apply_v2": {
+    input: applyLabelV2InputSchema,
+    output: applyLabelV2OutputSchema
+  },
   "labels.assign": {
     input: assignLabelsInputSchema,
     output: assignLabelsOutputSchema
@@ -1149,6 +1162,10 @@ export const advancedCapabilitySchemasById = {
   "list_labels.apply": {
     input: applyListLabelInputSchema,
     output: applyListLabelOutputSchema
+  },
+  "list_labels.apply_v2": {
+    input: applyListLabelV2InputSchema,
+    output: applyListLabelV2OutputSchema
   },
   "list_labels.assign": {
     input: assignListLabelsInputSchema,
@@ -1285,7 +1302,9 @@ export type AdvancedTaskMutationCapabilityId = Exclude<
 export {
   applyChecklistInputSchema,
   applyLabelInputSchema,
+  applyLabelV2InputSchema,
   applyListLabelInputSchema,
+  applyListLabelV2InputSchema,
   applyRecurrenceInputSchema,
   setRecurrencePreviewVisibilityInputSchema,
   applySavedViewInputSchema,

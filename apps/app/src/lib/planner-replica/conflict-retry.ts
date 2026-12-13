@@ -1,10 +1,16 @@
+import { checklistPosition } from "../checklist-rules";
 import type {
   PlannerSyncMutation,
   SyncEntityKind,
   SyncEntityMutation,
-  SyncMutation
+  SyncMutation,
+  SyncTask
 } from "../planner-sync-protocol";
 import {
+  compareInServerOrder,
+  groupAsChecklistMutation,
+  groupRetryDestination,
+  groupRetryRefusal,
   planChecklistAddRetry,
   planChecklistRemoveRetry,
   planChecklistReorderRetry
@@ -35,6 +41,13 @@ export type ConflictRetryReplica = {
     command: (write: PlannerReplicaWrite) => Promise<T> | T
   ): Promise<PlannerReplicaWriteResult<T>>;
   getSnapshot(): Pick<PlannerReplicaSnapshot, "queuedChanges" | "pendingCreates">;
+  /** The tasks of one placement, as Group again reads the unplaced tasks for its parent. */
+  getGroupTasks(placement: {
+    plannedDate: string | null;
+    backlogWeekStart: string | null;
+  }): readonly { id: string }[];
+  /** The tasks of one List, as Group again reads the tasks in no List for its parent. */
+  getListTasks(listId: string | null): readonly { id: string }[];
 };
 
 /**
@@ -162,6 +175,54 @@ export const CONFLICT_RETRY_REBUILDERS: {
       const plan = planChecklistRemoveRetry(parent, mutation);
       if (plan.kind === "unchanged") return "unchanged";
       await write.append(plan.mutation as PlannerReplicaMutationInput);
+      return "queued";
+    });
+    return result;
+  },
+  // ADR 0034, 2026-11-08 amendment: Group again. The same tasks, in the same order, under the same
+  // title, parent, and item IDs, grouped as this device shows them now: the parent takes their
+  // current placement and List, as a first group would (`groupAsChecklistMutation`, which the
+  // command also runs). A source this device no longer holds, or one a grouping rule now
+  // refuses, keeps the conflict for Discard (`groupRetryRefusal`): Group again never groups
+  // fewer tasks than the owner chose. So do sources that no longer share the day or List they
+  // shared when grouped (`groupRetryDestination`, which Review also runs): grouping them would
+  // pull them out of where another device put them.
+  "group-as-checklist": async (mutation, replica) => {
+    const { result } = await replica.write(async (write): Promise<ConflictRetryOutcome> => {
+      if (await write.get(mutation.taskId)) return "unavailable";
+      const rows = await Promise.all(mutation.sources.map(({ taskId }) => write.get(taskId)));
+      if (groupRetryRefusal(rows) !== null) return "unavailable";
+      const sources = rows as SyncTask[];
+      const destination = groupRetryDestination(mutation.sources, sources);
+      if (destination.kind === "apart") return "unavailable";
+      const plan = destination.plan;
+      const inOrder = async (
+        tasks: readonly { id: string }[],
+        key: (task: SyncTask) => string | number
+      ) =>
+        (await Promise.all(tasks.map(({ id }) => write.get(id))))
+          .filter((row): row is SyncTask => row !== null)
+          .sort((left, right) => compareInServerOrder(left, right, key));
+      const rebuilt = groupAsChecklistMutation({
+        parentId: mutation.taskId,
+        title: mutation.title,
+        sources,
+        itemIds: mutation.sources.map(({ itemId }) => itemId),
+        plan,
+        unplacedOrder: plan.placement
+          ? []
+          : await inOrder(
+              replica.getGroupTasks({ plannedDate: null, backlogWeekStart: null }),
+              (row) => row.positionKey
+            ),
+        braindumpOrder: plan.sharesList
+          ? []
+          : await inOrder(
+              replica.getListTasks(null),
+              (row) => checklistPosition(row).organizationSortKey
+            )
+      });
+      await write.append(rebuilt as PlannerReplicaMutationInput);
       return "queued";
     });
     return result;

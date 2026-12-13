@@ -2084,6 +2084,26 @@
       "exemption": null
     },
     {
+      "id": "labels.apply_v2",
+      "description": "Create a global label with a caller-generated ID, update its name, icon, or color with optional field-level expected values, or move it between sibling anchors.",
+      "application": "labels.apply_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "labels.apply_v2.input.v1",
+      "outputSchema": "labels.apply_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/sync/route.ts",
+        "operation": "POST:label-create,label-update,label-move"
+      },
+      "mcp": {
+        "tool": "labels_apply_v2",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "labels.assign",
       "description": "Replace a task's flat label assignments using its exact version.",
       "application": "labels.assign",
@@ -2179,6 +2199,26 @@
       },
       "mcp": {
         "tool": "list_labels_apply",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
+      "id": "list_labels.apply_v2",
+      "description": "Create a List label with a caller-generated ID, update its name, icon, or color with optional field-level expected values, or move it between sibling anchors.",
+      "application": "list_labels.apply_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "list_labels.apply_v2.input.v1",
+      "outputSchema": "list_labels.apply_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/sync/route.ts",
+        "operation": "POST:label-create,label-update,label-move"
+      },
+      "mcp": {
+        "tool": "list_labels_apply_v2",
         "scope": "tasks:write"
       },
       "exemption": null

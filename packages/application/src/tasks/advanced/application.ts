@@ -16,6 +16,7 @@ import type { ImportBatchState, ImportPreview } from "./imports";
 import type {
   Label,
   LabelCommand,
+  LabelCommandV2,
   ListLabel,
   SavedTaskView,
   SavedTaskViewCommand
@@ -205,6 +206,11 @@ export type AdvancedTaskApplicationPort = {
     labels: readonly Label[];
   }>;
   applyLabel(ownerId: string, command: LabelCommand): Promise<Label>;
+  /**
+   * ADR 0055 catalog writes. Each reports a conflict as a `catalogConflictError`, so the sync
+   * adapter and MCP clients learn which fields or references conflicted.
+   */
+  applyLabelV2(ownerId: string, command: LabelCommandV2): Promise<Label>;
   assignLabels(
     ownerId: string,
     input: SchemaInput<"labels.assign">
@@ -226,6 +232,7 @@ export type AdvancedTaskApplicationPort = {
     input: SchemaInput<"list_labels.get_for_task">
   ): Promise<SchemaOutput<"list_labels.get_for_task">>;
   applyListLabel(ownerId: string, listId: string, command: LabelCommand): Promise<ListLabel>;
+  applyListLabelV2(ownerId: string, listId: string, command: LabelCommandV2): Promise<ListLabel>;
   assignListLabels(
     ownerId: string,
     input: SchemaInput<"list_labels.assign">
@@ -908,6 +915,18 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
       );
     },
 
+    applyLabelV2(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "labels.apply_v2",
+        principal,
+        input,
+        ({ command }) => command.idempotencyKey,
+        async (port, ownerId, { command }) => ({
+          label: await port.applyLabelV2(ownerId, command)
+        })
+      );
+    },
+
     assignLabels(principal: ApplicationPrincipal, input: unknown) {
       return mutation(
         "labels.assign",
@@ -949,6 +968,18 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
         ({ command }) => command.idempotencyKey,
         async (port, ownerId, { listId, command }) => ({
           label: await port.applyListLabel(ownerId, listId, command)
+        })
+      );
+    },
+
+    applyListLabelV2(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "list_labels.apply_v2",
+        principal,
+        input,
+        ({ command }) => command.idempotencyKey,
+        async (port, ownerId, { listId, command }) => ({
+          label: await port.applyListLabelV2(ownerId, listId, command)
         })
       );
     },
