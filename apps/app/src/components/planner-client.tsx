@@ -884,6 +884,11 @@ export function PlannerClient({
     () => new Set(quickAddLists.map(({ id }) => id)),
     [quickAddLists]
   );
+  // A capture's Retry runs after later renders, so it reads the Lists from here.
+  const quickAddListsRef = useRef(quickAddLists);
+  useEffect(() => {
+    quickAddListsRef.current = quickAddLists;
+  }, [quickAddLists]);
   const plannerQuickLinkOptions = usePlannerQuickLinkOptions(false, quickAddLists);
   const activePlannerQuickLinkOption = useMemo(
     () => plannerQuickLinkOptions.find((option) => option.id === plannerQuickLinkFilter) ?? null,
@@ -2811,6 +2816,22 @@ export function PlannerClient({
   }
 
   /**
+   * A List's version as this page knows it now, which a capture needs to assign the List and its
+   * Retry reads again. The page loads its Lists once per mount, but another page or tab may have
+   * refreshed the replica's catalog since. Versions only grow, so the newer of the two wins, and
+   * an older replica catalog never replaces a version the page has loaded.
+   */
+  async function currentListVersion(listId: string): Promise<number | null> {
+    const loaded = quickAddListsRef.current.find(({ id }) => id === listId)?.version;
+    const catalog = await replicaRef.current?.loadTaskMetadataCatalog().catch(() => null);
+    const cached = catalog?.lists.find(({ id }) => id === listId)?.version;
+    const known = [loaded, cached].filter((version): version is number =>
+      Number.isInteger(version)
+    );
+    return known.length > 0 ? Math.max(...known) : null;
+  }
+
+  /**
    * A checklist task belongs to its parent rather than to a planning list, so it
    * is not always a replica row. Routing one through the replica fails to find
    * the task and drops the change without reporting it, so callers fall back to
@@ -3155,8 +3176,7 @@ export function PlannerClient({
             {
               labelsById: options.listLabelIds?.length ? allTaskLabelsById : quickAddLabelsById,
               listAvailable: (listId) => quickAddLists.some(({ id }) => id === listId),
-              listVersion: (listId) =>
-                quickAddLists.find(({ id }) => id === listId)?.version ?? null
+              listVersion: currentListVersion
             }
           );
           createdInReplica = true;
