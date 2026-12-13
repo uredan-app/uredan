@@ -401,12 +401,17 @@ async function listPrivateTaskAttachmentPrefix(prefix: string): Promise<string[]
  * attachment's prefix, and its add records one. Once the grace period has passed since a prefix's
  * last token, the sweep forgets every prefix whose only token's object was recorded, then lists
  * up to `limit` others: it deletes every object but the recorded one, or all of them once the
- * account is deleted. A prefix whose add is not recorded yet waits, so a device that is still
- * offline can send it. A failed prefix stays for the next run.
+ * attachment was removed or the account deleted. A prefix whose add is not recorded yet waits,
+ * so a device that is still offline can send it. A failed prefix stays for the next run.
  *
- * It fails safe: when the listing does not hold the recorded pathname exactly, it deletes nothing
- * under that prefix, counts it as `unmatched`, and forgets it, so the recorded file is never
- * deleted and the prefix never holds up later runs.
+ * It fails safe twice:
+ *
+ * - When the listing does not hold the recorded pathname exactly, it deletes nothing under that
+ *   prefix, counts it as `unmatched`, and forgets it, so the recorded file is never deleted and
+ *   the prefix never holds up later runs.
+ * - Right before each delete it reads the prefix again. If a token was issued, or the attachment
+ *   was recorded, removed, or recorded again since the listing, it stops there, counts the
+ *   prefix as `changed`, and leaves it for the next run.
  */
 export async function sweepRetriedTaskAttachmentUploads(
   limit = 50,
@@ -416,6 +421,7 @@ export async function sweepRetriedTaskAttachmentUploads(
   swept: number;
   deleted: number;
   unmatched: number;
+  changed: number;
   failed: number;
   hasMore: boolean;
 }> {
@@ -426,24 +432,40 @@ export async function sweepRetriedTaskAttachmentUploads(
   let swept = 0;
   let deleted = 0;
   let unmatched = 0;
+  let changed = 0;
   let failed = 0;
   for (const upload of due.slice(0, limit)) {
     try {
       const pathnames = await listPrivateTaskAttachmentPrefix(taskAttachmentPathPrefix(upload));
       if (upload.keep !== null && !pathnames.includes(upload.keep)) {
         unmatched += 1;
-      } else {
-        for (const pathname of pathnames) {
-          if (pathname === upload.keep) continue;
-          await deletePrivateTaskAttachment(pathname);
-          deleted += 1;
+        await repository.complete(upload);
+        continue;
+      }
+      let unchanged = true;
+      for (const pathname of pathnames) {
+        if (pathname === upload.keep) continue;
+        const current = await repository.recheck(upload);
+        if (
+          !current ||
+          current.issuedCount !== upload.issuedCount ||
+          current.keep !== upload.keep
+        ) {
+          unchanged = false;
+          break;
         }
-        swept += 1;
+        await deletePrivateTaskAttachment(pathname);
+        deleted += 1;
+      }
+      if (!unchanged) {
+        changed += 1;
+        continue;
       }
       await repository.complete(upload);
+      swept += 1;
     } catch {
       failed += 1;
     }
   }
-  return { settled, swept, deleted, unmatched, failed, hasMore: due.length > limit };
+  return { settled, swept, deleted, unmatched, changed, failed, hasMore: due.length > limit };
 }

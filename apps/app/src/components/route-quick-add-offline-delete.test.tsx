@@ -47,8 +47,9 @@ vi.mock("@/hooks/use-offline-quick-add", () => ({
   })
 }));
 vi.mock("@/hooks/use-planner-tab-replica", () => {
-  // Route Quick Add reads the snapshot's advertisement; a stable one that advertises nothing.
-  const snapshot = { syncFeatures: null };
+  // Route Quick Add reads the snapshot's advertisement and its queued files; a stable one that
+  // advertises nothing and holds no queued change.
+  const snapshot = { syncFeatures: null, queuedChanges: [], conflicts: [] };
   return {
     usePlannerTabReplica: () => ({
       initialize: async () => undefined,
