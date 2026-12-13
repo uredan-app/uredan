@@ -2275,6 +2275,13 @@ until each kind's own turn-on change. The gate rules are in
   `UREDAN_SYNC_ENTITY_KINDS`. List the four together, in one change, after the
   four `list-` kinds are on. Their turn-on change comes after the Tasks
   sidebar saves label edits on the device.
+- **List the four `label-` kinds together, in one change.** The Tasks sidebar
+  saves label edits on the device, and shows the device's labels, only while
+  all four are listed. Otherwise it shows the server's labels, and a label
+  created on the device would be missing from it until sync. With a subset
+  listed, every label command keeps its online path, so the subset changes
+  nothing in browsers. The List-label manager follows in a second change
+  (B2b2); list the kinds only after it.
 
 **Turning a kind off.** Removing a kind is the rollback lever:
 
