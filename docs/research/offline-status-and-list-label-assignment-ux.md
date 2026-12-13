@@ -263,6 +263,44 @@ Online step counts are unchanged.
     - both pages' picker cases for the card and the details editor: cached,
       cache missing, and not advertised.
 
+  - **Quick Add and Duplicate (2026-12-13).** While `set-list-labels` is
+    advertised and the label cache is served, a capture saves its List labels
+    with the task itself. Planner and Tasks Quick Add, and the Tasks view
+    composer, queue the create, its List, its global labels, and its List
+    labels in one write. The card shows every label at once, and the server
+    applies them in that order. Duplicate does the same for the source's List
+    labels. The composers' own offline state changes separately, so offline
+    they still disable a List's labels for now.
+    - **Refusal.** A List label the server would refuse, because the cache
+      holds it archived or in another List, refuses the whole capture. Nothing
+      is saved, the composer keeps the draft, and the page says why in the
+      command's words, such as "Restore the archived label before assigning
+      it.". Duplicate never fails for this. Unless the cache holds each of the
+      source's List labels, unarchived, in the copy's List, they keep the
+      request after the copy's create, which reports a label it cannot copy.
+    - **Unchanged.** Before advertisement, while the label cache is not
+      served, and when the List is left out because its version is unknown, a
+      capture applies its List labels with the request after the create is
+      acknowledged, as before. Route Quick Add still offers only global labels.
+
+    Rejected:
+    - queuing the List labels in a write of their own after the create, which
+      could leave the task without the labels the owner chose if that write
+      failed;
+    - sending a refused capture label through the request instead, which the
+      server refuses too.
+
+    Regression:
+    - the replica cases against a scripted `/api/sync`: the server applies
+      create, List, labels, then List labels; a refusal saves nothing; with
+      the kind only, the cache only, or neither, and without the List, the
+      request after the create remains; Duplicate queues its List labels, and
+      keeps the request for an archived one;
+    - both pages' Quick Add cases: queued without the request, refused with
+      the reason and nothing created, and the request kept without the cache;
+    - the Tasks offline Duplicate case, with no "needs a connection" note;
+    - the existing Quick Add and Duplicate characterization cases, unchanged.
+
   - **The online request's base.** The online request sends no previous
     labels, which revises the earlier definition of the online base as the
     labels the page last had confirmed. The request already carries the task's

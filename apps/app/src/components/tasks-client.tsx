@@ -332,7 +332,8 @@ import {
 import {
   assignTaskListLabels,
   listLabelsNeedConnection,
-  listLabelsOutbox
+  listLabelsOutbox,
+  TaskListLabelsChoiceError
 } from "@/lib/task-commands/labels";
 import {
   createListCommand,
@@ -5943,7 +5944,11 @@ export function TasksClient({
           listAvailable: (listId) => activeLists.some(({ id }) => id === listId),
           listVersion: (listId) => replicaListVersion(listId)
         }
-      );
+      ).catch((error: unknown) => {
+        // A List label queued with the create was refused, so nothing was created.
+        if (error instanceof TaskListLabelsChoiceError) setError(error.message);
+        throw error;
+      });
       const { listLabels } = details;
       const created = details.task;
       let detailsFollowUp: QuickAddFollowUp | null = null;

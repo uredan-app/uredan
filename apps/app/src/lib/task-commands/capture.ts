@@ -12,7 +12,9 @@ import { attachDraftsToTask, type TaskAttachmentBatchResult } from "../task-atta
 import { duplicateIncompleteChecklistItems, duplicateTaskCreatePayload } from "../task-duplication";
 import { taskSystemTaskToPlannerTask, type TaskSystemTaskPayload } from "../task-system-client";
 import { readTaskSystemJson } from "../task-system-request";
+import type { ListLabelRecord } from "../planner-sync-protocol/list-labels";
 import { attachmentsSaveLocally, queueCaptureAttachments } from "./attachments";
+import { captureQueuesListLabels, listLabelsCopyable, queueTaskListLabels } from "./labels";
 
 /**
  * Capture commands (ADR 0055, LF-38): Quick Add, which creates a task with its List and global
@@ -49,6 +51,16 @@ export type LocalTaskDetails = {
   listVersion: () => number | null | Promise<number | null>;
   /** Global labels to set. List-scoped labels are not replica fields. */
   globalLabels: readonly PlannerReplicaLabel[];
+  /**
+   * The List's labels to queue with the create as `set-list-labels`, with the cached labels they
+   * are checked against (ADR 0026, 2026-11-08 amendment). Only while the kind is queueable and the
+   * label cache is served ({@link captureListLabelsCache}); otherwise the caller applies them once
+   * the create is acknowledged. They are left out with the List when its version is unknown.
+   */
+  listLabels?: {
+    labels: readonly PlannerReplicaLabel[];
+    cached: readonly ListLabelRecord[];
+  } | null;
 };
 
 export type LocalTaskDetailsResult = {
@@ -111,6 +123,8 @@ export async function applyLocalTaskDetails(
 
 export type CreateTaskWithLocalDetailsResult = Omit<LocalTaskDetailsResult, "task"> & {
   task: PlannerTask;
+  /** Whether the List labels were queued with the create, so nothing is left to apply later. */
+  listLabelsQueued: boolean;
 };
 
 /**
@@ -118,6 +132,12 @@ export type CreateTaskWithLocalDetailsResult = Omit<LocalTaskDetailsResult, "tas
  * the task, its `create`, `assign-list`, and `set-labels` outbox records, and its projection
  * commit together, or none of them does. A List whose version this device does not know cannot be
  * assigned by the protocol, so it is left out and reported with a retry for the same task.
+ *
+ * Given `listLabels`, the List's labels are queued last in the same write as `set-list-labels`,
+ * which then names no earlier assignments (`previousLabelIds` is empty), so the server applies
+ * the create, the List, and the labels in that order. A choice `list_labels.assign_v2` would
+ * refuse rolls the whole write back ({@link queueTaskListLabels}). Without the List they are not
+ * queued, and the result says so.
  */
 export async function createTaskWithLocalDetails(
   replica: CaptureReplica,
@@ -126,6 +146,7 @@ export async function createTaskWithLocalDetails(
 ): Promise<CreateTaskWithLocalDetailsResult> {
   const listVersion = details.listId ? await details.listVersion() : null;
   const listId = details.listId && listVersion !== null ? details.listId : null;
+  const queuedListLabels = listId && details.listLabels?.labels.length ? details.listLabels : null;
   const { result: taskId, tasks } = await replica.write(async (write) => {
     const created = await write.create(input);
     if (listId) await write.assignList(created.id, listId, listVersion ?? undefined);
@@ -135,14 +156,23 @@ export async function createTaskWithLocalDetails(
         details.globalLabels.map(({ id, name }) => ({ id, name }))
       );
     }
+    if (listId && queuedListLabels) {
+      await queueTaskListLabels(
+        write,
+        { taskId: created.id, listId, labels: queuedListLabels.labels },
+        queuedListLabels.cached
+      );
+    }
     return created.id;
   });
   const task = tasks.get(taskId);
   if (!task) throw new Error("The task could not be saved on this device.");
-  if (!details.listId || listId) return { task, failures: [], retry: null };
+  const listLabelsQueued = Boolean(queuedListLabels);
+  if (!details.listId || listId) return { task, failures: [], retry: null, listLabelsQueued };
   const failures: LocalTaskDetailFailure[] = ["List"];
   return {
     task,
+    listLabelsQueued,
     failures,
     retry: () =>
       applyLocalTaskDetails(replica, task.id, {
@@ -228,7 +258,10 @@ export type CaptureTaskCatalog = {
 };
 
 export type CaptureTaskResult = CreateTaskWithLocalDetailsResult & {
-  /** The selected List labels, which {@link assignCaptureListLabels} applies once synced. */
+  /**
+   * The selected List labels still to apply, which {@link assignCaptureListLabels} applies once
+   * synced. Empty when they were queued with the create.
+   */
   listLabels: CaptureLabelOption[];
 };
 
@@ -273,22 +306,45 @@ export function partitionCaptureLabels(
 
 /**
  * Quick Add: create a task with its List and global labels as one replica write (see
- * {@link createTaskWithLocalDetails}). An unavailable List fails before anything is written. The
- * List labels are returned for {@link assignCaptureListLabels} once the server has the task.
+ * {@link createTaskWithLocalDetails}). An unavailable List fails before anything is written.
+ *
+ * While `set-list-labels` is queueable and the label cache is served, the List labels are queued
+ * in that same write. Otherwise they are returned for {@link assignCaptureListLabels} once the
+ * server has the task, as before; while the kind is not advertised nothing more is awaited.
  */
 export async function captureTask(
-  context: { replica: CaptureReplica },
+  context: { replica: CaptureListLabelsReplica },
   { listId, labelIds, ...input }: CaptureTaskInput,
   catalog: CaptureTaskCatalog
 ): Promise<CaptureTaskResult> {
   assertCaptureListAvailable(listId, catalog);
   const { globalLabels, listLabels } = partitionCaptureLabels(labelIds, listId, catalog.labelsById);
+  // Nothing is awaited here unless the kind is queueable.
+  const cacheRead = listLabels.length > 0 ? captureListLabelsCache(context.replica) : null;
+  const cached = cacheRead ? await cacheRead : null;
   const details = await createTaskWithLocalDetails(context.replica, input, {
     listId,
     listVersion: () => (listId ? catalog.listVersion(listId) : null),
-    globalLabels: globalLabels.map(({ id, name }) => ({ id, name }))
+    globalLabels: globalLabels.map(({ id, name }) => ({ id, name })),
+    listLabels: cached ? { labels: listLabels.map(({ id, name }) => ({ id, name })), cached } : null
   });
-  return { ...details, listLabels };
+  return { ...details, listLabels: details.listLabelsQueued ? [] : listLabels };
+}
+
+/** The replica a capture or a Duplicate that may queue its List labels uses. */
+export type CaptureListLabelsReplica = CaptureReplica &
+  Pick<PlannerReplica, "getSnapshot" | "readProjectedEntities">;
+
+/**
+ * The cached labels a capture's List labels are checked against when it can queue them with its
+ * create, or null, where it applies them after the create is acknowledged. Only a capture with List
+ * labels calls it. While `set-list-labels` is not queueable it reads only the replica's snapshot
+ * and answers at once ({@link captureQueuesListLabels}).
+ */
+export function captureListLabelsCache(
+  replica: Pick<PlannerReplica, "getSnapshot" | "readProjectedEntities">
+): Promise<readonly ListLabelRecord[] | null> | null {
+  return captureQueuesListLabels(replica) ? replica.readProjectedEntities("label") : null;
 }
 
 /**
@@ -424,7 +480,7 @@ export type DuplicateTaskResult = {
  * `copyServerDetails` once the copy exists.
  */
 export async function duplicateTask(
-  context: { replica: CaptureReplica & Pick<PlannerReplica, "getSnapshot"> },
+  context: { replica: CaptureListLabelsReplica },
   { source, id, labelsById, listVersion }: DuplicateTaskInput
 ): Promise<DuplicateTaskResult> {
   const replicaSource =
@@ -435,6 +491,23 @@ export async function duplicateTask(
     labelsById
   );
   const listId = source.listId ?? null;
+  // The List labels go with the copy's create while the kind is queueable, the label cache is
+  // served, and the cache holds each of them, unarchived, in the copy's List. Otherwise they keep
+  // the request after the copy's create, which reports a label it cannot copy; a stale label never
+  // fails the copy itself.
+  const cacheRead =
+    listId && listLabelIds.length > 0 ? captureListLabelsCache(context.replica) : null;
+  const cached = cacheRead ? await cacheRead : null;
+  const queuedListLabels =
+    listId && cached && listLabelsCopyable(listId, listLabelIds, cached)
+      ? {
+          labels: listLabelIds.map((labelId) => ({
+            id: labelId,
+            name: labelsById.get(labelId)?.name ?? ""
+          })),
+          cached
+        }
+      : null;
   const details = await createTaskWithLocalDetails(
     context.replica,
     {
@@ -448,22 +521,28 @@ export async function duplicateTask(
       dueDate: source.dueDate ?? null,
       dueTime: source.dueDate ? (source.dueTime ?? null) : null
     },
-    { listId, listVersion: () => (listId ? listVersion(listId) : null), globalLabels }
+    {
+      listId,
+      listVersion: () => (listId ? listVersion(listId) : null),
+      globalLabels,
+      listLabels: queuedListLabels
+    }
   );
   const failures = duplicateDetailFailures(details.failures);
   if (unknownLabelIds.length > 0) failures.push("labels");
   const listOmitted = failures.includes("List");
+  const serverListLabelIds = details.listLabelsQueued ? [] : listLabelIds;
   return {
     task: details.task,
     failures,
     retryList: details.retry,
-    needsServerDetails: duplicateNeedsServerDetails(source, listLabelIds),
+    needsServerDetails: duplicateNeedsServerDetails(source, serverListLabelIds),
     copyServerDetails: (options) =>
       copyDuplicateServerDetails({
         ...options,
         source,
         listId: listOmitted ? null : listId,
-        listLabelIds
+        listLabelIds: serverListLabelIds
       })
   };
 }
