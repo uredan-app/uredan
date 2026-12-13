@@ -1448,6 +1448,17 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
       "A completed task cannot be split."
     ],
     [
+      // A rule comes before the estimate, as the server checks it.
+      "the task was completed and re-estimated",
+      { completedAt: "2026-08-08T10:00:00.000Z", plannedMinutes: 90 },
+      "A completed task cannot be split."
+    ],
+    [
+      "the task became recurring and was re-estimated",
+      { recurrenceStatus: "active" as const, plannedMinutes: 90 },
+      "Recurring tasks cannot be split."
+    ],
+    [
       "the task became recurring",
       { recurrenceStatus: "active" as const },
       "Recurring tasks cannot be split."
