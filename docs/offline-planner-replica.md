@@ -1011,9 +1011,16 @@ changes.
     `listId` or `placement` (`groupConflictRegroups`), then runs `groupRetryDestination` over
     the sources as this device shows them (the dialog's `currentTask`): apart sources get
     Discard only with "These tasks are no longer on the same day (or in the same List), so they
-    can't be grouped again."; sources that moved together get Group again, naming where the
-    checklist goes, such as "Group again puts the checklist in “Errands” on 2026-08-09."; and
-    sources back where they were keep "Group again groups the same tasks as they are now.".
+    can't be grouped again." ("all without a List" or "all in Braindump" when that is what they
+    shared); sources that moved together get Group again, naming where the checklist goes, such
+    as "Group again puts the checklist in “Errands”, planned for tomorrow."; and sources back
+    where they were keep "Group again groups the same tasks as they are now.". Days and weekly
+    backlogs read as Planner labels them, against the owner's today in their timezone (the
+    dialog's `today`): "today", "tomorrow", "Wednesday, August 12", "this week’s backlog".
+    Grouping always takes each source off its own day (the parent carries a shared one) and out
+    of its List unless they all share one, so the owner chose that only for where the sources
+    were. A source another device moved to a new List or day since, which Group again would take
+    it out of, is a `leaves` entry, and Review names it: "…, and takes “Pay rent” out of “Home”."
     Without `currentTask`, Review offers no Group again. Otherwise it offers Discard only, with
     the reason. Discard removes the group from Review, leaving the sources as the server has
     them.
