@@ -1848,6 +1848,80 @@ until each kind's own turn-on change. The gate rules are in
 - Kinds registered behind `UREDAN_SYNC_MUTATION_KINDS` alone, all off:
   `set-status` and `set-list-labels` (Track C). `SYNC_MUTATION_SWITCH_KINDS`
   in `scripts/check-environment-contract.mjs` lists every switchable kind.
+- `set-status` has its turn-on change. List it only after `status-catalog`
+  (below) is on and verified, because the Status controls read the cached
+  workflows. Once listed, choosing a Status in Planner, Tasks, or task details,
+  for one task, a selection, or a task captured on the device, saves on the
+  device at once and uploads as one `set-status`. Offline it saves without the
+  "Connect to the internet to change status." note. A Complete status completes
+  the task and any other status reopens it, as online. The server checks each
+  choice under the owner lock: a choice changed on another device, a removed
+  status, a status whose category changed, or a task that moved to another List
+  goes to Review with its reason. Renames and colour changes still apply. Review
+  offers Retry where this device's cached workflow can rebuild the change, and
+  says when it will. A resent choice settles from its receipt.
+  - **Verify** once both are listed. Online in Planner or Tasks, choose a Status
+    on a task in a List with Statuses on: the card shows it at once, `/api/sync`
+    uploads one `set-status`, and a reload shows it from the server. Then go
+    offline and choose another: it saves without the connection note, and
+    uploads on reconnecting.
+  - **Known scale limit.** A workflow edit, in Settings or through a
+    `statuses_update` MCP tool, refreshes every affected task row in its own
+    transaction, because `set-status` needs current rows: a stale one would make
+    a choice of the status it showed a lost no-op. That holds the owner lock
+    about 0.1 ms longer per affected task. Measured with the opt-in sync-cost
+    benchmark (`UREDAN_RUN_SYNC_COST=1` and `UREDAN_SYNC_COST_TASKS=5000`, under
+    a load average of about 50, so upper bounds), a global edit's transaction
+    took 239 ms for 2,500 affected tasks and up to 515 ms for 5,000. Expect
+    about 5 s for an owner with 50,000 tasks. Meanwhile that owner's other
+    writes wait, including a sync that uploads changes; an ordinary pull and
+    other owners don't. Each of the owner's devices then pulls about one task
+    bootstrap's worth of rows: at 5,000 tasks, 5,000 rows in 50 requests, 7.4
+    MB, and about 5 s. A List's own workflow edit touches only that List's
+    tasks. The refresh has been live since 2026-12-12 whatever the switches say,
+    so removing `set-status` doesn't shorten it.
+  - **Watch** `planner_sync_completed` records whose `mutationKinds` count
+    `set-status`. Their `resultStatuses` and `resultReasons` count every change
+    in the request, not only Status choices, so they can't be attributed to
+    `set-status` alone: compare those requests' conflicts with the days before,
+    and look in Review for the reasons. A `durationMs` of several seconds points
+    at a sync that waited behind a workflow edit. Each workflow save emits a
+    `route_request` record with `route` `/api/task-system/statuses` and `method`
+    `PATCH` (#880); its `durationMs` includes the time it held the
+    owner lock. Saves or waits of several seconds for large owners are the sign
+    to plan a forward fix that shortens the refresh. Also compare
+    `planner_sync_failed` with the days before.
+  - **Roll back** by removing `set-status` from `UREDAN_SYNC_MUTATION_KINDS`,
+    and leave `status-catalog` listed. New Status choices then save through the
+    server online, and offline the picker shows the connection note again.
+    - **Queued choices hold their tasks.** The server holds a choice already
+      queued in a browser (a `deferred` result, `gate-closed`), and with it
+      every later queued change to the same task, such as an edit, a move, a
+      completion, or a label.
+    - **Checklist changes spread the hold.** The server holds every record a
+      held change writes, and then every later change that writes one of
+      those records. Most kinds write only their own task, but five checklist
+      kinds also write other tasks: `checklist-add` (the new items' tasks),
+      `checklist-remove` and `checklist-restore` (the item's task and its
+      Trash record), `split-duration` (the split copy), and
+      `group-as-checklist` (the grouped sources). So a later one of these on a
+      held task, or one that includes a held task (a group with it as a
+      source), holds those other tasks too, and their later changes in turn.
+      `checklist-reorder` writes only its own task. Tasks no held change
+      reaches sync as usual.
+    - **What users see.** On that device those tasks keep the local changes,
+      and the sync status counts them as waiting, with no error and nothing in
+      Review's conflicts. Other devices don't see those changes. They wait
+      until `set-status` is listed again, then apply in order. The only way to
+      release them sooner is for the user to open the sync status's **Review
+      queued changes** and choose **Remove from queue** for the task. That
+      drops the task's whole queue from the upload, the Status choice
+      included, and keeps a copy on the device.
+    - **Watch** `gateHeldMutationCount` on `planner_sync_completed`: the
+      changes each request left held, including those the checklist kinds
+      spread the hold to. It stays above zero while any device holds a queued
+      choice, so keep the rollback short and list `set-status` again once the
+      forward fix ships.
 - `SYNC_ENTITY_KINDS` in the same script lists every entity kind that
   `UREDAN_SYNC_ENTITY_KINDS` accepts. `attachment` (Track E, ADR 0056) is
   registered and off until its own turn-on change.
