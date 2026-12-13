@@ -245,3 +245,63 @@ place.
     files.
   - `OfflineFilesSavedOnDevice`: a pasted file shows "Uploads when online", and the task is
     added with it. Without the forwarding, this story fails.
+
+### Files queued on the device (2026-12-13)
+
+This step builds the replica side of the upload queue (ADR 0056, "Local file storage" and
+"Upload queue"). It has no caller yet: the composer and task details queue files in the next
+step, once `add-attachment` is advertised. Until then nothing writes a file to the device, and
+both kinds stay off on the server. This step adds no surface, control, or copy.
+
+- **Journey traced.** Reviewed in code on 2026-12-13. The journeys a queued file reaches are:
+  - the pending count and offline notice;
+  - the three-day durability warning;
+  - sign-out with pending work;
+  - Undo of a capture;
+  - Review's Retry and Discard, and Queue review.
+
+  The running mock product cannot exercise them, because mock auth does not reach `/api/sync`
+  (LF-40).
+
+- **Pattern evidence.** Unchanged from the accepted brief above. The step implements its decisions
+  and adds no interaction, so new external research would not change it.
+- **Step delta.** None, online or offline.
+- **Pending work.** A file waiting to upload keeps its queued `add-attachment` record. That record
+  counts as one pending change, so the offline notice, the durability warning, and the sign-out
+  check already include waiting files. The "and 2 files" wording comes with the commands step.
+- **Storage refusal.** The first write of a file refuses one over the pending budget, or one the
+  device has no room for. It refuses with the field-scoped error "Not enough space on this device
+  to keep this file until it uploads". The replica-wide unsafe-storage state is never set. The
+  composer already shows this refusal on the file's chip (2026-12-07 record above).
+- **Undo.** Undoing a capture that never synced deletes its files with its queued changes.
+- **Review.**
+  - **Retry on a refused or conflicting add** uploads the file again from the device and queues
+    the add. This is ADR 0056's **Upload again**. If the task or the file is no longer on this
+    device, Retry keeps the item in Review, where Discard still works. If the server already has
+    the attachment, Retry resolves with nothing sent.
+  - **Retry on a refused removal** queues it again, or resolves with nothing sent when the
+    attachment is already gone.
+  - **Discard** of a refused add deletes the device copy at once.
+  - Review's wording for these kinds, and **Save file**, come with the Review step.
+- **States.**
+  - **Read-only.** Queueing is refused, as for every replica write.
+  - **Offline.** Files wait, and their adds are held.
+  - **Errors.** A failed upload retries with backoff, and a refused upload waits for Review. A
+    record waiting for its upload never blocks the task's other changes.
+  - **Keyboard, touch, focus, narrow viewport, reduced motion.** Nothing changes, because no UI
+    changes.
+- **Rollback.** Both kinds stay off. Turning them off later leaves files and queued records on
+  the device until they return (ADR 0056, "Rollout and rollback").
+- **Verification.**
+  - **Unit tests** cover:
+    - the two-step write and its quota isolation;
+    - the budget, with and without `estimate()`;
+    - holding the add and every later record of the same file, but not the task's other changes;
+    - the release in the upload's own transaction;
+    - deleting the file when its add is acknowledged, when an unsynced capture is undone, and
+      when Review discards the refused add;
+    - the sweep, including its grace period and files in Review;
+    - both Retry rebuilders;
+    - the Background Sync drain skipping a held add.
+  - **Live check.** The Playwright journey in this brief's verification plan runs with the
+    commands step, which gives it a caller.

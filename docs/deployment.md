@@ -1890,6 +1890,15 @@ until each kind's own turn-on change. The gate rules are in
   Tasks: the item leaves at once, **Undo** appears, `/api/sync` uploads one
   `checklist-remove`, and a reload shows the child in Trash. Roll back as for
   `checklist-add`.
+- `checklist-restore` has its turn-on change, and with it all four item kinds
+  have theirs. A conflicted restore is Discard only, and Review doesn't offer
+  Retry. It conflicts when the child was deleted forever, or joined another
+  checklist or gained items of its own, so the item stays removed. A resent
+  restore settles from its receipt without restoring twice. Once the four are
+  listed, verify by deleting an item online in Planner or Tasks and choosing
+  **Undo**: the item returns between its neighbours at once, `/api/sync`
+  uploads one `checklist-restore`, and a reload shows it back on the checklist.
+  Roll back as for `checklist-add`.
 - Kinds gated by an entity kind, all off: `list-create`, `list-update`,
   `list-move`, and `list-set-archived` (Track B). Each also needs `list` in
   `UREDAN_SYNC_ENTITY_KINDS`.

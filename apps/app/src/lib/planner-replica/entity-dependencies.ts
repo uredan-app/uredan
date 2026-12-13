@@ -135,3 +135,26 @@ export function gateHeldOutboxRecords(
   }
   return held;
 }
+
+/**
+ * Queued records a sync may upload now (ADR 0055 and ADR 0056, "Gating"): every record except
+ * those held for an entity create needing attention, and every record of a file still waiting to
+ * upload. An `add-attachment` waits until its upload records `pathname`, and so does any later
+ * record of the same attachment; the task's other records are not held.
+ */
+export function uploadableOutboxRecords(
+  outbox: readonly ReplicaOutboxRecord[],
+  conflicts: readonly PlannerReplicaConflict[]
+): ReplicaOutboxRecord[] {
+  const held = heldOutboxRecords(outbox, conflicts);
+  const waiting = new Set<unknown>();
+  for (const { mutation } of outbox) {
+    if (mutation.kind === "add-attachment" && mutation.pathname === null) {
+      waiting.add(mutation.attachmentId);
+    }
+  }
+  return outbox.filter(
+    ({ mutationId, mutation }) =>
+      !held.has(mutationId) && !waiting.has((mutation as { attachmentId?: unknown }).attachmentId)
+  );
+}

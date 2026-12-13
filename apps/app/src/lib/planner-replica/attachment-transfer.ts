@@ -1,6 +1,7 @@
 import { put as blobPut } from "@vercel/blob/client";
 
 import { taskAttachmentUploadPathname } from "../task-attachments-client";
+import { reconcileAttachmentFiles, releaseAttachmentAdd } from "./attachment-blobs";
 import type {
   PlannerReplicaAttachmentTransfer,
   PlannerReplicaAttachmentTransferContext
@@ -45,13 +46,17 @@ type TokenOutcome = { token: string } | { refusal: AttachmentTransferRefusal };
  * Uploads the files saved on this device (ADR 0056, "Transfer"). The sync engine runs it in the
  * sync leader once the outbox has settled; see `PlannerReplicaAttachmentTransfer`.
  *
- * - **Which files.** `stored` files, except those whose task was created here and is not yet
- *   acknowledged, because the token route checks that the task exists. A file whose task row is
- *   gone (trashed or deleted and synced away) is sent, so the route's 404 can mark it for Review.
- *   `staged`, `uploaded`, and refused files are skipped.
+ * - **First** it reconciles the files with their records (`reconcileAttachmentFiles`): it sweeps
+ *   files nothing refers to and releases adds whose file already uploaded.
+ * - **Which files.** `stored` files whose `add-attachment` record is queued and waits for them,
+ *   except those whose task was created here and is not yet acknowledged, because the token route
+ *   checks that the task exists. A file whose task row is gone (trashed or deleted and synced
+ *   away) is sent, so the route's 404 can mark it for Review. `staged`, `uploaded`, and refused
+ *   files are skipped, and so is a file whose add is in Review.
  * - **Each upload** requests a fresh token, uploads the local bytes, and then, in one
- *   transaction, moves the file to `uploaded` with the returned `pathname`. A file removed while it
- *   uploads stays removed.
+ *   transaction, moves the file to `uploaded` with the returned `pathname` and writes that
+ *   `pathname` into its queued add, which releases it (ADR 0056, "Gating"). A file removed while
+ *   it uploads stays removed.
  * - **Cancellation.** The run's `signal` goes to every request, and the run checks it before each
  *   step; its fenced reads and writes refuse to run once it aborts. A cancelled upload is not a
  *   failure and records nothing.
@@ -115,7 +120,7 @@ export function createAttachmentTransfer(
         multipart,
         abortSignal: signal
       });
-      await context.write(["attachmentBlobs"], async (tables) => {
+      await context.write(["attachmentBlobs", "outbox"], async (tables) => {
         const current = await tables.attachmentBlobs.get([ownerId, row.attachmentId]);
         if (current?.state !== "stored") return;
         await tables.attachmentBlobs.put({
@@ -123,6 +128,7 @@ export function createAttachmentTransfer(
           state: "uploaded",
           pathname: uploaded.pathname
         });
+        await releaseAttachmentAdd(tables, current, uploaded.pathname);
       });
       waits.delete(key);
     } catch (error) {
@@ -137,9 +143,19 @@ export function createAttachmentTransfer(
   return async (context) => {
     const { ownerId, signal } = context;
     signal.throwIfAborted();
-    const { waiting, ready } = await context.read(["attachmentBlobs", "tasks"], async (tables) => {
+    await reconcileAttachmentFiles(context, now());
+    const stores = ["attachmentBlobs", "tasks", "outbox"] as const;
+    const { waiting, ready } = await context.read(stores, async (tables) => {
+      const queued = new Set<string>();
+      for (const { mutation } of await tables.outbox.where("ownerId").equals(ownerId).toArray()) {
+        if (mutation.kind === "add-attachment" && mutation.pathname === null) {
+          queued.add(mutation.attachmentId);
+        }
+      }
       const rows = await tables.attachmentBlobs.where("ownerId").equals(ownerId).toArray();
-      const waiting = rows.filter((row) => row.state === "stored" && !row.needsAttention);
+      const waiting = rows.filter(
+        (row) => row.state === "stored" && !row.needsAttention && queued.has(row.attachmentId)
+      );
       const ready: ReplicaAttachmentBlobRecord[] = [];
       for (const row of waiting) {
         // Only a task created here and not yet acknowledged waits. A task with no row was trashed

@@ -1213,4 +1213,376 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
     expect(shown.text).toContain(`${summary} ${retained}`);
     expect(shown.retry).toBe(retry);
   });
+
+  /** A conflicted Undo of Cash's removal, between Passport and Tickets, for `reason`. */
+  function restoreConflict(reason: "changed-field" | "deleted"): PlannerReplicaConflict {
+    return {
+      ...conflict,
+      reason,
+      mutation: {
+        ...conflict.mutation,
+        kind: "checklist-restore",
+        childTaskId: cash.taskId,
+        itemId: cash.id,
+        itemVersion: cash.version,
+        title: cash.title,
+        completed: cash.completed,
+        afterId: first.id,
+        beforeId: second.id,
+        affectedTaskIds: [cash.taskId]
+      } as unknown as PlannerReplicaConflict["mutation"],
+      fields: ["checklist"],
+      localTask: syncTask({ id: conflict.taskId, checklistItems: [first, cash, second] }),
+      serverTask: syncTask({ id: conflict.taskId, revision: "5", checklistItems: [first, second] })
+    };
+  }
+
+  // Discard only (`CONFLICT_DISCARD_ONLY_KINDS`): no rebuild puts the item back as it was.
+  it.each([
+    [
+      "the child was deleted forever",
+      "deleted" as const,
+      "This item was deleted forever on another device, so Undo can't put it back."
+    ],
+    [
+      "the child or the checklist changed",
+      "changed-field" as const,
+      "This item or its checklist changed on another device, so Undo can't put it back."
+    ]
+  ])("undoing a removal when %s offers only Discard", async (_case, reason, summary) => {
+    const shown = await review(restoreConflict(reason));
+    expect(shown.text).toContain(`${summary} ${retained}`);
+    expect(shown.retry).toBe(false);
+  });
+});
+
+describe("PlannerSyncConflictDialog List changes (ADR 0055, Track B)", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  const [work, home, launch, docs, deep, deepest] = [1, 2, 3, 4, 5, 6].map(
+    (suffix) => `a0000000-0000-4000-8000-${suffix.toString().padStart(12, "0")}`
+  ) as [string, string, string, string, string, string];
+  const retained = "Your attempted change is retained below.";
+
+  /** A projected List entity, as `readProjectedEntities("list")` returns it. */
+  function projected(id: string, name: string, overrides: Record<string, unknown> = {}) {
+    return {
+      id,
+      revision: "7",
+      pending: false,
+      entity: {
+        id,
+        name,
+        icon: null,
+        colorToken: "teal",
+        parentListId: null,
+        sortKey: 1024,
+        archivedAt: null,
+        hasCustomIcon: false,
+        version: 2,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+        ...overrides
+      }
+    };
+  }
+
+  const savedCatalog = {
+    schemaVersion: 1,
+    savedAt: "2026-12-13T10:00:00.000Z",
+    lists: [],
+    globalLabels: [],
+    listLabels: []
+  } as unknown as Parameters<typeof conflictReferenceCatalog>[0];
+
+  function catalogWith(...lists: ReturnType<typeof projected>[]) {
+    return conflictReferenceCatalog(savedCatalog, lists);
+  }
+
+  function listConflict(
+    change: Record<string, unknown>,
+    values: Partial<PlannerReplicaConflict> = {}
+  ): PlannerReplicaConflict {
+    return {
+      ...conflict,
+      taskId: work,
+      entityKey: `list:${work}`,
+      mutation: {
+        schemaVersion: 1,
+        mutationId: conflict.mutationId,
+        clientId: "44444444-4444-4444-8444-444444444444",
+        clientSequence: "1",
+        entityKind: "list",
+        entityId: work,
+        baseRevision: "3",
+        ...change
+      } as unknown as PlannerReplicaConflict["mutation"],
+      reason: "changed-field",
+      fields: [],
+      taskTitle: "Work",
+      localTask: null,
+      serverTask: null,
+      ...values
+    };
+  }
+
+  const rename = {
+    kind: "list-update",
+    values: { name: "Office" },
+    expected: { name: "Work" }
+  };
+  const moveInto = (parentListId: string | null, previousParentListId: string | null = null) => ({
+    kind: "list-move",
+    parentListId,
+    previousParentListId,
+    afterId: null,
+    beforeId: null,
+    sortKey: 1024,
+    previousSortKey: 1024
+  });
+
+  /** The Review text, the attempted change, and whether Retry is offered, for one conflict. */
+  async function review(
+    item: PlannerReplicaConflict,
+    referenceCatalog: ConflictReferenceCatalog | null,
+    canRetryReadOnly = true
+  ) {
+    await act(async () =>
+      root.render(
+        <PlannerSyncConflictDialog
+          open
+          conflicts={[item]}
+          onOpenChange={vi.fn()}
+          onDiscard={vi.fn()}
+          onRetry={vi.fn()}
+          canRetryReadOnly={canRetryReadOnly}
+          referenceCatalog={referenceCatalog}
+        />
+      )
+    );
+    const buttons = [...document.querySelectorAll("button")].map(({ textContent }) => textContent);
+    return {
+      text: document.body.textContent ?? "",
+      retry: buttons.includes("Try my change again"),
+      discard: buttons.includes("Discard local change")
+    };
+  }
+
+  it("says which List detail changed and offers Retry only with the Lists this device shows", async () => {
+    const renamed = listConflict(
+      {
+        ...rename,
+        values: { name: "Office", colorToken: null },
+        expected: { name: "Work", colorToken: "teal" }
+      },
+      { fields: ["name", "colorToken"], taskTitle: "Office" }
+    );
+    const shown = await review(renamed, catalogWith(projected(work, "Studio")));
+    expect(shown.text).toContain(
+      `This List's name and color changed on another device. ${retained}`
+    );
+    expect(shown.text).toContain("Rename to “Office” · Remove color");
+    expect(shown.text).not.toContain("task");
+    expect(shown).toMatchObject({ retry: true, discard: true });
+
+    // Without the projected Lists, the rebuild cannot run, so Review offers none.
+    expect((await review(renamed, conflictReferenceCatalog(savedCatalog))).retry).toBe(false);
+    expect((await review(renamed, null)).retry).toBe(false);
+  });
+
+  it("offers Retry that clears a change the List already shows", async () => {
+    const shown = await review(
+      listConflict(rename, { fields: ["name"] }),
+      catalogWith(projected(work, "Office"))
+    );
+    expect(shown.text).toContain(`This List already shows your change. ${retained}`);
+    expect(shown.retry).toBe(true);
+  });
+
+  it("names a move into an archived List and offers Retry only once it is restored", async () => {
+    const move = listConflict(moveInto(home), { fields: ["parentListId"] });
+    const archived = await review(
+      move,
+      catalogWith(
+        projected(work, "Work"),
+        projected(home, "Home", { archivedAt: "2026-12-12T00:00:00.000Z" })
+      )
+    );
+    expect(archived.text).toContain(
+      `This change moved the List into “Home”, which was archived on another device. Restore that List to try the change again. ${retained}`
+    );
+    expect(archived).toMatchObject({ retry: false, discard: true });
+    expect(archived.text).toContain("Move List into another List");
+
+    const restored = await review(
+      move,
+      catalogWith(projected(work, "Work"), projected(home, "Home"))
+    );
+    expect(restored.text).toContain(`This List moved on another device. ${retained}`);
+    expect(restored.retry).toBe(true);
+  });
+
+  it("keeps a move that would nest too deeply or into a removed List for Discard", async () => {
+    const chain = [
+      projected(work, "Work"),
+      projected(home, "Home"),
+      projected(launch, "Launch", { parentListId: home }),
+      projected(docs, "Docs", { parentListId: launch }),
+      projected(deep, "Deep", { parentListId: docs }),
+      projected(deepest, "Deepest", { parentListId: deep })
+    ];
+    const nested = await review(listConflict(moveInto(deepest)), catalogWith(...chain));
+    expect(nested.text).toContain(
+      `Moving the List there now would put it inside itself or nest Lists more than four levels deep. ${retained}`
+    );
+    expect(nested.retry).toBe(false);
+    // Deepest is the fourth nested level, so Work under it would be a fifth; under Deep it fits.
+    expect((await review(listConflict(moveInto(deep)), catalogWith(...chain))).retry).toBe(true);
+
+    const gone = await review(listConflict(moveInto(home)), catalogWith(projected(work, "Work")));
+    expect(gone.text).toContain(
+      `This change moved the List into a List that was removed on another device. ${retained}`
+    );
+    expect(gone.retry).toBe(false);
+  });
+
+  it("says a removed List was removed, never a task, and offers only Discard", async () => {
+    for (const reason of ["deleted", "not-found"] as const) {
+      const shown = await review(
+        listConflict(rename, {
+          reason,
+          status: reason === "deleted" ? "conflict" : "rejected"
+        }),
+        catalogWith(projected(home, "Home"))
+      );
+      expect(shown.text).toContain(`This List was removed on another device. ${retained}`);
+      expect(shown.text).not.toContain("This task was removed");
+      expect(shown).toMatchObject({ retry: false, discard: true });
+    }
+    // A conflict that outlived its List in the projection reads the same.
+    const unsynced = await review(
+      listConflict(rename, { fields: ["name"] }),
+      catalogWith({ ...projected(work, "Work"), revision: null as unknown as string })
+    );
+    expect(unsynced.text).toContain(
+      `This List has not synced yet, so the change can be tried again only once it has. ${retained}`
+    );
+    expect(unsynced.retry).toBe(false);
+    const outlived = await review(listConflict(rename, { fields: ["name"] }), catalogWith());
+    expect(outlived.text).toContain(`This List was removed on another device. ${retained}`);
+    expect(outlived.retry).toBe(false);
+  });
+
+  it("never offers Retry for a create, and says why it cannot be created", async () => {
+    const create = {
+      kind: "list-create",
+      baseRevision: null,
+      list: { name: "Errands", icon: null, colorToken: null, parentListId: null, sortKey: 1024 }
+    };
+    const taken = await review(
+      listConflict(create, { reason: "already-exists", taskTitle: "Errands" }),
+      catalogWith(projected(work, "Work"))
+    );
+    expect(taken.text).toContain(
+      `This List was removed on another device, or its identity is already in use, so it cannot be created again. ${retained}`
+    );
+    expect(taken.text).toContain("Create List “Errands”");
+    expect(taken).toMatchObject({ retry: false, discard: true });
+
+    const invalid = await review(
+      listConflict(create, { status: "rejected", reason: "invalid" }),
+      catalogWith(projected(work, "Work"))
+    );
+    expect(invalid.text).toContain(
+      `The List it belongs in was removed, or this List would be nested more than four levels deep. ${retained}`
+    );
+    expect(invalid.retry).toBe(false);
+
+    const archivedParent = await review(
+      listConflict(create, { reason: "changed-field", fields: ["parentListId"] }),
+      catalogWith(projected(work, "Work"))
+    );
+    expect(archivedParent.text).toContain(
+      `The List it belongs in was archived on another device. ${retained}`
+    );
+    expect(archivedParent.retry).toBe(false);
+
+    const readOnly = await review(
+      listConflict(create, { status: "rejected", reason: "read-only" }),
+      catalogWith(projected(work, "Work"))
+    );
+    expect(readOnly.retry).toBe(false);
+  });
+
+  it("offers Retry for a read-only rejection only with writable access", async () => {
+    const readOnly = listConflict(
+      { kind: "list-set-archived", archived: true, previousArchived: false },
+      { status: "rejected", reason: "read-only" }
+    );
+    const catalog = catalogWith(projected(work, "Work"));
+    const blocked = await review(readOnly, catalog, false);
+    expect(blocked.text).toContain(
+      "Your access changed before this device could upload the change."
+    );
+    expect(blocked.retry).toBe(false);
+    expect((await review(readOnly, catalog, true)).retry).toBe(true);
+
+    const invalidMove = await review(
+      listConflict(moveInto(home), { status: "rejected", reason: "invalid" }),
+      catalog
+    );
+    expect(invalidMove.text).toContain(
+      `The List could not move there: the destination was removed, or the move would nest Lists more than four levels deep. ${retained}`
+    );
+    expect(invalidMove.retry).toBe(false);
+  });
+
+  it.each([
+    [{ kind: "list-set-archived", archived: true, previousArchived: false }, "Archive List"],
+    [{ kind: "list-set-archived", archived: false, previousArchived: true }, "Restore List"],
+    [moveInto(null), "Reorder List"],
+    [moveInto(null, home), "Move List to the top level"],
+    [{ kind: "list-update", values: { icon: "cart" }, expected: { icon: null } }, "Change icon"],
+    [
+      { kind: "list-update", values: { colorToken: "rose" }, expected: { colorToken: null } },
+      "Change color"
+    ]
+  ])("names the attempted List change %#", async (change, label) => {
+    const shown = await review(
+      listConflict(change, { fields: ["name"] }),
+      catalogWith(projected(work, "Work"), projected(home, "Home"))
+    );
+    expect(shown.text).toContain(label);
+  });
+
+  it("reads the projected Lists into the reference catalog", () => {
+    const catalog = catalogWith(
+      projected(work, "Work", { parentListId: home, archivedAt: "2026-12-12T00:00:00.000Z" })
+    );
+    expect(catalog?.lists?.get(work)).toEqual({
+      id: work,
+      name: "Work",
+      icon: null,
+      colorToken: "teal",
+      parentListId: home,
+      sortKey: 1024,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      archived: true,
+      revision: "7"
+    });
+    expect(conflictReferenceCatalog(savedCatalog)?.lists).toBeNull();
+    expect(conflictReferenceCatalog(null, [projected(work, "Work")])).toBeNull();
+  });
 });

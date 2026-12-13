@@ -821,15 +821,18 @@ export function PlannerClient({
   const syncConflictKey =
     replicaSnapshot?.conflicts.map(({ mutationId }) => mutationId).join(" ") ?? "";
   // The Lists and labels this device last read, so the review can tell a List or label archived
-  // on another device apart from a stale one (ADR 0055). Reread whenever a conflict arrives.
+  // on another device apart from a stale one (ADR 0055), and the Lists it shows, so a List change
+  // offers Retry only where it can be rebuilt. Reread whenever a conflict arrives.
   useEffect(() => {
     if (!syncReviewOpen || syncConflictKey === "") return;
     let cancelled = false;
-    void (replicaRef.current?.loadTaskMetadataCatalog() ?? Promise.resolve(null))
-      .catch(() => null)
-      .then((catalog) => {
-        if (!cancelled) setSyncReviewCatalog(conflictReferenceCatalog(catalog));
-      });
+    const replica = replicaRef.current;
+    void Promise.all([
+      (replica?.loadTaskMetadataCatalog() ?? Promise.resolve(null)).catch(() => null),
+      (replica?.readProjectedEntities("list") ?? Promise.resolve(null)).catch(() => null)
+    ]).then(([catalog, lists]) => {
+      if (!cancelled) setSyncReviewCatalog(conflictReferenceCatalog(catalog, lists));
+    });
     return () => {
       cancelled = true;
     };
@@ -2718,7 +2721,8 @@ export function PlannerClient({
     // cannot take changes none.
     const plan = selectionStatusChanges(selectedTasksInVisibleOrder().map(currentTask), status, {
       shown: statusPickerTaskFor,
-      needsConnection: statusChoiceNeedsConnectionFor
+      needsConnection: statusChoiceNeedsConnectionFor,
+      recurring: mode === "live" ? { online: offlineQuickAdd.online } : null
     });
     if (plan.kind === "refused") {
       setNotice(plan.message);

@@ -11,13 +11,15 @@ import {
 } from "../planner-sync-protocol/checklists";
 import type { SyncEntityMutationKind } from "../planner-sync-protocol/entity-sync";
 import { rebuildListLabelAssignment } from "../planner-sync-protocol/list-labels";
+import { listRetryLists, parseListEdit, planListRetry } from "../planner-sync-protocol/list-retry";
 import {
   effectiveStatusCatalog,
   planStatusRetry,
   queuedShownStatusChange
 } from "../planner-sync-protocol/status";
+import { appendAttachmentAdd } from "./attachment-blobs";
 import type { ProjectedEntityRecord } from "./entity-projection";
-import type { PlannerReplicaSnapshot } from "./storage";
+import { ReplicaAttachmentFileMissingError, type PlannerReplicaSnapshot } from "./storage";
 import type {
   PlannerReplicaMutationInput,
   PlannerReplicaWrite,
@@ -163,17 +165,88 @@ export const CONFLICT_RETRY_REBUILDERS: {
       return "queued";
     });
     return result;
-  }
+  },
+  // ADR 0056, "Conflicts and recovery": Upload again. The same file is queued again, and the write
+  // resets its upload, so the transfer uploads it from this device before the add is sent; an
+  // object the server refused, or queued for deletion, is never sent again. With the task or the
+  // file gone from this device, the add stays in Review for Discard. When the server's rows
+  // already show the attachment, nothing is queued, and the sweep deletes the device copy.
+  "add-attachment": async (mutation, replica) => {
+    const attachments = await replica.readProjectedEntities("attachment");
+    if (attachments?.some(({ id }) => id === mutation.attachmentId)) return "unchanged";
+    try {
+      const { result } = await replica.write(async (write): Promise<ConflictRetryOutcome> => {
+        if (!(await write.get(mutation.taskId))) return "unavailable";
+        await appendAttachmentAdd(write, mutation);
+        return "queued";
+      });
+      return result;
+    } catch (error) {
+      if (error instanceof ReplicaAttachmentFileMissingError) return "unavailable";
+      throw error;
+    }
+  },
+  // ADR 0056: the same attachment removed again, based on the task's current revision. When the
+  // server's rows show it gone, nothing is queued; on another task, the removal stays in Review.
+  "remove-attachment": async (mutation, replica) => {
+    const attachments = await replica.readProjectedEntities("attachment");
+    const current = attachments?.find(({ id }) => id === mutation.attachmentId);
+    if (attachments && !current) return "unchanged";
+    if (current && current.entity.taskId !== mutation.taskId) return "unavailable";
+    const { result } = await replica.write(async (write): Promise<ConflictRetryOutcome> => {
+      const task = await write.get(mutation.taskId);
+      if (!task) return "unavailable";
+      const { schemaVersion, kind, taskId, attachmentId } = mutation;
+      const removal = { schemaVersion, kind, taskId, attachmentId, baseRevision: task.revision };
+      await write.append(removal as PlannerReplicaMutationInput);
+      return "queued";
+    });
+    return result;
+  },
+  // ADR 0055, Track B: the same List edit over the List this device shows now (`planListRetry`,
+  // which Review also runs). A `list-create` has no entry: its waiting changes were queued
+  // before it, so it stays for Discard.
+  "list-update": retryListEdit,
+  "list-move": retryListEdit,
+  "list-set-archived": retryListEdit
 };
+
+/** Rebuilds a conflicted List edit over the projected Lists and queues it in one write. */
+async function retryListEdit(
+  mutation: SyncEntityMutation,
+  replica: ConflictRetryReplica
+): Promise<ConflictRetryOutcome> {
+  const change = parseListEdit(mutation);
+  const records = await replica.readProjectedEntities("list");
+  if (!change || !records) return "unavailable";
+  const plan = planListRetry(change, listRetryLists(records));
+  if (plan.kind === "unchanged") return "unchanged";
+  if (plan.kind !== "queue") return "unavailable";
+  await replica.write((write) => write.appendEntity(plan.mutation));
+  return "queued";
+}
+
+/**
+ * Kinds whose conflict Review resolves only by Discard (ADR 0034, 2026-11-08 amendment): no
+ * rebuild keeps what the owner did. Retry keeps their conflict, never sending it down the
+ * built-in path, which would drop it. A kind is in this list, has a rebuilder, or is still
+ * waiting for its turn-on change, never two of these.
+ *
+ * - `checklist-restore`, an item's Undo: it conflicts when the child was deleted forever, or
+ *   joined another checklist or gained items of its own. Discard leaves the item removed.
+ */
+export const CONFLICT_DISCARD_ONLY_KINDS: readonly string[] = ["checklist-restore"];
 
 /**
  * Retries a conflicted change through its `CONFLICT_RETRY_REBUILDERS` entry, or returns null when
- * its kind has none.
+ * its kind has none. A `CONFLICT_DISCARD_ONLY_KINDS` change is "unavailable", so its conflict
+ * stays for Discard.
  */
 export async function retryRegisteredConflict(
   mutation: PlannerSyncMutation,
   replica: ConflictRetryReplica
 ): Promise<ConflictRetryOutcome | null> {
+  if (CONFLICT_DISCARD_ONLY_KINDS.includes(mutation.kind)) return "unavailable";
   if (!Object.hasOwn(CONFLICT_RETRY_REBUILDERS, mutation.kind)) return null;
   const rebuild = (
     CONFLICT_RETRY_REBUILDERS as Record<

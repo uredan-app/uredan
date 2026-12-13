@@ -4847,7 +4847,8 @@ export function TasksClient({
     // cannot take changes none.
     const plan = selectionStatusChanges(selectedTasks, status, {
       shown: statusPickerTaskFor,
-      needsConnection: statusChoiceNeedsConnectionFor
+      needsConnection: statusChoiceNeedsConnectionFor,
+      recurring: mode === "live" ? { online: offlineQuickAdd.online } : null
     });
     if (plan.kind === "refused") {
       setError(plan.message);
