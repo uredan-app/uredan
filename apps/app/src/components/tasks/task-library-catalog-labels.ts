@@ -1,4 +1,5 @@
 import { labelCustomIconUrl } from "@/lib/task-label-custom-icon";
+import { TaskSystemRequestError } from "@/lib/task-system-request";
 import type { CatalogLabel } from "@/lib/task-commands/label-catalog";
 import type { TaskLabelColorToken, TaskLabelIconName } from "@uredan/ui";
 
@@ -15,6 +16,18 @@ export type CatalogLabelOverlay = CatalogOverlay<TaskLibraryLabel, CatalogLabel>
  */
 export function createCatalogLabelOverlay(): CatalogLabelOverlay {
   return createCatalogOverlay(libraryLabelFromCatalog, sameLibraryLabel);
+}
+
+/** What the List-label manager says after a change finds its label gone (`listLabelGone`). */
+export const LIST_LABEL_GONE_MESSAGE =
+  "This label no longer exists. The List’s labels were reloaded.";
+
+/**
+ * Whether a List-label request failed because its label is gone: deleted permanently elsewhere
+ * while an open manager still listed it, which the server answers with 404.
+ */
+export function listLabelGone(error: unknown): boolean {
+  return error instanceof TaskSystemRequestError && error.status === 404;
 }
 
 /**
