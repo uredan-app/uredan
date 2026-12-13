@@ -8,6 +8,7 @@ import type { ListLabelRecord } from "../planner-sync-protocol/list-labels";
 import { TaskCommandNeedsConnectionError, type TaskCommandContext } from "./context";
 import {
   assignTaskListLabels,
+  captureListLabelsNeedConnection,
   LIST_LABEL_REFUSALS,
   listLabelsNeedConnection,
   TaskListLabelsChoiceError
@@ -337,5 +338,48 @@ describe("listLabelsNeedConnection", () => {
         }
       }
     }
+  });
+});
+
+describe("captureListLabelsNeedConnection", () => {
+  function composerContext(input: { online: boolean; advertised: boolean }) {
+    return {
+      online: input.online,
+      replica: {
+        getSnapshot: () => ({
+          syncFeatures: {
+            entityKinds: ["label"],
+            mutationKinds: input.advertised ? ["set-list-labels"] : []
+          },
+          tasks: []
+        })
+      }
+    } as unknown as Parameters<typeof captureListLabelsNeedConnection>[0];
+  }
+
+  it("is the connection itself while set-list-labels is not advertised, as before", () => {
+    for (const served of [true, false]) {
+      expect(
+        captureListLabelsNeedConnection(
+          composerContext({ online: true, advertised: false }),
+          served
+        )
+      ).toBe(false);
+      expect(
+        captureListLabelsNeedConnection(
+          composerContext({ online: false, advertised: false }),
+          served
+        )
+      ).toBe(true);
+    }
+  });
+
+  it("needs no connection offline once the labels are cached, when a capture queues them", () => {
+    const offline = composerContext({ online: false, advertised: true });
+    expect(captureListLabelsNeedConnection(offline, true)).toBe(false);
+    expect(captureListLabelsNeedConnection(offline, false)).toBe(true);
+    expect(
+      captureListLabelsNeedConnection(composerContext({ online: true, advertised: true }), false)
+    ).toBe(false);
   });
 });

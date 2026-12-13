@@ -331,6 +331,7 @@ import {
 } from "@/lib/task-commands/status";
 import {
   assignTaskListLabels,
+  captureListLabelsNeedConnection,
   listLabelsNeedConnection,
   listLabelsOutbox,
   TaskListLabelsChoiceError
@@ -1405,6 +1406,14 @@ export function TasksClient({
     offlineCaptureEnabled ? quickAddReplica : null,
     offlineCaptureEnabled ? localReplicaSnapshot : null
   );
+  // The creation composers' List labels follow what a capture can save offline.
+  const captureListLabelsOffline =
+    mode === "live" && offlineCaptureEnabled
+      ? captureListLabelsNeedConnection(
+          { replica: quickAddReplica, online: offlineQuickAdd.online },
+          labelCacheServed
+        )
+      : quickAddOffline;
   function listLabelsNeedConnectionFor(task: PlannerTask): boolean {
     if (mode !== "live") return false;
     return offlineCaptureEnabled
@@ -7734,7 +7743,8 @@ export function TasksClient({
           disabled={
             contextMutationDisabled ||
             contextLabelsLoading ||
-            (Boolean(labelOption.listId) && mode === "live" && !offlineQuickAdd.online)
+            // A bulk choice runs the List-label command for each task.
+            (Boolean(labelOption.listId) && contextTasks.some(listLabelsNeedConnectionFor))
           }
           onCheckedChange={(checked) => void toggleLabelForSelectedTasks(labelOption.id, checked)}
         >
@@ -7906,7 +7916,7 @@ export function TasksClient({
           contextMutationDisabled ||
           metadataLoading ||
           labelsOffline ||
-          (Boolean(labelOption.listId) && mode === "live" && !offlineQuickAdd.online)
+          (Boolean(labelOption.listId) && listLabelsNeedConnectionFor(task))
         }
         onCheckedChange={(checked) => {
           void toggleTaskCardLabel(task, labelOption, checked, viewScoped).catch(() => undefined);
@@ -9153,7 +9163,7 @@ export function TasksClient({
             readOnly={quickAddReadOnly}
             offline={quickAddOffline}
             attachmentsSavedOnDevice={captureSavesFiles}
-            listLabelsOffline={quickAddOffline}
+            listLabelsOffline={captureListLabelsOffline}
             resolveSourceSuggestion={
               workSourcesEnabled && !quickAddOffline ? availableWork.resolveExactUrl : undefined
             }
@@ -10665,7 +10675,7 @@ export function TasksClient({
                   metadataOffline={
                     mode === "live" && !offlineQuickAdd.online && !offlineCaptureEnabled
                   }
-                  listLabelsOffline={mode === "live" && !offlineQuickAdd.online}
+                  listLabelsOffline={captureListLabelsOffline}
                   attachmentsOffline={mode === "live" && !offlineQuickAdd.online}
                   attachmentsSavedOnDevice={captureSavesFiles}
                   readOnly={quickAddReadOnly || taskViewReadOnly}
