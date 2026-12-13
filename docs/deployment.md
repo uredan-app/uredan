@@ -1881,6 +1881,9 @@ until each kind's own turn-on change. The gate rules are in
   Planner or Tasks: it moves at once, `/api/sync` uploads one
   `checklist-reorder`, and a reload shows the new order from the server. Roll
   back as for `checklist-add`.
+- Kinds gated by an entity kind, all off: `list-create`, `list-update`,
+  `list-move`, and `list-set-archived` (Track B). Each also needs `list` in
+  `UREDAN_SYNC_ENTITY_KINDS`.
 
 **Turning a kind off.** Removing a kind is the rollback lever:
 

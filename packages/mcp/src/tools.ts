@@ -13,6 +13,7 @@ import {
   externalDraftCapabilityRegistry,
   mcpCapabilityRegistrations,
   normalizeApplicationError,
+  readCatalogConflict,
   taskCapabilityIds,
   taskCapabilityRegistry,
   workSourceCapabilityIds,
@@ -366,6 +367,9 @@ const taskApplicationDispatch: Record<
   "lists.reorder_v4": (application, principal, input) =>
     application.reorderListsV4(principal, input),
   "lists.remove": (application, principal, input) => application.removeList(principal, input),
+  "lists.create_v5": (application, principal, input) => application.createListV5(principal, input),
+  "lists.update_v5": (application, principal, input) => application.updateListV5(principal, input),
+  "lists.move": (application, principal, input) => application.moveList(principal, input),
   "recurrence.get": (application, principal, input) => application.getRecurrence(principal, input),
   "recurrence.create": (application, principal, input) =>
     application.createRecurrence(principal, input),
@@ -557,6 +561,9 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "lists.reorder_v3": "Reorder Lists with colored icons",
   "lists.reorder_v4": "Reorder nested Lists",
   "lists.remove": "Remove List",
+  "lists.create_v5": "Create List with its own ID",
+  "lists.update_v5": "Update List fields with expected values",
+  "lists.move": "Move List between siblings",
   "recurrence.get": "Get recurring series",
   "recurrence.create": "Create recurring series",
   "recurrence.create_v2": "Create recurring series with task versions",
@@ -847,13 +854,17 @@ function safeErrorResult(
   resourceMetadataUrl?: string
 ) {
   const message = messages[error.code];
+  // A catalog conflict (ADR 0055) names its reason and fields, never values, so a client can
+  // re-read and retry its compare-and-set.
+  const conflict = readCatalogConflict(error);
   const payload = {
     error: {
       code: error.code,
       message,
       ...(error.retryAfterSeconds === undefined
         ? {}
-        : { retryAfterSeconds: error.retryAfterSeconds })
+        : { retryAfterSeconds: error.retryAfterSeconds }),
+      ...(conflict === null ? {} : { conflict })
     }
   };
   const challenge = authenticationChallenge(error, resourceMetadataUrl, message);
