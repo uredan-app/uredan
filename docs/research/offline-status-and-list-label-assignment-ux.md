@@ -225,7 +225,8 @@ Online step counts are unchanged.
     exactly as before. Offline, the change then needs a connection ("Connect
     to the internet to change List labels.").
   - **Offline pickers (2026-12-13).** The Labels pickers on the Planner and
-    Tasks cards disable a List's labels only when the command would need a
+    Tasks cards, including the Planner card's menus, and in task details
+    disable a List's labels only when the command would need a
     connection (`listLabelsNeedConnection`). Before advertisement that is
     whenever the device is offline, as before. While the kind is advertised,
     it is offline until the label cache is served, and for a task the replica
@@ -254,9 +255,13 @@ Online step counts are unchanged.
     - the `listLabelsNeedConnection` cases, which check that the command
       agrees in every state;
     - `useLabelCacheServed`'s cases;
-    - the `TaskLabelPicker` ListLabelsOfflinePopover, ListLabelsOfflineField,
-      and ListLabelsOfflineTriggerStates stories;
-    - both pages' picker cases: cached, cache missing, and not advertised.
+    - the `TaskLabelPicker` ListLabelsOfflinePopover, ListLabelsOfflineKeyboard,
+      ListLabelsOfflineNarrow, ListLabelsOfflineField, and
+      ListLabelsOfflineTriggerStates stories, whose a11y checks pass;
+    - the `TaskInspector` "List labels offline" cases: the details editor
+      follows the page's check, and without it the connection decides;
+    - both pages' picker cases for the card and the details editor: cached,
+      cache missing, and not advertised.
 
   - **The online request's base.** The online request sends no previous
     labels, which revises the earlier definition of the online base as the

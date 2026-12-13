@@ -5839,10 +5839,11 @@ describe("Tasks List labels while the server advertises set-list-labels", () => 
     `);
   });
   /**
-   * The card's Labels picker disables the List's labels only while `assignTaskListLabels` would
-   * need a connection (`listLabelsNeedConnection`).
+   * The Labels pickers disable the List's labels only while `assignTaskListLabels` would need a
+   * connection (`listLabelsNeedConnection`): the card's, and the details label editor's, which
+   * takes the page's check.
    */
-  function listLabelsOffline() {
+  function cardListLabelsOffline() {
     const control = card(fixtureIds.source).labelControl as ReactElement<{
       listLabelsOffline?: boolean;
     }>;
@@ -5850,30 +5851,58 @@ describe("Tasks List labels while the server advertises set-list-labels", () => 
     return control.props.listLabelsOffline;
   }
 
+  async function openDetails() {
+    await act(async () => {
+      // A plain click, without a selection modifier.
+      card(fixtureIds.source).onEdit?.(card(fixtureIds.source).task, {
+        metaKey: false,
+        ctrlKey: false,
+        shiftKey: false,
+        preventDefault() {}
+      } as never);
+    });
+    await until(() => expect(injected.inspector?.task.id).toBe(fixtureIds.source));
+  }
+
+  function listLabelsOffline() {
+    const inspector = injected.inspector as unknown as {
+      task: PlannerTask;
+      listLabelsNeedConnection?: (task: PlannerTask) => boolean;
+    };
+    expect(inspector.listLabelsNeedConnection, "the details' check").toBeDefined();
+    return {
+      card: cardListLabelsOffline(),
+      details: inspector.listLabelsNeedConnection!(inspector.task)
+    };
+  }
+
   it("keeps the List's labels available offline once the labels are cached", async () => {
     await mountAdvertised(fixtureListLabelFeatures);
     await settled();
-    expect(listLabelsOffline()).toBe(false);
+    await openDetails();
+    expect(listLabelsOffline()).toEqual({ card: false, details: false });
     await goOffline();
     await settled({ queued: true });
-    expect(listLabelsOffline()).toBe(false);
+    expect(listLabelsOffline()).toEqual({ card: false, details: false });
   });
 
   it("disables the List's labels offline while the labels are not cached", async () => {
     await mountAdvertised(fixtureListLabelKindOnly);
     await settled();
-    expect(listLabelsOffline()).toBe(false);
+    await openDetails();
+    expect(listLabelsOffline()).toEqual({ card: false, details: false });
     await goOffline();
     await settled({ queued: true });
-    expect(listLabelsOffline()).toBe(true);
+    expect(listLabelsOffline()).toEqual({ card: true, details: true });
   });
 
   it("disables the List's labels offline before set-list-labels is advertised, as before", async () => {
     await mount([fixtureSourceTask()]);
     await settled();
-    expect(listLabelsOffline()).toBe(false);
+    await openDetails();
+    expect(listLabelsOffline()).toEqual({ card: false, details: false });
     await goOffline();
     await settled({ queued: true });
-    expect(listLabelsOffline()).toBe(true);
+    expect(listLabelsOffline()).toEqual({ card: true, details: true });
   });
 });

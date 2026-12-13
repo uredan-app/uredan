@@ -217,6 +217,80 @@ export const ListLabelsOfflinePopover: Story = {
   }
 };
 
+/**
+ * The same by keyboard: Tab reaches the described trigger, Enter opens the popover, and the
+ * List's labels stay disabled while a global label still toggles with Space.
+ */
+export const ListLabelsOfflineKeyboard: Story = {
+  args: {
+    labels: listScopedLabels,
+    list: { id: "list-1", name: "Client launch" },
+    selectedIds: []
+  },
+  render: ListLabelsOfflinePopover.render,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", {
+      name: "Labels for Prepare weekly review: No labels"
+    });
+    await userEvent.tab();
+    await expect(trigger).toHaveFocus();
+    await expect(trigger).toHaveAccessibleDescription(listLabelsOfflineReason);
+    await userEvent.keyboard("{Enter}");
+    const popover = await body.findByRole("dialog", { name: "Labels for Prepare weekly review" });
+    await expect(popover).toHaveAccessibleDescription(listLabelsOfflineReason);
+    const listLabel = body.getByRole("checkbox", { name: "Apply Client follow-up" });
+    await expect(listLabel).toHaveAttribute("aria-disabled", "true");
+    listLabel.focus();
+    await userEvent.keyboard(" ");
+    await expect(args.onToggle).not.toHaveBeenCalled();
+    body.getByRole("checkbox", { name: "Apply Waiting" }).focus();
+    await userEvent.keyboard(" ");
+    await expect(args.onToggle).toHaveBeenCalledWith(labels[1], true);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+  }
+};
+
+/** At a phone width the described trigger opens to touch-sized choices, the List's disabled. */
+export const ListLabelsOfflineNarrow: Story = {
+  args: {
+    labels: listScopedLabels,
+    list: { id: "list-1", name: "Client launch" },
+    selectedIds: []
+  },
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  render: (args) => (
+    <div className="p-4">
+      <TaskLabelPickerPopover
+        {...args}
+        taskTitle="Prepare weekly review"
+        allowCreate={false}
+        listLabelsOffline
+      />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", {
+      name: "Labels for Prepare weekly review: No labels"
+    });
+    await expect(trigger).toHaveAccessibleDescription(listLabelsOfflineReason);
+    await userEvent.click(trigger);
+    const popover = await body.findByRole("dialog", { name: "Labels for Prepare weekly review" });
+    await expect(popover).toHaveAccessibleDescription(listLabelsOfflineReason);
+    const listLabel = body.getByRole("checkbox", { name: "Apply Client follow-up" });
+    await expect(listLabel).toHaveAttribute("aria-disabled", "true");
+    await waitFor(() =>
+      expect(listLabel.closest("label")?.getBoundingClientRect().height).toBeGreaterThanOrEqual(44)
+    );
+    const view = canvasElement.ownerDocument.documentElement.clientWidth;
+    await expect(popover.getBoundingClientRect().right).toBeLessThanOrEqual(view);
+  }
+};
+
 export const ListLabelsOfflineField: Story = {
   args: { labels: listScopedLabels, list: { id: "list-1", name: "Client launch" } },
   render: (args) => (

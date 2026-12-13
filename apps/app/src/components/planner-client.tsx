@@ -8105,6 +8105,7 @@ export function PlannerClient({
               onSetStatus={setTaskStatus}
               statusChoiceNeedsConnection={statusChoiceNeedsConnectionFor}
               statusPickerTask={statusPickerTaskFor}
+              listLabelsNeedConnection={listLabelsNeedConnectionFor}
               onAssignList={assignTaskOrganization}
               labelOptions={allTaskLabels}
               onSetLabels={setInspectorTaskLabels}

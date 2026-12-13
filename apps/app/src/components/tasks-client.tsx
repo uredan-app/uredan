@@ -11129,6 +11129,7 @@ export function TasksClient({
               onSetStatus={setInspectedTaskStatus}
               statusChoiceNeedsConnection={statusChoiceNeedsConnectionFor}
               statusPickerTask={statusPickerTaskFor}
+              listLabelsNeedConnection={listLabelsNeedConnectionFor}
               onAssignList={assignInspectedTaskList}
               labelOptions={allActiveLabels}
               onSetLabels={setInspectedTaskLabels}
