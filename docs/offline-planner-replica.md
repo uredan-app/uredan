@@ -1213,10 +1213,14 @@ lists them. Each turns on in its own change.
   - A change it cannot rebuild keeps its conflict, and `resolveConflict` returns false. That
     covers a missing cached catalog, a task that left the List, a refused status, and a status
     the server's answer alone can settle (`shownStatus` unknown), such as after a queued List
-    move or completion change of the task.
+    move or completion change of the task. A reopen waits for such a change too: the status it
+    expects would be a guess, and a wrong one conflicts once more.
   - Review (`planner-sync-conflict-dialog.tsx`) offers Retry only where the rebuild succeeds. For
     a Status change it runs the same `planStatusRetry` against the workflow the server task
-    carries, which the same sync also caches. A List-label change that used a removed label
+    carries, which explains the change, and against what the rebuild reads: the Planner's cached
+    workflows (`statusCatalogs`) and the queued changes. Retry waits while a queued List move or
+    completion change of the task is unsynced, or while the cached workflow does not allow the
+    change yet, and Review says so. A List-label change that used a removed label
     (`deleted`), an archived List (`archivedList`), or a newly added archived label
     (`archivedLabel`) stays for Discard: resending it would conflict again, so Review asks the
     owner to restore what was archived instead of offering Retry. Each reason has its own
