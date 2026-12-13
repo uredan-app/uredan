@@ -269,7 +269,10 @@ async function drainHoldingSyncLock(
     monotonicNow: run.now,
     syncBudget: budget,
     // The drain never resolves a conflict, so the worker leaves out Review's Retry rebuilders.
-    retryConflict: null
+    retryConflict: null,
+    // The drain only uploads what is queued, as stored, so the worker leaves out the entity
+    // mutation schemas.
+    parseEntityMutation: null
   });
   let wrote = false;
   try {

@@ -37,12 +37,12 @@ import {
   plannerSyncRequestEnvelopeSchema,
   isSyncEntityMutation,
   SYNC_MUTATION_GATES,
-  syncEntityMutationSchema,
   syncMutationSchema,
   type PlannerSyncRequestEnvelope,
   type PlannerSyncEntityResponse,
   type PlannerSyncResponse
 } from "@/lib/planner-sync-protocol";
+import { syncEntityMutationSchema } from "@/lib/planner-sync-protocol/entity-schemas";
 import { validPlannerSyncScopeToken } from "@/lib/planner-sync-scope";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 import { getViewerSession, isMockAuthMode } from "@/lib/runtime";
