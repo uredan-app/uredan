@@ -983,6 +983,15 @@ changes.
     was deleted for good, or it lives elsewhere now.
     `task-commands/checklist.test.ts` checks that every kind has exactly one Retry rule: a
     rebuilder, Discard only, or still waiting for its turn-on change.
+  - `split-duration` is Discard only too, in the same list. A split conflicts when the estimate
+    changed (`changed-field` on `plannedMinutes`), when a split rule now refuses the task
+    (`completion`, `recurrence`, or `parentTaskId`, and `plannedMinutes` for a task with no
+    planned time left), or when the task was removed (no server task). The owner chose both
+    durations against the estimate they saw, so no rebuild, and no second split, keeps their
+    choice. Review reads the server task: a rule it now breaks gives that rule's message, else it
+    says the planned time changed; a removed task keeps the general wording. Discard puts the
+    task back as the server has it and drops the copy the split made on this device, also after
+    a reload.
   - The client queues the four item kinds only together (`syncMutationKindsQueueable` in
     `planner-sync-protocol/gates.ts`, used by `task-commands/checklist.ts`). The checklist reads
     its items and children from the replica only while all four are advertised, else from the
