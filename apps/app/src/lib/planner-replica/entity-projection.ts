@@ -4,8 +4,8 @@ import {
   type SyncEntityMutation,
   type SyncEntityPayloads
 } from "../planner-sync-protocol";
-import { advertisedEntityKinds, readEntity, writeSettledEntity } from "./entities";
-import { LABEL_MUTATION_FOLDS } from "./label-folds";
+import { advertisedEntityKinds, readEntities, readEntity, writeSettledEntity } from "./entities";
+import { LABEL_MUTATION_FOLDS, LABEL_SIBLING_FOLDS } from "./label-folds";
 import { LIST_MUTATION_FOLDS } from "./list-folds";
 import type {
   ReplicaEntityRecord,
@@ -41,6 +41,34 @@ export const ENTITY_MUTATION_FOLDS: EntityMutationFolds = {
   label: LABEL_MUTATION_FOLDS
 };
 
+/**
+ * How one queued mutation kind changes the other entities of its kind, as the server changes them
+ * in the same revision: a label move that renumbers its scope. It reads every entity of the kind
+ * as they are before the mutation, and returns only those it changes, including the addressed
+ * entity when it sets that one too; its result replaces the addressed entity's own fold.
+ */
+export type EntitySiblingFold<Kind extends SyncEntityKind> = (
+  entities: readonly EntityWithId<Kind>[],
+  mutation: SyncEntityMutation,
+  at: string
+) => readonly EntityWithId<Kind>[];
+
+/** An entity with the ID it is stored under. */
+export type EntityWithId<Kind extends SyncEntityKind> = {
+  id: string;
+  entity: SyncEntityPayloads[Kind];
+};
+
+export type EntitySiblingFolds = {
+  readonly [Kind in SyncEntityKind]?: Readonly<Record<string, EntitySiblingFold<Kind>>>;
+};
+
+/** Per entity kind, the mutation kinds that also change other entities of the kind. */
+export const ENTITY_SIBLING_FOLDS: EntitySiblingFolds = {
+  // Track B step B2 (ADR 0055): a label move into a scope with unkeyed labels keys them all.
+  label: LABEL_SIBLING_FOLDS
+};
+
 /** A projected entity: `revision` is null and `pending` true for a create not yet synced. */
 export type ProjectedEntityRecord<Kind extends SyncEntityKind = SyncEntityKind> = {
   id: string;
@@ -72,12 +100,16 @@ export function projectEntities<Kind extends SyncEntityKind>(
   kind: Kind,
   stored: readonly ReplicaEntityRecord<Kind>[],
   outbox: readonly ReplicaOutboxRecord[],
-  folds: EntityMutationFolds = ENTITY_MUTATION_FOLDS
+  folds: EntityMutationFolds = ENTITY_MUTATION_FOLDS,
+  siblingFolds: EntitySiblingFolds = ENTITY_SIBLING_FOLDS
 ): ProjectedEntityRecord<Kind>[] {
   const byId = new Map<string, ProjectedEntityRecord<Kind>>(
     stored.map(({ id, entity, revision }) => [id, { id, entity, revision, pending: false }])
   );
   const kindFolds = (folds[kind] ?? {}) as Readonly<Record<string, EntityMutationFold<Kind>>>;
+  const kindSiblingFolds = (siblingFolds[kind] ?? {}) as Readonly<
+    Record<string, EntitySiblingFold<Kind>>
+  >;
   const queued = [...outbox].sort((left, right) =>
     left.sequenceKey.localeCompare(right.sequenceKey)
   );
@@ -87,6 +119,8 @@ export function projectEntities<Kind extends SyncEntityKind>(
     const fold = kindFolds[mutation.kind];
     if (!fold) continue;
     const current = byId.get(mutation.entityId) ?? null;
+    const siblings =
+      kindSiblingFolds[mutation.kind]?.([...byId.values()], mutation, record.createdAt) ?? [];
     const next = fold(current?.entity ?? null, mutation, record.createdAt);
     if (next === null) byId.delete(mutation.entityId);
     else {
@@ -96,6 +130,11 @@ export function projectEntities<Kind extends SyncEntityKind>(
         revision: current?.revision ?? null,
         pending: true
       });
+    }
+    // A sibling keeps its own pending state: only the change it waits for is this device's.
+    for (const { id, entity } of siblings) {
+      const sibling = byId.get(id);
+      if (sibling) byId.set(id, { ...sibling, entity });
     }
   }
   return [...byId.values()];
@@ -124,7 +163,8 @@ export async function foldSettledEntityMutation(
   revision: string | null,
   pulledThrough: string | null,
   foldedInCommit: Set<string>,
-  folds: EntityMutationFolds = ENTITY_MUTATION_FOLDS
+  folds: EntityMutationFolds = ENTITY_MUTATION_FOLDS,
+  siblingFolds: EntitySiblingFolds = ENTITY_SIBLING_FOLDS
 ): Promise<boolean> {
   const mutation = record.mutation;
   if (!isSyncEntityMutation(mutation)) return false;
@@ -138,13 +178,21 @@ export async function foldSettledEntityMutation(
   if (!fold) return false;
   const key = `${kind}:${mutation.entityId}`;
   const stored = await readEntity(tables, ownerId, kind, mutation.entityId);
-  const canonical =
-    stored !== undefined &&
-    !stored.provisional &&
-    !foldedInCommit.has(key) &&
+  const canonical = (row: ReplicaEntityRecord | undefined, rowKey: string) =>
+    row !== undefined &&
+    !row.provisional &&
+    !foldedInCommit.has(rowKey) &&
     revision !== null &&
-    BigInt(stored.revision) >= BigInt(revision);
-  if (canonical) return false;
+    BigInt(row.revision) >= BigInt(revision);
+  if (canonical(stored, key)) return false;
+  const siblingFold = (
+    siblingFolds[kind] as Readonly<Record<string, EntitySiblingFold<typeof kind>>> | undefined
+  )?.[mutation.kind];
+  // The renumbered siblings share the move's revision on the server (ADR 0055 D2), so they are
+  // written as of that revision too, and the server's change at it replaces them. They are read
+  // before this fold writes the addressed entity.
+  const siblings =
+    siblingFold?.(await readEntities(tables, ownerId, kind), mutation, record.createdAt) ?? [];
   const next = fold(stored?.entity ?? null, mutation, record.createdAt);
   if (next === null && stored === undefined) return false;
   await writeSettledEntity(
@@ -157,5 +205,20 @@ export async function foldSettledEntityMutation(
     revision === null
   );
   foldedInCommit.add(key);
+  for (const { id, entity } of siblings) {
+    const rowKey = `${kind}:${id}`;
+    const row = await readEntity(tables, ownerId, kind, id);
+    if (!row || canonical(row, rowKey)) continue;
+    await writeSettledEntity(
+      tables,
+      ownerId,
+      kind,
+      id,
+      entity,
+      revision ?? row.revision,
+      revision === null
+    );
+    foldedInCommit.add(rowKey);
+  }
   return true;
 }

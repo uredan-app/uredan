@@ -26,6 +26,12 @@ import {
   type ListRetryList
 } from "@/lib/planner-sync-protocol/list-retry";
 import {
+  labelRetryLabels,
+  parseLabelEdit,
+  planLabelRetry,
+  type LabelRetryLabel
+} from "@/lib/planner-sync-protocol/label-retry";
+import {
   effectiveStatusCatalog,
   planStatusRetry,
   queuedShownStatusChange,
@@ -128,20 +134,28 @@ export type ConflictReferenceCatalog = {
   lists?: ReadonlyMap<string, ListRetryList> | null;
   /** The names of every List this device last read, by ID, so Review can name a destination. */
   listNames?: ReadonlyMap<string, string>;
+  /**
+   * The labels this device shows, global and List-scoped, the server's with this device's queued
+   * changes folded in, when the replica serves them. A label conflict offers Retry only with them
+   * (`planLabelRetry`).
+   */
+  labels?: ReadonlyMap<string, LabelRetryLabel> | null;
 };
 
 /**
- * The reference catalog from the replica's saved task metadata catalog and its projected Lists,
- * or null without a saved catalog.
+ * The reference catalog from the replica's saved task metadata catalog and its projected Lists
+ * and labels, or null without a saved catalog.
  */
 export function conflictReferenceCatalog(
   catalog: PlannerReplicaTaskMetadataCatalog | null,
-  projectedLists: Parameters<typeof listRetryLists>[0] | null = null
+  projectedLists: Parameters<typeof listRetryLists>[0] | null = null,
+  projectedLabels: Parameters<typeof labelRetryLabels>[0] | null = null
 ): ConflictReferenceCatalog | null {
   if (!catalog) return null;
   return {
     lists: projectedLists ? listRetryLists(projectedLists) : null,
     listNames: new Map(catalog.lists.map(({ id, name }) => [id, name])),
+    labels: projectedLabels ? labelRetryLabels(projectedLabels) : null,
     archivedLists: new Map(
       catalog.lists
         .filter(({ archivedAt }) => Boolean(archivedAt))
@@ -727,6 +741,149 @@ function listAttemptedChange(mutation: { kind: string; entityKind: string }): st
   }
 }
 
+/** How Review names the label details a `label-update` changes. */
+const LABEL_FIELD_NAMES: Readonly<Record<string, string>> = {
+  name: "name",
+  icon: "icon",
+  colorToken: "color"
+};
+
+/**
+ * Review for label changes (ADR 0055, Track B step B2), global and List-scoped: why the server
+ * refused the change, and whether Retry can rebuild it (`CONFLICT_RETRY_REBUILDERS`). An edit runs
+ * the rebuild's own plan (`planLabelRetry`) over the labels and Lists this device shows, so Review
+ * offers Retry exactly where the rebuild queues; without the labels it offers none. A create is
+ * never retried: the changes waiting for it were queued before it. Null for any other change.
+ */
+function labelReview(
+  conflict: PlannerReplicaConflict,
+  catalog: ConflictReferenceCatalog | null
+): { summary: string; retry: boolean } | null {
+  const mutation = conflict.mutation as unknown as {
+    kind: string;
+    entityKind?: unknown;
+    label?: { listId?: unknown };
+  };
+  if (mutation.entityKind !== "label" || conflict.status === "paused") return null;
+  const retained = "Your attempted change is retained below.";
+  const removed = {
+    summary: `This label was removed on another device. ${retained}`,
+    retry: false
+  };
+  if (conflict.reason === "deleted" || conflict.reason === "not-found") return removed;
+  if (conflict.reason === "read-only" && mutation.kind === "label-create") {
+    return {
+      summary: "Your access changed before this device could upload the change.",
+      retry: false
+    };
+  }
+  if (mutation.kind === "label-create") {
+    const scoped = typeof mutation.label?.listId === "string";
+    return {
+      summary:
+        conflict.reason === "already-exists"
+          ? `This label's name is already in use, or its identity is, so it cannot be created again. ${retained}`
+          : conflict.status === "rejected"
+            ? scoped
+              ? `The List it belongs in was removed, or it already has 500 labels. ${retained}`
+              : `You already have 500 labels. ${retained}`
+            : `The List it belongs in was archived on another device. ${retained}`,
+      retry: false
+    };
+  }
+  const change = parseLabelEdit(conflict.mutation);
+  // Any other label change keeps the general wording, and no Retry.
+  if (!change) return null;
+  const plan = catalog?.labels
+    ? planLabelRetry(change, catalog.labels, catalog.lists ?? null)
+    : null;
+  if (plan?.kind === "refused") {
+    if (plan.reason === "removed") return removed;
+    const listId = catalog?.labels?.get(change.entityId)?.listId;
+    const listName = listId ? catalog?.lists?.get(listId)?.name : undefined;
+    const summary =
+      plan.reason === "list-archived"
+        ? `${
+            listName === undefined
+              ? "This label's List was archived on another device."
+              : `This label's List ${quotedNames([listName])} was archived on another device.`
+          } Restore that List to try the change again.`
+        : plan.reason === "list-missing"
+          ? "This label's List was removed on another device."
+          : plan.reason === "name-taken" && change.kind === "label-update"
+            ? `Another label is already named ${quotedNames([change.values.name ?? ""])}.`
+            : "This label has not synced yet, so the change can be tried again only once it has.";
+    return { summary: `${summary} ${retained}`, retry: false };
+  }
+  if (conflict.status === "rejected" && conflict.reason !== "read-only") {
+    return {
+      summary: "The server could not safely apply this older local change.",
+      retry: false
+    };
+  }
+  if (conflict.reason === "already-exists" && change.kind === "label-update") {
+    return {
+      summary: `Another label is already named ${quotedNames([change.values.name ?? ""])}. ${retained}`,
+      retry: false
+    };
+  }
+  const retry = plan !== null;
+  if (conflict.reason === "read-only") {
+    return { summary: "Your access changed before this device could upload the change.", retry };
+  }
+  if (plan?.kind === "unchanged") {
+    return { summary: `This label already shows your change. ${retained}`, retry };
+  }
+  if (change.kind === "label-update") {
+    const fields = conflict.fields
+      .map((field) => LABEL_FIELD_NAMES[field])
+      .filter((field): field is string => field !== undefined);
+    const details =
+      fields.length === 0
+        ? "details"
+        : fields.length === 1
+          ? fields[0]!
+          : `${fields.slice(0, -1).join(", ")} and ${fields[fields.length - 1]}`;
+    return { summary: `This label's ${details} changed on another device. ${retained}`, retry };
+  }
+  if (change.kind === "label-move") {
+    return { summary: `This label moved on another device. ${retained}`, retry };
+  }
+  return { summary: `This label changed on another device. ${retained}`, retry };
+}
+
+/**
+ * Label wording for a queued or conflicted label change; null for any other change, which keeps
+ * the general entity wording.
+ */
+function labelAttemptedChange(mutation: { kind: string; entityKind: string }): string | null {
+  if (mutation.entityKind !== "label") return null;
+  if (mutation.kind === "label-create") {
+    const name = (mutation as { label?: { name?: unknown } }).label?.name;
+    return typeof name === "string" ? `Create label “${name}”` : null;
+  }
+  const change = parseLabelEdit(mutation);
+  switch (change?.kind) {
+    case "label-update": {
+      const { values } = change;
+      const parts = [
+        ...(values.name !== undefined ? [`Rename to “${values.name}”`] : []),
+        ...(values.icon !== undefined
+          ? [values.icon === null ? "Remove icon" : "Change icon"]
+          : []),
+        ...(values.colorToken !== undefined ? ["Change color"] : [])
+      ];
+      return parts.join(" · ");
+    }
+    case "label-move":
+      return "Reorder label";
+    case "label-set-archived":
+      return change.archived ? "Archive label" : "Restore label";
+    default:
+      return null;
+  }
+}
+
 /**
  * Review of a file (ADR 0056, "Conflicts and recovery"): why the server refused it, this device's
  * copy for Save file, and whether Upload again can help. Upload again needs that copy and the
@@ -808,6 +965,7 @@ function conflictSummary(
     checklistReview(conflict) ??
     listReview(conflict, catalog) ??
     groupReview(conflict, catalog, group) ??
+    labelReview(conflict, catalog) ??
     attachmentConflictReview(conflict, attachmentReview, group);
   if (review) return review.summary;
   const archived = archivedReference(conflict, catalog);
@@ -910,7 +1068,11 @@ function attemptedChange(conflict: Pick<PlannerReplicaConflict, "mutation">): st
     case "remove-attachment":
       return "Remove attachment";
     default:
-      return listAttemptedChange(mutation) ?? entityAttemptedChange(mutation);
+      return (
+        listAttemptedChange(mutation) ??
+        labelAttemptedChange(mutation) ??
+        entityAttemptedChange(mutation)
+      );
   }
 }
 
@@ -971,10 +1133,10 @@ function canRetry(
   group: GroupReviewContext = {},
   attachmentReview: AttachmentReviewState | null = null
 ): boolean {
-  // A List change offers Retry only where its rebuild queues (`listReview`); it carries no
-  // server task.
-  const list = listReview(conflict, catalog);
-  if (list) return list.retry && (conflict.status !== "rejected" || canRetryReadOnly);
+  // A List or label change offers Retry only where its rebuild queues (`listReview`,
+  // `labelReview`); it carries no server task.
+  const entity = listReview(conflict, catalog) ?? labelReview(conflict, catalog);
+  if (entity) return entity.retry && (conflict.status !== "rejected" || canRetryReadOnly);
   // Group again is keyed to its kind: a group's parent was never created, so its conflict carries
   // no server task (`groupReview`).
   const grouping = groupReview(conflict, catalog, group);

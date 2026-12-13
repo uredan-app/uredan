@@ -1,5 +1,11 @@
 import type { LabelMutation, SyncEntityMutation } from "../planner-sync-protocol";
-import type { EntityMutationFold } from "./entity-projection";
+import {
+  anchoredIndex,
+  labelMoveSortKeys,
+  labelSortOrder,
+  normalizedLabelName
+} from "../planner-sync-protocol/anchored-order";
+import type { EntityMutationFold, EntitySiblingFold } from "./entity-projection";
 
 /**
  * How a queued label mutation changes this device's projected label (ADR 0055, Track B step
@@ -13,11 +19,6 @@ function asLabel<Kind extends LabelMutation["kind"]>(
   mutation: SyncEntityMutation
 ): Extract<LabelMutation, { kind: Kind }> {
   return mutation as unknown as Extract<LabelMutation, { kind: Kind }>;
-}
-
-/** The server's rule for name uniqueness: trimmed, NFKC, and lower case. */
-function normalizedLabelName(name: string): string {
-  return name.trim().normalize("NFKC").toLocaleLowerCase("en-US");
 }
 
 /** A new label without a key, like one created online; an existing row is the server's. */
@@ -71,4 +72,43 @@ export const LABEL_MUTATION_FOLDS: Readonly<Record<string, EntityMutationFold<"l
   "label-update": foldLabelUpdate,
   "label-move": foldLabelMove,
   "label-set-archived": foldLabelSetArchived
+};
+
+/**
+ * A move that renumbers its scope keys the whole scope, as the server's renumbering does in the
+ * move's revision: evenly spaced keys in the scope's new order. The server renumbers when a label
+ * in the scope has no key yet (every label created online has none), or when no integer midpoint
+ * fits between the new neighbours' keys. Without it only the moved label would have a new key,
+ * and it would show out of place until the server's keys arrive. The moved label takes its key
+ * from the same renumbering. A move that takes a midpoint changes only the moved label, through
+ * its own fold.
+ */
+const labelMoveSiblings: EntitySiblingFold<"label"> = (labels, raw, at) => {
+  const move = asLabel<"label-move">(raw);
+  const moved = labels.find(({ id }) => id === move.entityId)?.entity;
+  if (!moved) return [];
+  const siblings = labels
+    .map(({ entity }) => entity)
+    .filter(
+      (label) => label !== moved && label.listId === moved.listId && label.archivedAt === null
+    )
+    .sort(labelSortOrder);
+  const index = anchoredIndex(siblings, move);
+  // As on the server, a move to where an active label already is changes nothing.
+  if (moved.archivedAt === null && [...siblings, moved].sort(labelSortOrder)[index] === moved) {
+    return [];
+  }
+  const keys = labelMoveSortKeys(siblings, moved.id, index);
+  // A midpoint keys the moved label alone; only a renumbering keys its siblings.
+  if (siblings.length === 0 || keys.size === 1) return [];
+  return [moved, ...siblings].flatMap((label) => {
+    const sortKey = keys.get(label.id)!;
+    return label !== moved && sortKey === label.sortKey
+      ? []
+      : [{ id: label.id, entity: { ...label, sortKey, updatedAt: at } }];
+  });
+};
+
+export const LABEL_SIBLING_FOLDS: Readonly<Record<string, EntitySiblingFold<"label">>> = {
+  "label-move": labelMoveSiblings
 };

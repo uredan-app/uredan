@@ -619,3 +619,158 @@ The step delta is zero online and offline.
 - The List turn-on change runs the whole journey in live mode, at desktop and
   375 px: offline create, edit, nest, reorder, archive, and Undo, then reload,
   then reconnect.
+
+## Amendment 2026-12-13: Retry for label changes
+
+### User outcome and frequency
+
+Sometimes a label change made offline conflicts with a change made on another
+device. Today Review offers only **Discard local change** for it. With this
+amendment the owner can try a rename, icon or color change, reorder, archive,
+or restore again instead of redoing it. This covers global labels and
+List-scoped labels. The case is rare: it needs an offline label edit and a
+concurrent edit elsewhere. No label kind is turned on yet, and nothing queues a
+label change until the Tasks sidebar wiring (B2b), so nothing here is reachable
+until the label turn-on change.
+
+### Existing journey and regression surface
+
+A label conflict appears in the existing Review dialog with the general entity
+wording ("Change label", "Create label “Errands”"). Its summary is the general
+task wording. The regression surface is:
+
+- Review's existing Retry rules for task, Status, List-label, checklist, and
+  List changes;
+- the changes held under a create;
+- **Set aside**;
+- the List Retry plan, whose sort and anchor helpers this change moves into a
+  shared module without changing their behaviour.
+
+### Current pattern evidence
+
+The interaction is the accepted **Try my change again** in
+[offline sync UX](./offline-sync-ux.md), as the List amendment above applies
+it. Those rules were revalidated on 2026-12-13:
+
+- Retry rebuilds the owner's intent over what the device shows now.
+- It never sends fewer changes than the owner made.
+- Review offers it exactly where the rebuild queues.
+
+Labels follow the List amendment with two differences. A label's List is fixed
+when it is created, so a label never moves between scopes. And a label name
+must be unique across all of the owner's labels. External research would not
+change the decision: the interaction is unchanged, and only which conflicts
+offer Retry, and their wording, change.
+
+### Decision
+
+Review offers **Try my change again** on a label conflict when the rebuild the
+replica runs would queue. Review runs it over two things, both loaded with its
+reference catalog:
+
+- this device's projected labels: the server's labels with this device's queued
+  changes folded in;
+- its projected Lists.
+
+Without the labels (the `label` entity kind is not served), Review offers no
+label Retry.
+
+- **Rename, icon, or color** (`label-update`).
+  - Retry sends the same values, expecting the label's current ones.
+  - Review says which detail changed on another device ("This label's name
+    changed on another device.").
+  - When the label already shows the attempted values, Retry clears the
+    conflict without queueing anything.
+  - When another label already has the attempted name, Review says so ("Another
+    label is already named “Errands”.") and offers only Discard. It reads the
+    name from the labels this device shows, archived ones included, and from
+    the server's `already-exists` answer when this device does not show the
+    other label yet.
+- **Reorder** (`label-move`).
+  - Retry sends the same neighbours. The server applies the usual fallbacks
+    when a neighbour is gone or was archived.
+  - When the label already sits where the move put it, Retry clears the
+    conflict.
+- **Archive or restore** (`label-set-archived`). Retry sends the same state.
+  When the label is already in it, Retry clears the conflict.
+- **A List-scoped label whose List was archived or removed.** The server
+  refuses every change to such a label.
+  - Archived List: Review says "This label's List “Work” was archived on
+    another device. Restore that List to try the change again." and offers
+    only Discard. Without the List's name it says "This label's List".
+  - Without the Lists this device shows, Review leaves the List to the server,
+    as the rebuild does.
+  - Removed List: Review says the List was removed, and offers only Discard.
+- **Create** (`label-create`). It gets no Retry, for the same reason as a List
+  create: the changes waiting for it were queued before it. Discard sets them
+  aside, as today. Review's wording by reason:
+  - identity or name taken: "This label's name is already in use, or its
+    identity is, so it cannot be created again.";
+  - List archived: "The List it belongs in was archived on another device.";
+  - List removed, or the scope full: "The List it belongs in was removed, or it
+    already has 500 labels." For a global label: "You already have 500
+    labels."
+- **Removed label** (`deleted`, `not-found`). Review says "This label was
+  removed on another device." and offers only Discard.
+- **Label not synced yet.** A change to a label whose create is still queued
+  has no revision to rebuild on. Review says so and offers only Discard until
+  it syncs.
+- The attempted change gets label wording:
+  - `Rename to “Errands”`, `Change icon` or `Remove icon`, `Change color`,
+    joined with " · ";
+  - `Reorder label`;
+  - `Archive label` or `Restore label`;
+  - `Create label “Errands”`.
+
+The card's title is the name the change sets, else the label's stored name.
+
+The standard flow's step delta is zero. A label conflict gains the existing
+Retry button where it can succeed.
+
+### State, responsive, accessibility, and data contract
+
+- **Keyboard, focus, touch, reduced motion, and 375 px.** Unchanged. Retry is
+  the existing button, in the same place and order, with the same
+  disabled-while-working state.
+- **Loading.** The projected labels load with the reference catalog when Review
+  opens or a conflict arrives. Until they load, a label conflict shows Discard
+  only, as List conflicts already do.
+- **Error.** A rebuild that cannot queue keeps the conflict and shows the
+  existing message.
+- **Read-only.** Retry of a read-only rejection still needs writable access.
+- **Data.**
+  - The server stays authoritative. A rebuilt change carries the label's
+    current revision as its base, and the server applies its own rules again:
+    uniqueness, scope, active List, and anchors.
+  - A rebuilt reorder carries a provisional key computed as the server
+    computes its own: the integer midpoint when every sibling has a key, else
+    the renumbered position.
+- **Reorder that renumbers the scope.** The server renumbers a scope's active
+  labels when one of them has no key, which every label created online lacks,
+  so the first reorder of a scope always renumbers it. It also renumbers when no
+  integer midpoint fits between the new neighbours' keys. This device now does
+  the same in that revision, for a queued move and for a settled one: it keys
+  the scope's active labels in their new order. Otherwise the moved label alone
+  would have a new key and show out of place until sync. B2b's sidebar reorder relies on this, and so does Retry.
+
+### Verification plan
+
+- Unit, the label Retry plan per kind:
+  - it queues the same intent over the current label;
+  - it clears an already-applied change;
+  - it refuses a removed or unsynced label, an archived or removed List, and a
+    taken name;
+  - its provisional reorder key matches the server's integer midpoint and
+    renumbering.
+- Unit, replica folds: a move in a scope without keys, or between neighbours
+  with adjacent keys, keys the whole scope, only that scope's active labels,
+  both while queued and once settled. A move that takes an integer midpoint
+  changes only the moved label.
+- Unit, the shared order helpers: List Retry and the List commands give the
+  same results as before (the existing List suites, unchanged).
+- Unit, replica: **Try my change again** re-queues each label edit kind with a
+  fresh base revision. An already-applied change clears the conflict, one that
+  cannot be rebuilt keeps it, and a create is never retried.
+- Component: Review's label wording per kind and reason, and Retry offered
+  exactly where the plan queues. The existing Review tests stay unchanged.
+- The label turn-on change verifies the whole journey in the running app.

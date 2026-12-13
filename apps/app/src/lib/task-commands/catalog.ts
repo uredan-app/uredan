@@ -6,6 +6,12 @@ import {
   syncMutationKindsQueueable
 } from "../planner-sync-protocol";
 import {
+  ANCHORED_ORDER_STEP,
+  anchoredIndex,
+  listSortOrder,
+  provisionalListSortKey
+} from "../planner-sync-protocol/anchored-order";
+import {
   canNestListUnder,
   effectiveParentListId,
   walkListHierarchy,
@@ -69,7 +75,6 @@ export class ListCommandError extends Error {
   }
 }
 
-const ANCHORED_ORDER_STEP = 1024;
 const MAX_LIST_NAME_LENGTH = 100;
 
 /** The replica's Lists in the server's order: sort key, then creation, then ID. */
@@ -269,14 +274,7 @@ export async function moveListCommand(
       previousParentListId: list.parentListId,
       afterId: move.afterId,
       beforeId: move.beforeId,
-      sortKey:
-        previous === undefined && next === undefined
-          ? ANCHORED_ORDER_STEP
-          : previous === undefined
-            ? next! - ANCHORED_ORDER_STEP
-            : next === undefined
-              ? previous + ANCHORED_ORDER_STEP
-              : previous + (next - previous) / 2,
+      sortKey: provisionalListSortKey(previous, next),
       previousSortKey: list.sortKey
     }
   ]);
@@ -431,28 +429,4 @@ function activeChildren(
   return lists.filter(
     (list) => list.id !== without && list.archivedAt === null && list.parentListId === parentListId
   );
-}
-
-/** After `afterId` while it is a sibling, else before `beforeId`, else the start or the end. */
-function anchoredIndex(
-  siblings: readonly { id: string }[],
-  anchors: { afterId: string | null; beforeId: string | null }
-): number {
-  if (anchors.afterId !== null) {
-    const after = siblings.findIndex(({ id }) => id === anchors.afterId);
-    if (after >= 0) return after + 1;
-  }
-  if (anchors.beforeId !== null) {
-    const before = siblings.findIndex(({ id }) => id === anchors.beforeId);
-    if (before >= 0) return before;
-  }
-  if (anchors.afterId === null && anchors.beforeId !== null) return 0;
-  return siblings.length;
-}
-
-function listSortOrder(left: CatalogList, right: CatalogList): number {
-  if (left.sortKey !== right.sortKey) return left.sortKey - right.sortKey;
-  const created = Date.parse(left.createdAt) - Date.parse(right.createdAt);
-  if (created !== 0) return created;
-  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
 }

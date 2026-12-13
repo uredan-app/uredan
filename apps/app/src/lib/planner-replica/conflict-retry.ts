@@ -19,6 +19,11 @@ import type { SyncEntityMutationKind } from "../planner-sync-protocol/entity-syn
 import { rebuildListLabelAssignment } from "../planner-sync-protocol/list-labels";
 import { listRetryLists, parseListEdit, planListRetry } from "../planner-sync-protocol/list-retry";
 import {
+  labelRetryLabels,
+  parseLabelEdit,
+  planLabelRetry
+} from "../planner-sync-protocol/label-retry";
+import {
   effectiveStatusCatalog,
   planStatusRetry,
   queuedShownStatusChange
@@ -269,7 +274,12 @@ export const CONFLICT_RETRY_REBUILDERS: {
   // before it, so it stays for Discard.
   "list-update": retryListEdit,
   "list-move": retryListEdit,
-  "list-set-archived": retryListEdit
+  "list-set-archived": retryListEdit,
+  // Track B step B2: the same label edit over the label and its List as this device shows them
+  // now (`planLabelRetry`, which Review also runs). A `label-create` has no entry, as for Lists.
+  "label-update": retryLabelEdit,
+  "label-move": retryLabelEdit,
+  "label-set-archived": retryLabelEdit
 };
 
 /** Rebuilds a conflicted List edit over the projected Lists and queues it in one write. */
@@ -281,6 +291,22 @@ async function retryListEdit(
   const records = await replica.readProjectedEntities("list");
   if (!change || !records) return "unavailable";
   const plan = planListRetry(change, listRetryLists(records));
+  if (plan.kind === "unchanged") return "unchanged";
+  if (plan.kind !== "queue") return "unavailable";
+  await replica.write((write) => write.appendEntity(plan.mutation));
+  return "queued";
+}
+
+/** Rebuilds a conflicted label edit over the projected labels and Lists and queues it. */
+async function retryLabelEdit(
+  mutation: SyncEntityMutation,
+  replica: ConflictRetryReplica
+): Promise<ConflictRetryOutcome> {
+  const change = parseLabelEdit(mutation);
+  const records = await replica.readProjectedEntities("label");
+  if (!change || !records) return "unavailable";
+  const lists = await replica.readProjectedEntities("list");
+  const plan = planLabelRetry(change, labelRetryLabels(records), lists && listRetryLists(lists));
   if (plan.kind === "unchanged") return "unchanged";
   if (plan.kind !== "queue") return "unavailable";
   await replica.write((write) => write.appendEntity(plan.mutation));

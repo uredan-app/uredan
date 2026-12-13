@@ -2050,3 +2050,59 @@ advertised.
   - `task-attachments.integration.test.ts` covers listing removed prefixes, directly and with
     the task, and `recheck` over PostgreSQL.
   - `use-capture-files.test.tsx` covers the count after the advertisement is withdrawn.
+
+## Label Retry and label moves that renumber their scope (Track B, B2c)
+
+Added on 2026-12-13 for Track B of the
+[offline coverage plan](./local-first-offline-coverage-plan.md) (ADR 0055), with
+the [UX amendment](./research/offline-catalog-and-trash-ux.md#amendment-2026-12-13-retry-for-label-changes).
+Every label kind is still off.
+
+- **A move that renumbers its scope.** The server renumbers a scope's active
+  labels in a move's revision when one of them has no key, or when no integer
+  midpoint fits between the new neighbours' keys. Every label created online
+  has no key, so a scope's first reorder always renumbers it. This device now
+  does the same.
+  - Entity folds can change a mutation's siblings: a kind's mutation kind may
+    register an `EntitySiblingFold` in `ENTITY_SIBLING_FOLDS`. It reads every
+    entity of the kind before the mutation and returns the entities it
+    changes. Its result replaces the addressed entity's own fold.
+  - `label-move` keys the whole scope in its new order whenever
+    `labelMoveSortKeys` renumbers it: when one of its active labels has no key,
+    or when the new neighbours' keys are adjacent. The moved label takes its key
+    from the same renumbering. A move that takes an integer midpoint changes
+    only the moved label.
+  - The projected view applies it to queued moves. A sibling keeps its own
+    `pending` state.
+  - A settled move writes the renumbered siblings as of the move's revision,
+    since the server records them in that revision (ADR 0055 D2). A sibling
+    already stored at that revision or later stays, and the server's change at
+    that revision replaces the others.
+- **Order helpers.** `planner-sync-protocol/anchored-order.ts` holds the
+  device's copy of the server's anchored ordering:
+  - `anchoredIndex`, which the List commands and List Retry each had a copy of;
+  - the List order and provisional List key, unchanged;
+  - the label order, the label move keys (integer midpoint, else renumbering),
+    and the server's label name normalization.
+- **Retry.** `planLabelRetry` (`planner-sync-protocol/label-retry.ts`) rebuilds a
+  `label-update`, `label-move`, or `label-set-archived` over the projected labels
+  and Lists.
+  - The replica's rebuilder and Review run the same plan.
+  - It refuses a removed or unsynced label, a List-scoped label whose List is
+    archived or gone, and a rename to a name another label has.
+  - A `label-create` has no rebuilder.
+- **Review.** `conflictReferenceCatalog` also reads the projected labels. A
+  label conflict uses label wording, and a `label-create` is titled by the name
+  it sets.
+- **Worker size.** The scope fold and the order helpers it uses add 1,650 bytes
+  raw and 687 gzip. The label order mirrors the server's comparator exactly,
+  which keeps that small. With the calendar range cache out of the worker, it
+  is 404,491 bytes raw and 115,919 gzip, of 409,600 and 117,760. The label Retry plan and Review stay out of it, as
+  `conflict-retry.ts` does.
+- **Tests.**
+  - `planner-replica-label-move-scope.test.ts` covers the scope fold, queued
+    and settled.
+  - `planner-sync-protocol/anchored-order.test.ts` covers the shared helpers.
+  - `planner-sync-protocol/label-retry.test.ts` covers the plan.
+  - `planner-replica-label-retry.test.ts` covers Retry in the replica.
+  - `planner-sync-conflict-dialog-labels.test.tsx` covers Review.
