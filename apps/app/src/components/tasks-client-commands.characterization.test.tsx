@@ -6017,10 +6017,156 @@ describe("Tasks List labels while the server advertises set-list-labels", () => 
 describe("Tasks Quick Add when the List's version is unknown", () => {
   // The protocol cannot assign a List without its version, so the capture leaves the List out,
   // and the List labels, which need it, go with it. The follow-up names both, and its Retry
-  // applies the List and then the List labels to the same task, never dropping the labels.
+  // applies the List and then the List labels to the same task, never dropping the labels. Retry
+  // reads the version again: the newer of this page's Lists, as they are then, and the replica's
+  // catalog, which another page or tab may have refreshed.
   const listLabelRequests = () =>
     requests.filter(({ method, path }) => method === "PUT" && path.endsWith("/list-labels"));
   const uploadedKinds = () => server.uploads.map(({ kind }) => kind);
+
+  /** Runs a case while the server's Lists answer without the fixture List's version. */
+  async function withoutListVersion(run: () => Promise<void>) {
+    const list = fixtureLists[0] as { version?: number };
+    const version = list.version;
+    delete list.version;
+    try {
+      await run();
+    } finally {
+      list.version = version;
+    }
+  }
+
+  /** Opens the List's view, which reloads the Lists and writes them to the replica's catalog. */
+  async function openWorkView() {
+    const navigation = container.querySelector('[data-slot="task-library-navigation"]')!;
+    const view = [...navigation.querySelectorAll("button")].find((button) =>
+      button.textContent?.startsWith("Work")
+    );
+    expect(view, "Work in the navigation").toBeDefined();
+    await act(async () => {
+      view!.click();
+    });
+    await settled();
+  }
+
+  /**
+   * Renames the open List on this page. The server answers with `version`, which the page shows;
+   * the replica's catalog keeps what it had, since only a Lists reload writes it.
+   */
+  async function renameWorkList(version: number) {
+    route = (method, path) =>
+      method === "PATCH" && path === `/api/task-system/lists/${fixtureIds.list}`
+        ? jsonResponse({ list: { ...fixtureLists[0], name: "Client work", version } })
+        : undefined;
+    await act(async () => {
+      const trigger = container.querySelector<HTMLElement>(
+        '[aria-label="More task view actions"]'
+      )!;
+      trigger.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      trigger.click();
+    });
+    const editList = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
+      item.textContent?.includes("Edit List")
+    );
+    expect(editList, "Edit List").toBeDefined();
+    await act(async () => {
+      editList!.click();
+    });
+    const form = document.querySelector<HTMLFormElement>('form[aria-label="Edit Work"]');
+    expect(form, "Edit List form").not.toBeNull();
+    const name = form!.querySelector<HTMLInputElement>("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        name,
+        "Client work"
+      );
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await settled();
+    expect(
+      requests.filter(({ method, path }) => method === "PATCH" && path.includes("/lists/"))
+    ).toHaveLength(1);
+  }
+
+  /** Another page or tab writes the List's version to the replica's catalog. */
+  async function refreshCatalog(version: number) {
+    await act(async () => {
+      await replica().updateTaskMetadataCatalog({
+        lists: [{ id: fixtureIds.list, name: "Work", icon: "briefcase", colorToken: null, version }]
+      });
+    });
+  }
+
+  /** Captures a task in the List while nothing on this device knows its version. */
+  async function captureWithoutListVersion() {
+    requests.length = 0;
+    server.uploads.length = 0;
+    await act(async () => {
+      injected.quickAddShell!.onActivate(null);
+    });
+    await until(() => expect(injected.quickAdd).not.toBeNull());
+    let followUp: { message: string; retry: () => Promise<void> } | undefined;
+    await act(async () => {
+      const result = await Promise.resolve(
+        injected.quickAdd!.onSubmit(
+          quickAddValue({ listId: fixtureIds.list, labelIds: [] }),
+          quickAddKeys,
+          [],
+          null
+        )
+      );
+      followUp = result ? result.followUp : undefined;
+    });
+    await settled();
+    expect(followUp?.message).toBe(
+      "Call the printer was created, but its List still needs to be applied."
+    );
+    expect(uploadedKinds()).toEqual(["create"]);
+    return followUp!;
+  }
+
+  async function retryAssigns(followUp: { retry: () => Promise<void> }, version: number) {
+    await act(async () => {
+      await followUp.retry();
+    });
+    await settled();
+    expect(uploadedKinds()).toEqual(["create", "assign-list"]);
+    expect(server.uploads.at(-1)).toMatchObject({
+      kind: "assign-list",
+      listId: fixtureIds.list,
+      expectedListVersion: version
+    });
+  }
+
+  it("Retry uses the version a List edit on this page returned over an older catalog", async () => {
+    await withoutListVersion(async () => {
+      await mount([fixtureSourceTask()]);
+      await openWorkView();
+      const followUp = await captureWithoutListVersion();
+
+      await refreshCatalog(3);
+      await renameWorkList(4);
+
+      await retryAssigns(followUp, 4);
+    });
+  });
+
+  it("Retry uses a newer version from the catalog over a List edit on this page", async () => {
+    await withoutListVersion(async () => {
+      await mount([fixtureSourceTask()]);
+      await openWorkView();
+      const followUp = await captureWithoutListVersion();
+
+      await renameWorkList(4);
+      await refreshCatalog(5);
+
+      await retryAssigns(followUp, 5);
+    });
+  });
 
   it("names the List labels with the List, and Retry applies the List, then the List labels", async () => {
     const list = fixtureLists[0] as { version?: number };
