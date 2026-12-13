@@ -1072,9 +1072,14 @@ research would not change the decision.
   `aria-disabled` and `aria-describedby` pointing at the note, instead of
   being skipped with no reason. Undo returns focus to the restored task as
   today. Restore in the Trash view moves focus as today.
-- **Waiting:** while the cancel waits for a sync, the task shows Restore's
-  existing progress state (Tasks) or holds the Undo (Planner), as a restore
-  through the server does.
+- **Waiting:** while the cancel waits for a sync, Restore in the Trash view
+  shows its existing progress state. Undo, whose notification has closed and
+  whose task is not on screen, shows a "Restoring …" notice and announces it
+  in the page's polite status region once it has run for 300 ms, so a fast
+  Undo shows nothing; the notice closes when it ends. Planner runs one Undo
+  at a time: a second Undo meanwhile keeps its own Undo notification, which
+  says "Still restoring …. Try Undo again when it finishes.", and announces
+  that, instead of being dropped.
 - **Narrow viewport and reduced motion:** no layout change and no animation.
 - **Data:** the server stays authoritative. No client sends a version for
   `restore`. The `trashedTasks` store is cleared by the session-ending fence.

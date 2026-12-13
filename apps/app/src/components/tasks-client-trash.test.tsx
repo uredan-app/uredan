@@ -9,8 +9,10 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { TaskCardProps } from "@uredan/ui";
+import { notifications, type TaskCardProps } from "@uredan/ui";
 import type { PlannerReplica, PlannerReplicaOptions } from "@/lib/planner-replica";
+import { syncLockName } from "@/lib/planner-replica/storage";
+import { TestLockManager } from "@/lib/planner-replica-tab-test-support";
 import {
   entitlement,
   IDBKeyRange,
@@ -410,8 +412,54 @@ describe("Tasks Undo after Move to Trash (ADR 0055, local cancel)", () => {
     expect(notices.records.map(({ title }) => title)).not.toContain(
       "Restoring from Trash needs a connection. Try again when you’re online."
     );
+    // A fast Undo shows no progress notice.
+    expect(notices.records.map(({ id }) => id)).not.toContain("tasks-task-trash-restoring");
     expect(requests).toEqual([]);
     expect(server.uploads).toEqual([]);
+  });
+
+  it("shows and announces an Undo that waits for a sync in flight", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()]);
+    await goOffline();
+    await until(() => expect(visibleCards()).toContain(fixtureIds.source));
+    await act(async () => {
+      card(fixtureIds.source).onEdit?.(card(fixtureIds.source).task, {} as never);
+    });
+    await until(() => expect(injected.inspector?.task.id).toBe(fixtureIds.source));
+    await act(async () => {
+      await injected.inspector!.onDelete(injected.inspector!.task);
+    });
+    await until(() => expect(visibleCards()).not.toContain(fixtureIds.source));
+
+    // Another tab's sync holds the lock, so Undo's local cancel waits for it.
+    const locks = new TestLockManager();
+    Object.defineProperty(navigator, "locks", { configurable: true, value: locks });
+    try {
+      const { databaseName, ownerId } = injected.replicaOptions;
+      let release!: () => void;
+      const held = locks.request(
+        syncLockName(`${databaseName}:${ownerId}`),
+        () => new Promise<void>((resolve) => (release = resolve))
+      );
+      await act(async () => notices.press("tasks-task-trash-undo"));
+      await until(() => expect(statusMessage()).toBe("Restoring Draft the brief…"));
+      expect(notices.records).toContainEqual({
+        kind: "message",
+        id: "tasks-task-trash-restoring",
+        title: "Restoring “Draft the brief”…"
+      });
+      expect(visibleCards()).not.toContain(fixtureIds.source);
+
+      release();
+      await held;
+      await until(() => expect(visibleCards()).toContain(fixtureIds.source));
+      expect(statusMessage()).toBe("Restored Draft the brief.");
+      expect(vi.mocked(notifications.dismiss)).toHaveBeenCalledWith("tasks-task-trash-restoring");
+      expect(queuedMutations(replica())).toEqual([]);
+      expect(server.uploads).toEqual([]);
+    } finally {
+      delete (navigator as { locks?: unknown }).locks;
+    }
   });
 });
 

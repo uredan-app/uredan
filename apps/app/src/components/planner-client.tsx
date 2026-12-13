@@ -365,7 +365,7 @@ import {
   splitTaskDurationCommand
 } from "@/lib/task-commands/checklist";
 import { placeTask, placeTasks, placementInsertionIndex } from "@/lib/task-commands/placement";
-import { restoreUnsentTrash } from "@/lib/task-commands/trash";
+import { restoreUnsentTrash, withRestoreProgress } from "@/lib/task-commands/trash";
 import {
   assignTaskListLabels,
   captureListLabelsNeedConnection,
@@ -697,7 +697,9 @@ export function PlannerClient({
   const [groupingSaving, setGroupingSaving] = useState(false);
   const [groupingError, setGroupingError] = useState<string | null>(null);
   const [isNarrowViewport, setIsNarrowViewport] = useState(false);
-  const [deletingTask, setDeletingTask] = useState(false);
+  const [, setDeletingTask] = useState(false);
+  /** The task an Undo is restoring from Trash, while one runs (ADR 0055, "Task restore"). */
+  const restoringTrashRef = useRef<PlannerTask | null>(null);
   /** The planner-wide lock used while placement is ordered by the server. */
   const placementPendingRef = useRef(false);
   const [placementPending, setPlacementPending] = useState(false);
@@ -5429,11 +5431,14 @@ export function PlannerClient({
     }
   }
 
-  function showTrashUndo(task: PlannerTask): void {
+  function showTrashUndo(
+    task: PlannerTask,
+    description = "Undo restores its previous placement."
+  ): void {
     showPlannerNotification(() => {
       notifications.action(`Moved ${task.title} to Trash`, {
         id: "planner-task-trash-undo",
-        description: "Undo restores its previous placement.",
+        description,
         action: {
           label: "Undo",
           onClick: () => {
@@ -5446,19 +5451,42 @@ export function PlannerClient({
   }
 
   async function undoTrashTask(task: PlannerTask): Promise<void> {
-    if (deletingTask) return;
+    // One Undo at a time: one may wait up to 10 seconds for a sync in flight. A second Undo keeps
+    // its own Undo available and says why it did not run.
+    const restoring = restoringTrashRef.current;
+    if (restoring) {
+      const message = `Still restoring ${restoring.title}. Try Undo again when it finishes.`;
+      setActionAnnouncement(message);
+      showTrashUndo(task, message);
+      return;
+    }
+    restoringTrashRef.current = task;
     setDeletingTask(true);
     try {
-      // ADR 0055, "Task restore", local cancel: a Move to Trash that never left this device is
-      // undone here, offline too, and nothing is sent.
-      const restoredOnDevice = usesReplica
-        ? await restoreUnsentTrash(currentReplica(), resolveTaskId(task.id))
-        : null;
-      const restored =
-        restoredOnDevice ??
-        (usesLiveMutationTransport
-          ? await changeTaskTrashState(task, "restore")
-          : { ...task, version: (task.version ?? 0) + 1 });
+      const restored = await withRestoreProgress(
+        async () =>
+          // ADR 0055, "Task restore", local cancel: a Move to Trash that never left this device
+          // is undone here, offline too, and nothing is sent.
+          (usesReplica
+            ? await restoreUnsentTrash(currentReplica(), resolveTaskId(task.id))
+            : null) ??
+          (usesLiveMutationTransport
+            ? await changeTaskTrashState(task, "restore")
+            : { ...task, version: (task.version ?? 0) + 1 }),
+        {
+          // A slow Undo, such as one waiting for a sync, shows and announces its progress.
+          onSlow: () => {
+            setActionAnnouncement(`Restoring ${task.title} from Trash…`);
+            showPlannerNotification(() => {
+              notifications.message(`Restoring ${task.title}…`, {
+                id: "planner-task-trash-restoring",
+                duration: Number.POSITIVE_INFINITY
+              });
+            });
+          },
+          onSettled: () => notifications.dismiss("planner-task-trash-restoring")
+        }
+      );
       const keys = [
         taskQueueKey(restored.id),
         plannerListKey(restored.plannedDate, restored.backlogWeekStart),
@@ -5496,6 +5524,7 @@ export function PlannerClient({
         });
       });
     } finally {
+      restoringTrashRef.current = null;
       setDeletingTask(false);
     }
   }

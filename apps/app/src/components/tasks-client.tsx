@@ -353,7 +353,7 @@ import {
   type CatalogList,
   type ListCommandResult
 } from "@/lib/task-commands/catalog";
-import { restoreUnsentTrash } from "@/lib/task-commands/trash";
+import { restoreUnsentTrash, withRestoreProgress } from "@/lib/task-commands/trash";
 import {
   labelEditsSaveOnDevice,
   moveLabelCommand,
@@ -7389,7 +7389,21 @@ export function TasksClient({
     const task = trashedTask;
     if (!task) return;
     restoredTaskFocusRef.current = task.id;
-    if (await mutateTask(task, "restore")) {
+    // A slow Undo, such as one waiting for a sync, shows and announces its progress: the task is
+    // not on screen while it is in Trash, and the Undo notification has closed.
+    const restored = await withRestoreProgress(() => mutateTask(task, "restore"), {
+      onSlow: () => {
+        setStatusMessage(`Restoring ${task.title}…`);
+        showTasksNotification(() => {
+          notifications.message(`Restoring “${task.title}”…`, {
+            id: "tasks-task-trash-restoring",
+            duration: Number.POSITIVE_INFINITY
+          });
+        });
+      },
+      onSettled: () => notifications.dismiss("tasks-task-trash-restoring")
+    });
+    if (restored) {
       setTrashUndo(null);
       notifications.dismiss("tasks-task-trash-undo");
       setStatusMessage(`Restored ${task.title}.`);

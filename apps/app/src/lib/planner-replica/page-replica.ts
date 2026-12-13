@@ -238,8 +238,14 @@ class PlannerPageReplica extends PlannerReplica {
               const meta = await tables.meta.get(ownerId);
               if (!meta) throw new Error("Planner replica has not been initialized.");
               this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
-              const record = await tables.tasks.get(taskKey(ownerId, taskId));
-              if (!record) return;
+              // A task the server has never returned to this device, such as one created here,
+              // has no stored row once it is in Trash. Its queue still rebuilds it.
+              const record = (await tables.tasks.get(taskKey(ownerId, taskId))) ?? {
+                ownerId,
+                id: taskId,
+                serverTask: null,
+                task: null
+              };
               const trashed = beforeQueuedDelete(
                 taskId,
                 record.serverTask,
@@ -531,6 +537,6 @@ export async function readTrashedTask(
   taskId: string
 ): Promise<{ task: SyncTask; revision: string } | null> {
   if (!entityKindServed(write.meta, "trashed-task")) return null;
-  const stored = await write.tables.trashedTasks.get([write.meta.ownerId, taskId]);
+  const stored = await write.readStoredTrashedTask(taskId);
   return stored ? { task: stored.entity.task, revision: stored.revision } : null;
 }

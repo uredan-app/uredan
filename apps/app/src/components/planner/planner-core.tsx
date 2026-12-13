@@ -365,7 +365,8 @@ export const PLANNER_NOTIFICATION_IDS = [
   "planner-task-placement",
   "planner-task-trash-undo",
   "planner-task-trash-undo-failure",
-  "planner-sign-out"
+  "planner-sign-out",
+  "planner-task-trash-restoring"
 ] as const;
 export const SORTABLE_TASK_PLUGINS = [SortableKeyboardPlugin];
 export { TASK_DRAG_INTERACTIVE_SELECTOR } from "@/lib/task-drag";

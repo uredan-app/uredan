@@ -29,6 +29,7 @@ import {
   type PlannerReplicaCreateInput,
   type PlannerReplicaLabel,
   type PlannerReplicaPatch,
+  type ReplicaEntityRecord,
   type ReplicaMetaRecord,
   type ReplicaOutboxRecord,
   type ReplicaTaskRecord,
@@ -80,14 +81,17 @@ export interface PlannerReplicaWrite {
   /** The current projected task, including changes earlier in this write. */
   get(taskId: string): Promise<SyncTask | null>;
   /**
-   * @internal The metadata record this write read, and its transaction's tables, for page
-   * commands that read a store the engine's commands do not, such as `readTrashedTask` in
-   * `page-replica.ts`, which keeps them out of the Background Sync worker. Read only: a change
-   * made through `tables` bypasses the outbox and the projection.
+   * @internal The metadata record this write read, for page commands that read a store the
+   * engine's commands do not, such as `readTrashedTask` in `page-replica.ts`, which keeps that
+   * read out of the Background Sync worker.
    */
-  readonly meta: ReplicaMetaRecord;
-  /** @internal See `meta`. The transaction covers `trashedTasks` for `readTrashedTask`. */
-  readonly tables: ReplicaTransactionTables;
+  readonly meta: Readonly<ReplicaMetaRecord>;
+  /**
+   * @internal Reads one stored `trashed-task` row in this write's transaction, for
+   * `readTrashedTask`. It is the only store a write exposes, and only to read: a change made
+   * outside the engine's commands would bypass the outbox and the projection.
+   */
+  readStoredTrashedTask(taskId: string): Promise<ReplicaEntityRecord<"trashed-task"> | undefined>;
   create(input: PlannerReplicaCreateInput): Promise<SyncTask>;
   patch(taskId: string, values: PlannerReplicaPatch): Promise<SyncTask>;
   setCompletion(taskId: string, completed: boolean): Promise<SyncTask>;
@@ -131,7 +135,7 @@ class ReplicaWriteTransaction implements PlannerReplicaWrite {
 
   constructor(
     private readonly operations: PlannerReplicaTaskOperations,
-    readonly tables: ReplicaTransactionTables,
+    private readonly tables: ReplicaTransactionTables,
     readonly meta: ReplicaMetaRecord,
     readonly at: string,
     /** Whether the projection matches IndexedDB, so group members can come from memory. */
@@ -160,6 +164,10 @@ class ReplicaWriteTransaction implements PlannerReplicaWrite {
 
   async get(taskId: string): Promise<SyncTask | null> {
     return (await this.record(taskId)).task;
+  }
+
+  readStoredTrashedTask(taskId: string) {
+    return this.tables.trashedTasks.get([this.ownerId, taskId]);
   }
 
   private async require(taskId: string): Promise<SyncTask> {

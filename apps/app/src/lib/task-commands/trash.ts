@@ -41,3 +41,28 @@ export async function restoreUnsentTrash(
 export function trashOnDevice(replica: object): Promise<PlannerTask[] | null> {
   return readTrashOnDevice(replica);
 }
+
+/**
+ * How long Undo or Restore runs before its page shows that it is still working. Most finish well
+ * within it, so a fast one never flashes a progress notice; one that waits for a sync in flight
+ * (up to `UNSENT_DELETE_LOCK_WAIT_MS`) shows and announces it.
+ */
+export const RESTORE_PROGRESS_DELAY_MS = 300;
+
+/**
+ * Runs an Undo or Restore. `onSlow` runs once if it is still running after
+ * `RESTORE_PROGRESS_DELAY_MS`, to show and announce its progress, and `onSettled` runs when it
+ * ends either way, to clear that progress.
+ */
+export async function withRestoreProgress<T>(
+  restore: () => Promise<T>,
+  { onSlow, onSettled }: { onSlow: () => void; onSettled: () => void }
+): Promise<T> {
+  const slow = setTimeout(onSlow, RESTORE_PROGRESS_DELAY_MS);
+  try {
+    return await restore();
+  } finally {
+    clearTimeout(slow);
+    onSettled();
+  }
+}

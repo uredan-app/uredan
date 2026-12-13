@@ -245,6 +245,29 @@ describe("local cancel of an unsent delete (ADR 0055, Task restore)", () => {
     replica.close();
   });
 
+  it("cancels the Move to Trash of a task created on this device and never sent", async () => {
+    const { replica, database, requests } = await replicaWith();
+    await replica.sync();
+    const created = await replica.create({
+      title: "Captured offline",
+      plannedDate: "2026-07-28",
+      backlogWeekStart: null
+    });
+    await replica.delete(created.id);
+    expect(await database.tasks.get([ownerId, created.id])).toBeUndefined();
+    const before = requests.length;
+    expect(await cancelUnsentDelete(replica, created.id)).toMatchObject({
+      id: created.id,
+      title: "Captured offline"
+    });
+    expect((await database.outbox.toArray()).map(({ mutation }) => mutation.kind)).toEqual([
+      "create"
+    ]);
+    expect(replica.getSnapshot().tasks.map(({ id }) => id)).toContain(created.id);
+    expect(requests.length).toBe(before);
+    replica.close();
+  });
+
   it("returns null for a task with no queued delete, and for a replica that is not a page's", async () => {
     const { replica } = await replicaWith();
     expect(await cancelUnsentDelete(replica, taskId)).toBeNull();

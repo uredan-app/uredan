@@ -8,7 +8,10 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { notifications } from "@uredan/ui";
 import type { PlannerReplica, PlannerReplicaOptions } from "@/lib/planner-replica";
+import { syncLockName } from "@/lib/planner-replica/storage";
+import { TestLockManager } from "@/lib/planner-replica-tab-test-support";
 import {
   entitlement,
   IDBKeyRange,
@@ -302,7 +305,92 @@ describe("Planner Undo after Move to Trash (ADR 0055, local cancel)", () => {
     expect(queuedMutations(replica())).toEqual([]);
     expect(announcement()).toBe("Restored Draft the brief from Trash.");
     expect(notices.records.map(({ title }) => title)).not.toContain("Task wasn’t restored");
+    // A fast Undo shows no progress notice.
+    expect(notices.records.map(({ id }) => id)).not.toContain("planner-task-trash-restoring");
     expect(requests).toEqual([]);
+    expect(server.uploads).toEqual([]);
+  });
+});
+
+/** Moves a task to Trash from its details, as a person does, and waits for its `delete`. */
+async function moveToTrash(taskId: string) {
+  await act(async () => {
+    card(taskId).onEdit(card(taskId).task);
+  });
+  await until(() => expect(injected.inspector?.task.id).toBe(taskId));
+  await act(async () => {
+    await injected.inspector!.onDelete(injected.inspector!.task);
+  });
+  await until(() =>
+    expect(queuedMutations(replica())).toContainEqual(
+      expect.objectContaining({ kind: "delete", taskId })
+    )
+  );
+}
+
+describe("Planner Undo while a sync holds the sync lock (ADR 0055, local cancel)", () => {
+  afterEach(() => {
+    delete (navigator as { locks?: unknown }).locks;
+  });
+
+  // Each step is read from the replica, the announcement, and the notices: the fast Undo above
+  // covers the restored card.
+  it("shows and announces the wait, and keeps a second Undo with a message", async () => {
+    const other = fixtureOtherTask();
+    await mount([fixtureSourceTask(), other]);
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    await moveToTrash(fixtureIds.source);
+
+    // Another tab's sync holds the lock, so Undo's local cancel waits for it.
+    const locks = new TestLockManager();
+    Object.defineProperty(navigator, "locks", { configurable: true, value: locks });
+    const { databaseName, ownerId } = injected.replicaOptions;
+    let release!: () => void;
+    const held = locks.request(
+      syncLockName(`${databaseName}:${ownerId}`),
+      () => new Promise<void>((resolve) => (release = resolve))
+    );
+    await act(async () => notices.press("planner-task-trash-undo"));
+    await until(() => expect(announcement()).toBe("Restoring Draft the brief from Trash…"));
+    expect(notices.records).toContainEqual({
+      kind: "message",
+      id: "planner-task-trash-restoring",
+      title: "Restoring Draft the brief…"
+    });
+    expect(replica().getTask(fixtureIds.source)).toBeUndefined();
+
+    // A second Undo meanwhile, for another task, keeps its Undo and says why it did not run.
+    await moveToTrash(other.id);
+    await act(async () => notices.press("planner-task-trash-undo"));
+    const busy = "Still restoring Draft the brief. Try Undo again when it finishes.";
+    await until(() => expect(announcement()).toBe(busy));
+    expect(notices.records.at(-1)).toEqual({
+      kind: "action",
+      id: "planner-task-trash-undo",
+      title: `Moved ${other.title} to Trash`,
+      description: busy,
+      action: "Undo"
+    });
+    expect(queuedMutations(replica()).map(({ kind }) => kind)).toEqual(["delete", "delete"]);
+
+    // The sync ends: the first Undo finishes and its progress notice closes.
+    release();
+    await held;
+    await until(() => expect(announcement()).toBe("Restored Draft the brief from Trash."));
+    expect(replica().getTask(fixtureIds.source)).toMatchObject({ title: "Draft the brief" });
+    expect(queuedMutations(replica())).toEqual([
+      expect.objectContaining({ kind: "delete", taskId: other.id })
+    ]);
+    expect(vi.mocked(notifications.dismiss)).toHaveBeenCalledWith("planner-task-trash-restoring");
+
+    // The kept Undo restores the other task.
+    await act(async () => notices.press("planner-task-trash-undo"));
+    await until(() => expect(announcement()).toBe(`Restored ${other.title} from Trash.`));
+    expect(replica().getTask(other.id)).toMatchObject({ title: other.title });
+    expect(queuedMutations(replica())).toEqual([]);
     expect(server.uploads).toEqual([]);
   });
 });

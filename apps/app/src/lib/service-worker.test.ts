@@ -901,7 +901,8 @@ describe("Background Sync in the worker (ADR 0057 B)", () => {
     expect(modules).not.toContain("src/lib/task-commands/trash.ts");
     expect(modules).not.toContain("src/hooks/use-device-trash.ts");
     // The Trash view's read, and the read of a trashed task inside a write (`readTrashedTask`,
-    // which the engine's write no longer carries as `getTrashed`), live in page-replica.ts.
+    // which the engine's write no longer carries as `getTrashed`), live in page-replica.ts. The
+    // write keeps only a one-row read of the stored Trash row, `readStoredTrashedTask`.
     expect(backgroundSyncWorkerSource).not.toContain("cancelUnsentDelete");
     expect(backgroundSyncWorkerSource).not.toContain("readTrash");
     expect(backgroundSyncWorkerSource).not.toContain("getTrashed");

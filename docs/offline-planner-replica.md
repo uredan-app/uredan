@@ -2118,7 +2118,9 @@ ADR 0055, "Task restore". The UX brief is the B4 amendment in
   for Tasks' Restore. It needs no switch, because nothing reaches the server.
   - It removes a task's queued `delete`, when that is the task's latest
     queued change, and rebuilds the row from its last synced task with the
-    rest of its queue.
+    rest of its queue. A task the server has never returned to this device,
+    such as one created here, has no stored row once it is in Trash; its
+    queue alone rebuilds it.
   - It runs under the sync lock. Every tab syncs under that lock, and so does
     the Background Sync drain (ADR 0057) for its whole run. While a sync holds
     it, the cancel waits, up to `UNSENT_DELETE_LOCK_WAIT_MS` (10 seconds, the
@@ -2145,17 +2147,24 @@ ADR 0055, "Task restore". The UX brief is the B4 amendment in
 - **Reading a trashed task in a write.** `readTrashedTask(write, taskId)` in
   `page-replica.ts` returns a stored `trashed-task` row and its revision. It
   returns null while the kind is not served, and for a task trashed only by a
-  `delete` queued here. It reads through the write's `meta` and `tables`,
-  which `PlannerReplicaWrite` exposes for page commands, so the engine
-  carries no Trash read. The write transaction now covers `trashedTasks`.
+  `delete` queued here. It reads through the write's `meta` and
+  `readStoredTrashedTask`, the only store a write exposes, and only to read
+  one row; the write's tables stay private. The write transaction now covers
+  `trashedTasks`.
 - **Worker size.** Moving the local cancel out took 1,539 bytes raw and 377
-  gzip off the worker. The worker is 402,973 bytes raw and 115,555 gzip, of
-  409,600 and 117,760. Dropping `task-operations.ts`'s import of
+  gzip off the worker. The worker is 403,052 bytes raw and 115,576 gzip, of
+  409,600 and 117,760; the one-row Trash read costs 79 raw and 21 gzip. Dropping `task-operations.ts`'s import of
   `entity-projection.ts` moves five entity modules later in the bundle, which
   costs about 170 bytes of gzip; in the same order, the Trash read's move
   saves 179 raw and 61 gzip. A metafile assertion keeps `page-replica.ts`,
   `task-commands/trash.ts`, and `use-device-trash.ts` out, and the source
   check keeps out `cancelUnsentDelete`, `readTrash`, and `getTrashed`.
+- **Undo's progress.** While Undo waits, for a sync or the server, Planner
+  and Tasks show a "Restoring …" notice and announce it, after
+  `RESTORE_PROGRESS_DELAY_MS` (300 ms) so a fast Undo shows nothing
+  (`withRestoreProgress` in `task-commands/trash.ts`). Planner runs one Undo
+  at a time: a second one keeps its own Undo and says "Still restoring …. Try
+  Undo again when it finishes."
 - **Tests.**
   - `planner-replica-trash.test.ts` covers local cancel, before and after a
     delivery attempt, waiting for another tab's sync, a wait that runs out,
