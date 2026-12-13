@@ -21,7 +21,8 @@ import type { SyncEntityPayloads } from "@/lib/planner-sync-protocol";
  * The Tasks sidebar's List edits in the offline Tasks shell (ADR 0055, Track B; offline catalog
  * UX amendment of 2026-12-13): with every List kind advertised and the List snapshot held, the
  * sidebar shows the replica's Lists and saves List edits on this device; Delete still needs a
- * connection. Without the advertisement the shell keeps today's offline state.
+ * connection. Without every List kind advertised the sidebar keeps today's behaviour: offline it
+ * cannot change Lists, and online every List edit keeps its request.
  */
 
 const injected = vi.hoisted(() => ({
@@ -127,43 +128,63 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** A `/api/sync` that advertises `advertised` and sends the List snapshot when asked. */
+function advertisingSync(advertised: string[]) {
+  return vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const headers = init?.headers as Record<string, string>;
+    const body = headers["x-uredan-sync-entity-snapshot"]
+      ? response({
+          entitySnapshots: [
+            {
+              entityKind: "list",
+              revision: "5",
+              entities: [{ entityId: WORK, revision: "3", entity: work() }],
+              next: null
+            }
+          ]
+        } as never)
+      : response();
+    return new Response(JSON.stringify(body), {
+      headers: {
+        "content-type": "application/json",
+        "x-uredan-sync-features": ["v1", "entity:list", ...advertised].join(", ")
+      }
+    });
+  }) as typeof fetch;
+}
+
 /**
  * An earlier online session left a replica on this device whose server advertised `advertised`
- * and sent the List snapshot; the shell then opens it offline.
+ * and sent the List snapshot.
  */
-async function openOfflineShell(advertised: string[]) {
+async function seedReplica(advertised: string[]) {
   const databaseName = `task-library-list-edits-${crypto.randomUUID()}`;
   const { createPlannerReplica } =
     await vi.importActual<typeof import("@/lib/planner-replica")>("@/lib/planner-replica");
-  const seed = createPlannerReplica(
-    options(databaseName, {
-      fetch: vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-        const headers = init?.headers as Record<string, string>;
-        const body = headers["x-uredan-sync-entity-snapshot"]
-          ? response({
-              entitySnapshots: [
-                {
-                  entityKind: "list",
-                  revision: "5",
-                  entities: [{ entityId: WORK, revision: "3", entity: work() }],
-                  next: null
-                }
-              ]
-            } as never)
-          : response();
-        return new Response(JSON.stringify(body), {
-          headers: {
-            "content-type": "application/json",
-            "x-uredan-sync-features": ["v1", "entity:list", ...advertised].join(", ")
-          }
-        });
-      }) as typeof fetch
-    })
-  );
+  const seed = createPlannerReplica(options(databaseName, { fetch: advertisingSync(advertised) }));
   await seed.initialize();
   await seed.sync();
   await seed.sync();
+  expect(await seed.readProjectedEntities("list")).not.toBeNull();
   seed.close();
+  return databaseName;
+}
+
+async function replicaInitialized() {
+  const replica = injected.replicas[0]!;
+  await vi.waitFor(
+    async () => {
+      await act(async () => undefined);
+      expect(replica.getSnapshot().initialized).toBe(true);
+    },
+    { timeout: 10_000, interval: 25 }
+  );
+  return replica;
+}
+
+/** The seeded replica, opened by the offline Tasks shell. */
+async function openOfflineShell(advertised: string[]) {
+  const databaseName = await seedReplica(advertised);
 
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   const { online: _online, ...shellOptions } = options(databaseName, {
@@ -192,15 +213,68 @@ async function openOfflineShell(advertised: string[]) {
       />
     );
   });
-  const replica = injected.replicas[0]!;
-  await vi.waitFor(
-    async () => {
-      await act(async () => undefined);
-      expect(replica.getSnapshot().initialized).toBe(true);
-    },
-    { timeout: 10_000, interval: 25 }
+  return await replicaInitialized();
+}
+
+const ERRANDS = "a0000000-0000-4000-8000-000000000002";
+
+/**
+ * The seeded replica, opened by the online Tasks page, whose server serves Work and creates
+ * Errands.
+ */
+async function openOnlineShell(advertised: string[]) {
+  const databaseName = await seedReplica(advertised);
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  injected.replicaOptions = options(databaseName, { fetch: advertisingSync(advertised) });
+  const lists = [work()];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "https://app.uredan.test");
+      const path = url.pathname;
+      if (path === "/api/task-system/lists") {
+        if (init?.method === "POST") {
+          const list = { ...work(), id: ERRANDS, name: "Errands", sortKey: 2048 };
+          lists.push(list);
+          return jsonResponse({ list });
+        }
+        return jsonResponse({ lists: url.searchParams.get("archived") === "true" ? [] : lists });
+      }
+      if (/^\/api\/task-system\/lists\/[^/]+\/labels$/.test(path)) {
+        return jsonResponse({ labels: [] });
+      }
+      if (path === "/api/preferences/working-hours") {
+        return jsonResponse({ workingHours: { startMinutes: 540, endMinutes: 1020 } });
+      }
+      if (path === "/api/preferences/planning-increment") {
+        return jsonResponse({ planningIncrementMinutes: 5 });
+      }
+      if (path === "/api/task-system/tasks") {
+        return jsonResponse({ tasks: [], nextCursor: null, total: 0 });
+      }
+      if (path === "/api/task-system/labels") return jsonResponse({ labels: [] });
+      if (path === "/api/task-system/saved-views") return jsonResponse({ views: [] });
+      if (path === "/api/task-system/statuses/tasks") return jsonResponse({ selections: [] });
+      throw new Error(`Unexpected client request: ${path}`);
+    })
   );
-  return replica;
+  await act(async () => {
+    root.render(
+      <TasksClient
+        initialTasks={[]}
+        initialView="all"
+        initialCompletion="active"
+        today="2026-07-28"
+        timeZone="Europe/Zagreb"
+        mode="live"
+        entitlement={entitlement}
+        user={{ id: ownerId, name: "Test owner", email: "owner@example.test" }}
+        offlineReplicaOwnerId={ownerId}
+        offlineReplicaSessionBinding={"a".repeat(64)}
+      />
+    );
+  });
+  return await replicaInitialized();
 }
 
 async function until(check: () => void) {
@@ -231,6 +305,22 @@ function queuedListKinds(replica: PlannerReplica) {
     .filter((kind) => kind.startsWith("list-"));
 }
 
+async function submitNewList(value: string) {
+  await act(async () => createListTrigger()!.click());
+  const form = [...document.querySelectorAll<HTMLFormElement>("form")].find((element) =>
+    element.textContent?.includes("New List")
+  );
+  expect(form, "New List form").toBeDefined();
+  const name = form!.querySelector<HTMLInputElement>("input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, value);
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+}
+
 async function openMenu() {
   await act(async () => {
     const trigger = container.querySelector<HTMLElement>('[aria-label="More task view actions"]')!;
@@ -252,22 +342,7 @@ describe("List edits in the offline Tasks shell", () => {
     const trigger = createListTrigger();
     expect(trigger?.disabled).toBe(false);
     expect(trigger?.title).toBe("Create a List");
-    await act(async () => trigger!.click());
-    const form = [...document.querySelectorAll<HTMLFormElement>("form")].find((element) =>
-      element.textContent?.includes("New List")
-    );
-    expect(form, "New List form").toBeDefined();
-    const name = form!.querySelector<HTMLInputElement>("input")!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
-        name,
-        "Errands"
-      );
-      name.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () => {
-      form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    });
+    await submitNewList("Errands");
 
     await until(() => {
       expect(queuedListKinds(replica)).toEqual(["list-create"]);
@@ -298,6 +373,25 @@ describe("List edits in the offline Tasks shell", () => {
     expect(createListTrigger()?.title).toBe("Connect to the internet to change Lists.");
     // The sidebar keeps the Lists it reads today, which the shell has none of here.
     expect(navigationNames().some((name) => name.startsWith("Work"))).toBe(false);
+    expect(queuedListKinds(replica)).toEqual([]);
+  });
+
+  it("keeps the server request online until the server advertises every List kind", async () => {
+    // A rollout that turns List kinds on one at a time: the sidebar shows the server's Lists, so
+    // Create keeps its request even though the replica holds the Lists and list-create is on.
+    const replica = await openOnlineShell(["mutation:list-create", "mutation:list-set-archived"]);
+    await until(() => expect(navigationNames().some((name) => name.startsWith("Work"))).toBe(true));
+    expect(createListTrigger()?.disabled).toBe(false);
+
+    await submitNewList("Errands");
+
+    await until(() =>
+      expect(navigationNames().some((entry) => entry.startsWith("Errands"))).toBe(true)
+    );
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      "/api/task-system/lists",
+      expect.objectContaining({ method: "POST" })
+    );
     expect(queuedListKinds(replica)).toEqual([]);
   });
 });

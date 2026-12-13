@@ -3531,13 +3531,14 @@ export function TasksClient({
   }
 
   /**
-   * Saves a List edit on this device while its kinds are advertised (ADR 0055, Track B), and
-   * shows the replica's Lists. Null keeps today's request.
+   * Saves a List edit on this device while the sidebar shows the replica's Lists (ADR 0055,
+   * Track B): all four List kinds are advertised and the List snapshot is loaded. Null keeps
+   * today's request, so nothing queues while the sidebar shows the server's Lists.
    */
   async function saveListChangeOnDevice(
     command: (context: TaskCommandContext) => Promise<ListCommandResult>
   ): Promise<CatalogList[] | null> {
-    if (mode !== "live" || !offlineCaptureEnabled) return null;
+    if (mode !== "live" || !listEditsSaveLocally) return null;
     const result = await command(listCommandContext);
     if (result.route === "online") return null;
     projectedLists.show(result.lists);

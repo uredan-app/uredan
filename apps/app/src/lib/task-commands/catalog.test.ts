@@ -181,6 +181,48 @@ describe("createListCommand", () => {
     replica.close();
   });
 
+  it("keeps every List command online while only some List kinds are advertised", async () => {
+    // A rollout that advertises one List kind at a time: the sidebar still shows the server's
+    // Lists, so no List edit may queue, whichever kind it writes.
+    const replica = await listReplica([list(work, "Work"), list(home, "Home")], {
+      advertised: ["v1", "entity:list", "mutation:list-create"].join(", ")
+    });
+    expect(await replica.readProjectedEntities("list")).not.toBeNull();
+    const input = { id: fresh, name: "Errands", icon: null, colorToken: null, parentListId: null };
+    const edit = { name: "Office", icon: null, colorToken: null, parentListId: home };
+    const move = { listId: home, parentListId: null, afterId: null, beforeId: work };
+    const online = context(replica, true);
+    await expect(createListCommand(online, input)).resolves.toEqual({ route: "online" });
+    await expect(editListCommand(online, work, edit)).resolves.toEqual({ route: "online" });
+    await expect(setListArchivedCommand(online, work, true)).resolves.toEqual({ route: "online" });
+    await expect(moveListCommand(online, move)).resolves.toEqual({ route: "online" });
+    expect(queued(replica)).toEqual([]);
+    replica.close();
+  });
+
+  it("needs a connection for every List command offline while only some kinds are advertised", async () => {
+    const replica = await listReplica([list(work, "Work"), list(home, "Home")], {
+      advertised: ["v1", "entity:list", "mutation:list-create", "mutation:list-set-archived"].join(
+        ", "
+      )
+    });
+    const input = { id: fresh, name: "Errands", icon: null, colorToken: null, parentListId: null };
+    const edit = { name: "Office", icon: null, colorToken: null, parentListId: null };
+    const move = { listId: home, parentListId: null, afterId: null, beforeId: work };
+    const offline = context(replica);
+    for (const command of [
+      createListCommand(offline, input),
+      editListCommand(offline, work, edit),
+      setListArchivedCommand(offline, work, true),
+      moveListCommand(offline, move)
+    ]) {
+      await expect(command).rejects.toBeInstanceOf(TaskCommandNeedsConnectionError);
+    }
+    expect(queued(replica)).toEqual([]);
+    expect(listEditsSaveOnDevice(offline, [])).toBe(false);
+    replica.close();
+  });
+
   it("keeps the online request until the replica holds the List snapshot", async () => {
     const replica = await listReplica([list(work, "Work")], { snapshot: false });
     expect(await replica.readProjectedEntities("list")).toBeNull();
@@ -282,7 +324,7 @@ describe("editListCommand", () => {
     replica.close();
   });
 
-  it("refuses a missing, archived, or too-deep parent, saving nothing", async () => {
+  it("refuses a missing, archived, own, or too-deep parent, saving nothing", async () => {
     const replica = await listReplica([
       list(work, "Work"),
       list(home, "Home", { archivedAt: instant }),
@@ -298,6 +340,12 @@ describe("editListCommand", () => {
       new ListCommandError("The parent List was not found.")
     );
     await expect(into(home)).rejects.toEqual(new ListCommandError("The parent List is archived."));
+    // The server's words for a cycle: Deep is one of Launch's sublists.
+    await expect(
+      editListCommand(context(replica), launch, { ...edit, name: "Launch", parentListId: deep })
+    ).rejects.toEqual(
+      new ListCommandError("A List cannot be nested under itself or one of its sublists.")
+    );
     // Fresh is the fourth nested level, so Work under it would be a fifth.
     await expect(into(fresh)).rejects.toEqual(
       new ListCommandError("A List can be nested at most four levels deep.")
@@ -402,7 +450,9 @@ describe("moveListCommand", () => {
         afterId: null,
         beforeId: null
       })
-    ).rejects.toEqual(new ListCommandError("A List can be nested at most four levels deep."));
+    ).rejects.toEqual(
+      new ListCommandError("A List cannot be nested under itself or one of its sublists.")
+    );
     expect(queued(replica)).toEqual([]);
     replica.close();
   });
@@ -458,6 +508,24 @@ describe("singleListMove", () => {
     expect(
       singleListMove([node(a), node(b, a), node(c)], [node(c), node(a), node(b, a)], a)
     ).toEqual({ listId: a, parentListId: null, afterId: c, beforeId: null });
+  });
+
+  it("never anchors to a List shown at the top level because its parent is archived", () => {
+    // `o` keeps its archived parent `x` on the server, so it is not one of the top level's Lists
+    // there; the sidebar shows it after them.
+    const before = [node(a), node(b), node(c), node("o", "x")];
+    expect(singleListMove(before, [node(b), node(c), node(a), node("o", "x")], a)).toEqual({
+      listId: a,
+      parentListId: null,
+      afterId: c,
+      beforeId: null
+    });
+    expect(singleListMove(before, [node(a), node(c), node(b), node("o", "x")], b)).toEqual({
+      listId: b,
+      parentListId: null,
+      afterId: c,
+      beforeId: null
+    });
   });
 
   it("finds nothing for an unchanged order, two moves, or different Lists", () => {

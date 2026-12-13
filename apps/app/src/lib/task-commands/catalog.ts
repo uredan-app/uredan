@@ -1,23 +1,33 @@
 import type { PlannerReplicaEntityMutationInput } from "../planner-replica/task-operations";
 import type { ProjectedEntityRecord } from "../planner-replica/entity-projection";
-import { entityRecordKey, PLANNER_SYNC_SCHEMA_VERSION } from "../planner-sync-protocol";
+import {
+  PLANNER_SYNC_SCHEMA_VERSION,
+  SYNC_MUTATION_GATES,
+  syncMutationKindsQueueable
+} from "../planner-sync-protocol";
 import {
   canNestListUnder,
   effectiveParentListId,
   walkListHierarchy,
+  wouldCreateListCycle,
   type ListHierarchyNode
 } from "../task-list-hierarchy";
-import { commandRoute, TaskCommandNeedsConnectionError, type TaskCommandContext } from "./context";
+import { TaskCommandNeedsConnectionError, type TaskCommandContext } from "./context";
 
 /**
  * List commands for the Tasks sidebar (ADR 0055, Track B; offline catalog UX amendment of
- * 2026-12-13). Each saves its change on this device while the server advertises its List kinds
- * and the replica holds the List snapshot; otherwise it returns `online` and the sidebar keeps
- * today's request, or it needs a connection offline. The sidebar keeps its forms, focus, toasts,
+ * 2026-12-13). Each saves its change on this device while the server advertises all four List
+ * kinds and the replica holds the List snapshot; otherwise it returns `online` and the sidebar
+ * keeps today's request, or it needs a connection offline. The sidebar keeps its forms, focus, toasts,
  * and Undo; Delete and custom icons stay online.
  */
 
-/** The List kinds the sidebar's edits use; they save on the device only all together. */
+/**
+ * The List kinds the sidebar's edits use; they save on the device only all together. The sidebar
+ * shows the replica's Lists while they save there, else the server's, so a create queued while it
+ * shows the server's would be missing from it, and a later online edit could address a List the
+ * server does not have yet. With a subset advertised, every List command keeps its online path.
+ */
 export const LIST_EDIT_KINDS = [
   "list-create",
   "list-update",
@@ -91,8 +101,15 @@ export function listEditsSaveOnDevice(
   context: TaskCommandContext,
   lists: readonly unknown[] | null
 ): boolean {
-  return (
-    lists !== null && LIST_EDIT_KINDS.every((kind) => commandRoute(context, kind, []) === "outbox")
+  return lists !== null && listKindsQueueable(context);
+}
+
+/** Whether the server advertises every List edit kind, with each gate open. */
+function listKindsQueueable(context: TaskCommandContext): boolean {
+  return syncMutationKindsQueueable(
+    LIST_EDIT_KINDS,
+    context.replica.getSnapshot().syncFeatures,
+    SYNC_MUTATION_GATES
   );
 }
 
@@ -107,7 +124,7 @@ export async function createListCommand(
     parentListId: string | null;
   }
 ): Promise<ListCommandResult> {
-  const route = await listRoute(context, ["list-create"], [input.id, input.parentListId]);
+  const route = await listRoute(context, "list-create");
   if (route.route === "online") return route;
   const name = listName(input.name);
   if (input.parentListId !== null) usableParent(route.lists, input.id, input.parentListId);
@@ -144,16 +161,12 @@ export async function editListCommand(
     parentListId: string | null;
   }
 ): Promise<ListCommandResult> {
-  const route = await listRoute(context, ["list-update"], [listId]);
+  const route = await listRoute(context, "list-update");
   if (route.route === "online") return route;
   const list = existingList(route.lists, listId);
   const name = listName(next.name);
   const moved = next.parentListId !== list.parentListId;
-  if (moved) {
-    const moveRoute = await listRoute(context, ["list-move"], [listId, next.parentListId]);
-    if (moveRoute.route === "online") return moveRoute;
-    if (next.parentListId !== null) usableParent(route.lists, listId, next.parentListId);
-  }
+  if (moved && next.parentListId !== null) usableParent(route.lists, listId, next.parentListId);
   const values: Record<string, string | null> = {};
   const expected: Record<string, string | null> = {};
   for (const [field, value] of [
@@ -197,7 +210,7 @@ export async function setListArchivedCommand(
   listId: string,
   archived: boolean
 ): Promise<ListCommandResult> {
-  const route = await listRoute(context, ["list-set-archived"], [listId]);
+  const route = await listRoute(context, "list-set-archived");
   if (route.route === "online") return route;
   const list = existingList(route.lists, listId);
   if ((list.archivedAt !== null) === archived) return route;
@@ -230,7 +243,7 @@ export async function moveListCommand(
   context: TaskCommandContext,
   move: ListMove
 ): Promise<ListCommandResult> {
-  const route = await listRoute(context, ["list-move"], [move.listId, move.parentListId]);
+  const route = await listRoute(context, "list-move");
   if (route.route === "online") return route;
   const list = existingList(route.lists, move.listId);
   if (move.parentListId !== null) usableParent(route.lists, move.listId, move.parentListId);
@@ -303,13 +316,20 @@ export function singleListMove(
   const listId = candidates.find(sameWithout);
   if (listId === undefined) return null;
   const parentListId = next.parents.get(listId) ?? null;
-  const siblings = next.ordered.filter(({ id }) => next.parents.get(id) === parentListId);
-  const index = siblings.findIndex(({ id }) => id === listId);
+  // Only a List the server holds under the same parent can be a neighbour there, so a List shown
+  // at the top level because its parent is archived is never one: the moved List lands beside the
+  // nearest List that really is at the top level.
+  const neighbours = next.ordered.filter(
+    (list) =>
+      list.id === listId ||
+      (next.parents.get(list.id) === parentListId && list.parentListId === parentListId)
+  );
+  const index = neighbours.findIndex(({ id }) => id === listId);
   return {
     listId,
     parentListId,
-    afterId: siblings[index - 1]?.id ?? null,
-    beforeId: siblings[index + 1]?.id ?? null
+    afterId: neighbours[index - 1]?.id ?? null,
+    beforeId: neighbours[index + 1]?.id ?? null
   };
 }
 
@@ -355,23 +375,20 @@ async function save(
 }
 
 /**
- * Saves on the device when every kind is advertised and the replica holds the List snapshot;
- * otherwise keeps the online request, or needs a connection offline.
+ * Saves on the device when all four List kinds are advertised, whichever one the command writes,
+ * and the replica holds the List snapshot; otherwise keeps the online request, or needs a
+ * connection offline.
  */
 async function listRoute(
   context: TaskCommandContext,
-  kinds: readonly ListEditKind[],
-  listIds: readonly (string | null)[]
+  kind: ListEditKind
 ): Promise<ListCommandResult> {
-  const records = listIds
-    .filter((id): id is string => id !== null)
-    .map((id) => entityRecordKey("list", id));
-  if (kinds.every((kind) => commandRoute(context, kind, records) === "outbox")) {
+  if (listKindsQueueable(context)) {
     const lists = await context.replica.readProjectedEntities("list");
     if (lists) return { route: "outbox", lists: catalogLists(lists) };
   }
   if (context.online) return { route: "online" };
-  throw new TaskCommandNeedsConnectionError(kinds[0]!);
+  throw new TaskCommandNeedsConnectionError(kind);
 }
 
 function listName(name: string): string {
@@ -388,13 +405,19 @@ function existingList(lists: readonly CatalogList[], listId: string): CatalogLis
   return list;
 }
 
-/** Refuses a parent the server would: missing, archived, or too deep for the moving List. */
+/**
+ * Refuses a parent the server would, with its words: missing, archived, the List itself or one
+ * of its sublists, or too deep for the moving List.
+ */
 function usableParent(lists: readonly CatalogList[], listId: string, parentListId: string): void {
   const parent = lists.find(({ id }) => id === parentListId);
   if (!parent) throw new ListCommandError("The parent List was not found.");
   if (parent.archivedAt !== null) throw new ListCommandError("The parent List is archived.");
   // The server checks the active Lists and the moving List itself.
   const nodes = lists.filter((list) => list.archivedAt === null || list.id === listId);
+  if (wouldCreateListCycle(nodes, listId, parentListId)) {
+    throw new ListCommandError("A List cannot be nested under itself or one of its sublists.");
+  }
   if (!canNestListUnder(nodes, listId, parentListId)) {
     throw new ListCommandError("A List can be nested at most four levels deep.");
   }

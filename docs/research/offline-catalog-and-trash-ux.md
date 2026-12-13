@@ -529,6 +529,12 @@ decision, since the controls and their steps are unchanged.
   `list-update`, `list-move`, and `list-set-archived`, and the replica holds
   the List snapshot, the List edits in the table save on the device, online or
   offline, and sync later. Delete and the custom icon stay online.
+- **All four kinds or none.** With only some of the four advertised, every
+  List control keeps its online request, whichever kind it writes, and the
+  sidebar shows the server's Lists. A List created on the device would
+  otherwise be missing from the sidebar until sync, and a later online edit
+  could address a List the server does not have yet. The four are turned on
+  together.
 - **What the sidebar shows.** While List edits save on the device, the
   sidebar shows the replica's Lists: the server's Lists with this device's
   queued changes. A queued change always shows. A change the page makes
@@ -536,12 +542,20 @@ decision, since the controls and their steps are unchanged.
   - a List removed by **Delete List** stays removed;
   - its **Undo** shows the List again;
   - a newer version, such as after a custom icon change, stays shown.
+
+  Known limit: a List deleted online while it has a change queued on this
+  device shows again until the replica's next sync, because a queued change
+  always shows. That sync removes it, and its queued change goes to Review as
+  in the amendment of 2026-12-08.
+
 - **Edit List.** An edit that changes the parent saves the field changes and a
   move to the end of the new parent, as the online edit does. Both save
   together.
 - **Reordering.** A reorder, nest, move out, or drag that moves one List saves
   one move between its new neighbours. Any other reorder keeps the online
-  request.
+  request. A List shown at the top level because its parent is archived is
+  never a neighbour: the server keeps it under that parent, so a drop beside
+  it lands beside the nearest List that is really at the top level.
 - **Stays online.** **Delete List**, its Undo, and custom List icons keep their
   requests and their offline state ("Connect to the internet to change
   Lists."). Label management is unchanged until labels are wired (B2).
@@ -553,7 +567,10 @@ decision, since the controls and their steps are unchanged.
   saves nothing and shows the existing error line:
   - an empty name, or one over 100 characters;
   - a destination List that is missing or archived;
+  - a move under the List itself or one of its sublists;
   - a move that nests Lists more than four levels deep.
+
+  Each refusal uses the server's words.
 
   A conflict with another device goes to Review, which offers Retry for List
   edits (#853).
@@ -582,9 +599,10 @@ The step delta is zero online and offline.
 ### Verification
 
 - Unit, `task-commands/catalog.ts`. Each command:
-  - saves on the device while its kinds are advertised and the List snapshot
-    is held;
-  - keeps the online path otherwise, or needs a connection offline;
+  - saves on the device while all four List kinds are advertised and the List
+    snapshot is held;
+  - keeps the online path otherwise, including with only some kinds
+    advertised, or needs a connection offline;
   - refuses what the server would refuse, saving nothing.
 
   Also unit: the single-move rule for reorders, the read of the replica's
@@ -594,7 +612,9 @@ The step delta is zero online and offline.
   - offline, the List controls are enabled and save on the device;
   - **Delete List** stays disabled.
 
-  Without them, today's offline state is unchanged.
+  Without all four, today's offline state is unchanged, and online, with
+  `list-create` advertised alone, **Create a List** keeps its request and
+  queues nothing.
 
 - The List turn-on change runs the whole journey in live mode, at desktop and
   375 px: offline create, edit, nest, reorder, archive, and Undo, then reload,
