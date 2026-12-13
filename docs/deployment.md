@@ -1897,7 +1897,18 @@ until each kind's own turn-on change. The gate rules are in
     - **Queued choices hold their tasks.** The server holds a choice already
       queued in a browser (a `deferred` result, `gate-closed`), and with it
       every later queued change to the same task, such as an edit, a move, a
-      completion, or a label. Other tasks sync as usual.
+      completion, or a label.
+    - **Checklist changes spread the hold.** The server holds every record a
+      held change writes, and then every later change that writes one of
+      those records. Most kinds write only their own task, but five checklist
+      kinds also write other tasks: `checklist-add` (the new items' tasks),
+      `checklist-remove` and `checklist-restore` (the item's task and its
+      Trash record), `split-duration` (the split copy), and
+      `group-as-checklist` (the grouped sources). So a later one of these on a
+      held task, or one that includes a held task (a group with it as a
+      source), holds those other tasks too, and their later changes in turn.
+      `checklist-reorder` writes only its own task. Tasks no held change
+      reaches sync as usual.
     - **What users see.** On that device those tasks keep the local changes,
       and the sync status counts them as waiting, with no error and nothing in
       Review's conflicts. Other devices don't see those changes. They wait
@@ -1907,9 +1918,10 @@ until each kind's own turn-on change. The gate rules are in
       drops the task's whole queue from the upload, the Status choice
       included, and keeps a copy on the device.
     - **Watch** `gateHeldMutationCount` on `planner_sync_completed`: the
-      changes each request left held. It stays above zero while any device
-      holds a queued choice, so keep the rollback short and list `set-status`
-      again once the forward fix ships.
+      changes each request left held, including those the checklist kinds
+      spread the hold to. It stays above zero while any device holds a queued
+      choice, so keep the rollback short and list `set-status` again once the
+      forward fix ships.
 - `SYNC_ENTITY_KINDS` in the same script lists every entity kind that
   `UREDAN_SYNC_ENTITY_KINDS` accepts. `attachment` (Track E, ADR 0056) is
   registered and off until its own turn-on change.
