@@ -12,6 +12,7 @@ import { attachDraftsToTask, type TaskAttachmentBatchResult } from "../task-atta
 import { duplicateIncompleteChecklistItems, duplicateTaskCreatePayload } from "../task-duplication";
 import { taskSystemTaskToPlannerTask, type TaskSystemTaskPayload } from "../task-system-client";
 import { readTaskSystemJson } from "../task-system-request";
+import { attachmentsSaveLocally, queueCaptureAttachments } from "./attachments";
 
 /**
  * Capture commands (ADR 0055, LF-38): Quick Add, which creates a task with its List and global
@@ -22,10 +23,13 @@ import { readTaskSystemJson } from "../task-system-request";
 /** The replica methods a capture command uses. */
 export type CaptureReplica = Pick<PlannerReplica, "write" | "assignList" | "setLabels">;
 
-/** The replica methods a step that waits for the server's acknowledgement uses. */
+/**
+ * The replica methods a step that waits for the server's acknowledgement uses, plus the files on
+ * this device that `uploadCaptureAttachments` queues.
+ */
 export type CaptureSyncReplica = Pick<
   PlannerReplica,
-  "sync" | "attemptSync" | "getSnapshot" | "subscribe"
+  "sync" | "attemptSync" | "getSnapshot" | "subscribe" | "attachmentFiles" | "write"
 >;
 
 function readTaskJson<T>(response: Response): Promise<T> {
@@ -331,7 +335,8 @@ export async function assignCaptureListLabels(
 
 /**
  * Upload a captured task's staged attachments once the server has acknowledged its create. This
- * is the one place a local capture hands its staged files on.
+ * is the one place a local capture hands its staged files on. While the server advertises
+ * `add-attachment`, the files are queued on this device instead (ADR 0056).
  */
 export async function uploadCaptureAttachments(
   replica: CaptureSyncReplica,
@@ -339,6 +344,9 @@ export async function uploadCaptureAttachments(
   taskId: string,
   drafts: readonly TaskAttachmentDraft[]
 ): Promise<TaskAttachmentBatchResult> {
+  if (attachmentsSaveLocally(replica)) {
+    return queueCaptureAttachments(replica, ownerId, taskId, drafts);
+  }
   await waitForPlannerReplicaCreateAcknowledgement(replica, taskId);
   return attachDraftsToTask(ownerId, taskId, drafts);
 }

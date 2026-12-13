@@ -1222,10 +1222,14 @@ lists them. Each turns on in its own change.
   - A change it cannot rebuild keeps its conflict, and `resolveConflict` returns false. That
     covers a missing cached catalog, a task that left the List, a refused status, and a status
     the server's answer alone can settle (`shownStatus` unknown), such as after a queued List
-    move or completion change of the task.
+    move or completion change of the task. A reopen waits for such a change too: the status it
+    expects would be a guess, and a wrong one conflicts once more.
   - Review (`planner-sync-conflict-dialog.tsx`) offers Retry only where the rebuild succeeds. For
     a Status change it runs the same `planStatusRetry` against the workflow the server task
-    carries, which the same sync also caches. A List-label change that used a removed label
+    carries, which explains the change, and against what the rebuild reads: the Planner's cached
+    workflows (`statusCatalogs`) and the queued changes. Retry waits while a queued List move or
+    completion change of the task is unsynced, or while the cached workflow does not allow the
+    change yet, and Review says so. A List-label change that used a removed label
     (`deleted`), an archived List (`archivedList`), or a newly added archived label
     (`archivedLabel`) stays for Discard: resending it would conflict again, so Review asks the
     owner to restore what was archived instead of offering Retry. Each reason has its own
@@ -1550,3 +1554,65 @@ to queue `add-attachment` until the server advertises it.
 
   `planner-replica-attachment-upload.test.ts` and `planner-replica-background-drain.test.ts` cover
   the transfer's release and the drain.
+
+## Capture saves files on the device (ADR 0056)
+
+`task-commands/attachments.ts` is the queue's first caller. While the server advertises
+`add-attachment`, a capture with files keeps them on the device. While it does not, every path is
+the online one it was before, and no file is written.
+
+- **At submit.** Planner `createQuickTask`, Tasks `createQuickTask`, and route
+  `createReplicaQuickTask` call `saveCaptureFiles` before the task is created. It saves each file
+  `staged` with `taskId: ""`, because the task does not exist yet.
+  - A file over the pending budget, or one the device has no room for, throws
+    `TaskAttachmentDraftError` naming those files. It first deletes the files this call saved, so
+    the composer keeps the text and every file, and no task is created.
+  - Any other failure saves nothing. The files are then saved when they are queued, so a surface
+    that falls back to the server still can.
+  - Saving an attachment ID again replaces a row that is still `staged`, and restarts its grace
+    period.
+  - Because files are written at submit rather than when picked, a composer left open never loses
+    one to the sweep.
+- **After the create.** `uploadCaptureAttachments`, the one place a capture hands files on, calls
+  `queueCaptureAttachments` instead of waiting for the acknowledgement.
+  - It queues every file's add in one write, behind the create, then starts a sync.
+  - `write()` binds each file to its add's task as it stores it.
+  - A file missing at that point is saved again from the draft and the write runs once more. A
+    file already queued is skipped.
+  - Image links still go online after the acknowledgement, because the server fetches them.
+  - A file that cannot be queued is a failure, which each surface reports with its existing
+    partial-outcome message.
+- **Composers.** Each composer and Quick Add panel on those three surfaces sets
+  `attachmentsSavedOnDevice` from `attachmentsSaveLocally`, so offline it accepts files only when
+  capture keeps them.
+- **The upload.** `createPlannerPageReplica` calls `followAttachmentUploads`, which registers the
+  transfer while `add-attachment` is advertised and removes it while it is not. With the kind off,
+  a sync runs no transfer and shows no "Attachments" step. The Background Sync worker does not
+  import it.
+- **Review's Discard.** Discarding a refused add runs as one transaction over `conflicts`, the
+  outbox, and `attachmentBlobs`. It keeps the file when the task's outbox already queues a record
+  of the same attachment, which is what a Retry in another tab does. So a Retry and a Discard
+  never leave a queued add without its file. Retry already refuses when the file is gone.
+- **Worker size.** Binding and the one-transaction Discard add 257 bytes raw and 90 gzip to the
+  Background Sync worker. That leaves 1,034 bytes raw and 775 gzip of headroom (408,566 and
+  116,985 of 409,600 and 117,760).
+- **Readiness.** The kinds stay off until Review's attachment step lands; see `docs/deployment.md`.
+  Until then, a file the token route refuses for good keeps its add queued, and nothing shows it.
+- **Not yet.** These come with the next step:
+  - task details, including adding, removing, cancelling a file never uploaded, and Undo;
+  - the readers' fold of queued adds into task details and the Files view, with the task's local
+    preview fields;
+  - the "N files" wording;
+  - the 20-file check on the device for an existing task.
+- **Tests.**
+  - `planner-replica-attachment-capture.test.ts`:
+    - saving at submit and its refusal;
+    - re-saving the same file;
+    - queueing after the create, a file the sweep deleted, and a file that disappears just before
+      the write;
+    - the image-link split;
+    - the unadvertised path;
+    - registering the transfer.
+  - `planner-replica-attachment-queue.test.ts`: the Retry and Discard race, both ways.
+  - `route-quick-add-attachments.test.tsx`: the advertised flag, an offline capture's queued file,
+    and a refusal that creates no task and raises no page alert.

@@ -190,6 +190,23 @@ Online step counts are unchanged.
 
   Renames and colour changes never create Review items.
 
+  Review offers Retry only where Retry can rebuild the change on this device
+  (2026-12-13). Retry rebuilds a Status change against the cached workflow and
+  the queued changes, so Review plans it the same way. Two reasons withhold
+  Retry for now and say when it returns:
+  - "Another change to this task is still waiting to sync. Retry is available
+    once it has." After a queued List move or completion change only the
+    server can say which Status the task shows, including for a recurring
+    occurrence Retry would reopen. A `set-status` conflict does not hold that
+    change, so it syncs and Retry appears.
+  - "This device is still catching up with this task's statuses. Retry is
+    available once it has." The server's workflow allows the change, but the
+    cached one does not yet, or the replica cannot answer for it yet.
+
+  Rejected: offering Retry from the server's workflow alone, which then failed
+  with the generic error, or, for a reopen after a queued List move, sent a
+  guessed Status that conflicted once more.
+
 - **Moving between Lists.** The old List's labels disappear from the card at
   once and reappear on return, from local presentation data, before any pull.
   The old List's Status leaves the card at once too, offline as online, and the

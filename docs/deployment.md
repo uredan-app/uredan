@@ -1919,7 +1919,14 @@ until each kind's own turn-on change. The gate rules are in
   `UREDAN_SYNC_ENTITY_KINDS`.
 - `add-attachment` and `remove-attachment` (Track E, ADR 0056) are registered
   behind `UREDAN_SYNC_MUTATION_KINDS` alone, each off until its own turn-on
-  change. The `attachment` entity kind does not open them.
+  change. The `attachment` entity kind does not open them. Listing
+  `add-attachment` makes browsers save captured files on the device and upload
+  them during sync.
+- **Do not list either attachment kind before Review's attachment step
+  lands.** Until then, a file the server refuses for good, for example because
+  its task was deleted forever, keeps its add queued: Review cannot show it, so
+  it can be neither saved nor discarded. Their turn-on changes come after that
+  step.
 
 **Turning a kind off.** Removing a kind is the rollback lever:
 

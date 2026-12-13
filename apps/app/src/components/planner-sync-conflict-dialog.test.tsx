@@ -4,7 +4,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { PlannerReplicaConflict } from "@/lib/planner-replica";
+import type { PlannerReplicaConflict, PlannerReplicaQueuedChange } from "@/lib/planner-replica";
+import type { StatusCatalogRecord } from "@/lib/planner-sync-protocol/status";
 import { task as syncTask } from "@/lib/planner-replica-test-support";
 
 import {
@@ -708,7 +709,11 @@ describe("PlannerSyncConflictDialog Status and List-label changes", () => {
   /** The Review text and whether Retry is offered, for one conflict on its own. */
   async function review(
     item: PlannerReplicaConflict,
-    referenceCatalog: ConflictReferenceCatalog | null = null
+    referenceCatalog: ConflictReferenceCatalog | null = null,
+    device: {
+      queuedChanges?: PlannerReplicaQueuedChange[];
+      statusCatalogs?: StatusCatalogRecord[] | null;
+    } = {}
   ) {
     await act(async () =>
       root.render(
@@ -720,6 +725,7 @@ describe("PlannerSyncConflictDialog Status and List-label changes", () => {
           onRetry={vi.fn()}
           canRetryReadOnly
           referenceCatalog={referenceCatalog}
+          {...device}
         />
       )
     );
@@ -835,6 +841,153 @@ describe("PlannerSyncConflictDialog Status and List-label changes", () => {
       expect(shown.retry).toBe(retry);
     }
   );
+
+  describe("Retry where the rebuild can queue it", () => {
+    const catalogId = "66666666-6666-4666-8666-666666666666";
+    const at = "2026-08-27T12:00:00.000Z";
+    /** This device's cached workflows: the global one, and List A's own with `statuses`. */
+    const cached = (statuses: ReturnType<typeof definition>[]): StatusCatalogRecord[] => [
+      {
+        id: "66666666-6666-4666-8666-666666666660",
+        entity: {
+          id: "66666666-6666-4666-8666-666666666660",
+          listId: null,
+          inherited: false,
+          enabled: true,
+          assignByDefault: true,
+          version: 1,
+          statuses: [todo, doing, done],
+          createdAt: at,
+          updatedAt: at
+        }
+      },
+      {
+        id: catalogId,
+        entity: {
+          id: catalogId,
+          listId: listA,
+          inherited: false,
+          enabled: true,
+          assignByDefault: false,
+          version: 1,
+          statuses,
+          createdAt: at,
+          updatedAt: at
+        }
+      }
+    ];
+    const queuedChange = (mutation: Record<string, unknown>): PlannerReplicaQueuedChange => ({
+      mutationId: "88888888-8888-4888-8888-888888888888",
+      taskId: String(mutation.taskId),
+      taskTitle: "Queued here",
+      mutation: mutation as unknown as PlannerReplicaQueuedChange["mutation"],
+      failed: false
+    });
+    const listMove = queuedChange({ kind: "assign-list", taskId: conflict.taskId, listId: listB });
+    const completion = queuedChange({
+      kind: "set-completion",
+      taskId: conflict.taskId,
+      completed: true
+    });
+    const reopen = {
+      fields: ["completion"],
+      serverTask: server({
+        listId: listA,
+        status: done,
+        statusOptions: [todo, doing, done],
+        recurrenceStatus: "active",
+        completedAt: at
+      })
+    };
+    const pending =
+      "Another change to this task is still waiting to sync. Retry is available once it has.";
+    const catchingUp =
+      "This device is still catching up with this task's statuses. Retry is available once it has.";
+
+    it.each([
+      ["a List move is queued for the task", {}, { queuedChanges: [listMove] }, pending, false],
+      ["a completion is queued for the task", {}, { queuedChanges: [completion] }, pending, false],
+      [
+        "a reopen waits for a List move queued for the task",
+        reopen,
+        { queuedChanges: [listMove] },
+        pending,
+        false
+      ],
+      [
+        "another field's change is queued for the task",
+        {},
+        {
+          queuedChanges: [
+            queuedChange({ kind: "patch", taskId: conflict.taskId, values: { title: "Later" } })
+          ]
+        },
+        "Status changed on another device.",
+        true
+      ],
+      [
+        "a List move is queued for another task",
+        {},
+        {
+          queuedChanges: [
+            queuedChange({
+              kind: "assign-list",
+              taskId: "99999999-9999-4999-8999-999999999999",
+              listId: listB
+            })
+          ]
+        },
+        "Status changed on another device.",
+        true
+      ],
+      [
+        "the cached workflow has the status",
+        {},
+        { statusCatalogs: cached([todo, doing, done]) },
+        "Status changed on another device.",
+        true
+      ],
+      [
+        "the cached workflow has the status a reopen sets",
+        reopen,
+        { statusCatalogs: cached([todo, doing, done]) },
+        "This recurring task was completed on another device. Retry reopens it, then sets the status.",
+        true
+      ],
+      [
+        "the cached workflow lacks the status yet",
+        {},
+        { statusCatalogs: cached([todo, done]) },
+        catchingUp,
+        false
+      ],
+      [
+        "the replica cannot answer for the workflows yet",
+        {},
+        { statusCatalogs: null },
+        catchingUp,
+        false
+      ],
+      [
+        "the server removed the status the cache still has",
+        { serverTask: server({ listId: listA, status: todo, statusOptions: [todo, done] }) },
+        { statusCatalogs: cached([todo, doing, done]) },
+        "This status no longer exists.",
+        false
+      ]
+    ] as const)(
+      "explains a Status change when %s",
+      async (_case, overrides, device, summary, retry) => {
+        const shown = await review(
+          statusConflict(overrides as Partial<PlannerReplicaConflict>),
+          null,
+          device as Parameters<typeof review>[2]
+        );
+        expect(shown.text).toContain(`${summary} ${retained}`);
+        expect(shown.retry).toBe(retry);
+      }
+    );
+  });
 
   it.each([
     [

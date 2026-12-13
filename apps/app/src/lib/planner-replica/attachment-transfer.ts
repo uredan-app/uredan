@@ -1,8 +1,10 @@
 import { put as blobPut } from "@vercel/blob/client";
 
+import { SYNC_MUTATION_GATES, syncMutationKindQueueable } from "../planner-sync-protocol";
 import { taskAttachmentUploadPathname } from "../task-attachments-client";
 import { reconcileAttachmentFiles, releaseAttachmentAdd } from "./attachment-blobs";
 import type {
+  PlannerReplica,
   PlannerReplicaAttachmentTransfer,
   PlannerReplicaAttachmentTransferContext
 } from "./replica";
@@ -263,4 +265,29 @@ function retryAfterMs(value: string | null): number | null {
   if (Number.isFinite(seconds)) return Math.max(0, seconds * 1_000);
   const date = Date.parse(value);
   return Number.isNaN(date) ? null : Math.max(0, date - Date.now());
+}
+
+/**
+ * Registers `transfer` on a page replica while the server advertises `add-attachment`, and removes
+ * it while the server does not (ADR 0056, "Rollout and rollback"). With the kind off, files wait
+ * on the device and a sync runs no transfer, so its details gain no "Attachments" step. Returns
+ * the subscription's cleanup.
+ */
+export function followAttachmentUploads(
+  replica: Pick<PlannerReplica, "getSnapshot" | "subscribe" | "setAttachmentTransfer">,
+  transfer: PlannerReplicaAttachmentTransfer = createAttachmentTransfer()
+): () => void {
+  let registered = false;
+  const follow = () => {
+    const advertised = syncMutationKindQueueable(
+      "add-attachment",
+      replica.getSnapshot().syncFeatures,
+      SYNC_MUTATION_GATES
+    );
+    if (advertised === registered) return;
+    registered = advertised;
+    replica.setAttachmentTransfer(advertised ? transfer : null);
+  };
+  follow();
+  return replica.subscribe(follow);
 }
