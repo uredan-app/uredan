@@ -19,7 +19,7 @@ import {
   type SyncMutation,
   type SyncTask
 } from "./planner-sync-protocol";
-import { addChecklistItemsCommand } from "./task-commands/checklist";
+import { addChecklistItemsCommand, reorderChecklistItemCommand } from "./task-commands/checklist";
 
 /**
  * Conflict Retry for the checklist family (`CONFLICT_RETRY_REBUILDERS`, ADR 0034, 2026-11-08
@@ -334,6 +334,154 @@ describe("conflict Retry for checklist-add (ADR 0034, 2026-11-08 amendment)", ()
 
     expect(replica.getSnapshot().conflicts).toEqual([]);
     expect(queued(replica)).toEqual([]);
+    replica.close();
+  });
+});
+
+/** Moves the item for `childTaskId` to `targetIndex` of the parent's checklist on this device. */
+async function move(replica: PlannerReplica, childTaskId: string, targetIndex: number) {
+  const result = await reorderChecklistItemCommand(
+    { replica, online: true },
+    { parentId, childTaskId, targetIndex }
+  );
+  expect(result.route).toBe("outbox");
+  return queued(replica)[0] as Extract<SyncMutation, { kind: "checklist-reorder" }>;
+}
+
+function titles(replica: PlannerReplica) {
+  return shown(replica).map(({ title }) => title);
+}
+
+describe("conflict Retry for checklist-reorder (ADR 0034, 2026-11-08 amendment)", () => {
+  const [first, second, third, fourth] = [
+    item(1, "First"),
+    item(2, "Second"),
+    item(3, "Third"),
+    item(4, "Fourth")
+  ];
+
+  it("queues the same move again under the parent the server shows now", async () => {
+    const { replica, conflictOn } = await conflictingReplica(
+      task({ id: parentId, checklistItems: [first!, second!, third!] })
+    );
+    // Third goes between First and Second.
+    const change = await move(replica, third!.taskId, 1);
+    expect(change).toMatchObject({ afterId: first!.id, beforeId: second!.id });
+    expect(titles(replica)).toEqual(["First", "Third", "Second"]);
+
+    // Another device added Fourth at the start.
+    const conflict = await conflictOn(
+      task({ id: parentId, checklistItems: [fourth!, first!, second!, third!], revision: "4" })
+    );
+    expect(titles(replica)).toEqual(["Fourth", "First", "Second", "Third"]);
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(true);
+
+    expect(replica.getSnapshot().conflicts).toEqual([]);
+    expect(queued(replica)).toEqual([
+      expect.objectContaining({
+        kind: "checklist-reorder",
+        taskId: parentId,
+        baseRevision: "4",
+        childTaskId: third!.taskId,
+        afterId: first!.id,
+        beforeId: second!.id,
+        // Its neighbours in the order this move changes.
+        previousAfterId: second!.id,
+        previousBeforeId: null,
+        affectedTaskIds: []
+      })
+    ]);
+    expect(queued(replica)[0]!.mutationId).not.toBe(change.mutationId);
+    expect(titles(replica)).toEqual(["Fourth", "First", "Third", "Second"]);
+    replica.close();
+  });
+
+  it("places the item as a first sync would when one neighbour is gone", async () => {
+    const { replica, conflictOn } = await conflictingReplica(
+      task({ id: parentId, checklistItems: [first!, second!, third!] })
+    );
+    await move(replica, third!.taskId, 1);
+
+    // First is gone; the move still goes before Second.
+    const conflict = await conflictOn(
+      task({ id: parentId, checklistItems: [fourth!, second!, third!], revision: "4" })
+    );
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(true);
+
+    expect(titles(replica)).toEqual(["Fourth", "Third", "Second"]);
+    replica.close();
+  });
+
+  it("moves the item to the end when both of its neighbours are gone", async () => {
+    const { replica, conflictOn } = await conflictingReplica(
+      task({ id: parentId, checklistItems: [first!, second!, third!] })
+    );
+    await move(replica, third!.taskId, 1);
+
+    const conflict = await conflictOn(
+      task({ id: parentId, checklistItems: [third!, fourth!], revision: "4" })
+    );
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(true);
+
+    expect(queued(replica)).toEqual([
+      expect.objectContaining({
+        kind: "checklist-reorder",
+        afterId: first!.id,
+        beforeId: second!.id
+      })
+    ]);
+    expect(titles(replica)).toEqual(["Fourth", "Third"]);
+    replica.close();
+  });
+
+  it("keeps the start when the item it was moved before is gone", async () => {
+    const { replica, conflictOn } = await conflictingReplica(
+      task({ id: parentId, checklistItems: [first!, second!, third!] })
+    );
+    const change = await move(replica, third!.taskId, 0);
+    expect(change).toMatchObject({ afterId: null, beforeId: first!.id });
+
+    const conflict = await conflictOn(
+      task({ id: parentId, checklistItems: [second!, fourth!, third!], revision: "4" })
+    );
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(true);
+
+    expect(titles(replica)).toEqual(["Third", "Second", "Fourth"]);
+    replica.close();
+  });
+
+  it("resolves with nothing queued when the item left the checklist", async () => {
+    const { replica, conflictOn } = await conflictingReplica(
+      task({ id: parentId, checklistItems: [first!, second!, third!] })
+    );
+    await move(replica, third!.taskId, 0);
+
+    const conflict = await conflictOn(
+      task({ id: parentId, checklistItems: [first!, second!], revision: "4" })
+    );
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(true);
+
+    expect(replica.getSnapshot().conflicts).toEqual([]);
+    expect(queued(replica)).toEqual([]);
+    expect(titles(replica)).toEqual(["First", "Second"]);
+    replica.close();
+  });
+
+  it("resolves with nothing queued when the item is already in place", async () => {
+    const { replica, conflictOn } = await conflictingReplica(
+      task({ id: parentId, checklistItems: [first!, second!, third!] })
+    );
+    await move(replica, third!.taskId, 0);
+
+    // Another device made the same move.
+    const conflict = await conflictOn(
+      task({ id: parentId, checklistItems: [third!, first!, second!], revision: "4" })
+    );
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(true);
+
+    expect(replica.getSnapshot().conflicts).toEqual([]);
+    expect(queued(replica)).toEqual([]);
+    expect(titles(replica)).toEqual(["Third", "First", "Second"]);
     replica.close();
   });
 });

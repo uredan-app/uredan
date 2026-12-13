@@ -4,7 +4,10 @@ import type {
   SyncEntityMutation,
   SyncMutation
 } from "../planner-sync-protocol";
-import { planChecklistAddRetry } from "../planner-sync-protocol/checklists";
+import {
+  planChecklistAddRetry,
+  planChecklistReorderRetry
+} from "../planner-sync-protocol/checklists";
 import type { SyncEntityMutationKind } from "../planner-sync-protocol/entity-sync";
 import { rebuildListLabelAssignment } from "../planner-sync-protocol/list-labels";
 import {
@@ -127,6 +130,20 @@ export const CONFLICT_RETRY_REBUILDERS: {
       const plan = planChecklistAddRetry(parent, mutation);
       if (plan.kind === "unchanged") return "unchanged";
       if (plan.kind !== "queue") return "unavailable";
+      await write.append(plan.mutation as PlannerReplicaMutationInput);
+      return "queued";
+    });
+    return result;
+  },
+  // ADR 0034, 2026-11-08 amendment: the same item between the same neighbours, under the parent
+  // this device shows now (`planChecklistReorderRetry`, which Review also runs). An item that
+  // left the checklist, or is already in place, resolves with nothing to move.
+  "checklist-reorder": async (mutation, replica) => {
+    const { result } = await replica.write(async (write): Promise<ConflictRetryOutcome> => {
+      const parent = await write.get(mutation.taskId);
+      if (!parent) return "unavailable";
+      const plan = planChecklistReorderRetry(parent, mutation);
+      if (plan.kind === "unchanged") return "unchanged";
       await write.append(plan.mutation as PlannerReplicaMutationInput);
       return "queued";
     });
