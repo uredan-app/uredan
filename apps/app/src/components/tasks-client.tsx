@@ -31,6 +31,7 @@ import { linearAvailableWorkPanelProps } from "@/lib/linear-available-work-panel
 import { azureDevOpsAvailableWorkPanelProps } from "@/lib/azure-devops-available-work-panel-props";
 import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useCachedStatusWorkflows } from "@/hooks/use-cached-status-workflows";
+import { useProjectedLists } from "@/hooks/use-projected-lists";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { usePlannerTabReplica } from "@/hooks/use-planner-tab-replica";
 import { useTaskCreationDrafts } from "@/hooks/use-task-creation-drafts";
@@ -327,6 +328,17 @@ import {
   taskStatusRoute
 } from "@/lib/task-commands/status";
 import { assignTaskListLabels, listLabelsOutbox } from "@/lib/task-commands/labels";
+import {
+  createListCommand,
+  editListCommand,
+  listEditsSaveOnDevice,
+  moveListCommand,
+  setListArchivedCommand,
+  singleListMove,
+  type CatalogList,
+  type ListCommandResult
+} from "@/lib/task-commands/catalog";
+import type { TaskCommandContext } from "@/lib/task-commands";
 import { afterReplicaSync, partialBulkChangeMessage } from "./task-client/task-client-sync";
 import {
   catalogRefreshFailureNotice,
@@ -423,6 +435,10 @@ import {
   type TaskPagePayload,
   type TasksClientProps
 } from "./tasks/task-library-core";
+import {
+  createCatalogListOverlay,
+  libraryListFromCatalog
+} from "./tasks/task-library-catalog-lists";
 import { useTaskFilesView } from "./tasks/task-files-view";
 import { TaskViewSortableList } from "./tasks/task-view-sortable-list";
 
@@ -1448,7 +1464,31 @@ export function TasksClient({
     });
   /** List writes go straight to the server, so they wait for a connection like label writes. */
   const listChangesOffline = mode === "live" && !offlineQuickAdd.online;
-  const listChangesDisabled = readOnly || listSaving || listChangesOffline;
+  // ADR 0055, Track B: the replica's Lists, and whether List edits save on this device. While
+  // they do, create, edit, reorder, archive, and restore stay enabled offline and the sidebar
+  // shows the replica's Lists; Delete and custom icons still need a connection.
+  const projectedLists = useProjectedLists(
+    offlineCaptureEnabled ? quickAddReplica : null,
+    offlineCaptureEnabled ? localReplicaSnapshot : null
+  );
+  const listCommandContext: TaskCommandContext = {
+    replica: quickAddReplica,
+    online: offlineQuickAdd.online
+  };
+  const listEditsSaveLocally =
+    offlineCaptureEnabled && listEditsSaveOnDevice(listCommandContext, projectedLists.lists);
+  const listEditsOffline = listChangesOffline && !listEditsSaveLocally;
+  const listChangesDisabled = readOnly || listSaving || listEditsOffline;
+  const shownCatalogLists = listEditsSaveLocally ? projectedLists.lists : null;
+  const [catalogListOverlay] = useState(createCatalogListOverlay);
+  useEffect(() => {
+    // Every change to the shown Lists runs it, so the overlay sees the page's own changes.
+    void lists;
+    if (!shownCatalogLists) return;
+    setLists((current) =>
+      catalogListOverlay.apply(current, shownCatalogLists, { offlineShell: offlineRestore })
+    );
+  }, [catalogListOverlay, lists, offlineRestore, shownCatalogLists]);
   const serverOnlyTaskChangesDisabled =
     destructiveChangesDisabled || (mode === "live" && !offlineQuickAdd.online);
 
@@ -3413,12 +3453,13 @@ export function TasksClient({
     event.preventDefault();
     const name = listName.trim();
     if (!name || listSaving || readOnly) return;
-    if (listChangesOffline) {
+    if (listEditsOffline) {
       setManagementError(LIST_CHANGES_OFFLINE_MESSAGE);
       return;
     }
     setListSaving(true);
     try {
+      const newListId = crypto.randomUUID();
       if (mode === "mock") {
         const list: TaskLibraryList = {
           id: createMutationId(),
@@ -3432,6 +3473,18 @@ export function TasksClient({
         };
         setLists((current) => [...current, list]);
         navigateToView(`list:${list.id}`);
+      } else if (
+        await saveListChangeOnDevice((context) =>
+          createListCommand(context, {
+            id: newListId,
+            name,
+            icon: listIcon,
+            colorToken: listColorToken,
+            parentListId: null
+          })
+        )
+      ) {
+        navigateToView(`list:${newListId}`);
       } else {
         const { list } = await readJson<{ list: TaskLibraryList }>(
           await serverFetch("/api/task-system/lists", {
@@ -3478,6 +3531,24 @@ export function TasksClient({
     });
   }
 
+  /**
+   * Saves a List edit on this device while the sidebar shows the replica's Lists (ADR 0055,
+   * Track B): all four List kinds are advertised and the List snapshot is loaded. Null keeps
+   * today's request, so nothing queues while the sidebar shows the server's Lists.
+   */
+  async function saveListChangeOnDevice(
+    command: (context: TaskCommandContext) => Promise<ListCommandResult>
+  ): Promise<CatalogList[] | null> {
+    if (mode !== "live" || !listEditsSaveLocally) return null;
+    const result = await command(listCommandContext);
+    if (result.route === "online") return null;
+    projectedLists.show(result.lists);
+    setLists((current) =>
+      catalogListOverlay.apply(current, result.lists, { offlineShell: offlineRestore })
+    );
+    return result.lists;
+  }
+
   async function mutateList(
     list: TaskLibraryList,
     action: "rename" | "archive" | "restore",
@@ -3489,7 +3560,7 @@ export function TasksClient({
     }
   ): Promise<TaskLibraryList> {
     if (readOnly) throw new Error("Lists are read-only.");
-    if (listChangesOffline) throw new Error(LIST_CHANGES_OFFLINE_MESSAGE);
+    if (listEditsOffline) throw new Error(LIST_CHANGES_OFFLINE_MESSAGE);
     if (mode === "mock") {
       const nextList: TaskLibraryList = {
         ...list,
@@ -3508,6 +3579,16 @@ export function TasksClient({
       };
       mergeList(nextList);
       return nextList;
+    }
+
+    const saved = await saveListChangeOnDevice((context) =>
+      action === "rename" && update
+        ? editListCommand(context, list.id, update)
+        : setListArchivedCommand(context, list.id, action === "archive")
+    );
+    if (saved) {
+      const shown = saved.find(({ id }) => id === list.id);
+      return shown ? libraryListFromCatalog(shown, list, { offlineShell: offlineRestore }) : list;
     }
 
     const { list: nextList } = await readJson<{ list: TaskLibraryList }>(
@@ -3740,7 +3821,7 @@ export function TasksClient({
 
   async function undoListChange(change: ListUndo | null = listUndo) {
     if (!change || listSaving || readOnly) return;
-    if (listChangesOffline) {
+    if (change.kind === "archive" ? listEditsOffline : listChangesOffline) {
       setError(LIST_CHANGES_OFFLINE_MESSAGE);
       return;
     }
@@ -3794,7 +3875,7 @@ export function TasksClient({
   }
 
   async function persistActiveListHierarchy(nextLists: TaskLibraryList[], message: string) {
-    if (listChangesOffline) {
+    if (listEditsOffline) {
       setError(LIST_CHANGES_OFFLINE_MESSAGE);
       return;
     }
@@ -3816,6 +3897,13 @@ export function TasksClient({
     });
     setListSaving(true);
     try {
+      const move =
+        mode === "live" ? singleListMove(activeLists, nextLists, selectedList?.id ?? null) : null;
+      if (move && (await saveListChangeOnDevice((context) => moveListCommand(context, move)))) {
+        setError(null);
+        setStatusMessage(message);
+        return;
+      }
       let reordered: TaskLibraryList[];
       if (mode === "mock") {
         reordered = withSortKeys;
@@ -8195,7 +8283,7 @@ export function TasksClient({
         title={
           readOnly
             ? "Lists are read-only"
-            : listChangesOffline
+            : listEditsOffline
               ? LIST_CHANGES_OFFLINE_MESSAGE
               : "Create a List"
         }

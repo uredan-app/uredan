@@ -1899,9 +1899,30 @@ until each kind's own turn-on change. The gate rules are in
   **Undo**: the item returns between its neighbours at once, `/api/sync`
   uploads one `checklist-restore`, and a reload shows it back on the checklist.
   Roll back as for `checklist-add`.
+- `split-duration` has its turn-on change, and takes effect on its own. A
+  conflicted split is Discard only: Review offers neither Retry nor a second
+  split. It conflicts when the estimate changed, or a split rule now refuses
+  the task (completed, recurring, or a checklist item); Review says which, and
+  Discard puts the task back as the server has it, with no copy. A resent split
+  settles from its receipt without a second copy. While it is not listed,
+  **Split task** in task details says "Connect to the internet to split this
+  task." offline. Once listed, verify by choosing **Split task** in the details
+  of a task with planned time, online in Planner or Tasks, and **Create split
+  task**: both tasks show at once with the chosen durations, `/api/sync`
+  uploads one `split-duration`, and a reload shows both from the server. Then
+  go offline and split again: it saves on this device without a connection
+  note, and uploads on reconnecting. To roll back, remove `split-duration` from
+  `UREDAN_SYNC_MUTATION_KINDS`. Splits already queued in browsers then wait
+  until it is listed again, and an offline split shows the connection note.
 - Kinds gated by an entity kind, all off: `list-create`, `list-update`,
   `list-move`, and `list-set-archived` (Track B). Each also needs `list` in
   `UREDAN_SYNC_ENTITY_KINDS`.
+- **List the four `list-` kinds together, in one change.** The Tasks sidebar
+  saves List edits on the device, and shows the device's Lists, only while all
+  four are listed. Otherwise it shows the server's Lists, and a List created on
+  the device would be missing from it until sync. With a subset listed, every
+  List command keeps its online path, so the subset changes nothing in
+  browsers. List them only once each has its turn-on change.
 - `add-attachment` and `remove-attachment` (Track E, ADR 0056) are registered
   behind `UREDAN_SYNC_MUTATION_KINDS` alone, each off until its own turn-on
   change. The `attachment` entity kind does not open them. Listing

@@ -22,6 +22,7 @@ import {
   type PlannerSyncRequest,
   type SyncChange,
   type SyncEntityChange,
+  type SyncEntityMutation,
   type SyncFeatures,
   type SyncTask
 } from "../planner-sync-protocol";
@@ -183,6 +184,14 @@ export type PlannerReplicaSyncOptions = PlannerReplicaOptions & {
    * function, Retry fails closed: it keeps every conflict and queues nothing.
    */
   retryConflict: PlannerReplicaConflictRetry | null;
+  /**
+   * Parses an entity mutation with its registered schema before `write.appendEntity` queues it:
+   * `syncEntityMutationSchema.parse`, which the page-facing `createPlannerReplica` always
+   * supplies, or null where nothing queues one. The Background Sync drain passes null, so the
+   * worker leaves out the entity mutation schemas. Without a function, queueing an entity change
+   * fails closed: the write throws and queues nothing.
+   */
+  parseEntityMutation: ((input: unknown) => SyncEntityMutation) | null;
 };
 
 /** Rebuilds a conflicted change for Review's Retry, or returns null for a built-in kind. */
@@ -442,6 +451,12 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
             remoteSyncChanged: (syncing, result) => this.handleRemoteSync(syncing, result)
           })
         : null;
+  }
+
+  parseEntityMutation(input: unknown): SyncEntityMutation {
+    const parse = this.syncOptions.parseEntityMutation;
+    if (!parse) throw new Error("This replica does not queue entity changes.");
+    return parse(input);
   }
 
   /** Whether this tab currently runs syncs for every tab of its owner and session. */

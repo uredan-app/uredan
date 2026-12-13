@@ -112,32 +112,16 @@ export const listSetArchivedMutationSchema = z
   .strict();
 
 /**
- * The List family's registrations, in registry order (ADR 0055, Track B step B1). Each writes
- * only the List it addresses: a move's renumbered siblings are the server's, and every replica
- * receives them as changes.
+ * The List family's schemas, by kind (ADR 0055, Track B step B1). Its kinds and gates are
+ * registered in `./entity-kinds`, without these schemas, so the Background Sync worker can gate
+ * them without bundling the schemas.
  */
-export const listEntityMutations = [
-  {
-    kind: "list-create",
-    entityKind: "list",
-    schema: listCreateMutationSchema as unknown as z.ZodType<SyncEntityMutation>
-  },
-  {
-    kind: "list-update",
-    entityKind: "list",
-    schema: listUpdateMutationSchema as unknown as z.ZodType<SyncEntityMutation>
-  },
-  {
-    kind: "list-move",
-    entityKind: "list",
-    schema: listMoveMutationSchema as unknown as z.ZodType<SyncEntityMutation>
-  },
-  {
-    kind: "list-set-archived",
-    entityKind: "list",
-    schema: listSetArchivedMutationSchema as unknown as z.ZodType<SyncEntityMutation>
-  }
-] as const;
+export const listEntityMutationSchemas = {
+  "list-create": listCreateMutationSchema as unknown as z.ZodType<SyncEntityMutation>,
+  "list-update": listUpdateMutationSchema as unknown as z.ZodType<SyncEntityMutation>,
+  "list-move": listMoveMutationSchema as unknown as z.ZodType<SyncEntityMutation>,
+  "list-set-archived": listSetArchivedMutationSchema as unknown as z.ZodType<SyncEntityMutation>
+} as const;
 
 export type ListMutation =
   | z.infer<typeof listCreateMutationSchema>

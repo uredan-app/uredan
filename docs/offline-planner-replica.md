@@ -983,6 +983,15 @@ changes.
     was deleted for good, or it lives elsewhere now.
     `task-commands/checklist.test.ts` checks that every kind has exactly one Retry rule: a
     rebuilder, Discard only, or still waiting for its turn-on change.
+  - `split-duration` is Discard only too, in the same list. A split conflicts when the estimate
+    changed (`changed-field` on `plannedMinutes`), when a split rule now refuses the task
+    (`completion`, `recurrence`, or `parentTaskId`, and `plannedMinutes` for a task with no
+    planned time left), or when the task was removed (no server task). The owner chose both
+    durations against the estimate they saw, so no rebuild, and no second split, keeps their
+    choice. Review reads the server task: a rule it now breaks gives that rule's message, else it
+    says the planned time changed; a removed task keeps the general wording. Discard puts the
+    task back as the server has it and drops the copy the split made on this device, also after
+    a reload.
   - The client queues the four item kinds only together (`syncMutationKindsQueueable` in
     `planner-sync-protocol/gates.ts`, used by `task-commands/checklist.ts`). The checklist reads
     its items and children from the replica only while all four are advertised, else from the
@@ -1628,3 +1637,36 @@ the online one it was before, and no file is written.
   - `planner-replica-attachment-queue.test.ts`: the Retry and Discard race, both ways.
   - `route-quick-add-attachments.test.tsx`: the advertised flag, an offline capture's queued file,
     and a refusal that creates no task and raises no page alert.
+
+## Entity mutation schemas outside the Background Sync worker (Track B, B2 preparation)
+
+Added on 2026-12-13 for Track B of the
+[offline coverage plan](./local-first-offline-coverage-plan.md) (ADR 0055), before the label
+family. It amends the **Registration** and **Queueing** bullets of the entity-addressed mutations
+section above. Behaviour does not change.
+
+- **Registration.** A registration in `SYNC_ENTITY_MUTATION_FAMILIES` now names only its kind,
+  its entity kind, and any `recordKeys`; a family declares these in
+  `planner-sync-protocol/entity-kinds.ts`. Its schemas are registered under the same family name,
+  by kind, in `SYNC_ENTITY_MUTATION_SCHEMA_FAMILIES` (`planner-sync-protocol/entity-schemas.ts`),
+  which also exports `syncEntityMutationSchema`. `registry.test.ts` checks that both registries
+  hold the same families and kinds in the same order, and that each schema parses its own kind.
+- **Parsing.** The server and the sync route import `syncEntityMutationSchema` from
+  `entity-schemas.ts`. The `planner-sync-protocol` entrypoint no longer exports it, because the
+  worker imports that entrypoint.
+- **Queueing.** `write.appendEntity` parses through the replica's required
+  `parseEntityMutation` option. The page-facing `createPlannerReplica` always supplies
+  `syncEntityMutationSchema.parse`. The Background Sync drain passes null, because it only uploads
+  what is queued, as stored. Without the function, queueing an entity change fails closed: the
+  write throws and queues nothing.
+- **Folds stay in the worker.** The drain still folds an applied entity mutation into its stored
+  row. It syncs with `uploadsOnly` and does not pull after its last upload, so without the fold a
+  new entity would be missing, and an edited one would show its old state, until a tab pulls.
+- **Worker size.** Leaving out the List schemas saves 1,443 bytes raw and 335 gzip. The worker is
+  now 407,123 bytes raw and 116,650 gzip, of 409,600 and 117,760.
+- **Tests.**
+  - `service-worker.test.ts` asserts that the worker bundles `registry.ts` and `entity-kinds.ts`,
+    and not `entity-schemas.ts`, `entities.ts`, or `list-retry.ts`.
+  - The test registry (`planner-sync-entity-test-registry.ts`) mocks both registries:
+    `withTestEntityMutations` for the kinds and gates, and `withTestEntityMutationSchemas` for the
+    schemas.
