@@ -300,6 +300,31 @@ describe("conflict Retry for set-status (ADR 0032, 2026-11-08 amendment)", () =>
     replica.close();
   });
 
+  it("keeps a reopen's conflict while a List move is queued, rather than guess what it shows", async () => {
+    const seed = task({ status: todo, statusOptions: statuses, recurrenceStatus: "active" });
+    const { replica, conflictOn } = await conflictingReplica(seed);
+    await chooseTaskStatus({ replica, online: true }, { taskId: seed.id, statusId: doing.id });
+    const conflict = await conflictOn(
+      ["completion"],
+      task({
+        status: done,
+        statusOptions: statuses,
+        recurrenceStatus: "active",
+        completedAt: instant,
+        revision: "4"
+      })
+    );
+    // Then the owner moves the occurrence to List A. Which status its reopen shows there depends
+    // on the selection the server keeps, which the replica cannot know before the move syncs.
+    await replica.assignList(seed.id, listA, 1);
+
+    await expect(replica.resolveConflict(conflict.mutationId, "retry")).resolves.toBe(false);
+
+    expect(replica.getSnapshot().conflicts).toHaveLength(1);
+    expect(queued(replica).map(({ kind }) => kind)).toEqual(["assign-list"]);
+    replica.close();
+  });
+
   it("keeps the conflict while a completion is queued, which only the server's row resolves", async () => {
     const seed = task({ status: todo, statusOptions: statuses });
     const { replica, conflictOn } = await conflictingReplica(seed);

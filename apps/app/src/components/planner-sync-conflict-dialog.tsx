@@ -18,7 +18,13 @@ import {
   planListRetry,
   type ListRetryList
 } from "@/lib/planner-sync-protocol/list-retry";
-import { planStatusRetry } from "@/lib/planner-sync-protocol/status";
+import {
+  effectiveStatusCatalog,
+  planStatusRetry,
+  queuedShownStatusChange,
+  type StatusCatalogRecord,
+  type StatusRetryPlan
+} from "@/lib/planner-sync-protocol/status";
 import {
   Button,
   Dialog,
@@ -47,6 +53,22 @@ type PlannerSyncConflictDialogProps = {
   returnFocusRef?: RefObject<HTMLButtonElement | null>;
   /** What this device last read of the Lists and labels a conflict names; null when unknown. */
   referenceCatalog?: ConflictReferenceCatalog | null;
+  /**
+   * The cached Status workflows a Status Retry is rebuilt against (`status-catalog`), so Review
+   * offers Retry only where the rebuild can queue it; null while the replica cannot answer for
+   * them. Without it, Review plans against the server task's workflow alone.
+   */
+  statusCatalogs?: readonly StatusCatalogRecord[] | null;
+};
+
+/**
+ * What the Status Retry rebuild reads on this device besides the conflict: the queued changes,
+ * which can leave only the server able to say which status the task shows, and the cached
+ * workflows (`undefined` when the dialog was given none).
+ */
+type StatusRetryContext = {
+  queuedChanges: readonly PlannerReplicaQueuedChange[];
+  statusCatalogs: readonly StatusCatalogRecord[] | null | undefined;
 };
 
 /**
@@ -132,21 +154,54 @@ function quotedNames(names: readonly string[]): string {
  */
 function statusOrListLabelReview(
   conflict: PlannerReplicaConflict,
-  catalog: ConflictReferenceCatalog | null
+  catalog: ConflictReferenceCatalog | null,
+  statusRetry: StatusRetryContext
 ): { summary: string; retry: boolean } | null {
   const mutation = conflict.mutation;
   const server = conflict.serverTask;
   if (conflict.status !== "conflict" || server === null) return null;
   const retained = "Your attempted change is retained below.";
   if (mutation.kind === "set-status") {
-    const plan = planStatusRetry(server, mutation, {
+    // After a queued List move or completion change, only the server's row can say which status
+    // the task shows, so the rebuild waits for it to sync (`queuedShownStatusChange`). The task
+    // is on the server, so it is no capture.
+    const shownStatusPending = queuedShownStatusChange(server.id, statusRetry.queuedChanges, []);
+    const task = { ...server, shownStatusPending };
+    // The summary explains the change from the server's view: the workflow its task carries.
+    const plan = planStatusRetry(task, mutation, {
       catalogId: mutation.catalogId,
       // The server task carries the workflow's statuses only while Statuses are on for it.
       enabled: server.statusOptions !== undefined,
       assignByDefault: false,
       statuses: server.statusOptions ?? []
     });
-    const retry = plan.kind === "queue" || plan.kind === "unchanged";
+    // The rebuild runs the same plan against the cached workflow, and cannot run until the
+    // replica answers for it. Retry is offered only where it queues too.
+    const { statusCatalogs } = statusRetry;
+    const rebuild: StatusRetryPlan =
+      statusCatalogs === undefined
+        ? plan
+        : statusCatalogs === null
+          ? { kind: "unresolved" }
+          : planStatusRetry(task, mutation, effectiveStatusCatalog(statusCatalogs, server.listId));
+    const rebuildable = (candidate: StatusRetryPlan) =>
+      candidate.kind === "queue" || candidate.kind === "unchanged";
+    const retry = rebuildable(plan);
+    // The conflict stays until the queued change syncs; Retry is offered once it has.
+    if (plan.kind === "unresolved" && shownStatusPending) {
+      return {
+        summary: `Another change to this task is still waiting to sync. Retry is available once it has. ${retained}`,
+        retry: false
+      };
+    }
+    // The server's workflow allows the change, but the cached one this device rebuilds it
+    // against does not yet, or the replica cannot answer for it yet.
+    if (retry && !rebuildable(rebuild)) {
+      return {
+        summary: `This device is still catching up with this task's statuses. Retry is available once it has. ${retained}`,
+        retry: false
+      };
+    }
     // Sync refuses reopening a completed recurring occurrence through a status; Retry reopens it
     // through its Reopen action first.
     if (plan.kind === "queue" && plan.reopen) {
@@ -440,10 +495,11 @@ function listAttemptedChange(mutation: { kind: string; entityKind: string }): st
 
 function conflictSummary(
   conflict: PlannerReplicaConflict,
-  catalog: ConflictReferenceCatalog | null
+  catalog: ConflictReferenceCatalog | null,
+  statusRetry: StatusRetryContext
 ): string {
   const review =
-    statusOrListLabelReview(conflict, catalog) ??
+    statusOrListLabelReview(conflict, catalog, statusRetry) ??
     checklistReview(conflict) ??
     listReview(conflict, catalog);
   if (review) return review.summary;
@@ -586,7 +642,8 @@ function isEntityCreate(mutation: PlannerReplicaConflict["mutation"]): boolean {
 function canRetry(
   conflict: PlannerReplicaConflict,
   canRetryReadOnly: boolean,
-  catalog: ConflictReferenceCatalog | null
+  catalog: ConflictReferenceCatalog | null,
+  statusRetry: StatusRetryContext
 ): boolean {
   // A List change offers Retry only where its rebuild queues (`listReview`); it carries no
   // server task.
@@ -600,7 +657,9 @@ function canRetry(
     // A retry would send the archived List or label again and conflict again.
     archivedReference(conflict, catalog) === null &&
     // A Status, List-label, or checklist change Retry cannot rebuild stays for Discard.
-    ((statusOrListLabelReview(conflict, catalog) ?? checklistReview(conflict))?.retry ?? true) &&
+    ((statusOrListLabelReview(conflict, catalog, statusRetry) ?? checklistReview(conflict))
+      ?.retry ??
+      true) &&
     conflict.serverTask !== null &&
     conflict.mutation.kind !== "create" &&
     conflict.mutation.kind !== "delete"
@@ -660,8 +719,10 @@ export function PlannerSyncConflictDialog({
   onSyncRetry,
   syncDisabled = false,
   returnFocusRef,
-  referenceCatalog = null
+  referenceCatalog = null,
+  statusCatalogs
 }: PlannerSyncConflictDialogProps) {
+  const statusRetry: StatusRetryContext = { queuedChanges, statusCatalogs };
   const [workingId, setWorkingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<string | null>(null);
@@ -939,7 +1000,7 @@ export function PlannerSyncConflictDialog({
                 <div className="grid gap-1">
                   <h3 className="font-medium">{conflict.taskTitle}</h3>
                   <p className="text-sm leading-6 text-muted-foreground">
-                    {conflictSummary(conflict, referenceCatalog)}
+                    {conflictSummary(conflict, referenceCatalog, statusRetry)}
                   </p>
                 </div>
                 <div className="rounded-md border border-border bg-background px-3 py-2 text-sm">
@@ -963,7 +1024,7 @@ export function PlannerSyncConflictDialog({
                   >
                     {working ? "Saving…" : "Discard local change"}
                   </Button>
-                  {canRetry(conflict, canRetryReadOnly, referenceCatalog) ? (
+                  {canRetry(conflict, canRetryReadOnly, referenceCatalog, statusRetry) ? (
                     <Button
                       type="button"
                       disabled={Boolean(workingId)}

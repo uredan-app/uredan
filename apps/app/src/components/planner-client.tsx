@@ -8181,6 +8181,7 @@ export function PlannerClient({
           conflicts={replicaSnapshot?.conflicts ?? []}
           canRetryReadOnly={!readOnly}
           referenceCatalog={syncReviewCatalog}
+          statusCatalogs={statusWorkflows}
           onOpenChange={updateSyncReviewOpen}
           onDiscard={discardSyncConflict}
           onRetry={retrySyncConflict}
