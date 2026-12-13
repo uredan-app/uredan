@@ -1872,6 +1872,9 @@ until each kind's own turn-on change. The gate rules are in
   at once, `/api/sync` uploads one `checklist-add`, and a reload shows them from
   the server. To roll back, remove the four as described below. Changes already
   queued in browsers then wait until they are listed again.
+- Kinds gated by an entity kind, all off: `list-create`, `list-update`,
+  `list-move`, and `list-set-archived` (Track B). Each also needs `list` in
+  `UREDAN_SYNC_ENTITY_KINDS`.
 - `add-attachment` and `remove-attachment` (Track E, ADR 0056) are registered
   behind `UREDAN_SYNC_MUTATION_KINDS` alone, each off until its own turn-on
   change. The `attachment` entity kind does not open them.
