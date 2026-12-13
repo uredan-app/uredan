@@ -170,10 +170,22 @@ export const CONFLICT_RETRY_REBUILDERS: {
  * Retries a conflicted change through its `CONFLICT_RETRY_REBUILDERS` entry, or returns null when
  * its kind has none.
  */
+/**
+ * Kinds whose conflict Review resolves only by Discard (ADR 0034, 2026-11-08 amendment): no
+ * rebuild keeps what the owner did. Retry keeps their conflict, never sending it down the
+ * built-in path, which would drop it. A kind is in this list, has a rebuilder, or is still
+ * waiting for its turn-on change, never two of these.
+ *
+ * - `checklist-restore`, an item's Undo: it conflicts when the child was deleted forever, or
+ *   joined another checklist or gained items of its own. Discard leaves the item removed.
+ */
+export const CONFLICT_DISCARD_ONLY_KINDS: readonly string[] = ["checklist-restore"];
+
 export async function retryRegisteredConflict(
   mutation: PlannerSyncMutation,
   replica: ConflictRetryReplica
 ): Promise<ConflictRetryOutcome | null> {
+  if (CONFLICT_DISCARD_ONLY_KINDS.includes(mutation.kind)) return "unavailable";
   if (!Object.hasOwn(CONFLICT_RETRY_REBUILDERS, mutation.kind)) return null;
   const rebuild = (
     CONFLICT_RETRY_REBUILDERS as Record<
