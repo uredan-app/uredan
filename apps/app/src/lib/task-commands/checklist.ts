@@ -6,7 +6,6 @@ import {
   checklistPosition,
   checklistRestoreViolation,
   checklistRuleTask,
-  groupParentPosition,
   groupSourceViolation,
   planChecklistGroup,
   removeChecklistItem,
@@ -28,6 +27,10 @@ import {
   type SyncMutation,
   type SyncTask
 } from "../planner-sync-protocol";
+import {
+  compareInServerOrder,
+  groupAsChecklistMutation
+} from "../planner-sync-protocol/checklists";
 import {
   commandRoute,
   TaskCommandNeedsConnectionError,
@@ -337,17 +340,6 @@ type SplitDurationInput = Omit<
   "mutationId" | "clientId" | "clientSequence"
 >;
 
-function compareRows(
-  left: SyncTask,
-  right: SyncTask,
-  key: (task: SyncTask) => string | number
-): number {
-  const [a, b] = [key(left), key(right)];
-  if (a !== b) return a < b ? -1 : 1;
-  if (left.createdAt !== right.createdAt) return left.createdAt < right.createdAt ? -1 : 1;
-  return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
-}
-
 /** The rows of `tasks`, read in this write, ordered as the server orders them. */
 async function rowsInOrder(
   write: { get(taskId: string): Promise<SyncTask | null> },
@@ -357,7 +349,7 @@ async function rowsInOrder(
   const rows = await Promise.all(tasks.map(({ id }) => write.get(id)));
   return rows
     .filter((row): row is SyncTask => row !== null)
-    .sort((left, right) => compareRows(left, right, key));
+    .sort((left, right) => compareInServerOrder(left, right, key));
 }
 
 /**
@@ -460,11 +452,6 @@ export function groupSavesLocally(context: {
   );
 }
 
-type GroupAsChecklistInput = Omit<
-  Extract<SyncMutation, { kind: "group-as-checklist" }>,
-  "mutationId" | "clientId" | "clientSequence"
->;
-
 /**
  * Groups tasks, in visible order, as the checklist of a new parent (ADR 0034;
  * `group-as-checklist`, which `tasks.group_as_checklist_v4` applies), all or nothing. The parent
@@ -500,37 +487,15 @@ export async function groupAsChecklistCommand(
           context.replica.getListTasks(null),
           (row) => checklistPosition(row).organizationSortKey
         );
-    const position = groupParentPosition(
-      checklistPosition(sources[0]!),
-      plan,
-      unplacedOrder.map(checklistPosition),
-      braindumpOrder.map(checklistPosition)
-    );
-    const mutation: GroupAsChecklistInput = {
-      schemaVersion: 1,
-      taskId: parentId,
-      baseRevision: null,
-      kind: "group-as-checklist",
+    const mutation = groupAsChecklistMutation({
+      parentId,
       title: input.title,
-      parent: {
-        listId: plan.listId,
-        plannedDate: plan.placement?.plannedDate ?? null,
-        backlogWeekStart: plan.placement?.backlogWeekStart ?? null,
-        positionKey: position.positionKey,
-        organizationSortKey: position.organizationSortKey
-      },
-      sources: sources.map((source, index) => ({
-        taskId: source.id,
-        baseRevision: source.revision,
-        itemId: itemIds[index]!,
-        title: source.title,
-        completed: source.completedAt !== null,
-        listId: source.listId,
-        plannedDate: source.plannedDate,
-        backlogWeekStart: source.backlogWeekStart
-      })),
-      affectedTaskIds: [...input.sourceIds]
-    };
+      sources,
+      itemIds,
+      plan,
+      unplacedOrder,
+      braindumpOrder
+    });
     // `PlannerReplicaMutationInput` omits identity from the whole union, so it names no kind.
     await write.append(mutation as Parameters<typeof write.append>[0]);
     return true;

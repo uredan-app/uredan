@@ -27,6 +27,7 @@ import {
 } from "./checklist-rules";
 import { comparePositionKeys } from "./planner-position";
 import { syncMutationSchema, type SyncTask } from "./planner-sync-protocol";
+import { groupAsChecklistMutation } from "./planner-sync-protocol/checklists";
 import { createPostgresSyncPersistence } from "./planner-sync-server";
 import {
   createCanonicalAdvancedSyncApplication,
@@ -1138,6 +1139,134 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
         const current = await pullAll();
         expect(current.has(sourceId)).toBe(false);
         expect(current.has(createdTaskId)).toBe(false);
+      });
+    });
+
+    describe("group-as-checklist", () => {
+      const groupParentId = randomUUID();
+      const groupItemIds = [randomUUID(), randomUUID()];
+
+      /**
+       * The sync group of `sourceIds` as "Trip", built as the replica builds it (Group again
+       * too), from the tasks as they are now. The server places the parent itself, so the
+       * client's parent position does not matter here.
+       */
+      async function groupOf(sourceIds: string[]) {
+        const tasks = await pullAll();
+        const sources = sourceIds.map((id) => required(tasks, id));
+        const raw = {
+          ...groupAsChecklistMutation({
+            parentId: groupParentId,
+            title: "Trip",
+            sources,
+            itemIds: groupItemIds,
+            plan: planChecklistGroup(sources),
+            unplacedOrder: [],
+            braindumpOrder: []
+          }),
+          mutationId: randomUUID(),
+          clientId: randomUUID(),
+          clientSequence: "1"
+        };
+        const persistence = createPostgresSyncPersistence(harness.database);
+        return () =>
+          persistence.applyMutation({
+            ownerId,
+            mutation: syncMutationSchema.parse(raw),
+            rawMutation: raw,
+            canWrite: true,
+            now
+          });
+      }
+
+      it("replays an applied group without grouping twice", async () => {
+        const first = await createTask("First", { listId: firstList, plannedDate: day });
+        const second = await createTask("Second", { listId: firstList, plannedDate: day });
+        const send = await groupOf([first, second]);
+
+        const applied = await send();
+        const grouped = await pullAll();
+        expect(applied).toMatchObject({
+          status: "applied",
+          revision: required(grouped, groupParentId).revision
+        });
+        expect(childOrder(required(grouped, groupParentId))).toEqual([first, second]);
+
+        expect(await send()).toEqual({ ...applied, status: "duplicate" });
+        const current = await pullAll();
+        expect(current.size).toBe(grouped.size);
+        expect(childOrder(required(current, groupParentId))).toEqual([first, second]);
+      });
+
+      // Review offers Group again for this conflict, which carries no server task.
+      it("answers a source moved to another List with a listId conflict, then takes Group again", async () => {
+        const first = await createTask("First", { listId: firstList, plannedDate: day });
+        const second = await createTask("Second", { listId: firstList, plannedDate: day });
+        const send = await groupOf([first, second]);
+        // Another device moves the second source to another List first.
+        const { canonical } = applications();
+        const list = await createTaskListRepository(harness.database).getById(ownerId, secondList);
+        await canonical.application.assignOrganization(canonical.principal, {
+          mutationId: randomUUID(),
+          taskIds: [second],
+          organization: { kind: "list", listId: secondList },
+          expectedVersions: { [second]: required(await pullAll(), second).version },
+          expectedListVersion: list!.version
+        });
+
+        expect(await send()).toMatchObject({
+          status: "conflict",
+          reason: "changed-field",
+          fields: ["listId"],
+          serverTask: null
+        });
+        const refused = await pullAll();
+        expect(refused.has(groupParentId)).toBe(false);
+        expect(required(refused, second)).toMatchObject({ parentTaskId: null, listId: secondList });
+
+        // Group again: a new mutation ID, the same parent and item IDs, the sources as they are.
+        const again = await (await groupOf([first, second]))();
+        const regrouped = await pullAll();
+        expect(again).toMatchObject({
+          status: "applied",
+          revision: required(regrouped, groupParentId).revision
+        });
+        const parent = required(regrouped, groupParentId);
+        expect(childOrder(parent)).toEqual([first, second]);
+        expect(parent.checklistItems?.map(({ id }) => id)).toEqual(groupItemIds);
+        // The sources no longer share a List, so the parent and both sources take none.
+        expect(parent.listId).toBeNull();
+        for (const id of [first, second]) {
+          expect(required(regrouped, id)).toMatchObject({
+            parentTaskId: groupParentId,
+            listId: null
+          });
+        }
+      });
+
+      it("answers a source deleted forever with a task conflict and applies nothing", async () => {
+        const first = await createTask("First", { plannedDate: day });
+        const second = await createTask("Second", { plannedDate: day });
+        const send = await groupOf([first, second]);
+        const { canonical } = applications();
+        await canonical.application.trash(canonical.principal, {
+          mutationId: randomUUID(),
+          taskId: second,
+          expectedVersion: required(await pullAll(), second).version
+        });
+        const tasks = createTaskRepository(harness.database);
+        const trashed = await tasks.getByIdIncludingTrash(ownerId, second);
+        await tasks.permanentlyDelete(ownerId, second, { expectedVersion: trashed!.version });
+
+        expect(await send()).toMatchObject({
+          status: "conflict",
+          reason: "changed-field",
+          fields: ["task"],
+          serverTask: null
+        });
+        const current = await pullAll();
+        expect(current.has(groupParentId)).toBe(false);
+        expect(required(current, first).parentTaskId ?? null).toBeNull();
       });
     });
 
