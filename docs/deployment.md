@@ -1975,6 +1975,10 @@ until each kind's own turn-on change. The gate rules are in
   change. The `attachment` entity kind does not open them. Listing
   `add-attachment` makes browsers save captured files on the device and upload
   them during sync.
+- List the `attachment` entity kind before `add-attachment`. While it is
+  served, task details and the Files view list the files a device stores
+  when offline; without it, offline details lists only queued files and the
+  Files view cannot load.
 - **Do not list either attachment kind before Review's attachment step
   lands.** Until then, a file the server refuses for good, for example because
   its task was deleted forever, keeps its add queued: Review cannot show it, so
