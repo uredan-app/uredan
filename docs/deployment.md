@@ -1855,8 +1855,9 @@ until each kind's own turn-on change. The gate rules are in
   `UREDAN_SYNC_ENTITY_KINDS` lists it. Turn it on before `set-status`, whose
   picker reads the cached catalog.
 - `status-catalog` has its turn-on change. Listing it sends each device the
-  owner's Status workflows: the global one and each List's own, a few small
-  rows per owner, as one snapshot and then as changes. The snapshot carries
+  owner's Status workflows, as one snapshot and then as changes: the global
+  one, and a row for each List whose Status settings were saved, a few small
+  rows per owner. The snapshot carries
   every workflow, including those written before the kind existed. Browsers
   change nothing visible while `set-status` is not listed: each Status control
   reads the cached workflows only when a Status choice would save on the
@@ -1866,10 +1867,13 @@ until each kind's own turn-on change. The gate rules are in
     later response carries an `entitySnapshots` page with `entityKind`
     `status-catalog`. Under Application, IndexedDB,
     `uredan-planner-replica-v1`, the `statusCatalogs` store holds the global
-    workflow, plus one row for each List with a workflow of its own. After a
-    status is renamed in Settings, the next pull's `changes` carry that
-    workflow's `upsert` and the affected tasks' rows, and the store shows the
-    new name.
+    workflow, plus one row for each List whose Status settings were saved.
+    That includes a List with a workflow of its own and a List that inherits
+    the global workflow with settings of its own, whose row is marked
+    `inherited`. Those inheriting rows are expected, not extra; a List never
+    configured has no row. After a status is renamed in Settings, the next
+    pull's `changes` carry that workflow's `entity-upsert` and the affected
+    tasks' rows, and the store shows the new name.
   - **Watch** `planner_sync_failed` and `planner_sync_validation_failed`
     against the days before. A rise in either right after listing it points at
     this kind.
