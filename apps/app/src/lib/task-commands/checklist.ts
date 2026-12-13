@@ -456,18 +456,25 @@ export function groupSavesLocally(context: {
 export const GROUP_NEEDS_CONNECTION = "Connect to the internet to group these tasks.";
 
 /**
- * The Group as checklist menu item's state in Planner and Tasks. It says why only when the
- * connection is all that stops grouping (offline, without `group-as-checklist` advertised), as
- * Split task does; read-only, a checklist task in the selection, and the like stay plainly
- * disabled, since connecting would not enable them.
+ * The Group as checklist menu item's state in Planner and Tasks, for the tasks the menu acts on.
+ * A checklist task cannot be grouped (ADR 0034). The item says why only when the connection is
+ * all that stops grouping (offline, without `group-as-checklist` advertised), as Split task does;
+ * read-only, a checklist task in the selection, and the like stay plainly disabled, since
+ * connecting would not enable them.
  */
-export function groupMenuState(input: { unavailable: boolean; needsConnection: boolean }): {
+export function groupMenuState(input: {
+  tasks: readonly { parentTaskId?: string | null }[];
+  unavailable: boolean;
+  needsConnection: boolean;
+}): {
   disabled: boolean;
   disabledReason: string | undefined;
 } {
+  const unavailable =
+    input.unavailable || input.tasks.some(({ parentTaskId }) => Boolean(parentTaskId));
   return {
-    disabled: input.unavailable || input.needsConnection,
-    disabledReason: input.needsConnection && !input.unavailable ? GROUP_NEEDS_CONNECTION : undefined
+    disabled: unavailable || input.needsConnection,
+    disabledReason: input.needsConnection && !unavailable ? GROUP_NEEDS_CONNECTION : undefined
   };
 }
 

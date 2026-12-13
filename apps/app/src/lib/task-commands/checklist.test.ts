@@ -587,22 +587,33 @@ describe("split duration command", () => {
 });
 
 describe("Group as checklist menu state", () => {
+  const tasks = [{ parentTaskId: null }, {}];
+  const withChecklistTask = [{ parentTaskId: null }, { parentTaskId: parentId }];
   it.each([
     [
-      { unavailable: false, needsConnection: false },
+      { tasks, unavailable: false, needsConnection: false },
       { disabled: false, disabledReason: undefined }
     ],
     [
-      { unavailable: false, needsConnection: true },
+      { tasks, unavailable: false, needsConnection: true },
       { disabled: true, disabledReason: GROUP_NEEDS_CONNECTION }
     ],
-    // Read-only, a checklist task selected, and the like: connecting would not enable it.
+    // Read-only and the like: connecting would not enable it.
     [
-      { unavailable: true, needsConnection: true },
+      { tasks, unavailable: true, needsConnection: true },
       { disabled: true, disabledReason: undefined }
     ],
     [
-      { unavailable: true, needsConnection: false },
+      { tasks, unavailable: true, needsConnection: false },
+      { disabled: true, disabledReason: undefined }
+    ],
+    // A checklist task cannot be grouped, online or off (ADR 0034).
+    [
+      { tasks: withChecklistTask, unavailable: false, needsConnection: true },
+      { disabled: true, disabledReason: undefined }
+    ],
+    [
+      { tasks: withChecklistTask, unavailable: false, needsConnection: false },
       { disabled: true, disabledReason: undefined }
     ]
   ])("is %j → %j", (input, state) => {
