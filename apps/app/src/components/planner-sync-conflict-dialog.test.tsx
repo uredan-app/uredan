@@ -5,6 +5,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PlannerReplicaConflict, PlannerReplicaQueuedChange } from "@/lib/planner-replica";
+import { syncEntityMutationSchema } from "@/lib/planner-sync-protocol/entity-schemas";
+import { syncMutationSchema } from "@/lib/planner-sync-protocol/registry";
 import type { StatusCatalogRecord } from "@/lib/planner-sync-protocol/status";
 import { task as syncTask } from "@/lib/planner-replica-test-support";
 
@@ -46,6 +48,27 @@ const conflict: PlannerReplicaConflict = {
   }),
   createdAt: "2026-08-27T12:00:00.000Z"
 };
+
+/** The envelope every task mutation fixture shares with `conflict`'s patch. */
+const mutationBase = {
+  schemaVersion: 1,
+  mutationId: conflict.mutationId,
+  clientId: "44444444-4444-4444-8444-444444444444",
+  clientSequence: "1",
+  taskId: conflict.taskId,
+  baseRevision: "4"
+} as const;
+
+/**
+ * A mutation fixture in the shape the protocol accepts: it is parsed through the real schema, so
+ * a fixture cannot put a field where no real change carries it (such as a List create's name
+ * outside `list`).
+ */
+function mutationFixture(value: Record<string, unknown>): PlannerReplicaConflict["mutation"] {
+  return "entityKind" in value
+    ? syncEntityMutationSchema.parse(value)
+    : syncMutationSchema.parse(value);
+}
 
 describe("PlannerSyncConflictDialog", () => {
   let container: HTMLDivElement;
@@ -224,13 +247,13 @@ describe("PlannerSyncConflictDialog", () => {
   });
 
   it("names a removed List or label without saying the task was removed", async () => {
-    const assignment = {
-      ...conflict.mutation,
+    const assignment = mutationFixture({
+      ...mutationBase,
       kind: "assign-list",
       listId: "66666666-6666-4666-8666-666666666666",
       previousListId: null,
       expectedListVersion: 2
-    } as unknown as PlannerReplicaConflict["mutation"];
+    });
     const removedList: PlannerReplicaConflict = {
       ...conflict,
       mutation: assignment,
@@ -282,22 +305,22 @@ describe("PlannerSyncConflictDialog", () => {
       "69666666-6666-4666-8666-666666666666"
     ];
     const assignTo = (listId: string) =>
-      ({
-        ...conflict.mutation,
+      mutationFixture({
+        ...mutationBase,
         kind: "assign-list",
         listId,
         previousListId: null,
         expectedListVersion: 2
-      }) as unknown as PlannerReplicaConflict["mutation"];
-    const addGoneLabel = {
-      ...conflict.mutation,
+      });
+    const addGoneLabel = mutationFixture({
+      ...mutationBase,
       kind: "set-labels",
       labels: [
         { id: keptLabel, name: "Kept" },
         { id: goneLabel, name: "Gone label" }
       ],
       previousLabelIds: [keptLabel]
-    } as unknown as PlannerReplicaConflict["mutation"];
+    });
     const withKeptLabel = syncTask({
       id: conflict.taskId,
       title: "Changed elsewhere",
@@ -443,6 +466,8 @@ describe("PlannerSyncConflictDialog", () => {
   describe("entity changes (ADR 0055)", () => {
     const listId = "a0000000-0000-4000-8000-00000000000a";
     const createId = "e0000000-0000-4000-8000-00000000000e";
+    // Deliberately generic, for the wording of kinds without their own; a registered kind's
+    // fixture goes through `mutationFixture` instead.
     const entityMutation = (kind: string, values: Record<string, unknown> = {}) =>
       ({
         schemaVersion: 1,
@@ -460,7 +485,17 @@ describe("PlannerSyncConflictDialog", () => {
       mutationId: createId,
       taskId: listId,
       entityKey: `list:${listId}`,
-      mutation: entityMutation("list-create", { name: "Errands" }),
+      mutation: mutationFixture({
+        schemaVersion: 1,
+        mutationId: createId,
+        clientId: "44444444-4444-4444-8444-444444444444",
+        clientSequence: "1",
+        entityKind: "list",
+        entityId: listId,
+        baseRevision: null,
+        kind: "list-create",
+        list: { name: "Errands", icon: null, colorToken: null, parentListId: null, sortKey: 1 }
+      }),
       status,
       reason: status === "paused" ? "set-aside" : "already-exists",
       fields: [],
@@ -480,7 +515,7 @@ describe("PlannerSyncConflictDialog", () => {
 
     it("describes entity changes without a kind-specific wording", async () => {
       const changes = [
-        entityMutation("list-create", { name: "Errands" }),
+        listCreate("conflict").mutation,
         entityMutation("label-set-archived", { archived: false }),
         entityMutation("saved-view-update", { values: {} }),
         entityMutation("list-move")
@@ -551,7 +586,17 @@ describe("PlannerSyncConflictDialog", () => {
         mutationId: labelCreateId,
         taskId: "label-one",
         entityKey: "label:label-one",
-        mutation: entityMutation("label-create", { name: "Urgent" }),
+        mutation: mutationFixture({
+          schemaVersion: 1,
+          mutationId: labelCreateId,
+          clientId: "44444444-4444-4444-8444-444444444444",
+          clientSequence: "1",
+          entityKind: "label",
+          entityId: "c0000000-0000-4000-8000-00000000000c",
+          baseRevision: null,
+          kind: "label-create",
+          label: { listId: null, name: "Urgent", icon: null, colorToken: "stone" }
+        }),
         taskTitle: "Urgent"
       };
       await act(async () =>
@@ -579,6 +624,9 @@ describe("PlannerSyncConflictDialog", () => {
       expect(section("Errands").textContent).toContain("Waiting for this · 2");
       expect(section("Urgent").textContent).toContain("Waiting for this · 1");
       expect(section("Urgent").textContent).toContain("Buy milk");
+      // Each create names its item from inside `list` or `label`, where a real change carries it.
+      expect(section("Errands").textContent).toContain("Create List “Errands”");
+      expect(section("Urgent").textContent).toContain("Create label “Urgent”");
       expect(document.body.textContent).toContain("Queued changes · 0");
     });
 
@@ -668,15 +716,15 @@ describe("PlannerSyncConflictDialog Status and List-label changes", () => {
   ): PlannerReplicaConflict {
     return {
       ...conflict,
-      mutation: {
-        ...conflict.mutation,
+      mutation: mutationFixture({
+        ...mutationBase,
         kind: "set-status",
         catalogId: "66666666-6666-4666-8666-666666666666",
         statusId: chosen.id,
         previousStatusId: todo.id,
         expectedCategory: chosen.category,
         status: chosen
-      } as unknown as PlannerReplicaConflict["mutation"],
+      }),
       fields: ["status"],
       localTask: syncTask({ id: conflict.taskId, listId: listA, status: chosen }),
       serverTask: syncTask({
@@ -693,13 +741,13 @@ describe("PlannerSyncConflictDialog Status and List-label changes", () => {
   function listLabelConflict(overrides: Partial<PlannerReplicaConflict>): PlannerReplicaConflict {
     return {
       ...conflict,
-      mutation: {
-        ...conflict.mutation,
+      mutation: mutationFixture({
+        ...mutationBase,
         kind: "set-list-labels",
         listId: listA,
         labels: [{ id: "77777777-7777-4777-8777-777777777771", name: "Client" }],
         previousLabelIds: []
-      } as unknown as PlannerReplicaConflict["mutation"],
+      }),
       fields: ["listLabels"],
       serverTask: syncTask({ id: conflict.taskId, listId: listA, revision: "5" }),
       ...overrides
@@ -880,10 +928,16 @@ describe("PlannerSyncConflictDialog Status and List-label changes", () => {
       mutationId: "88888888-8888-4888-8888-888888888888",
       taskId: String(mutation.taskId),
       taskTitle: "Queued here",
-      mutation: mutation as unknown as PlannerReplicaQueuedChange["mutation"],
+      mutation: mutationFixture({ ...mutationBase, ...mutation }),
       failed: false
     });
-    const listMove = queuedChange({ kind: "assign-list", taskId: conflict.taskId, listId: listB });
+    const listMove = queuedChange({
+      kind: "assign-list",
+      taskId: conflict.taskId,
+      listId: listB,
+      previousListId: listA,
+      expectedListVersion: 1
+    });
     const completion = queuedChange({
       kind: "set-completion",
       taskId: conflict.taskId,
@@ -919,7 +973,12 @@ describe("PlannerSyncConflictDialog Status and List-label changes", () => {
         {},
         {
           queuedChanges: [
-            queuedChange({ kind: "patch", taskId: conflict.taskId, values: { title: "Later" } })
+            queuedChange({
+              kind: "patch",
+              taskId: conflict.taskId,
+              values: { title: "Later" },
+              expected: { title: "My retained title" }
+            })
           ]
         },
         "Status changed on another device.",
@@ -933,7 +992,9 @@ describe("PlannerSyncConflictDialog Status and List-label changes", () => {
             queuedChange({
               kind: "assign-list",
               taskId: "99999999-9999-4999-8999-999999999999",
-              listId: listB
+              listId: listB,
+              previousListId: listA,
+              expectedListVersion: 1
             })
           ]
         },
@@ -995,17 +1056,17 @@ describe("PlannerSyncConflictDialog Status and List-label changes", () => {
         mutationId: createId,
         taskId: listB,
         entityKey: `list:${listB}`,
-        mutation: {
+        mutation: mutationFixture({
           schemaVersion: 1,
           mutationId: createId,
-          clientId: "client",
+          clientId: "44444444-4444-4444-8444-444444444444",
           clientSequence: "1",
           entityKind: "list",
           entityId: listB,
           baseRevision: null,
           kind: "list-create",
-          name: "Errands"
-        } as unknown as PlannerReplicaConflict["mutation"],
+          list: { name: "Errands", icon: null, colorToken: null, parentListId: null, sortKey: 1 }
+        }),
         status: "conflict",
         reason: "already-exists",
         fields: [],
@@ -1151,14 +1212,14 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
   ): PlannerReplicaConflict {
     return {
       ...conflict,
-      mutation: {
-        ...conflict.mutation,
+      mutation: mutationFixture({
+        ...mutationBase,
         kind: "checklist-add",
         items: [added],
         ...anchors,
         childListId: null,
         affectedTaskIds: [added.taskId]
-      } as unknown as PlannerReplicaConflict["mutation"],
+      }),
       fields: ["checklist"],
       localTask: syncTask({ id: conflict.taskId, checklistItems: [first, second] }),
       serverTask: syncTask({ id: conflict.taskId, revision: "5", ...server })
@@ -1275,15 +1336,15 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
   ): PlannerReplicaConflict {
     return {
       ...conflict,
-      mutation: {
-        ...conflict.mutation,
+      mutation: mutationFixture({
+        ...mutationBase,
         kind: "checklist-reorder",
         childTaskId: cash.taskId,
         ...anchors,
         previousAfterId: second.id,
         previousBeforeId: null,
         affectedTaskIds: []
-      } as unknown as PlannerReplicaConflict["mutation"],
+      }),
       fields: ["checklist"],
       localTask: syncTask({ id: conflict.taskId, checklistItems: [first, cash, second] }),
       serverTask: syncTask({ id: conflict.taskId, revision: "5", ...server })
@@ -1379,12 +1440,12 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
   function removeConflict(server: Parameters<typeof syncTask>[0]): PlannerReplicaConflict {
     return {
       ...conflict,
-      mutation: {
-        ...conflict.mutation,
+      mutation: mutationFixture({
+        ...mutationBase,
         kind: "checklist-remove",
         childTaskId: cash.taskId,
         affectedTaskIds: [cash.taskId]
-      } as unknown as PlannerReplicaConflict["mutation"],
+      }),
       fields: ["checklist"],
       localTask: syncTask({ id: conflict.taskId, checklistItems: [first, second] }),
       serverTask: syncTask({ id: conflict.taskId, revision: "5", ...server })
@@ -1423,8 +1484,8 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
     return {
       ...conflict,
       reason,
-      mutation: {
-        ...conflict.mutation,
+      mutation: mutationFixture({
+        ...mutationBase,
         kind: "checklist-restore",
         childTaskId: cash.taskId,
         itemId: cash.id,
@@ -1434,7 +1495,7 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
         afterId: first.id,
         beforeId: second.id,
         affectedTaskIds: [cash.taskId]
-      } as unknown as PlannerReplicaConflict["mutation"],
+      }),
       fields: ["checklist"],
       localTask: syncTask({ id: conflict.taskId, checklistItems: [first, cash, second] }),
       serverTask: syncTask({ id: conflict.taskId, revision: "5", checklistItems: [first, second] })
@@ -1467,15 +1528,29 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
     return {
       ...conflict,
       reason,
-      mutation: {
-        ...conflict.mutation,
+      mutation: mutationFixture({
+        ...mutationBase,
         kind: "split-duration",
         createdTaskId: "55555555-5555-4555-8555-555555555555",
         originalPlannedMinutes: 45,
         createdPlannedMinutes: 15,
         expectedPlannedMinutes: 60,
+        created: {
+          title: "My retained title",
+          notes: null,
+          priority: "none",
+          plannedDate: null,
+          backlogWeekStart: null,
+          plannedStartMinutes: null,
+          positionKey: "0000000000000000000000000000000000002000",
+          organizationSortKey: 0,
+          listId: null,
+          dueDate: null,
+          dueTime: null,
+          labels: []
+        },
         affectedTaskIds: ["55555555-5555-4555-8555-555555555555"]
-      } as unknown as PlannerReplicaConflict["mutation"],
+      }),
       fields: server ? ["plannedMinutes"] : [],
       localTask: syncTask({ id: conflict.taskId, plannedMinutes: 45 }),
       serverTask:
@@ -1545,8 +1620,8 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
     return {
       ...conflict,
       taskTitle: "Trip",
-      mutation: {
-        ...conflict.mutation,
+      mutation: mutationFixture({
+        ...mutationBase,
         kind: "group-as-checklist",
         baseRevision: null,
         title: "Trip",
@@ -1554,7 +1629,7 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
           listId: null,
           plannedDate: "2026-08-08",
           backlogWeekStart: null,
-          positionKey: "a0",
+          positionKey: "0000000000000000000000000000000000001000",
           organizationSortKey: 0
         },
         sources: sources.map((taskId, index) => ({
@@ -1568,7 +1643,7 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
           backlogWeekStart: null
         })),
         affectedTaskIds: sources
-      } as unknown as PlannerReplicaConflict["mutation"],
+      }),
       fields,
       localTask: null,
       serverTask: null
@@ -1960,7 +2035,7 @@ describe("PlannerSyncConflictDialog List changes (ADR 0055, Track B)", () => {
       ...conflict,
       taskId: work,
       entityKey: `list:${work}`,
-      mutation: {
+      mutation: mutationFixture({
         schemaVersion: 1,
         mutationId: conflict.mutationId,
         clientId: "44444444-4444-4444-8444-444444444444",
@@ -1969,7 +2044,7 @@ describe("PlannerSyncConflictDialog List changes (ADR 0055, Track B)", () => {
         entityId: work,
         baseRevision: "3",
         ...change
-      } as unknown as PlannerReplicaConflict["mutation"],
+      }),
       reason: "changed-field",
       fields: [],
       taskTitle: "Work",

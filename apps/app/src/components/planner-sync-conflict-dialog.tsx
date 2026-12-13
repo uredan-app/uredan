@@ -183,11 +183,11 @@ function shownStatusChangeBlocker(taskId: string, statusRetry: StatusRetryContex
     const { kind, taskId: changed } = change.mutation as { kind: string; taskId?: string };
     if (changed !== taskId || (kind !== "assign-list" && kind !== "set-completion")) continue;
     for (const id of change.heldByAll ?? (change.heldBy ? [change.heldBy] : [])) {
-      const create = creates.get(id) as { entityKind: string; name?: unknown } | undefined;
+      const create = creates.get(id) as { kind: string; entityKind: string } | undefined;
       if (!create) continue;
       const noun = ENTITY_NOUNS[create.entityKind] ?? "planner item";
-      const name = typeof create.name === "string" && create.name.trim() ? ` “${create.name}”` : "";
-      return `the new ${noun}${name}`;
+      const name = entityCreateName(create);
+      return `the new ${noun}${name ? ` “${name}”` : ""}`;
     }
   }
   return null;
@@ -849,14 +849,31 @@ function entityAttemptedChange(mutation: {
 }): string {
   const noun = ENTITY_NOUNS[mutation.entityKind] ?? "planner item";
   const action = mutation.kind.slice(mutation.entityKind.length + 1);
-  const name =
-    typeof mutation.name === "string" && mutation.name.trim() ? ` “${mutation.name}”` : "";
+  const named =
+    entityCreateName(mutation) ??
+    (typeof mutation.name === "string" && mutation.name.trim() ? mutation.name : null);
+  const name = named ? ` “${named}”` : "";
   if (action === "create") return `Create ${noun}${name}`;
   if (action === "set-archived") {
     return mutation.archived === false ? `Restore ${noun}${name}` : `Archive ${noun}${name}`;
   }
   if (action === "move") return `Move ${noun}${name}`;
   return `Change ${noun}${name}`;
+}
+
+/**
+ * The name a List or label create gives its new item, which it carries inside `list` or `label`
+ * (`listCreateMutationSchema`, `labelCreateMutationSchema`); null for any other change.
+ */
+function entityCreateName(mutation: { kind: string }): string | null {
+  const created =
+    mutation.kind === "list-create"
+      ? (mutation as { list?: { name?: unknown } }).list
+      : mutation.kind === "label-create"
+        ? (mutation as { label?: { name?: unknown } }).label
+        : undefined;
+  const name = created?.name;
+  return typeof name === "string" && name.trim() ? name : null;
 }
 
 function isEntityCreate(mutation: PlannerReplicaConflict["mutation"]): boolean {
