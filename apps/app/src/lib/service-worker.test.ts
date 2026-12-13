@@ -870,4 +870,18 @@ describe("Background Sync in the worker (ADR 0057 B)", () => {
     expect(modules).not.toContain("src/lib/planner-sync-protocol/entities.ts");
     expect(modules).not.toContain("src/lib/planner-sync-protocol/list-retry.ts");
   });
+
+  // The calendar range cache is a page replica's (`page-replica.ts`): the drain never caches or
+  // reads calendar ranges, so the calendar event schemas and date helpers stay out.
+  it("leaves the calendar range cache out of the worker with the drain", async () => {
+    const { metafile } = await buildServiceWorker({
+      write: false,
+      metafile: true,
+      define: { "globalThis.__UREDAN_BACKGROUND_SYNC_ENABLED__": "true" }
+    });
+    const modules = Object.keys(metafile!.inputs);
+    expect(modules).toContain("src/lib/planner-replica/replica-base.ts");
+    expect(modules).not.toContain("src/lib/calendar-events-client.ts");
+    expect(modules).not.toContain("src/lib/planner-replica/page-replica.ts");
+  });
 });
