@@ -1245,7 +1245,8 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
             listId: secondList,
             sharesList: true,
             placement: { plannedDate: day, backlogWeekStart: null }
-          }
+          },
+          leaves: []
         });
 
         // Group again: a new mutation ID, the same parent and item IDs, the sources as they are.
@@ -1290,6 +1291,44 @@ describePostgres("checklist, split, and grouping capabilities (v3, v2, v4)", () 
             [first, second].map((id) => required(refused, id))
           )
         ).toEqual({ kind: "apart", placement: false, list: true });
+      });
+
+      // Grouping tasks from different Lists takes each out of its List. One another device moved to
+      // a new List since is taken out of that one too, which Review names.
+      it("answers a source moved to a new List while the Lists differ, then Group again takes it out", async () => {
+        const first = await createTask("First", { listId: firstList, plannedDate: day });
+        const second = await createTask("Second", { plannedDate: day });
+        const grouped = await pullAll();
+        const send = await groupOf([first, second]);
+        await moveToSecondList([second]);
+
+        expect(await send()).toMatchObject({
+          status: "conflict",
+          reason: "changed-field",
+          fields: ["listId"],
+          serverTask: null
+        });
+        const refused = await pullAll();
+        expect(
+          groupRetryDestination(
+            [first, second].map((id) => required(grouped, id)),
+            [first, second].map((id) => required(refused, id))
+          )
+        ).toMatchObject({
+          kind: "moved",
+          plan: { listId: null, sharesList: false },
+          leaves: [{ index: 1, listId: secondList, placement: null }]
+        });
+
+        expect(await (await groupOf([first, second]))()).toMatchObject({ status: "applied" });
+        const regrouped = await pullAll();
+        expect(required(regrouped, groupParentId).listId).toBeNull();
+        for (const id of [first, second]) {
+          expect(required(regrouped, id)).toMatchObject({
+            parentTaskId: groupParentId,
+            listId: null
+          });
+        }
       });
 
       it("answers a source deleted forever with a task conflict and applies nothing", async () => {

@@ -1011,9 +1011,16 @@ changes.
     `listId` or `placement` (`groupConflictRegroups`), then runs `groupRetryDestination` over
     the sources as this device shows them (the dialog's `currentTask`): apart sources get
     Discard only with "These tasks are no longer on the same day (or in the same List), so they
-    can't be grouped again."; sources that moved together get Group again, naming where the
-    checklist goes, such as "Group again puts the checklist in “Errands” on 2026-08-09."; and
-    sources back where they were keep "Group again groups the same tasks as they are now.".
+    can't be grouped again." ("all without a List" or "all in Braindump" when that is what they
+    shared); sources that moved together get Group again, naming where the checklist goes, such
+    as "Group again puts the checklist in “Errands”, planned for tomorrow."; and sources back
+    where they were keep "Group again groups the same tasks as they are now.". Days and weekly
+    backlogs read as Planner labels them, against the owner's today in their timezone (the
+    dialog's `today`): "today", "tomorrow", "Wednesday, August 12", "this week’s backlog".
+    Grouping always takes each source off its own day (the parent carries a shared one) and out
+    of its List unless they all share one, so the owner chose that only for where the sources
+    were. A source another device moved to a new List or day since, which Group again would take
+    it out of, is a `leaves` entry, and Review names it: "…, and takes “Pay rent” out of “Home”."
     Without `currentTask`, Review offers no Group again. Otherwise it offers Discard only, with
     the reason. Discard removes the group from Review, leaving the sources as the server has
     them.
@@ -1853,3 +1860,30 @@ its turn-on change.
   - `planner-sync-server/entities-labels.test.ts` covers the handlers and outcome mapping.
   - `planner-replica-label-folds.test.ts` covers the folds.
   - `planner-replica-label-dependencies.test.ts` covers the dependency rule.
+
+## The calendar range cache outside the Background Sync worker (Track B, B2 preparation)
+
+Added on 2026-12-13 to make room in the Background Sync worker for Track B's
+label folds (ADR 0057, "Code the drain does not need"). Behaviour does not
+change.
+
+- **Page only.** `cacheCalendarEventRange`, `loadCalendarEventRange`, and
+  `reconcileCalendarProjectionEpoch` now live on `PlannerPageReplica`
+  (`page-replica.ts`), with their initialization guard, moved verbatim.
+  - Their only callers are pages. `use-planner-calendar` caches and reads
+    ranges through Planner's tab replica, which the page factory builds.
+  - The drain runs `uploadsOnly` and never touches a calendar range.
+- **The base replica refuses them.** It keeps the same signatures, so callers
+  and their types are unchanged. On the drain's replica each call throws "This
+  replica does not cache calendar events."
+- **Purges stay shared.** The base keeps the calendar purge listeners and the
+  cross-tab purge message.
+- **Imports.** `replica-base.ts` no longer imports `calendar-events-client.ts`
+  or `calendar-cache.ts`. `storage.ts` imports only a type from it.
+- **Worker size.** On `main` with B2a, the worker drops from 408,274 to 402,841
+  bytes raw, and from 116,901 to 115,232 gzip, of 409,600 and 117,760.
+- **Tests.**
+  - `service-worker.test.ts` asserts that the worker bundles `replica-base.ts`,
+    and not `calendar-events-client.ts` or `page-replica.ts`.
+  - `planner-replica-calendar-page-only.test.ts` checks that the drain's
+    replica refuses each call and a page's serves it.

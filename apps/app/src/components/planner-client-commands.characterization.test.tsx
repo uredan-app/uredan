@@ -3656,11 +3656,27 @@ describe("Planner Group as checklist", () => {
     `);
   });
 
+  // Offline without the advertisement, the menu item says why, as Split task does (#862).
+  it("says Group as checklist needs a connection only while offline without the advertisement", async () => {
+    await mount(sameDay(), { finePointer: true });
+    expect(card(fixtureIds.source)).toMatchObject({
+      groupingDisabled: false,
+      groupingDisabledReason: undefined
+    });
+
+    await goOffline();
+    await until(() => expect(card(fixtureIds.source).groupingDisabled).toBe(true));
+    expect(card(fixtureIds.source).groupingDisabledReason).toBe(
+      "Connect to the internet to group these tasks."
+    );
+  });
+
   it("groups on this device while offline when the server advertises it", async () => {
     await mount(sameDay(), { syncFeatures: advertised, finePointer: true });
     await goOffline();
 
     const groupingDisabled = card(fixtureIds.source).groupingDisabled;
+    expect(card(fixtureIds.source).groupingDisabledReason).toBeUndefined();
     const outcome = await group("Brief prep");
     await settled({ queued: true });
 

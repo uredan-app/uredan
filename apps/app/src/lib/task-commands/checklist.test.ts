@@ -32,6 +32,8 @@ import {
   checklistItemsSaveLocally,
   ChecklistRuleError,
   groupAsChecklistCommand,
+  GROUP_NEEDS_CONNECTION,
+  groupMenuState,
   removeChecklistItemCommand,
   reorderChecklistItemCommand,
   restoreChecklistItemCommand,
@@ -581,6 +583,30 @@ describe("split duration command", () => {
     } finally {
       offline.replica.close();
     }
+  });
+});
+
+describe("Group as checklist menu state", () => {
+  it.each([
+    [
+      { unavailable: false, needsConnection: false },
+      { disabled: false, disabledReason: undefined }
+    ],
+    [
+      { unavailable: false, needsConnection: true },
+      { disabled: true, disabledReason: GROUP_NEEDS_CONNECTION }
+    ],
+    // Read-only, a checklist task selected, and the like: connecting would not enable it.
+    [
+      { unavailable: true, needsConnection: true },
+      { disabled: true, disabledReason: undefined }
+    ],
+    [
+      { unavailable: true, needsConnection: false },
+      { disabled: true, disabledReason: undefined }
+    ]
+  ])("is %j → %j", (input, state) => {
+    expect(groupMenuState(input)).toEqual(state);
   });
 });
 
