@@ -1110,7 +1110,14 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
     [
       "another device made the same move",
       { checklistItems: [first, cash, second] },
-      "The item is already in this place on the checklist.",
+      "This item already follows “Passport” on the checklist.",
+      true
+    ],
+    [
+      // The after-anchor wins, so Review names it rather than claiming the whole place.
+      "the item follows its after-neighbour, with another item before Tickets",
+      { checklistItems: [first, cash, item(4, "Keys"), second] },
+      "This item already follows “Passport” on the checklist.",
       true
     ],
     [
@@ -1126,6 +1133,34 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
     expect(shown.retry).toBe(retry);
   });
 
+  it.each([
+    [
+      "comes before its before-neighbour once its after-neighbour is gone",
+      { checklistItems: [cash, second] },
+      { afterId: item(4, "Keys").id, beforeId: second.id },
+      "This item already comes before “Tickets” on the checklist."
+    ],
+    [
+      "is first, where it was moved",
+      { checklistItems: [cash, second] },
+      { afterId: null, beforeId: first.id },
+      "This item is already first on the checklist."
+    ],
+    [
+      "is last once both of its neighbours are gone",
+      { checklistItems: [second, cash] },
+      { afterId: first.id, beforeId: item(4, "Keys").id },
+      "This item is already last on the checklist."
+    ]
+  ])(
+    "says which neighbour placed a moved item that %s",
+    async (_case, server, anchors, summary) => {
+      const shown = await review(moveConflict(server, anchors));
+      expect(shown.text).toContain(`${summary} ${retained}`);
+      expect(shown.retry).toBe(true);
+    }
+  );
+
   it("does not say the end when an item moved first lost the item after it", async () => {
     // Moved before Passport, to the start; Retry keeps it at the start.
     const shown = await review(
@@ -1134,6 +1169,49 @@ describe("PlannerSyncConflictDialog checklist changes", () => {
     expect(shown.text).toContain(`The checklist changed on another device. ${retained}`);
     expect(shown.text).not.toContain("to the end");
     expect(shown.retry).toBe(true);
+  });
+
+  /** A conflicted removal of Cash, against `server`'s parent. */
+  function removeConflict(server: Parameters<typeof syncTask>[0]): PlannerReplicaConflict {
+    return {
+      ...conflict,
+      mutation: {
+        ...conflict.mutation,
+        kind: "checklist-remove",
+        childTaskId: cash.taskId,
+        affectedTaskIds: [cash.taskId]
+      } as unknown as PlannerReplicaConflict["mutation"],
+      fields: ["checklist"],
+      localTask: syncTask({ id: conflict.taskId, checklistItems: [first, second] }),
+      serverTask: syncTask({ id: conflict.taskId, revision: "5", ...server })
+    };
+  }
+
+  it.each([
+    [
+      "the checklist changed",
+      { checklistItems: [first, cash, second, item(4, "Keys")] },
+      "The checklist changed on another device. Retry removes the item and moves it to Trash.",
+      true
+    ],
+    [
+      // The server applies a removal of an item that is already gone as done, so Retry resolves.
+      "the item already left the checklist",
+      { checklistItems: [first, second] },
+      "This item is no longer on the checklist, so there is nothing to remove.",
+      true
+    ],
+    [
+      // The server checks no checklist rule for a removal, so Retry stays available.
+      "the parent became recurring",
+      { checklistItems: [first, cash, second], recurrenceStatus: "active" as const },
+      "The checklist changed on another device. Retry removes the item and moves it to Trash.",
+      true
+    ]
+  ])("removing an item when %s", async (_case, server, summary, retry) => {
+    const shown = await review(removeConflict(server));
+    expect(shown.text).toContain(`${summary} ${retained}`);
+    expect(shown.retry).toBe(retry);
   });
 });
 

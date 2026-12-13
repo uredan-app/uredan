@@ -9,6 +9,7 @@ import { CHECKLIST_RULE_MESSAGES } from "@/lib/checklist-rules";
 import { PlannerQueueRecoveryError } from "@/lib/planner-queue-recovery-error";
 import {
   planChecklistAddRetry,
+  planChecklistRemoveRetry,
   planChecklistReorderRetry
 } from "@/lib/planner-sync-protocol/checklists";
 import {
@@ -252,13 +253,23 @@ function checklistReview(
   if (mutation.kind === "checklist-reorder") {
     const plan = planChecklistReorderRetry(server, mutation);
     if (plan.kind === "unchanged") {
-      return {
-        summary:
-          plan.reason === "gone"
-            ? `This item is no longer on the checklist, so there is nothing to move. ${retained}`
-            : `The item is already in this place on the checklist. ${retained}`,
-        retry: true
-      };
+      if (plan.reason === "gone") {
+        return {
+          summary: `This item is no longer on the checklist, so there is nothing to move. ${retained}`,
+          retry: true
+        };
+      }
+      // Says which neighbour placed it: another order can satisfy the same anchors.
+      const placement = plan.placement;
+      const where =
+        placement.kind === "after"
+          ? `already follows ${quotedNames([placement.title])}`
+          : placement.kind === "before"
+            ? `already comes before ${quotedNames([placement.title])}`
+            : placement.kind === "start"
+              ? "is already first"
+              : "is already last";
+      return { summary: `This item ${where} on the checklist. ${retained}`, retry: true };
     }
     if (plan.atEnd) {
       return {
@@ -267,6 +278,16 @@ function checklistReview(
       };
     }
     return { summary: `The checklist changed on another device. ${retained}`, retry: true };
+  }
+  if (mutation.kind === "checklist-remove") {
+    const plan = planChecklistRemoveRetry(server, mutation);
+    return {
+      summary:
+        plan.kind === "unchanged"
+          ? `This item is no longer on the checklist, so there is nothing to remove. ${retained}`
+          : `The checklist changed on another device. Retry removes the item and moves it to Trash. ${retained}`,
+      retry: true
+    };
   }
   return null;
 }
@@ -511,6 +532,10 @@ function attemptedChange(conflict: Pick<PlannerReplicaConflict, "mutation">): st
       return `Split into ${mutation.originalPlannedMinutes} and ${mutation.createdPlannedMinutes} minutes`;
     case "group-as-checklist":
       return `Group ${mutation.sources.length} tasks as “${mutation.title}”`;
+    case "add-attachment":
+      return `Attach “${mutation.filename}”`;
+    case "remove-attachment":
+      return "Remove attachment";
     default:
       return listAttemptedChange(mutation) ?? entityAttemptedChange(mutation);
   }

@@ -6,6 +6,7 @@ import type {
 } from "../planner-sync-protocol";
 import {
   planChecklistAddRetry,
+  planChecklistRemoveRetry,
   planChecklistReorderRetry
 } from "../planner-sync-protocol/checklists";
 import type { SyncEntityMutationKind } from "../planner-sync-protocol/entity-sync";
@@ -144,6 +145,20 @@ export const CONFLICT_RETRY_REBUILDERS: {
       const parent = await write.get(mutation.taskId);
       if (!parent) return "unavailable";
       const plan = planChecklistReorderRetry(parent, mutation);
+      if (plan.kind === "unchanged") return "unchanged";
+      await write.append(plan.mutation as PlannerReplicaMutationInput);
+      return "queued";
+    });
+    return result;
+  },
+  // ADR 0034, 2026-11-08 amendment: the same item removed again, under the parent this device
+  // shows now (`planChecklistRemoveRetry`, which Review also runs). An item that left the
+  // checklist resolves with nothing to remove.
+  "checklist-remove": async (mutation, replica) => {
+    const { result } = await replica.write(async (write): Promise<ConflictRetryOutcome> => {
+      const parent = await write.get(mutation.taskId);
+      if (!parent) return "unavailable";
+      const plan = planChecklistRemoveRetry(parent, mutation);
       if (plan.kind === "unchanged") return "unchanged";
       await write.append(plan.mutation as PlannerReplicaMutationInput);
       return "queued";

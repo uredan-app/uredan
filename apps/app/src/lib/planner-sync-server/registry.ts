@@ -5,6 +5,7 @@ import type {
   SyncMutation,
   SyncMutationResult
 } from "../planner-sync-protocol";
+import { attachmentMutationHandlers } from "./attachments";
 import { captureMutationHandlers } from "./capture";
 import { checklistMutationHandlers } from "./checklists";
 import type {
@@ -39,7 +40,8 @@ export const SYNC_MUTATION_HANDLER_FAMILIES = {
   trash: trashMutationHandlers,
   status: statusMutationHandlers,
   listLabels: listLabelMutationHandlers,
-  checklists: checklistMutationHandlers
+  checklists: checklistMutationHandlers,
+  attachments: attachmentMutationHandlers
 } as const;
 
 export const SYNC_MUTATION_HANDLERS: SyncMutationHandlers<SyncMutation["kind"]> = {
@@ -51,7 +53,8 @@ export const SYNC_MUTATION_HANDLERS: SyncMutationHandlers<SyncMutation["kind"]> 
   ...trashMutationHandlers,
   ...statusMutationHandlers,
   ...listLabelMutationHandlers,
-  ...checklistMutationHandlers
+  ...checklistMutationHandlers,
+  ...attachmentMutationHandlers
 };
 
 export function legacyReceiptMutationKind(kind: SyncMutation["kind"]): LegacyReceiptMutationKind {

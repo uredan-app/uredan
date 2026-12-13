@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@vercel/blob/client", () => ({ upload: vi.fn() }));
 
 import {
-  adoptedTaskVersion,
   attachDraftsToTask,
   pendingTaskAttachmentItem,
   reconcilePendingTaskAttachments,
@@ -101,26 +100,70 @@ describe("task attachment client batches", () => {
     await expect(removeTaskAttachment(secondId)).rejects.toThrow("The attachment was not found.");
   });
 
-  it("adopts only the versions that start from the one the client holds", () => {
-    const report = (previousTaskVersion: number, taskVersion: number) => ({
-      previousTaskVersion,
-      taskVersion
-    });
+  it("adopts only the versions that start from the one the client holds", async () => {
+    /** The adoption a batch of image adds returns when the server reports these versions. */
+    async function adoption(reports: ReadonlyArray<readonly [number, number]>) {
+      const fetchMock = vi.fn();
+      const drafts = reports.map(([previousTaskVersion, taskVersion], index) => {
+        const id = `44444444-4444-4444-8444-44444444444${index}`;
+        fetchMock.mockResolvedValueOnce(
+          Response.json(
+            {
+              attachment: {
+                id,
+                taskId,
+                taskTitle: "Review garden",
+                taskCompleted: false,
+                taskTrashed: false,
+                filename: `${index}.jpg`,
+                contentType: "image/jpeg",
+                sizeBytes: 3,
+                createdAt: "2026-08-08T12:00:00.000Z",
+                contentUrl: `/api/task-attachments/${id}/content`
+              },
+              previousTaskVersion,
+              taskVersion
+            },
+            { status: 201 }
+          )
+        );
+        return { id, kind: "image_url" as const, url: `https://images.example.test/${index}.jpg` };
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      const result = await attachDraftsToTask(ownerId, taskId, drafts);
+      expect(result.failures).toEqual([]);
+      return result.adoptTaskVersion;
+    }
 
     // The client's own write: its preview change bumped the task from the version it holds.
-    expect(adoptedTaskVersion(3, [report(3, 4)])).toBe(4);
+    expect((await adoption([[3, 4]]))(3)).toBe(4);
     // Several adds in a row follow one another.
-    expect(adoptedTaskVersion(3, [report(3, 3), report(3, 4), report(4, 4)])).toBe(4);
+    expect(
+      (
+        await adoption([
+          [3, 3],
+          [3, 4],
+          [4, 4]
+        ])
+      )(3)
+    ).toBe(4);
     // Another device renamed the task (3 to 4) first: the client still shows the old title, so
     // it keeps 3, and an issue review it sends at 3 is refused instead of publishing stale text.
-    expect(adoptedTaskVersion(3, [report(4, 4)])).toBeNull();
-    expect(adoptedTaskVersion(3, [report(4, 5)])).toBeNull();
+    expect((await adoption([[4, 4]]))(3)).toBeNull();
+    expect((await adoption([[4, 5]]))(3)).toBeNull();
     // A chain that breaks keeps what the client can account for.
-    expect(adoptedTaskVersion(3, [report(3, 4), report(5, 6)])).toBe(4);
+    expect(
+      (
+        await adoption([
+          [3, 4],
+          [5, 6]
+        ])
+      )(3)
+    ).toBe(4);
     // Nothing changed, or the client holds no version to start from.
-    expect(adoptedTaskVersion(3, [report(3, 3)])).toBeNull();
-    expect(adoptedTaskVersion(3, [])).toBeNull();
-    expect(adoptedTaskVersion(undefined, [report(3, 4)])).toBeNull();
+    expect((await adoption([[3, 3]]))(3)).toBeNull();
+    expect((await adoption([]))(3)).toBeNull();
+    expect((await adoption([[3, 4]]))(undefined)).toBeNull();
   });
 
   it("chooses the oldest saved image as the preview, as the server does", () => {

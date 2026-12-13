@@ -415,3 +415,30 @@ above them.
 - Re-run the Tasks command characterization suites, the Tasks e2e specs for
   properties, completion and selection, format, lint, typecheck, Storybook build
   and tests, and the app build.
+
+### Selection completion reports once
+
+A short-form addition to the same gate. Completing or reopening a selection
+(the context menu or `E` with more than one task selected) ran each task's
+completion with its own inline failure. After the change above, which announces
+each failure as a new alert, a full device storage announced the same message
+once per task. Separately, and older than that change, a later task's success
+cleared an earlier task's failure, so a partly failed selection could end with
+no message.
+
+- **Chosen:** the selection collects its failures, conflicts included, and
+  shows one command error after the last task: "N of M tasks could not be
+  marked complete" (or "incomplete"), followed by each distinct reason. A
+  selection with one task that changes keeps that task's own message. Tasks
+  that saved stay saved, and the selection clears as before.
+- **Rejected: keep the first failure only.** It hides how much of the selection
+  did not change.
+- **Rejected: a notification per failed task.** It repeats the announcement this
+  fixes and moves Tasks failures away from the inline error.
+- **Unchanged:** a task whose change is blocked, for example while it is still
+  saving, keeps its existing information notification and is not counted as a
+  failure. Single-task completion, its message and its sound are unchanged.
+- **Regression:** characterization selects two tasks and presses `E`. With
+  every write failing, one alert is announced and nothing completes. With the
+  first write failing, the failure stays after the second task saves, and one
+  task completes.

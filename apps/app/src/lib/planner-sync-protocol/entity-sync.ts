@@ -111,7 +111,7 @@ function syncTrashedTaskEntitySchemaFor(mode: SchemaMode) {
 
 /**
  * Read only (ADR 0056): an uploaded attachment's descriptor. The storage pathname stays on the
- * server. A file still waiting on this device is not an entity row: its queued `attachment-add`
+ * server. A file still waiting on this device is not an entity row: its queued `add-attachment`
  * record carries its descriptor until the add is acknowledged.
  */
 function syncAttachmentEntitySchemaFor(mode: SchemaMode) {
