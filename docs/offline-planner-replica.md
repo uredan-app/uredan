@@ -1256,6 +1256,16 @@ lists them. Each turns on in its own change.
   the popover are described by the reason. The creation composers keep their offline state,
   because they create through capture, and checklist tasks keep theirs, because the replica
   does not hold them.
+- **Captures with List labels (2026-12-13).** `createTaskWithLocalDetails` takes optional
+  `listLabels` with the cached labels they are checked against, and queues them last in the
+  create's own write through `queueTaskListLabels`, so their `set-list-labels` names no earlier
+  assignments (`previousLabelIds` is empty) and the server applies create, `assign-list`,
+  `set-labels`, then `set-list-labels`. A refusal rolls the whole write back. `captureTask` sets
+  them only while the kind is queueable (`captureQueuesListLabels`, a snapshot read, so nothing is
+  awaited otherwise) and `readProjectedEntities("label")` answers, and only when the List was
+  assigned; it then returns no List labels for `assignCaptureListLabels`. `duplicateTask` queues
+  the source's List labels only when `listLabelsCopyable` holds, so a stale label never fails the
+  copy, and otherwise leaves them to `copyServerDetails`.
 
 - **List-label menus (2026-12-13).** The Tasks context menu and More actions follow
   `listLabelsNeedConnection` as the cards do. A context menu acting on a selection needs a
