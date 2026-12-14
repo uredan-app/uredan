@@ -156,6 +156,7 @@ const applicationMethodByCapability = {
   "work_sessions.update": "updateWorkSession",
   "saved_views.list": "listSavedViews",
   "saved_views.apply": "applySavedView",
+  "saved_views.apply_v2": "applySavedViewV2",
   "planner.quick_links.read": "getPlannerQuickLinks",
   "planner.quick_links.update": "updatePlannerQuickLinks",
   "imports.preview": "previewImport",

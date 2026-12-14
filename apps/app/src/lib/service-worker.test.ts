@@ -910,4 +910,26 @@ describe("Background Sync in the worker (ADR 0057 B)", () => {
     expect(backgroundSyncWorkerSource).not.toContain("readTrash");
     expect(backgroundSyncWorkerSource).not.toContain("getTrashed");
   });
+
+  // Saved views (ADR 0055, Track B step B3): the drain folds queued saved-view changes into its
+  // projection, so the folds ship in the worker, but their Retry plan, Review, the Tasks commands,
+  // and the mutation schemas are a page's. Measured on 2026-12-14: the folds, kinds, and
+  // definition references added 1,192 bytes minified and 312 bytes gzipped.
+  it("keeps only the saved-view folds and kinds in the worker with the drain", async () => {
+    const { metafile } = await buildServiceWorker({
+      write: false,
+      metafile: true,
+      define: { "globalThis.__UREDAN_BACKGROUND_SYNC_ENABLED__": "true" }
+    });
+    const modules = Object.keys(metafile!.inputs);
+    expect(modules).toContain("src/lib/planner-replica/saved-view-folds.ts");
+    expect(modules).toContain("src/lib/planner-sync-protocol/entity-kinds.ts");
+    expect(modules).not.toContain("src/lib/planner-sync-protocol/saved-view-retry.ts");
+    expect(modules).not.toContain("src/lib/task-commands/saved-view-catalog.ts");
+    expect(modules).not.toContain("src/hooks/use-projected-saved-views.ts");
+    expect(modules).not.toContain("src/components/planner-sync-conflict-dialog.tsx");
+    expect(modules).not.toContain("src/lib/planner-sync-protocol/entity-schemas.ts");
+    expect(modules).not.toContain("src/lib/planner-sync-protocol/entities.ts");
+    expect(backgroundSyncWorkerSource).not.toContain("Another saved view is already named");
+  });
 });

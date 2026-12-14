@@ -9,7 +9,9 @@ import {
 import {
   createTaskLabelRepository,
   createTaskListRepository,
-  createTaskRepository
+  createTaskRepository,
+  createTaskSavedViewRepository,
+  type SavedTaskViewDefinition
 } from "@uredan/db";
 import { createPostgresTestHarness, type PostgresTestHarness } from "@uredan/db/testing";
 import { createMockMcpToken, resolveMcpConfig } from "@uredan/mcp/server";
@@ -872,6 +874,101 @@ describePostgres("MCP and browser conformance with disposable PostgreSQL", () =>
       name: "Theirs",
       version: 1
     });
+  });
+
+  it("creates, updates, and moves a saved view through saved_views_apply_v2 with sync's outcomes (ADR 0055)", async () => {
+    const definition: SavedTaskViewDefinition = { base: "all", filters: [], sort: "due_asc" };
+    const [firstId, secondId] = [
+      "b7000000-0000-4000-8000-000000000021",
+      "b7000000-0000-4000-8000-000000000022"
+    ];
+    for (const [id, name] of [
+      [firstId, "Due soon"],
+      [secondId, "Focus"]
+    ] as const) {
+      const created: ToolResult = await rpc("tools/call", {
+        name: "saved_views_apply_v2",
+        arguments: {
+          command: { kind: "create", idempotencyKey: randomUUID(), id, name, definition }
+        }
+      });
+      expect(created.isError).not.toBe(true);
+      expect(created.structuredContent).toMatchObject({ view: { id, name, version: 1 } });
+    }
+
+    const moved: ToolResult = await rpc("tools/call", {
+      name: "saved_views_apply_v2",
+      arguments: {
+        command: {
+          kind: "move",
+          idempotencyKey: randomUUID(),
+          viewId: secondId,
+          afterId: null,
+          beforeId: firstId
+        }
+      }
+    });
+    expect(moved.isError).not.toBe(true);
+    const views = createTaskSavedViewRepository();
+    expect((await views.list(ownerA)).map(({ id }) => id)).toEqual([secondId, firstId]);
+
+    // A stale expected name and a taken name are typed conflicts; a missing List is a
+    // reference conflict on the definition.
+    const stale = await call("saved_views_apply_v2", {
+      command: {
+        kind: "update",
+        idempotencyKey: randomUUID(),
+        viewId: firstId,
+        values: { name: "Later" },
+        expected: { name: "Due eventually" }
+      }
+    });
+    expect(errorCode(stale)).toBe("CONFLICT");
+    expect(JSON.parse(stale.content[0]!.text).error.conflict).toEqual({
+      reason: "changed-field",
+      fields: ["name"]
+    });
+    const taken = await call("saved_views_apply_v2", {
+      command: {
+        kind: "update",
+        idempotencyKey: randomUUID(),
+        viewId: firstId,
+        values: { name: "FOCUS" }
+      }
+    });
+    expect(JSON.parse(taken.content[0]!.text).error.conflict).toEqual({
+      reason: "already-exists"
+    });
+    const missing = await call("saved_views_apply_v2", {
+      command: {
+        kind: "create",
+        idempotencyKey: randomUUID(),
+        id: randomUUID(),
+        name: "Gone",
+        definition: {
+          ...definition,
+          filters: [{ field: "list", operator: "is_any_of", ids: [randomUUID()] }]
+        }
+      }
+    });
+    expect(JSON.parse(missing.content[0]!.text).error.conflict).toEqual({
+      reason: "reference-missing",
+      fields: ["definition"]
+    });
+
+    // Another owner's view is missing as a target.
+    const theirsId = "b7000000-0000-4000-8000-000000000023";
+    await views.createWithId(ownerB, { id: theirsId, name: "Theirs", definition });
+    const renameTheirs = await call("saved_views_apply_v2", {
+      command: {
+        kind: "update",
+        idempotencyKey: randomUUID(),
+        viewId: theirsId,
+        values: { name: "Mine now" }
+      }
+    });
+    expect(errorCode(renameTheirs)).toBe("NOT_FOUND");
+    expect(await views.getById(ownerB, theirsId)).toMatchObject({ name: "Theirs", version: 1 });
   });
 
   it("rejects unknown tools and experimental task execution before any mutation", async () => {

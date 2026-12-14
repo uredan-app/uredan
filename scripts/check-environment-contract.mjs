@@ -73,7 +73,12 @@ export const SYNC_MUTATION_SWITCH_KINDS = Object.freeze([
   "label-create",
   "label-update",
   "label-move",
-  "label-set-archived"
+  "label-set-archived",
+  // Track B step B3 (ADR 0055): gated by the `saved-view` entity kind.
+  "saved-view-create",
+  "saved-view-update",
+  "saved-view-move",
+  "saved-view-set-archived"
 ]);
 
 function variable(name, descriptor = {}) {

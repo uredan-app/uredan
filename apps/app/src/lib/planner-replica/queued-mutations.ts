@@ -76,11 +76,12 @@ export function entityKindLabel(kind: string): string {
 
 function nameOf(value: unknown): string | null {
   if (typeof value !== "object" || value === null) return null;
-  const { name, task, list, label, values } = value as {
+  const { name, task, list, label, view, values } = value as {
     name?: unknown;
     task?: unknown;
     list?: unknown;
     label?: unknown;
+    view?: unknown;
     values?: unknown;
   };
   if (typeof name === "string" && name.trim()) return name;
@@ -88,9 +89,9 @@ function nameOf(value: unknown): string | null {
     const title = (task as { title?: unknown }).title;
     if (typeof title === "string" && title.trim()) return title;
   }
-  // A `list-create` sets its name in `list`, a `label-create` in `label`, and an update in
-  // `values` (Track B).
-  for (const nested of [list, label, values]) {
+  // A `list-create` sets its name in `list`, a `label-create` in `label`, a
+  // `saved-view-create` in `view`, and an update in `values` (Track B).
+  for (const nested of [list, label, view, values]) {
     const nestedName = (nested as { name?: unknown } | null | undefined)?.name;
     if (typeof nestedName === "string" && nestedName.trim()) return nestedName;
   }

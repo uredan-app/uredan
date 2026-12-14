@@ -2324,6 +2324,26 @@
       "exemption": null
     },
     {
+      "id": "saved_views.apply_v2",
+      "description": "Create a saved task view with a caller-generated ID, update its name or definition with optional field-level expected values, or move it between sibling anchors.",
+      "application": "saved_views.apply_v2",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "saved_views.apply_v2.input.v1",
+      "outputSchema": "saved_views.apply_v2.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/sync/route.ts",
+        "operation": "POST:saved-view-create,saved-view-update,saved-view-move"
+      },
+      "mcp": {
+        "tool": "saved_views_apply_v2",
+        "scope": "tasks:write"
+      },
+      "exemption": null
+    },
+    {
       "id": "imports.preview",
       "description": "Validate and stage a bounded generic, Uredan, or Todoist import without publishing tasks.",
       "application": "imports.preview",

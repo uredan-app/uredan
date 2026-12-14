@@ -25,6 +25,11 @@ import {
   planLabelRetry
 } from "../planner-sync-protocol/label-retry";
 import {
+  parseSavedViewEdit,
+  planSavedViewRetry,
+  savedViewRetryViews
+} from "../planner-sync-protocol/saved-view-retry";
+import {
   effectiveStatusCatalog,
   planStatusRetry,
   queuedShownStatusChange
@@ -290,7 +295,12 @@ export const CONFLICT_RETRY_REBUILDERS: {
   // ADR 0055, "Task restore" (Track B steps B4b1 and B4b2): Restore from Trash conflicts when the
   // task was deleted forever on another device. Sending the same restore again would conflict
   // again, so Review's Restore as new task re-creates it from the conflict's snapshot instead.
-  restore: retryRestoreAsNewTask
+  restore: retryRestoreAsNewTask,
+  // Track B step B3: the same saved-view edit over the views as this device shows them now
+  // (`planSavedViewRetry`, which Review also runs). A `saved-view-create` has no entry.
+  "saved-view-update": retrySavedViewEdit,
+  "saved-view-move": retrySavedViewEdit,
+  "saved-view-set-archived": retrySavedViewEdit
 };
 
 /** Rebuilds a conflicted List edit over the projected Lists and queues it in one write. */
@@ -302,6 +312,21 @@ async function retryListEdit(
   const records = await replica.readProjectedEntities("list");
   if (!change || !records) return "unavailable";
   const plan = planListRetry(change, listRetryLists(records));
+  if (plan.kind === "unchanged") return "unchanged";
+  if (plan.kind !== "queue") return "unavailable";
+  await replica.write((write) => write.appendEntity(plan.mutation));
+  return "queued";
+}
+
+/** Rebuilds a conflicted saved-view edit over the projected views and queues it. */
+async function retrySavedViewEdit(
+  mutation: SyncEntityMutation,
+  replica: ConflictRetryReplica
+): Promise<ConflictRetryOutcome> {
+  const change = parseSavedViewEdit(mutation);
+  const records = await replica.readProjectedEntities("saved-view");
+  if (!change || !records) return "unavailable";
+  const plan = planSavedViewRetry(change, savedViewRetryViews(records));
   if (plan.kind === "unchanged") return "unchanged";
   if (plan.kind !== "queue") return "unavailable";
   await replica.write((write) => write.appendEntity(plan.mutation));

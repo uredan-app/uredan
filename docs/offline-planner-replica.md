@@ -2327,3 +2327,87 @@ ADR 0055, "Task restore". The UX brief is the B4b2 amendment in
   task moved to Trash here until that Move to Trash syncs.
 - **Worker size.** None: the rebuild runs only in a page; a metafile
   assertion keeps `restore-retry.ts` out of the worker.
+
+## Saved-view kinds, edits, and Retry (Track B, B3)
+
+Added on 2026-12-14 for Track B of the
+[offline coverage plan](./local-first-offline-coverage-plan.md) (ADR 0055).
+Tasks' saved-view edits save on the device, as List and label edits do. The
+UX decision is the
+[offline catalog amendment for saved views](./research/offline-catalog-and-trash-ux.md#amendment-2026-12-14-saved-view-edits-and-their-retry-b3).
+Every kind stays off until its turn-on change.
+
+- **Kinds.** `saved-view-create`, `saved-view-update`, `saved-view-move`, and
+  `saved-view-set-archived`, in the `savedViews` family of both registries.
+  Each is gated by the `saved-view` entity kind and by its own kind in
+  `UREDAN_SYNC_MUTATION_KINDS`.
+- **Wire shape.**
+  - `saved-view-create` carries `{ name, definition, sortKey }`. The key is
+    the browser's provisional one, after the last active view.
+  - `saved-view-update` carries `values` and `expected` for `name` and
+    `definition`.
+  - `saved-view-move` carries the anchors, the provisional key, and the
+    previous key.
+  - `saved-view-set-archived` carries the attempted and previous state.
+  - The protocol takes a definition as a record. The server validates it.
+- **Capabilities.**
+  - A create, update, or move calls the new `saved_views.apply_v2`. MCP
+    exposes it as `saved_views_apply_v2`, with scope `tasks:write`.
+  - An archive or restore calls v1 `saved_views.apply` at the view's current
+    version. A state the view already has is applied without a write.
+  - The v1 contract does not change.
+- **Server rules.**
+  - A create places the view after the last active view.
+  - A move places the view among the views in its own archive state, at the
+    anchors' midpoint. Keys are fractional, as for Lists.
+  - Definitions compare by content: key order does not matter.
+- **Outcomes.**
+  - A taken ID or name is `already-exists`. Names are unique per owner,
+    archived views included, ignoring case and width.
+  - A field changed elsewhere is `changed-field`, naming the field.
+  - A definition naming a List or label the owner does not have is
+    `rejected/invalid`, through the `reference-missing` catalog conflict.
+  - A 101st view is `rejected/invalid`, through `limit-reached`.
+  - A view the owner does not have, including another owner's, is
+    `rejected/not-found`.
+- **Replica.**
+  - `planner-replica/saved-view-folds.ts` folds queued changes over the stored
+    view. A fold never invents a view that an edit addresses.
+  - A create or definition update references the Lists and labels its `list`
+    and `label` filters name (`definitionReferences`). It is held behind the
+    create of one of those while that create needs attention.
+- **Tasks** (`task-commands/saved-view-catalog.ts`).
+  - Edits save on the device only while all four kinds are advertised and the
+    replica holds the saved-view snapshot. Tasks then shows the replica's
+    views, through `createCatalogSavedViewOverlay`.
+  - **Move up** and **Move down** become one anchored move.
+  - A change the server would refuse saves nothing and shows the server's
+    words.
+  - Otherwise every control keeps its request.
+- **Retry** (`planner-sync-protocol/saved-view-retry.ts`). Review and the
+  rebuilder both run `planSavedViewRetry` over the projected views:
+  - an update resends the same values, expecting the current ones;
+  - a move resends the same neighbours;
+  - an archive or restore resends the same state;
+  - a change already applied clears;
+  - a name another view has is Discard only;
+  - a create is never retried.
+- **Worker size.** The kinds, folds, and definition references add 1,192
+  bytes raw and 312 gzip. The worker is now 404,536 bytes raw and 116,013
+  gzip, of 409,600 and 117,760.
+  - The folds stay in the worker, for the reason given under "Label sync
+    kinds".
+  - A metafile assertion keeps the schemas, the Retry plan, Review, and the
+    Tasks commands out.
+- **Tests.**
+  - `sync-saved-view-mutations.integration.test.ts` covers every rule above
+    through `/api/sync` against PostgreSQL, including the gate.
+  - `mcp-postgres.integration.test.ts` covers the same outcomes through MCP.
+  - `entities-saved-views.test.ts` covers the handlers.
+  - `planner-replica-saved-view-folds.test.ts` covers the folds and the
+    dependency rule.
+  - `saved-view-retry.test.ts` covers the plan and the rebuilder.
+  - `saved-view-catalog.test.ts` covers the commands against the replica.
+  - `planner-sync-conflict-dialog-saved-views.test.tsx` covers Review.
+  - `tasks-client-saved-view-edits.test.tsx` covers Tasks offline and
+    online.

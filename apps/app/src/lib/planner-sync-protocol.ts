@@ -468,3 +468,10 @@ export type {
   labelUpdateMutationSchema,
   LabelMutation
 } from "./planner-sync-protocol/entities";
+export type {
+  savedViewCreateMutationSchema,
+  savedViewMoveMutationSchema,
+  savedViewSetArchivedMutationSchema,
+  savedViewUpdateMutationSchema,
+  SavedViewMutation
+} from "./planner-sync-protocol/entities";

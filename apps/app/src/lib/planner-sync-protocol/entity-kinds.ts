@@ -30,3 +30,16 @@ export const labelEntityMutations = [
   { kind: "label-move", entityKind: "label" },
   { kind: "label-set-archived", entityKind: "label" }
 ] as const satisfies readonly SyncEntityMutationRegistration[];
+
+/**
+ * The saved-view family, in registry order (Track B step B3). Each writes only the view it
+ * addresses: a move's renumbered siblings are the server's, and every replica receives them as
+ * changes. A create or a definition update references the Lists and labels its filters name,
+ * which the replica's dependency rule holds it behind.
+ */
+export const savedViewEntityMutations = [
+  { kind: "saved-view-create", entityKind: "saved-view" },
+  { kind: "saved-view-update", entityKind: "saved-view" },
+  { kind: "saved-view-move", entityKind: "saved-view" },
+  { kind: "saved-view-set-archived", entityKind: "saved-view" }
+] as const satisfies readonly SyncEntityMutationRegistration[];

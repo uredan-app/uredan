@@ -32,6 +32,12 @@ import {
   type LabelRetryLabel
 } from "@/lib/planner-sync-protocol/label-retry";
 import {
+  parseSavedViewEdit,
+  planSavedViewRetry,
+  savedViewRetryViews,
+  type SavedViewRetryView
+} from "@/lib/planner-sync-protocol/saved-view-retry";
+import {
   effectiveStatusCatalog,
   planStatusRetry,
   queuedShownStatusChange,
@@ -141,6 +147,12 @@ export type ConflictReferenceCatalog = {
    * (`planLabelRetry`).
    */
   labels?: ReadonlyMap<string, LabelRetryLabel> | null;
+  /**
+   * The saved views this device shows, the server's with this device's queued changes folded
+   * in, when the replica serves them. A saved-view conflict offers Retry only with them
+   * (`planSavedViewRetry`).
+   */
+  savedViews?: ReadonlyMap<string, SavedViewRetryView> | null;
 };
 
 /**
@@ -150,10 +162,12 @@ export type ConflictReferenceCatalog = {
 export function conflictReferenceCatalog(
   catalog: PlannerReplicaTaskMetadataCatalog | null,
   projectedLists: Parameters<typeof listRetryLists>[0] | null = null,
-  projectedLabels: Parameters<typeof labelRetryLabels>[0] | null = null
+  projectedLabels: Parameters<typeof labelRetryLabels>[0] | null = null,
+  projectedSavedViews: Parameters<typeof savedViewRetryViews>[0] | null = null
 ): ConflictReferenceCatalog | null {
   if (!catalog) return null;
   return {
+    savedViews: projectedSavedViews ? savedViewRetryViews(projectedSavedViews) : null,
     lists: projectedLists ? listRetryLists(projectedLists) : null,
     listNames: new Map(catalog.lists.map(({ id, name }) => [id, name])),
     labels: projectedLabels ? labelRetryLabels(projectedLabels) : null,
@@ -885,6 +899,116 @@ function labelAttemptedChange(mutation: { kind: string; entityKind: string }): s
   }
 }
 
+/** How Review names the saved-view details a `saved-view-update` changes. */
+const SAVED_VIEW_FIELD_NAMES: Readonly<Record<string, string>> = {
+  name: "name",
+  definition: "filters"
+};
+
+/**
+ * Review for saved-view changes (ADR 0055, Track B step B3), as `labelReview` does for labels: an
+ * edit runs the rebuild's own plan (`planSavedViewRetry`) over the views this device shows, so
+ * Review offers Retry exactly where the rebuild queues; without them it offers none. A create is
+ * never retried. Null for any other change.
+ */
+function savedViewReview(
+  conflict: PlannerReplicaConflict,
+  catalog: ConflictReferenceCatalog | null
+): { summary: string; retry: boolean } | null {
+  const mutation = conflict.mutation as unknown as { kind: string; entityKind?: unknown };
+  if (mutation.entityKind !== "saved-view" || conflict.status === "paused") return null;
+  const retained = "Your attempted change is retained below.";
+  const removed = {
+    summary: `This saved view was removed on another device. ${retained}`,
+    retry: false
+  };
+  const accessChanged = "Your access changed before this device could upload the change.";
+  if (conflict.reason === "deleted" || conflict.reason === "not-found") return removed;
+  if (mutation.kind === "saved-view-create") {
+    return {
+      summary:
+        conflict.reason === "read-only"
+          ? accessChanged
+          : conflict.reason === "already-exists"
+            ? `This saved view's name is already in use, or its identity is, so it cannot be created again. ${retained}`
+            : `It names a List or label that no longer exists, or you already have 100 saved views. ${retained}`,
+      retry: false
+    };
+  }
+  const change = parseSavedViewEdit(conflict.mutation);
+  // Any other saved-view change keeps the general wording, and no Retry.
+  if (!change) return null;
+  const plan = catalog?.savedViews ? planSavedViewRetry(change, catalog.savedViews) : null;
+  const takenName =
+    change.kind === "saved-view-update"
+      ? `Another saved view is already named ${quotedNames([change.values.name ?? ""])}.`
+      : null;
+  if (plan?.kind === "refused") {
+    if (plan.reason === "removed") return removed;
+    const summary =
+      plan.reason === "name-taken" && takenName
+        ? takenName
+        : "This saved view has not synced yet, so the change can be tried again only once it has.";
+    return { summary: `${summary} ${retained}`, retry: false };
+  }
+  if (conflict.status === "rejected" && conflict.reason !== "read-only") {
+    return {
+      summary:
+        change.kind === "saved-view-update" && change.values.definition !== undefined
+          ? `Its filters name a List or label that no longer exists. ${retained}`
+          : "The server could not safely apply this older local change.",
+      retry: false
+    };
+  }
+  if (conflict.reason === "already-exists" && takenName) {
+    return { summary: `${takenName} ${retained}`, retry: false };
+  }
+  const retry = plan !== null;
+  if (conflict.reason === "read-only") return { summary: accessChanged, retry };
+  if (plan?.kind === "unchanged") {
+    return { summary: `This saved view already shows your change. ${retained}`, retry };
+  }
+  if (change.kind === "saved-view-update") {
+    const fields = conflict.fields
+      .map((field) => SAVED_VIEW_FIELD_NAMES[field])
+      .filter((field): field is string => field !== undefined);
+    const details = fields.length === 0 ? "details" : fields.join(" and ");
+    return {
+      summary: `This saved view's ${details} changed on another device. ${retained}`,
+      retry
+    };
+  }
+  if (change.kind === "saved-view-move") {
+    return { summary: `This saved view moved on another device. ${retained}`, retry };
+  }
+  return { summary: `This saved view changed on another device. ${retained}`, retry };
+}
+
+/** Saved-view wording for a queued or conflicted saved-view change; null for any other change. */
+function savedViewAttemptedChange(mutation: { kind: string; entityKind: string }): string | null {
+  if (mutation.entityKind !== "saved-view") return null;
+  if (mutation.kind === "saved-view-create") {
+    const name = (mutation as { view?: { name?: unknown } }).view?.name;
+    return typeof name === "string" ? `Save view “${name}”` : null;
+  }
+  const change = parseSavedViewEdit(mutation);
+  switch (change?.kind) {
+    case "saved-view-update": {
+      const { values } = change;
+      return [
+        ...(values.name !== undefined ? [`Rename to “${values.name}”`] : []),
+        ...(values.definition !== undefined ? ["Change filters"] : [])
+      ].join(" · ");
+    }
+    case "saved-view-move":
+      return "Reorder saved view";
+    case "saved-view-set-archived":
+      return change.archived ? "Archive saved view" : "Restore saved view";
+    default:
+      return null;
+  }
+}
+
 /**
  * Review of a file (ADR 0056, "Conflicts and recovery"): why the server refused it, this device's
  * copy for Save file, and whether Upload again can help. Upload again needs that copy and the
@@ -1003,6 +1127,7 @@ function conflictSummary(
     listReview(conflict, catalog) ??
     groupReview(conflict, catalog, group) ??
     labelReview(conflict, catalog) ??
+    savedViewReview(conflict, catalog) ??
     attachmentConflictReview(conflict, attachmentReview, group);
   if (review) return review.summary;
   const archived = archivedReference(conflict, catalog);
@@ -1110,6 +1235,7 @@ function attemptedChange(conflict: Pick<PlannerReplicaConflict, "mutation">): st
       return (
         listAttemptedChange(mutation) ??
         labelAttemptedChange(mutation) ??
+        savedViewAttemptedChange(mutation) ??
         entityAttemptedChange(mutation)
       );
   }
@@ -1172,9 +1298,12 @@ function canRetry(
   group: GroupReviewContext = {},
   attachmentReview: AttachmentReviewState | null = null
 ): boolean {
-  // A List or label change offers Retry only where its rebuild queues (`listReview`,
-  // `labelReview`); it carries no server task.
-  const entity = listReview(conflict, catalog) ?? labelReview(conflict, catalog);
+  // A List, label, or saved-view change offers Retry only where its rebuild queues
+  // (`listReview`, `labelReview`, `savedViewReview`); it carries no server task.
+  const entity =
+    listReview(conflict, catalog) ??
+    labelReview(conflict, catalog) ??
+    savedViewReview(conflict, catalog);
   if (entity) return entity.retry && (conflict.status !== "rejected" || canRetryReadOnly);
   // A restore offers Restore as new task only for a task deleted forever (`restoreReview`).
   const restoring = restoreReview(conflict, canRetryReadOnly);

@@ -19,7 +19,8 @@ import type {
   LabelCommandV2,
   ListLabel,
   SavedTaskView,
-  SavedTaskViewCommand
+  SavedTaskViewCommand,
+  SavedTaskViewCommandV2
 } from "./labels-saved-views";
 import {
   recurrencePreviewDates,
@@ -300,6 +301,8 @@ export type AdvancedTaskApplicationPort = {
   ): Promise<readonly SavedTaskView[]>;
   getSavedView(ownerId: string, viewId: string): Promise<SavedTaskView | null>;
   applySavedView(ownerId: string, command: SavedTaskViewCommand): Promise<SavedTaskView>;
+  /** ADR 0055 saved-view writes, reporting conflicts as a `catalogConflictError`. */
+  applySavedViewV2(ownerId: string, command: SavedTaskViewCommandV2): Promise<SavedTaskView>;
   previewImport(
     ownerId: string,
     input: SchemaInput<"imports.preview"> & { timezone: string }
@@ -1186,6 +1189,18 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
         ({ command }) => command.idempotencyKey,
         async (port, ownerId, { command }) => ({
           view: await port.applySavedView(ownerId, command)
+        })
+      );
+    },
+
+    applySavedViewV2(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "saved_views.apply_v2",
+        principal,
+        input,
+        ({ command }) => command.idempotencyKey,
+        async (port, ownerId, { command }) => ({
+          view: await port.applySavedViewV2(ownerId, command)
         })
       );
     },

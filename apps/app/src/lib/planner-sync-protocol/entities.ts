@@ -235,3 +235,114 @@ export type LabelMutation =
   | z.infer<typeof labelUpdateMutationSchema>
   | z.infer<typeof labelMoveMutationSchema>
   | z.infer<typeof labelSetArchivedMutationSchema>;
+
+const savedViewBase = {
+  ...entityMutationBase,
+  entityKind: z.literal("saved-view")
+} as const;
+
+/**
+ * A saved view's base, filters, and sort, replaced whole (ADR 0055, "Saved views"). The server
+ * validates it, and its List and label references, through `saved_views.apply_v2`.
+ */
+const savedViewDefinitionSchema = z.record(z.string(), z.unknown());
+
+/** The saved-view fields a `saved-view-update` may change; its order is a `saved-view-move`. */
+const savedViewFieldsSchema = z
+  .object({
+    name: entityNameSchema.optional(),
+    definition: savedViewDefinitionSchema.optional()
+  })
+  .strict();
+
+/**
+ * `saved_views.apply_v2` `create`: a view with the ID the browser generated. The browser's
+ * provisional `sortKey` places it after the active views on this device until the server's key
+ * arrives. The server counts the 100-view bound itself.
+ */
+export const savedViewCreateMutationSchema = z
+  .object({
+    ...savedViewBase,
+    kind: z.literal("saved-view-create"),
+    baseRevision: z.null(),
+    view: z
+      .object({
+        name: entityNameSchema,
+        definition: savedViewDefinitionSchema,
+        sortKey: sortKeySchema
+      })
+      .strict()
+  })
+  .strict();
+
+/** `saved_views.apply_v2` `update`: the name or definition, each with its expected value. */
+export const savedViewUpdateMutationSchema = z
+  .object({
+    ...savedViewBase,
+    kind: z.literal("saved-view-update"),
+    baseRevision: revisionSchema,
+    values: savedViewFieldsSchema,
+    expected: savedViewFieldsSchema
+  })
+  .strict()
+  .refine(
+    ({ values, expected }) =>
+      Object.keys(values).length > 0 &&
+      Object.keys(values).length === Object.keys(expected).length &&
+      Object.keys(values).every((field) => field in expected),
+    "Every changed saved-view field carries its expected base value."
+  );
+
+/**
+ * `saved_views.apply_v2` `move`: anchors among the views in the same archive state, the
+ * browser's provisional key, and the previous key so the replica can rebase it. The server
+ * computes the canonical key.
+ */
+export const savedViewMoveMutationSchema = z
+  .object({
+    ...savedViewBase,
+    kind: z.literal("saved-view-move"),
+    baseRevision: revisionSchema,
+    afterId: z.uuid().nullable(),
+    beforeId: z.uuid().nullable(),
+    sortKey: sortKeySchema,
+    previousSortKey: sortKeySchema
+  })
+  .strict()
+  .refine(
+    ({ entityId, afterId, beforeId }) => afterId !== entityId && beforeId !== entityId,
+    "A saved view cannot be its own anchor."
+  )
+  .refine(
+    ({ afterId, beforeId }) => afterId === null || afterId !== beforeId,
+    "A saved view cannot follow and precede the same view."
+  );
+
+/** `saved_views.apply` `archive` or `restore`; the current state is a no-op. */
+export const savedViewSetArchivedMutationSchema = z
+  .object({
+    ...savedViewBase,
+    kind: z.literal("saved-view-set-archived"),
+    baseRevision: revisionSchema,
+    archived: z.boolean(),
+    previousArchived: z.boolean()
+  })
+  .strict();
+
+/**
+ * The saved-view family's schemas, by kind (ADR 0055, Track B step B3). Its kinds and gates are
+ * registered in `./entity-kinds`, without these schemas.
+ */
+export const savedViewEntityMutationSchemas = {
+  "saved-view-create": savedViewCreateMutationSchema as unknown as z.ZodType<SyncEntityMutation>,
+  "saved-view-update": savedViewUpdateMutationSchema as unknown as z.ZodType<SyncEntityMutation>,
+  "saved-view-move": savedViewMoveMutationSchema as unknown as z.ZodType<SyncEntityMutation>,
+  "saved-view-set-archived":
+    savedViewSetArchivedMutationSchema as unknown as z.ZodType<SyncEntityMutation>
+} as const;
+
+export type SavedViewMutation =
+  | z.infer<typeof savedViewCreateMutationSchema>
+  | z.infer<typeof savedViewUpdateMutationSchema>
+  | z.infer<typeof savedViewMoveMutationSchema>
+  | z.infer<typeof savedViewSetArchivedMutationSchema>;

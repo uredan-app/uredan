@@ -850,9 +850,12 @@ export function PlannerClient({
     void Promise.all([
       (replica?.loadTaskMetadataCatalog() ?? Promise.resolve(null)).catch(() => null),
       (replica?.readProjectedEntities("list") ?? Promise.resolve(null)).catch(() => null),
-      (replica?.readProjectedEntities("label") ?? Promise.resolve(null)).catch(() => null)
-    ]).then(([catalog, lists, labels]) => {
-      if (!cancelled) setSyncReviewCatalog(conflictReferenceCatalog(catalog, lists, labels));
+      (replica?.readProjectedEntities("label") ?? Promise.resolve(null)).catch(() => null),
+      (replica?.readProjectedEntities("saved-view") ?? Promise.resolve(null)).catch(() => null)
+    ]).then(([catalog, lists, labels, savedViews]) => {
+      if (!cancelled) {
+        setSyncReviewCatalog(conflictReferenceCatalog(catalog, lists, labels, savedViews));
+      }
     });
     return () => {
       cancelled = true;
