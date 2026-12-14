@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { PlannerReplica, PlannerReplicaSnapshot } from "@/lib/planner-replica";
 import type { ProjectedEntityRecord } from "@/lib/planner-replica/entity-projection";
+import type { SyncEntityKind } from "@/lib/planner-sync-protocol";
 
 /** The catalog kinds Tasks shows from the replica (ADR 0055, Track B). */
 export type ProjectedCatalogKind = "list" | "label" | "saved-view";
@@ -34,17 +35,7 @@ export function useProjectedCatalog<Kind extends ProjectedCatalogKind, Item>(
   const show = useCallback((next: Item[]) => {
     setItems((previous) => (sameItems(previous, next) ? previous : next));
   }, []);
-  const advertised = snapshot?.syncFeatures?.entityKinds.includes(kind) ?? false;
-  const queued = snapshot
-    ? snapshot.queuedChanges
-        .filter(({ mutation }) => (mutation as { entityKind?: unknown }).entityKind === kind)
-        .map(({ mutationId }) => mutationId)
-        .join(" ")
-    : "";
-  const key =
-    replica && snapshot && advertised
-      ? `${snapshot.phase}|${snapshot.lastSyncedAt ?? ""}|${snapshot.entityStoresStale ? "stale" : "current"}|${queued}`
-      : null;
+  const key = projectedEntityReadKey(replica, snapshot, kind);
   useEffect(() => {
     if (!replica || key === null) return;
     let cancelled = false;
@@ -63,6 +54,27 @@ export function useProjectedCatalog<Kind extends ProjectedCatalogKind, Item>(
     };
   }, [replica, key, kind, toCatalog]);
   return { items: key === null ? null : items, show };
+}
+
+/**
+ * When a projected read of one entity kind must run again: a sync starts or ends, entity
+ * staleness or the advertisement changes, or this device queues, settles, or sets aside a change
+ * of the kind. Null while the server does not advertise the kind or there is no replica.
+ */
+export function projectedEntityReadKey(
+  replica: unknown,
+  snapshot: Pick<
+    PlannerReplicaSnapshot,
+    "phase" | "lastSyncedAt" | "entityStoresStale" | "syncFeatures" | "queuedChanges"
+  > | null,
+  kind: SyncEntityKind
+): string | null {
+  if (!replica || !snapshot || !snapshot.syncFeatures?.entityKinds.includes(kind)) return null;
+  const queued = snapshot.queuedChanges
+    .filter(({ mutation }) => (mutation as { entityKind?: unknown }).entityKind === kind)
+    .map(({ mutationId }) => mutationId)
+    .join(" ");
+  return `${snapshot.phase}|${snapshot.lastSyncedAt ?? ""}|${snapshot.entityStoresStale ? "stale" : "current"}|${queued}`;
 }
 
 function sameItems<Item>(previous: Item[] | null, next: Item[] | null): boolean {

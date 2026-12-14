@@ -969,4 +969,19 @@ describe("Background Sync in the worker (ADR 0057 B)", () => {
     expect(modules).not.toContain("src/components/planner-sync-conflict-dialog.tsx");
     expect(backgroundSyncWorkerSource).not.toContain("before its new order synced");
   });
+
+  it("keeps the Planner preference reads out of the worker (Track B, B6)", async () => {
+    const { metafile } = await buildServiceWorker({
+      write: false,
+      metafile: true,
+      define: { "globalThis.__UREDAN_BACKGROUND_SYNC_ENABLED__": "true" }
+    });
+    const modules = Object.keys(metafile!.inputs);
+    // The stored row and its projection were already in the drain; the reads add nothing.
+    expect(modules).toContain("src/lib/planner-replica/entity-projection.ts");
+    expect(modules).not.toContain("src/lib/task-commands/planner-preferences.ts");
+    expect(modules).not.toContain("src/hooks/use-projected-planner-preferences.ts");
+    expect(modules).not.toContain("src/components/planner/use-planner-preferences.ts");
+    expect(backgroundSyncWorkerSource).not.toContain("Planner preferences from the replica");
+  });
 });
