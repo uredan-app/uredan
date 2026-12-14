@@ -10,7 +10,8 @@ import {
   TASK_ATTACHMENT_IMAGE_URL_RECONNECT_MESSAGE,
   type TaskAttachmentDraft,
   TaskAttachmentDraftError,
-  taskAttachmentDraftErrors
+  taskAttachmentDraftErrors,
+  taskNotAddedMessage
 } from "./task-attachment-drafts";
 
 describe("attachment drag data", () => {
@@ -102,6 +103,23 @@ describe("attachments kept on the device until they upload (ADR 0056)", () => {
     expect(isTaskAttachmentDraftError(foreign)).toBe(true);
     expect(isTaskAttachmentDraftError(new Error("Offline"))).toBe(false);
     expect(isTaskAttachmentDraftError(new TaskAttachmentDraftError("No room", ["a"]))).toBe(true);
+  });
+
+  it("names a task the composer could not restore, with a refused file's reason", () => {
+    expect(
+      taskNotAddedMessage(
+        "Share the walkthrough",
+        new TaskAttachmentDraftError(TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE, ["a"])
+      )
+    ).toBe(
+      "“Share the walkthrough” was not added. Not enough space on this device to keep this file until it uploads."
+    );
+    expect(taskNotAddedMessage("Pay rent", new TaskAttachmentDraftError("No room.", ["a"]))).toBe(
+      "“Pay rent” was not added. No room."
+    );
+    expect(taskNotAddedMessage("Pay rent", new Error("Server unavailable"))).toBe(
+      "“Pay rent” was not added. Try adding it again."
+    );
   });
 });
 

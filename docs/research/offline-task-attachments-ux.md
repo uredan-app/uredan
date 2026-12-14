@@ -116,6 +116,9 @@ foreground for the create acknowledgement.
   room for, is refused before capture completes with the field-scoped message
   "Not enough space on this device to keep this file until it uploads". The
   task text is kept, and the replica-wide unsafe-storage state is not shown.
+  The one exception is a user who has already started the next task: that
+  task stays, and an alert names the one that was not added (2026-12-14
+  record below).
   The existing three-day durability warning includes pending files.
 - **Conflict and rejection.** Review lists a refused file with its task title
   and reason, offering **Save file**, **Discard**, and, where it applies,
@@ -199,7 +202,8 @@ offline with the existing "Reconnect to upload or remove attachments" message.
 - **Field-scoped refusal.** When the app cannot keep a file (over the pending
   budget or out of quota), it rejects the submit with `TaskAttachmentDraftError`
   naming the refused draft IDs. The composer restores the title and every
-  staged file, shows "Not enough space on this device to keep this file until
+  staged file (unless the user has already started the next task; see the
+  2026-12-14 record), shows "Not enough space on this device to keep this file until
   it uploads" on each refused chip (error surface and border plus text), and
   announces it. No generic submit error is shown, focus stays in the title
   field, and removing the chip clears its message. Any other failure keeps the
@@ -336,7 +340,8 @@ wording come in the next step; Review's wording and **Save file** in the Review 
   - **On submit**, online or offline, each file is first saved on the device. A file over the
     pending budget, or one the device has no room for, is refused on its chip with "Not enough
     space on this device to keep this file until it uploads". The task is then not created, and
-    its text and every file stay in the composer. So the refusal is field-scoped and comes before
+    its text and every file stay in the composer, unless the user has already started the next
+    task (2026-12-14 record below). So the refusal is field-scoped and comes before
     capture completes, as the brief requires.
   - **After the task is created**, its files are queued behind its create, in one write, and
     upload by themselves when the device is online. Online, capture no longer waits in the
@@ -718,3 +723,50 @@ A narrow extension of the brief above, with the same evidence and regression pla
   earlier behavior. Nothing is stored differently.
 - **Verification plan.** Hook tests for the count after the advertisement is withdrawn, sweep unit
   tests for each change during a run, and ledger integration tests over PostgreSQL.
+
+### A refusal after the next task was started (2026-12-14)
+
+A narrow extension of the composer and Quick Add records above, with the same evidence and
+regression plan. No new interaction is added, so new external research would not change it.
+
+- **The gap.** Both composers clear the title and file chips as soon as a task is submitted, so
+  the user can start the next task. While a submit's files are saved on the device, the user
+  may already be typing it. A refusal that arrived then could not restore the refused task
+  without overwriting the new one. It showed the file's reason in a general alert, with no task
+  and no file in view, and the refused title was lost. Quick Add's other failures said "Your
+  draft is still here" when it was not.
+- **Options.**
+  - **Name the lost task (chosen).** The task being typed stays, and an alert names the one that
+    was not added and why.
+  - **Hold the draft until the files are saved.** Rejected: nothing is lost, but every capture
+    with files would pause visibly, longest for large files.
+  - **Restore the refused files into the new draft.** Rejected: they could be added to the wrong
+    task.
+- **Behavior.**
+  - The rule above, "its text and every file stay in the composer", holds unless the user has
+    already started the next task (typed, applied a directive, or added a file during the
+    submit).
+  - Then the task being typed stays as it is, and the alert names the lost task and why:
+    "“Share the walkthrough” was not added. Not enough space on this device to keep this file
+    until it uploads." For a failure that is not a refused file it reads "“Pay rent” was not
+    added. Try adding it again."
+  - The refused task's file previews are released, since they are no longer shown.
+- **Step delta.** None. The user re-enters the lost task only when this race occurs.
+- **Accessibility.** The alert is an `InlineError` (`role="alert"`), so it is announced when it
+  appears and does not move focus: the user keeps typing in the title field. Typing does not
+  clear it, unlike the composer's draft error, because it is about the earlier task. The next
+  submit clears it. It is not the title field's description.
+- **Responsive, touch, and motion.** It wraps below the composer as the existing inline error
+  does, at every width. No animation is added.
+- **Unchanged.** A refusal with no change during the submit restores the title and files, with
+  the reason on each refused chip, as above. A successful submit is unchanged.
+- **Rollback.** Reverting the code restores the earlier alert. Nothing is stored.
+- **Verification.** A unit test covers the wording. Story interaction tests in both composers
+  cover the file refusal after the next task was started. They check:
+  - the alert's text;
+  - the kept title and its focus;
+  - the refused chips gone and their previews released;
+  - the alert surviving more typing, and cleared by the next submit.
+
+  A Quick Add story covers a failure that is not a file refusal. The existing refusal stories
+  cover the unchanged path.

@@ -45,6 +45,7 @@ import {
   TASK_ATTACHMENT_IMAGE_URL_RECONNECT_MESSAGE,
   TaskAttachmentDraftList,
   taskAttachmentDraftErrors,
+  taskNotAddedMessage,
   type TaskAttachmentDraft
 } from "./task-attachment-drafts";
 import { TaskDayPicker, type TaskDayOption } from "./task-day-picker";
@@ -191,6 +192,8 @@ function QuickAddPanel({
   const value = internalValue;
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A refused task the user had already moved on from; typing in the next one does not clear it.
+  const [notAdded, setNotAdded] = useState<string | null>(null);
   const { announcement, announce, setAnnouncement } = useLiveAnnouncement();
   const attachButtonRef = useRef<HTMLButtonElement>(null);
   const [followUps, setFollowUps] = useState<QuickAddFollowUp[]>(initialFollowUps);
@@ -456,6 +459,7 @@ function QuickAddPanel({
     submittingRef.current = true;
     draftChangedDuringSubmitRef.current = false;
     setError(null);
+    setNotAdded(null);
     setAttachmentErrors({});
     setImageUrlsWaiting(false);
     const submittedValue = { ...value, title, labelIds: [...value.labelIds].sort() };
@@ -508,18 +512,20 @@ function QuickAddPanel({
       );
       requestAnimationFrame(() => titleRef.current?.focus());
     } catch (submitError) {
-      const restored = !draftChangedDuringSubmitRef.current;
-      if (restored) {
-        setDisplayedValue(submittedValue);
-        setAttachments(submittedAttachments);
-        onDraftChange?.(submittedValue);
-        setDetailsOpen(hasDraft);
+      if (draftChangedDuringSubmitRef.current) {
+        // The user has started the next task, so it stays and the alert names the refused one.
+        for (const draft of submittedAttachments) releaseAttachmentDraft(draft);
+        setNotAdded(taskNotAddedMessage(title, submitError));
+        return;
       }
+      setDisplayedValue(submittedValue);
+      setAttachments(submittedAttachments);
+      onDraftChange?.(submittedValue);
+      setDetailsOpen(hasDraft);
       // A refusal of particular files is shown on those files; the task text stays.
-      const fileErrors =
-        restored && isTaskAttachmentDraftError(submitError)
-          ? taskAttachmentDraftErrors(submitError, submittedAttachments)
-          : {};
+      const fileErrors = isTaskAttachmentDraftError(submitError)
+        ? taskAttachmentDraftErrors(submitError, submittedAttachments)
+        : {};
       if (Object.keys(fileErrors).length > 0) {
         setAttachmentErrors(fileErrors);
         announce((submitError as Error).message);
@@ -917,6 +923,8 @@ function QuickAddPanel({
             {error ?? draftStorageError}
           </InlineError>
         ) : null}
+
+        {notAdded ? <InlineError className="text-xs">{notAdded}</InlineError> : null}
 
         {readOnly ? (
           <p className="text-xs leading-5 text-muted-foreground">
