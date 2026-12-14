@@ -2556,6 +2556,18 @@ rules are in `planner-sync-protocol/entity-name-collision.ts`.
     a renamed create applies as a new mutation, the refused one's receipt
     still answers only for itself, and the waiting changes apply.
 
+## Use existing and Rename: two follow-ups (Track B, B3b)
+
+- **A waiting split's copy.** `split-duration` carries the labels its copy
+  takes on this device (`created.labels`). The server ignores them and copies
+  the source's labels itself, so they only matter until the next pull. Use
+  existing re-points them with the rest, so the copy shows the existing label
+  at once instead of the refused one.
+- **Set-aside positions stay taken.** Rename skips a `sequenceKey` that a
+  set-aside change keeps in its `queuedRecord`. Restore to queue puts such a
+  change back at that key, so it keeps its place after the renamed create.
+  `planner-replica-taken-name.test.ts` covers both.
+
 ## Task order inside a List: the server (Track B, B5a)
 
 `set-organization-order` moves one task between sibling anchors inside its
