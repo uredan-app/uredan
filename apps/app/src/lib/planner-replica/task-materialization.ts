@@ -439,8 +439,8 @@ export function applyMutation(
       return task;
     case "add-attachment":
     case "remove-attachment":
-      // Track E (ADR 0056): no client queues these yet. The task's preview fields project with
-      // the attachment commands; the descriptors themselves fold in the Files view and inspector.
+      // Track E (ADR 0056): the task's preview fields are not projected, so a card's preview
+      // changes when the server's row arrives. The descriptors fold in the Files view and details.
       return task;
   }
 }
