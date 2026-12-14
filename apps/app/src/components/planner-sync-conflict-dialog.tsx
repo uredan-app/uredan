@@ -954,9 +954,9 @@ function attachmentConflictReview(
 }
 
 /**
- * Restore from Trash (Track B step B4) offers Discard only (its `CONFLICT_RETRY_REBUILDERS` entry keeps the conflict), which
- * leaves the task where the server has it. Says why for a task deleted forever or changed in
- * Trash; other reasons keep the general wording.
+ * Restore from Trash (Track B step B4) offers Discard only (its `CONFLICT_RETRY_REBUILDERS` entry
+ * keeps the conflict), which leaves the task where the server has it. Says why for a task
+ * deleted forever; other reasons keep the general wording.
  */
 function restoreReview(conflict: PlannerReplicaConflict): string | null {
   if (conflict.mutation.kind !== "restore") return null;
@@ -964,9 +964,9 @@ function restoreReview(conflict: PlannerReplicaConflict): string | null {
   if (conflict.reason === "deleted") {
     return `This task was deleted forever on another device, so it can't be restored. ${retained}`;
   }
-  if (conflict.reason === "changed-field") {
-    return `This task changed in Trash on another device, so it wasn't restored. ${retained}`;
-  }
+  // A `changed-field` restore conflict comes only from a closed recurring occurrence, which this
+  // device never queues (`restoreQueueable`), so it keeps the general wording, as do other
+  // reasons.
   return null;
 }
 

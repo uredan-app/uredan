@@ -2208,7 +2208,9 @@ ADR 0055, "Task restore". The UX brief is the B4b1 amendment in
 - **Local cancel** rebuilds a task with no stored row from its queue.
 - **Review.** `restore`'s `CONFLICT_RETRY_REBUILDERS` entry answers
   `unavailable`, so Retry keeps the conflict, and Review offers only Discard,
-  with copy for a task deleted forever and one changed in Trash. B4b2 puts
+  with copy for a task deleted forever. A `changed-field` answer comes only
+  from a closed recurring occurrence, which this device never queues, so it
+  keeps the general wording. B4b2 puts
   its rebuild in that entry. `CONFLICT_DISCARD_ONLY_KINDS` stays the
   checklist family's list.
 - **Worker size.** The schema and fold add 292 bytes raw and 125 gzip, for

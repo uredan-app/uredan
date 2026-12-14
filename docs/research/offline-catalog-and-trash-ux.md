@@ -1183,9 +1183,9 @@ change the decision.
 - **Review offers Discard only** for a restore conflict in B4b1:
   - deleted forever: "This task was deleted forever on another device, so it
     can't be restored.";
-  - changed in Trash: "This task changed in Trash on another device, so it
-    wasn't restored.";
-  - other reasons keep the general wording.
+  - other reasons keep the general wording. The server answers `changed-field`
+    only for a closed recurring occurrence, which this device never queues, so
+    B4b1 adds no copy for it.
     Discard leaves the task where the server has it. Retry would send the same
     restore again, so the engine keeps it for Discard (its
     `CONFLICT_RETRY_REBUILDERS` entry answers `unavailable`). **Restore as new task**, which B4 planned

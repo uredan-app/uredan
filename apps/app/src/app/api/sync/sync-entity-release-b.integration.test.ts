@@ -682,14 +682,15 @@ describePostgres("Release B entity changes and snapshots", () => {
       kind: "list-future-create",
       values: { name: "Offline" }
     };
-    // A kind a later build adds, queued before a rollback to this build.
+    // A kind a later build adds, queued before a rollback to this build. No build registers
+    // this one: a kind a build registers is gated instead (`restore`, Track B step B4b1).
     const laterTaskKind = {
       ...base,
       mutationId: randomUUID(),
       clientSequence: "2",
       taskId: seed!.id,
       baseRevision: replica.cursor,
-      kind: "restore"
+      kind: "task-future-kind"
     };
     const receipts = () =>
       harness.queryRows<Record<string, unknown>>(

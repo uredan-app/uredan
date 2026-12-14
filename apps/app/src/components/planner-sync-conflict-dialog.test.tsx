@@ -2399,10 +2399,12 @@ describe("PlannerSyncConflictDialog Restore from Trash (ADR 0055, Track B step B
       restoreConflict("conflict", "deleted"),
       `This task was deleted forever on another device, so it can't be restored. ${retained}`
     ],
+    // Only a closed recurring occurrence answers a restore with `changed-field`, and this device
+    // never queues one, so it keeps the general wording.
     [
-      "the task changed in Trash",
+      "the server answers changed-field",
       restoreConflict("conflict", "changed-field", syncTask({ id: conflict.taskId })),
-      `This task changed in Trash on another device, so it wasn't restored. ${retained}`
+      "The same task field changed elsewhere before this device synchronized."
     ],
     [
       "access changed",

@@ -281,9 +281,9 @@ export const CONFLICT_RETRY_REBUILDERS: {
   "label-move": retryLabelEdit,
   "label-set-archived": retryLabelEdit,
   // ADR 0055, Track B step B4b1: Restore from Trash. It conflicts when the task was deleted
-  // forever, or changed in Trash, on another device. It was sent with no edit to keep, so a
-  // rebuild would send the same restore again: the conflict stays for Discard, which leaves the
-  // task where the server has it. Step B4b2 rebuilds it as a new task.
+  // forever on another device. It was sent with no edit to keep, so a rebuild would send the
+  // same restore again: the conflict stays for Discard, which leaves the task where the server
+  // has it. Step B4b2 rebuilds it as a new task.
   restore: async () => "unavailable"
 };
 
