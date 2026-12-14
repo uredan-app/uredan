@@ -3,7 +3,8 @@ import type { PlannerTask } from "../planner";
 import type { SyncTask } from "../planner-sync-protocol";
 import { syncEntityMutationSchema } from "../planner-sync-protocol/entity-schemas";
 
-import { followAttachmentUploads } from "./attachment-transfer";
+import { rebuildRowAfterAttachmentChange } from "./attachment-blobs";
+import { createAttachmentTransfer, followAttachmentUploads } from "./attachment-transfer";
 import {
   assertCalendarEventRange,
   calendarEventRangeKey,
@@ -13,14 +14,23 @@ import {
 import { retryRegisteredConflict } from "./conflict-retry";
 import { entityKindServed } from "./entity-projection";
 import { applyQueuedToRow, queuedRowIds } from "./queued-mutations";
-import { PlannerReplica, type PlannerReplicaSyncOptions } from "./replica";
+import {
+  PlannerReplica,
+  type PlannerReplicaAttachmentTransfer,
+  type PlannerReplicaSyncOptions
+} from "./replica";
 import type { PlannerReplicaWrite } from "./task-operations";
-import { committedTaskRowsStep, type ReplicaCommittedWrite } from "./replica-base";
+import {
+  committedTaskRowsStep,
+  type ReplicaCommittedWrite,
+  type ReplicaTaskRowsStep
+} from "./replica-base";
 import {
   ACTIVE_REPLICA_META_KEY,
   CALENDAR_EVENT_RETENTION_MILLISECONDS,
   PLANNER_REPLICA_CALENDAR_EVENT_RANGE_LIMIT,
   syncLockName,
+  taskRowsKey,
   transactionTables,
   type PlannerReplicaCalendarEventRange,
   type PlannerReplicaCalendarEventRangeInput,
@@ -393,11 +403,13 @@ class PlannerPageReplica extends PlannerReplica {
     if (!this.initialized) await this.initialize();
     if (!this.initialized) return false;
     const ownerId = this.options.ownerId;
-    const cancel = () =>
-      this.enqueueProjection(() =>
+    // The rebuilt row's step, for this tab's reread and for peers.
+    const steps: ReplicaTaskRowsStep[] = [];
+    const cancel = async () => {
+      const cancelling = this.enqueueProjection(() =>
         this.db.transaction(
           "rw",
-          [this.db.outbox, this.db.attachmentBlobs, this.db.meta],
+          [this.db.outbox, this.db.attachmentBlobs, this.db.tasks, this.db.meta],
           async (transaction) => {
             const tables = transactionTables(transaction);
             this.assertActiveSession(
@@ -422,10 +434,19 @@ class PlannerPageReplica extends PlannerReplica {
             if (kind === "add-attachment") {
               await tables.attachmentBlobs.delete([ownerId, attachmentId]);
             }
+            // The change projected the card's preview, which now follows what is left.
+            const step = await rebuildRowAfterAttachmentChange(tables, ownerId, taskId);
+            if (step) steps.push(step);
             return true;
           }
         )
       );
+      // The row is reread right behind the cancel, with the queue, so no reread of the queue
+      // alone can show the change gone while this tab's row still reflects it (with a peer
+      // channel, a refresh rereads only the queue). The steps are read once the cancel has run.
+      const [cancelled] = await Promise.all([cancelling, this.reloadRows([taskId], steps)]);
+      return cancelled;
+    };
     const lockManager =
       typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;
     let cancelled: boolean;
@@ -442,9 +463,83 @@ class PlannerPageReplica extends PlannerReplica {
       cancelled = await cancel();
     }
     if (!cancelled) return false;
-    await this.refresh();
-    this.notifyChanged([taskId]);
+    this.notifyChanged([taskId], false, steps[0]);
     return true;
+  }
+
+  /**
+   * ADR 0056: Review's Discard of a refused file. It is the base's discard, but the write runs in
+   * the projection queue with the task's row reread right behind it, with the queue and Review.
+   * During the upload run that refused the file, a tab's row can still name it as the card's
+   * preview (`rereadRowsAfter`). Once the file has left Review the card would ask the server for
+   * it, so no reread of the queue alone may be published in between. Other discards, and every
+   * Retry, are the base's. Pages are the only callers, so this stays out of the worker.
+   */
+  override async resolveConflict(
+    mutationId: string,
+    action: "discard" | "retry"
+  ): Promise<boolean> {
+    const ownerId = this.options.ownerId;
+    const conflict =
+      action === "discard" ? await this.db.conflicts.get(taskKey(ownerId, mutationId)) : undefined;
+    if (!conflict || conflict.mutation.kind !== "add-attachment" || conflict.status === "paused") {
+      return super.resolveConflict(mutationId, action);
+    }
+    const { attachmentId } = conflict.mutation;
+    const discarding = this.enqueueProjection(() =>
+      this.db.transaction(
+        "rw",
+        [this.db.conflicts, this.db.outbox, this.db.attachmentBlobs],
+        async () => {
+          // As the base: the file goes with the add unless a Retry in another tab has queued the
+          // add again, checked and deleted in one transaction.
+          const queued = await this.db.outbox
+            .where("[ownerId+taskId]")
+            .equals([ownerId, conflict.taskId])
+            .toArray();
+          if (
+            !queued.some(
+              ({ mutation }) => "attachmentId" in mutation && mutation.attachmentId === attachmentId
+            )
+          ) {
+            await this.db.attachmentBlobs.delete([ownerId, attachmentId]);
+          }
+          await this.db.conflicts.delete(taskKey(ownerId, mutationId));
+        }
+      )
+    );
+    await Promise.all([discarding, this.reloadRows([conflict.taskId])]);
+    // As the base, which rereads every row when no channel names other tabs' changes.
+    await this.refresh();
+    this.notifyChanged([conflict.taskId]);
+    return true;
+  }
+
+  /**
+   * The upload transfer, followed by a reread of every row when its run wrote task rows (ADR
+   * 0056). A refused upload's add leaves the queue in the transfer's own write, which rebuilds the
+   * task's row without that file as the card's preview (`moveRefusedAttachmentAdd`), and the
+   * sync's closing refresh rereads only the queue. Other tabs are told to reread too. A refusal is
+   * rare, so the whole reread costs little.
+   */
+  rereadRowsAfter(transfer: PlannerReplicaAttachmentTransfer): PlannerReplicaAttachmentTransfer {
+    return async (context) => {
+      const rowsKey = () =>
+        context.read([], async (tables) => {
+          const meta = await tables.meta.get(context.ownerId);
+          return meta ? taskRowsKey(meta) : null;
+        });
+      const before = await rowsKey();
+      try {
+        await transfer(context);
+      } finally {
+        const after = await rowsKey().catch(() => before);
+        if (after !== before) {
+          await this.reloadAll().catch(() => undefined);
+          this.notifyChanged(null);
+        }
+      }
+    };
   }
 }
 
@@ -463,7 +558,7 @@ export function createPlannerPageReplica(options: PlannerPageReplicaOptions): Pl
     retryConflict: retryRegisteredConflict,
     parseEntityMutation: (input) => syncEntityMutationSchema.parse(input)
   });
-  followAttachmentUploads(replica);
+  followAttachmentUploads(replica, replica.rereadRowsAfter(createAttachmentTransfer()));
   return replica;
 }
 
