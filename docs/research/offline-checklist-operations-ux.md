@@ -331,3 +331,142 @@ Online step counts are unchanged.
 - **Regression:** checklist card Storybook interactions, Planner scheduled
   children, the List cascade, Duplicate with a checklist, and the conflict
   Review suites.
+
+## Amendment 2026-12-14: reminder and repeat summaries in task details
+
+### User outcome and frequency
+
+Track D. Task details show a task's reminder and repeat status offline, from
+what this device already holds, while every change still needs a connection
+(ADR 0055).
+
+Before this, the panel skipped its two reads offline and fell back to its
+empty states. A task with a reminder read "No reminder set", and a repeating
+task read "Does not repeat". That broke the reminder brief's Offline rule,
+"Existing reminders are readable". The card's Repeat popover, which Tasks and
+Planner open offline too, showed a disabled editor with the default "Daily"
+rule.
+
+The fix applies every time task details open offline. It also replaces
+"Loading reminder…" and "Loading recurrence…" while the reads are on their way
+online.
+
+### Existing journey and regression surface
+
+Traced in code on 2026-12-14 at `e44993ca`. The local planner runs the panel in
+mock mode, which this change leaves alone. So the live path was verified with
+component tests against the real controls and with Storybook in a real
+browser.
+
+Today, once the task is ready, task details read
+`/api/task-system/tasks/{id}/reminder` and
+`/api/task-system/recurrence?taskId=`. The reminder and repeat controls then
+show the result and its actions. Offline, the load effect skips both reads.
+
+Must not regress:
+
+- online loading, editing, and Undo;
+- mock mode;
+- read-only;
+- the card's Repeat popover in Planner and Tasks;
+- reconnect;
+- the panel's checklist and Labels sections.
+
+### Current pattern evidence
+
+No new pattern. The view follows the accepted Offline rows of the reminder and
+recurring-task briefs. The disabled-but-focusable control with its reason is
+the pattern from the offline status and List label assignment brief.
+
+### Options and rejected alternatives
+
+- **Keep the empty states offline.** Rejected: they say a task has no reminder
+  or does not repeat when it does.
+- **Keep the last full read on the device.** Rejected: it adds a second copy of
+  server records outside the replica, which no sync keeps fresh. The
+  projection already holds what a summary needs.
+- **Allow changes from the projection before the read.** Rejected: every change
+  needs the reminder's or series' ID and version, which the projection lacks,
+  and an edit needs the series' rule.
+- **Project the rule, IDs, and versions.** Rejected for now: it changes the
+  sync protocol, and the summary needs none of them.
+
+### Decision
+
+- **When it shows.** In live mode, until the panel has read that task's
+  reminder or series: offline, while a read is on its way, and after a failed
+  read. Once a read lands, the full control replaces the summary in place.
+- **Reminder.**
+  - Shown: "{date} at {time} ({zone})" from the projected reminder, in the full
+    control's format. It adds " · Suspended" for a suspended reminder, and
+    " · Paused" for a scheduled reminder while read-only.
+  - With no projected reminder, it says "No upcoming reminder". Delivered,
+    expired, and dismissed reminders are not projected, so "No reminder set"
+    could be false.
+  - Hidden: the "· N minutes before due" schedule; the delivered, expired, and
+    dismissed states and their notes; the delivery notes; Snooze, Dismiss, and
+    Undo.
+- **Repeat.**
+  - Shown: "Repeats · One task at a time" while active, "Repeats · Paused"
+    while paused, and "Does not repeat" otherwise.
+  - Hidden: the rule (pattern, interval, end, and anchor); Skip, Pause,
+    Resume, and Stop; Update defaults; the future dates and template defaults;
+    and Undo.
+- **Editing waits for a successful read.** **Edit reminder** or **Add
+  reminder**, and **Edit repeat** or **Add repeat**, stay in place, disabled
+  but focusable.
+  - Offline, each one is described by a visible reason: "Connect to the
+    internet to create or change a reminder." and "Connect to the internet to
+    change recurrence."
+  - Before this, a failed read left **Add** enabled even when the task had a
+    reminder or series the panel never read.
+- **Recovery.** After a failed read, **Try again** reads that section again,
+  and the control becomes editable when the read lands. Reconnecting and
+  reopening the details also read again.
+- **The card's Repeat popover** keeps its editor closed until the series is
+  read. Online, the editor opens on the series it read.
+- **Steps.** Unchanged: no new control, modal, or step.
+
+### State, responsive, accessibility, and data contract
+
+- **Offline.** The summary, and a disabled but focusable Edit or Add, described
+  by the visible reason.
+- **Reading.** The section is `aria-busy`, with no reason. When the read lands,
+  the full control replaces the summary in place, and focus stays on Edit.
+- **Failed read.**
+  - The error shows as an alert and describes Edit.
+  - **Try again** reads only that section. Focus moves to Edit while it reads.
+  - Offline, Try again is hidden, because the reason says what to do.
+- **Read-only.** The summary with its existing labels; the control stays
+  disabled.
+- **Narrow and touch.** The same rows. The reason wraps under the summary with
+  no horizontal scroll at 375 px.
+- **Live production change.** Editing now waits for a successful read, and the
+  card's Repeat popover no longer opens its editor offline. Both take effect
+  for every live owner when this ships, with no switch.
+- **Data.** No new kind, schema, migration, or MCP capability. The view reads
+  the projected task's `reminder` and `recurrenceStatus`. The worker is
+  unchanged: at `e44993ca` it measured 405,776 raw and 116,466 gzip bytes with
+  and without this change.
+
+### Verification
+
+- **Component tests** (`task-advanced-properties-summaries.test.tsx`), rendered
+  through the real controls:
+  - offline, both summaries show with their reasons, and nothing is read;
+  - with nothing projected, "No upcoming reminder" and "Does not repeat";
+  - offline, the summaries follow the projection as it changes;
+  - online, each summary shows until its read lands, then the full control
+    replaces it in place with focus kept;
+  - a failed reminder or repeat read, then **Try again**, then editable;
+  - reconnecting reads again;
+  - the card's repeat editor stays closed offline, and online opens on the
+    series it read, not the default;
+  - mock mode is unchanged.
+- **Storybook interaction tests**, with the accessibility checks set to fail on
+  errors: the offline, paused, suspended, nothing-projected, while-reading,
+  failed-read-then-Try-again, failed-read-offline, card-popover, and 375 px
+  summaries.
+- **Revert checks.** Reverting each fix fails at least one test: the in-place
+  key, either summary, Try again, the draft reset, marking a read, gating the
+  editor, keeping Edit focusable, and moving focus after Try again.
