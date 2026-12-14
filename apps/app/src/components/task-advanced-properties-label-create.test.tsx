@@ -160,8 +160,14 @@ async function replicaWith(
   {
     advertised = ADVERTISED,
     inList = false,
-    takenOnServer = []
-  }: { advertised?: string; inList?: boolean; takenOnServer?: string[] } = {}
+    takenOnServer = [],
+    archivedList = false
+  }: {
+    advertised?: string;
+    inList?: boolean;
+    takenOnServer?: string[];
+    archivedList?: boolean;
+  } = {}
 ) {
   const uploads: Mutation[][] = [];
   const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
@@ -183,7 +189,13 @@ async function replicaWith(
                     {
                       entityKind: "list",
                       revision: "5",
-                      entities: [{ entityId: listId, revision: "3", entity: list }],
+                      entities: [
+                        {
+                          entityId: listId,
+                          revision: "3",
+                          entity: archivedList ? { ...list, archivedAt: instant } : list
+                        }
+                      ],
                       next: null
                     }
                   ]
@@ -512,5 +524,103 @@ describe("Create and apply in task details", () => {
     expect(queuedKinds(replica)).toEqual([]);
     expect(labelRequests()).toEqual([]);
     expect(onSetLabels).not.toHaveBeenCalled();
+  });
+});
+
+describe("Create and apply's failure reasons", () => {
+  const GENERAL = "The label could not be created and applied. Try again.";
+
+  /** Online with the label kinds off, so the create is today's request, answered by `reply`. */
+  async function createOnline(reply: () => Response | Promise<Response>, scope: string | null) {
+    pageFetch.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === "POST" && String(input).endsWith("/labels")
+        ? reply()
+        : Response.json({}, { status: 404 })
+    );
+    const { replica } = await replicaWith([], { advertised: "v1", inList: scope !== null });
+    const onSetLabels = vi.fn<SetLabels>(async (current) => current);
+    await render(replica, detailsTask(replica), { online: true, onSetLabels });
+    await settle(() => expect(picker.props?.allowCreate).toBe(true));
+    await act(async () => {
+      await expect(picker.props!.onCreate!("Calls", "rose", scope)).rejects.toThrow();
+    });
+    expect(onSetLabels).not.toHaveBeenCalled();
+    return picker.props?.error;
+  }
+
+  it("shows the general message, not the browser's, when the connection drops", async () => {
+    const error = await createOnline(() => {
+      throw new TypeError("Failed to fetch");
+    }, null);
+
+    expect(error).toBe(GENERAL);
+  });
+
+  it("shows the general message, not a server error's text", async () => {
+    const error = await createOnline(
+      () =>
+        Response.json(
+          { error: 'duplicate key value violates unique constraint "labels_pkey"' },
+          { status: 500 }
+        ),
+      null
+    );
+
+    expect(error).toBe(GENERAL);
+  });
+
+  it.each([
+    ["a refused name", "A label with that name already exists.", 409, "DUPLICATE", null],
+    [
+      "the 500-label limit",
+      "At most 500 labels can be active or archived.",
+      409,
+      "LIMIT_REACHED",
+      null
+    ],
+    ["an archived List", "Restore the List before changing its labels.", 409, "CONFLICT", listId],
+    ["a missing List", "The List was not found.", 404, "NOT_FOUND", listId]
+  ])("shows the server's reason for %s", async (_case, reason, status, code, scope) => {
+    const error = await createOnline(
+      () => Response.json({ error: reason, code }, { status }),
+      scope
+    );
+
+    expect(error).toBe(reason);
+  });
+
+  it("shows this device's reason for the 500-label limit", async () => {
+    const full = Array.from({ length: 500 }, (_, index) =>
+      label(`b0000000-0000-4000-8000-${String(index + 2).padStart(12, "0")}`, `Label ${index}`)
+    );
+    const { replica } = await replicaWith(full);
+    const onSetLabels = setLabelsThrough(replica);
+    await render(replica, detailsTask(replica), { online: false, onSetLabels });
+    await settle(() => expect(picker.props?.allowCreate).toBe(true));
+
+    await act(async () => {
+      await expect(picker.props!.onCreate!("Calls", "rose", null)).rejects.toThrow();
+    });
+
+    expect(picker.props?.error).toBe("At most 500 labels can be active or archived.");
+    expect(queuedKinds(replica)).toEqual([]);
+  });
+
+  it("shows this device's reason for an archived List", async () => {
+    const { replica } = await replicaWith([], {
+      advertised: WITH_LIST_LABELS,
+      inList: true,
+      archivedList: true
+    });
+    const onSetLabels = vi.fn<SetLabels>(async (current) => current);
+    await render(replica, detailsTask(replica), { online: false, onSetLabels });
+    await settle(() => expect(picker.props?.allowCreate).toBe(true));
+
+    await act(async () => {
+      await expect(picker.props!.onCreate!("Plumbing", "rose", listId)).rejects.toThrow();
+    });
+
+    expect(picker.props?.error).toBe("Restore the List before changing its labels.");
+    expect(queuedKinds(replica)).toEqual([]);
   });
 });

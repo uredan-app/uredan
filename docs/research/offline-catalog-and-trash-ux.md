@@ -1978,9 +1978,15 @@ Linear evidence still applies.
   status says "Created and applied “{name}”." The label shows checked, and the
   count updates.
 - **Refusal or failure.** The form stays with its name, focus stays on
-  **Create and apply**, and an alert gives the panel's reason. Before this, the
-  popover replaced every reason with "The label could not be created and
-  applied. Try again.", which it still shows when the page gives none.
+  **Create and apply**, and an alert says why. Before this, the popover
+  replaced every reason with "The label could not be created and applied. Try
+  again.".
+  - The alert gives the reason only for a deliberate refusal, from this device
+    or the server: a taken name, the 500-label limit, an archived or missing
+    List, or "Connect to the internet to create this label."
+  - Every other failure, such as a dropped connection's "Failed to fetch" or a
+    server error's text, keeps the general message. The panel holds the
+    allowed reasons in an explicit list.
 - **Offline without the kinds, read-only, loading.** Unchanged: **Create** is
   hidden, the picker is disabled, or the picker loads.
 - **Narrow and touch.** The same popover. The disabled scope option keeps its
@@ -2002,6 +2008,8 @@ Linear evidence still applies.
   - online, they upload in that order in one batch;
   - a name the server refuses leaves the assignment held behind the create;
   - a name this device has is refused with its reason, saving nothing;
+  - each allowed reason shows, from the server and from this device, while a
+    dropped connection or a server error's text shows the general message;
   - with the kinds off, the online create stays, and **Create** is hidden
     offline;
   - a List label saves on the device only while its assignment does, and

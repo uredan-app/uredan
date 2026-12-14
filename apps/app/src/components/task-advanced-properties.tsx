@@ -25,7 +25,11 @@ import { useProjectedLabels } from "@/hooks/use-projected-labels";
 import { checklistItemsAsMarkdown } from "@/lib/task-copy";
 import { taskListIdentityProps } from "@/lib/task-list-presentation";
 import { taskSystemTaskToPlannerTask, type TaskSystemTaskPayload } from "@/lib/task-system-client";
-import { isTaskSystemConflict, taskSystemConflictMessage } from "@/lib/task-system-request";
+import {
+  isTaskSystemConflict,
+  TaskSystemRequestError,
+  taskSystemConflictMessage
+} from "@/lib/task-system-request";
 import {
   Button,
   InlineError,
@@ -417,6 +421,33 @@ function plannerReminder(reminder: ReminderPayload | null): PlannerTask["reminde
         status: reminder.status
       }
     : null;
+}
+
+const LABEL_CREATE_FAILED = "The label could not be created and applied. Try again.";
+
+/**
+ * The reasons a failed **Create and apply** shows: refusals from this device's label command or
+ * from the server, which word them the same. Anything else, such as a dropped connection's
+ * "Failed to fetch" or a server error's text, gets the general message.
+ */
+const LABEL_CREATE_REASONS: ReadonlySet<string> = new Set([
+  "A label with that name already exists.",
+  "At most 500 labels can be active or archived.",
+  "Restore the List before changing its labels.",
+  "The List was not found."
+]);
+
+function labelCreateFailureMessage(error: unknown): string {
+  if (error instanceof TaskCommandNeedsConnectionError) {
+    return "Connect to the internet to create this label.";
+  }
+  const reason =
+    error instanceof LabelCommandError
+      ? error.message
+      : error instanceof TaskSystemRequestError
+        ? error.serverMessage
+        : null;
+  return reason !== null && LABEL_CREATE_REASONS.has(reason) ? reason : LABEL_CREATE_FAILED;
 }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -2264,18 +2295,10 @@ function TaskAdvancedProperties({
         window.dispatchEvent(new CustomEvent("uredan:task-system-changed"));
       }
     } catch (error) {
-      if (error instanceof LabelCommandError) {
-        // Refused before anything was saved: the picker shows why, and keeps the name to edit.
-        setSectionError("labels", error.message);
-      } else if (error instanceof TaskCommandNeedsConnectionError) {
-        setSectionError("labels", "Connect to the internet to create this label.");
-      } else {
-        await handleAdvancedFailure(
-          "labels",
-          error,
-          "The label could not be created and applied. Try again."
-        );
-      }
+      // A conflict still reloads the task's labels. The picker shows only a deliberate reason, and
+      // keeps the name to edit; anything else gets the general message.
+      await reconcileAdvancedConflict("labels", error);
+      setSectionError("labels", labelCreateFailureMessage(error));
       throw error;
     } finally {
       finishSectionMutation();
