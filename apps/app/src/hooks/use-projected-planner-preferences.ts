@@ -10,6 +10,16 @@ import {
 
 import { projectedEntityReadKey } from "./use-projected-catalog";
 
+/**
+ * How long a surface waits for the replica before reading the server anyway. A normal start
+ * (session activation, IndexedDB open, one transaction) settles in tens of milliseconds; the
+ * longest wait a start plans is the 300 ms cross-tab projection probe, which runs only when the
+ * stored projection is newer than this code. One second covers both with room for a slow device,
+ * and bounds what the wait can add to today's requests when the start is blocked (an IndexedDB
+ * upgrade held by another tab, or a stalled session check).
+ */
+export const PLANNER_PREFERENCES_REPLICA_WAIT_MS = 1_000;
+
 export type ProjectedPlannerPreferences = {
   /**
    * The owner's daily capacity, working hours, and planning increment as the replica holds them,
@@ -19,11 +29,13 @@ export type ProjectedPlannerPreferences = {
    */
   preferences: PlannerPreferenceValues | null;
   /**
-   * True while `preferences` is null and the replica may still answer: it has not finished
-   * starting, so its stored advertisement is not known yet, or a read is running. A surface
-   * sends no request and reports no failure meanwhile.
+   * True while `preferences` is null, the replica may still answer, and the wait has not run
+   * out. The replica may still answer while it has not finished starting, so its stored
+   * advertisement is not known yet, or while a read runs. A surface sends no request and
+   * reports no failure meanwhile. Once the wait runs out, it reads the server as today, and
+   * still prefers the replica's values if they arrive later.
    */
-  reading: boolean;
+  waiting: boolean;
 };
 
 /**
@@ -31,7 +43,8 @@ export type ProjectedPlannerPreferences = {
  * Settings keeps editing them online. It reads again whenever `useProjectedCatalog` would, and
  * keeps the previous values while that read runs. `startupSettled` is false until the replica's
  * start finished or failed: before then its snapshot has no advertisement yet, so the replica
- * counts as still reading rather than as unable to answer.
+ * may still answer. A surface waits for it at most `waitLimitMs`, counted from when it began
+ * waiting.
  */
 export function useProjectedPlannerPreferences(
   replica: Pick<PlannerReplica, "readProjectedEntities"> | null,
@@ -39,7 +52,8 @@ export function useProjectedPlannerPreferences(
     PlannerReplicaSnapshot,
     "phase" | "lastSyncedAt" | "entityStoresStale" | "syncFeatures" | "queuedChanges"
   > | null,
-  startupSettled = true
+  startupSettled = true,
+  waitLimitMs = PLANNER_PREFERENCES_REPLICA_WAIT_MS
 ): ProjectedPlannerPreferences {
   const key = projectedEntityReadKey(replica, snapshot, "planner-preferences");
   const [read, setRead] = useState<{
@@ -66,11 +80,18 @@ export function useProjectedPlannerPreferences(
       cancelled = true;
     };
   }, [replica, key]);
-  if (!replica) return { preferences: null, reading: false };
-  if (!startupSettled) return { preferences: null, reading: true };
-  if (key === null) return { preferences: null, reading: false };
-  return {
-    preferences: read.preferences,
-    reading: read.preferences === null && read.key !== key
-  };
+  const answering = replica !== null && startupSettled && key !== null;
+  const preferences = answering ? read.preferences : null;
+  const mayAnswer =
+    replica !== null &&
+    (!startupSettled || (answering && preferences === null && read.key !== key));
+  // The wait runs out once, and only while the replica may still answer, so a normal start adds
+  // no render.
+  const [waitRanOut, setWaitRanOut] = useState(false);
+  useEffect(() => {
+    if (!mayAnswer || waitRanOut) return;
+    const timer = setTimeout(() => setWaitRanOut(true), waitLimitMs);
+    return () => clearTimeout(timer);
+  }, [mayAnswer, waitLimitMs, waitRanOut]);
+  return { preferences, waiting: mayAnswer && !waitRanOut };
 }

@@ -7,6 +7,7 @@ import type { PlannerReplica, PlannerReplicaSnapshot } from "@/lib/planner-repli
 import type { ProjectedEntityRecord } from "@/lib/planner-replica/entity-projection";
 import { SYNC_SINGLETON_ENTITY_ID } from "@/lib/planner-sync-protocol";
 import {
+  PLANNER_PREFERENCES_REPLICA_WAIT_MS,
   useProjectedPlannerPreferences,
   type ProjectedPlannerPreferences
 } from "./use-projected-planner-preferences";
@@ -51,6 +52,7 @@ let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
 afterEach(() => {
+  vi.useRealTimers();
   act(() => root?.unmount());
   container?.remove();
   container = null;
@@ -85,7 +87,7 @@ async function mount(
 describe("useProjectedPlannerPreferences", () => {
   it("reads the replica's values with defaults, and keeps them across a sync that finds the same", async () => {
     const { replica, values, render } = await mount(async () => [record(300)]);
-    expect(values[0]).toEqual({ preferences: null, reading: true });
+    expect(values[0]).toEqual({ preferences: null, waiting: true });
     const first = values.at(-1)!;
     expect(first).toEqual({
       preferences: {
@@ -93,7 +95,7 @@ describe("useProjectedPlannerPreferences", () => {
         workingHours: { startMinutes: 480, endMinutes: 1020 },
         planningIncrementMinutes: 15
       },
-      reading: false
+      waiting: false
     });
     expect(replica.readProjectedEntities).toHaveBeenCalledWith("planner-preferences");
     const renders = values.length;
@@ -118,17 +120,17 @@ describe("useProjectedPlannerPreferences", () => {
       async () => [record(300)],
       snapshot({ syncFeatures: { entityKinds: ["list"], mutationKinds: [] } })
     );
-    expect(values.at(-1)).toEqual({ preferences: null, reading: false });
+    expect(values.at(-1)).toEqual({ preferences: null, waiting: false });
     expect(replica.readProjectedEntities).not.toHaveBeenCalled();
   });
 
-  it("counts as reading until the replica's start settles, before its advertisement is known", async () => {
+  it("waits until the replica's start settles, before its advertisement is known", async () => {
     const { replica, values, render } = await mount(
       async () => [record(300)],
       snapshot({ syncFeatures: null }),
       false
     );
-    expect(values.at(-1)).toEqual({ preferences: null, reading: true });
+    expect(values.at(-1)).toEqual({ preferences: null, waiting: true });
     expect(replica.readProjectedEntities).not.toHaveBeenCalled();
     // Started, and the stored advertisement names the kind: the read answers.
     await render(snapshot());
@@ -137,15 +139,58 @@ describe("useProjectedPlannerPreferences", () => {
 
   it("answers nothing, without waiting, once started with no advertisement, or with no replica", async () => {
     const { values } = await mount(async () => [record(300)], snapshot({ syncFeatures: null }));
-    expect(values.at(-1)).toEqual({ preferences: null, reading: false });
+    expect(values.at(-1)).toEqual({ preferences: null, waiting: false });
+  });
+
+  it("waits at most the limit for a start that never settles, and still takes a later answer", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { values, render } = await mount(
+      async () => [record(300)],
+      snapshot({ syncFeatures: null }),
+      false
+    );
+    await act(async () => {
+      vi.advanceTimersByTime(PLANNER_PREFERENCES_REPLICA_WAIT_MS - 1);
+    });
+    expect(values.at(-1)).toEqual({ preferences: null, waiting: true });
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(values.at(-1)).toEqual({ preferences: null, waiting: false });
+    // The start settles late and the replica holds the row: its values arrive, with no new wait.
+    await render(snapshot(), true);
+    await act(async () => undefined);
+    expect(values.at(-1)?.preferences?.dailyCapacityMinutes).toBe(300);
+    expect(values.every(({ preferences, waiting }) => !(waiting && preferences))).toBe(true);
+    expect(values.slice(-3).map(({ waiting }) => waiting)).toEqual([false, false, false]);
+  });
+
+  it("adds no timer and no render to a start that settles without the kind", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { values, render } = await mount(
+      async () => [record(300)],
+      snapshot({ syncFeatures: null }),
+      false
+    );
+    await act(async () => {
+      vi.advanceTimersByTime(30);
+    });
+    await render(snapshot({ syncFeatures: { entityKinds: [], mutationKinds: [] } }), true);
+    expect(values.at(-1)).toEqual({ preferences: null, waiting: false });
+    expect(vi.getTimerCount()).toBe(0);
+    const renders = values.length;
+    await act(async () => {
+      vi.advanceTimersByTime(PLANNER_PREFERENCES_REPLICA_WAIT_MS);
+    });
+    expect(values.length).toBe(renders);
   });
 
   it("stops reading once the replica cannot answer, or its read fails", async () => {
     const { values } = await mount(async () => null);
-    expect(values.at(-1)).toEqual({ preferences: null, reading: false });
+    expect(values.at(-1)).toEqual({ preferences: null, waiting: false });
     const failing = await mount(async () => {
       throw new Error("closed");
     });
-    expect(failing.values.at(-1)).toEqual({ preferences: null, reading: false });
+    expect(failing.values.at(-1)).toEqual({ preferences: null, waiting: false });
   });
 });

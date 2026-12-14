@@ -3,6 +3,7 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PLANNER_PREFERENCES_REPLICA_WAIT_MS } from "@/hooks/use-projected-planner-preferences";
 import type { PlannerReplica, PlannerReplicaOptions } from "@/lib/planner-replica";
 import {
   entitlement,
@@ -26,7 +27,9 @@ import { SYNC_SINGLETON_ENTITY_ID, type SyncEntityPayloads } from "@/lib/planner
 
 const injected = vi.hoisted(() => ({
   replicaOptions: {} as Partial<PlannerReplicaOptions>,
-  replicas: [] as PlannerReplica[]
+  replicas: [] as PlannerReplica[],
+  /** While set, the replica's start waits for it: a start blocked, for example, by an upgrade. */
+  startup: null as Promise<void> | null
 }));
 
 vi.mock("@/lib/planner-replica", async (importOriginal) => {
@@ -35,6 +38,11 @@ vi.mock("@/lib/planner-replica", async (importOriginal) => {
     ...actual,
     createPlannerReplica(input: PlannerReplicaOptions) {
       const replica = actual.createPlannerReplica({ ...input, ...injected.replicaOptions });
+      const startup = injected.startup;
+      if (startup) {
+        const initialize = replica.initialize.bind(replica);
+        replica.initialize = () => startup.then(initialize);
+      }
       injected.replicas.push(replica);
       return replica;
     }
@@ -119,6 +127,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  releaseStartup();
+  injected.startup = null;
   act(() => root.unmount());
   container.remove();
   vi.restoreAllMocks();
@@ -252,8 +262,14 @@ async function openOfflineList(advertised: string[]) {
  * The same device opened online in Tasks, after a first sync. Returns the paths of every request
  * the page sent besides `/api/sync`.
  */
-async function openOnline(advertised: string[]): Promise<string[]> {
+let releaseStartup: () => void = () => undefined;
+/** When each planning-preference request went out, by `performance.now()`. */
+let preferenceRequestTimes: number[] = [];
+let renderedAt = 0;
+
+async function openOnline(advertised: string[], held = false): Promise<string[]> {
   const databaseName = await syncedDevice(advertised);
+  preferenceRequestTimes = [];
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
   injected.replicaOptions = options(databaseName, { fetch: advertisingSync(advertised) });
   const paths: string[] = [];
@@ -262,6 +278,7 @@ async function openOnline(advertised: string[]): Promise<string[]> {
     vi.fn(async (input: RequestInfo | URL) => {
       const url = new URL(String(input), "https://app.uredan.test");
       paths.push(url.pathname);
+      if (PLANNING_ROUTES.includes(url.pathname)) preferenceRequestTimes.push(performance.now());
       const json = (body: unknown) =>
         new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
       switch (url.pathname) {
@@ -286,6 +303,7 @@ async function openOnline(advertised: string[]): Promise<string[]> {
       throw new Error(`Unexpected client request: ${url.pathname}`);
     })
   );
+  renderedAt = performance.now();
   await act(async () => {
     root.render(
       <TasksClient
@@ -302,6 +320,7 @@ async function openOnline(advertised: string[]): Promise<string[]> {
       />
     );
   });
+  if (held) return paths;
   const replica = injected.replicas[0]!;
   await until(() => expect(replica.getSnapshot().initialized).toBe(true));
   await until(() => expect(replica.getSnapshot().lastSyncedAt).toBe(instant));
@@ -379,5 +398,20 @@ describe("Tasks' planning-preference request online", () => {
         PLANNING_ROUTES.toSorted()
       )
     );
+  });
+
+  it("waits at most a second for a start that never settles, then is sent as before", async () => {
+    injected.startup = new Promise((resolve) => (releaseStartup = resolve));
+    const paths = await openOnline([], true);
+    await until(() =>
+      expect(paths.filter((path) => PLANNING_ROUTES.includes(path)).toSorted()).toEqual(
+        PLANNING_ROUTES.toSorted()
+      )
+    );
+    // A timer may fire a millisecond early; the wait began after this render.
+    expect(Math.min(...preferenceRequestTimes) - renderedAt).toBeGreaterThanOrEqual(
+      PLANNER_PREFERENCES_REPLICA_WAIT_MS - 2
+    );
+    expect(injected.replicas[0]!.getSnapshot().initialized).toBe(false);
   });
 });

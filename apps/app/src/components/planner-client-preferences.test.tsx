@@ -12,6 +12,8 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { notifications } from "@uredan/ui";
+import { PLANNER_PREFERENCES_REPLICA_WAIT_MS } from "@/hooks/use-projected-planner-preferences";
 import type { PlannerReplica, PlannerReplicaOptions } from "@/lib/planner-replica";
 import {
   entitlement,
@@ -37,7 +39,11 @@ vi.setConfig({ testTimeout: 180_000, hookTimeout: 60_000 });
 
 const injected = vi.hoisted(() => ({
   replicaOptions: {} as Partial<PlannerReplicaOptions>,
-  replicas: [] as PlannerReplica[]
+  replicas: [] as PlannerReplica[],
+  /** While set, the replica's start waits for it: a start blocked, for example, by an upgrade. */
+  startup: null as Promise<void> | null,
+  /** Overrides how long Planner waits for the replica, when set. */
+  waitLimitMs: undefined as number | undefined
 }));
 
 vi.mock("@/lib/planner-replica", async (importOriginal) => {
@@ -46,9 +52,29 @@ vi.mock("@/lib/planner-replica", async (importOriginal) => {
     ...actual,
     createPlannerReplica(input: PlannerReplicaOptions) {
       const replica = actual.createPlannerReplica({ ...input, ...injected.replicaOptions });
+      const startup = injected.startup;
+      if (startup) {
+        const initialize = replica.initialize.bind(replica);
+        replica.initialize = () => startup.then(initialize);
+      }
       injected.replicas.push(replica);
       return replica;
     }
+  };
+});
+vi.mock("@/hooks/use-projected-planner-preferences", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/use-projected-planner-preferences")>();
+  return {
+    ...actual,
+    useProjectedPlannerPreferences: (
+      ...[replica, snapshot, settled]: Parameters<typeof actual.useProjectedPlannerPreferences>
+    ) =>
+      actual.useProjectedPlannerPreferences(
+        replica,
+        snapshot,
+        settled,
+        injected.waitLimitMs ?? actual.PLANNER_PREFERENCES_REPLICA_WAIT_MS
+      )
   };
 });
 vi.mock("next/navigation", () => ({
@@ -134,6 +160,9 @@ let container: HTMLDivElement;
 let root: Root;
 let online: boolean;
 let requests: RecordedRequest[];
+/** When each planning-preference request went out, by `performance.now()`. */
+let preferenceRequestTimes: number[];
+let releaseStartup: () => void;
 let server: FakeTaskServer;
 let notices: ReturnType<typeof recordNotifications>;
 
@@ -142,6 +171,8 @@ function replica(): PlannerReplica {
 }
 
 const PREFERENCES_FEATURES = "v1, entity:planner-preferences";
+const CAPACITY_NOTICE =
+  "Daily capacity could not be loaded. Planner is showing the default 6 hours.";
 const seed = () => [fixtureSourceTask(), fixtureOtherTask()];
 
 function preferencesSnapshots(): unknown[] {
@@ -224,6 +255,21 @@ async function syncedDevice(features?: string): Promise<Device> {
  * for the first sync; offline, for the replica to settle offline.
  */
 async function mount(features?: string, device?: Device) {
+  await renderPlanner(features, device);
+  await act(async () => {
+    await replicaReaches(replica(), (snapshot) => snapshot.initialized || !!snapshot.storageError);
+  });
+  expect(replica().getSnapshot().storageError).toBeNull();
+  await until(() => expect(replica().getSnapshot().lastSyncedAt).toBe(instant));
+  await act(async () => {
+    await replicaReaches(replica(), (snapshot) =>
+      online ? snapshot.phase === "idle" : snapshot.phase === "offline"
+    );
+  });
+}
+
+/** Renders Planner as `mount` does, without waiting for its replica. */
+async function renderPlanner(features?: string, device?: Device) {
   injected.replicas = [];
   if (!device) server = new FakeTaskServer(seed(), { features });
   const { databaseName, owner } = device ?? {
@@ -257,16 +303,6 @@ async function mount(features?: string, device?: Device) {
       />
     );
   });
-  await act(async () => {
-    await replicaReaches(replica(), (snapshot) => snapshot.initialized || !!snapshot.storageError);
-  });
-  expect(replica().getSnapshot().storageError).toBeNull();
-  await until(() => expect(replica().getSnapshot().lastSyncedAt).toBe(instant));
-  await act(async () => {
-    await replicaReaches(replica(), (snapshot) =>
-      online ? snapshot.phase === "idle" : snapshot.phase === "offline"
-    );
-  });
 }
 
 beforeEach(() => {
@@ -290,6 +326,10 @@ beforeEach(() => {
   window.localStorage.clear();
   window.history.replaceState({}, "", "/planner");
   requests = [];
+  preferenceRequestTimes = [];
+  releaseStartup = () => undefined;
+  injected.startup = null;
+  injected.waitLimitMs = undefined;
   notices = recordNotifications();
   vi.stubGlobal(
     "fetch",
@@ -298,6 +338,7 @@ beforeEach(() => {
       const method = init?.method ?? "GET";
       const path = url.pathname;
       requests.push({ method, path, body: parseRequestBody(init) });
+      if (PLANNING_PREFERENCE_ROUTES.has(path)) preferenceRequestTimes.push(performance.now());
       if (!online) throw new TypeError("Failed to fetch");
       const catalog = catalogResponse(url);
       if (catalog) return catalog;
@@ -317,8 +358,10 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  releaseStartup();
   await act(async () => {
     for (const replica of injected.replicas) {
+      await replicaReaches(replica, (snapshot) => snapshot.initialized || !!snapshot.storageError);
       await replicaReaches(replica, (snapshot) => snapshot.phase !== "syncing");
       await replica.purge();
     }
@@ -369,18 +412,47 @@ describe("Planner preferences from the replica (ADR 0055, B6)", () => {
     const device = await syncedDevice();
     online = false;
     await mount(undefined, device);
-    await until(() =>
-      expect(noticeTitles()).toContain(
-        "Daily capacity could not be loaded. Planner is showing the default 6 hours."
-      )
-    );
+    await until(() => expect(noticeTitles()).toContain(CAPACITY_NOTICE));
     expect(preferenceRequests()).toEqual(["/api/preferences/daily-capacity"]);
     expect(todayCapacity()).toBe("360");
   });
 
   it("reads the server's daily capacity as before while the kind is not advertised", async () => {
+    // A wait far longer than the test: the request goes out as the start settles, not at the limit.
+    injected.waitLimitMs = 600_000;
     await mount();
     await until(() => expect(todayCapacity()).toBe("420"));
-    expect(requests.map(({ path }) => path)).toContain("/api/preferences/daily-capacity");
+    expect(preferenceRequests()).toEqual(["/api/preferences/daily-capacity"]);
+  });
+
+  it("waits at most a second for a start that never settles, then reads the server, and its failure shows today's notice", async () => {
+    const device = await syncedDevice();
+    online = false;
+    injected.startup = new Promise((resolve) => (releaseStartup = resolve));
+    const renderedAt = performance.now();
+    await renderPlanner(undefined, device);
+    await until(() => expect(noticeTitles()).toContain(CAPACITY_NOTICE));
+    expect(preferenceRequests()).toEqual(["/api/preferences/daily-capacity"]);
+    // A timer may fire a millisecond early; the wait began after this render.
+    expect(preferenceRequestTimes[0]! - renderedAt).toBeGreaterThanOrEqual(
+      PLANNER_PREFERENCES_REPLICA_WAIT_MS - 2
+    );
+    expect(replica().getSnapshot().initialized).toBe(false);
+  });
+
+  it("takes the stored values when the start settles after the limit, and withdraws the notice", async () => {
+    const device = await syncedDevice(PREFERENCES_FEATURES);
+    online = false;
+    injected.startup = new Promise((resolve) => (releaseStartup = resolve));
+    await renderPlanner(undefined, device);
+    await until(() => expect(noticeTitles()).toContain(CAPACITY_NOTICE));
+    const dismissed = vi.mocked(notifications.dismiss).mock.calls.length;
+    releaseStartup();
+    await until(() => expect(todayCapacity()).toBe("300"));
+    expect(vi.mocked(notifications.dismiss).mock.calls.slice(dismissed)).toContainEqual([
+      "planner-notice"
+    ]);
+    expect(noticeTitles().filter((title) => title === CAPACITY_NOTICE)).toHaveLength(1);
+    expect(preferenceRequests()).toEqual(["/api/preferences/daily-capacity"]);
   });
 });

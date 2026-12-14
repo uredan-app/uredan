@@ -710,6 +710,11 @@ export function PlannerClient({
   const [placementTaskIds, setPlacementTaskIds] = useState<ReadonlySet<string>>(() => new Set());
   const [sortingDay, setSortingDay] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** Clears `message` if it is still the notice shown. */
+  const withdrawNotice = useCallback(
+    (message: string) => setNotice((current) => (current === message ? null : current)),
+    []
+  );
   const [dragAnnouncement, setDragAnnouncement] = useState("");
   const [actionAnnouncement, setActionAnnouncement] = useState("");
   const {
@@ -789,7 +794,7 @@ export function PlannerClient({
     usesReplica
   });
   // ADR 0055, Track B step B6: capacity, working hours, and increment read from the replica,
-  // which may answer once its start settles.
+  // which may answer once its start settles. Planner waits for it at most a second.
   const projectedPlannerPreferences = useProjectedPlannerPreferences(
     mode === "live" && usesReplica ? quickAddReplica : null,
     replicaSnapshot ?? null,
@@ -798,6 +803,7 @@ export function PlannerClient({
   const { dailyCapacityMinutes, planningIncrementMinutes, workingHours } = usePlannerPreferences({
     mode,
     onLoadError: setNotice,
+    onLoadErrorWithdrawn: withdrawNotice,
     plannerMode,
     timelinePanelOpen,
     projected: projectedPlannerPreferences

@@ -2536,9 +2536,11 @@ until each kind's own turn-on change. The gate rules are in
     working hours and planning increment, offline too. From the first open,
     while the device's copy is still loading, Planner and Tasks send no `GET`
     to `/api/preferences/daily-capacity`, `working-hours`, or
-    `planning-increment`. Offline, the notices "Daily capacity could not be
-    loaded…" and "Planning preferences could not be loaded…" no longer
-    appear. Moving a task to tomorrow, in Planner and in Tasks, places it from
+    `planning-increment`. They wait for it at most one second; a start that
+    takes longer sends the requests as before, and the stored values still
+    replace the server's when they arrive. Offline, the notices "Daily
+    capacity could not be loaded…" and "Planning preferences could not be
+    loaded…" no longer appear once the stored values have loaded. Moving a task to tomorrow, in Planner and in Tasks, places it from
     the owner's working-hours start and increment instead of 09:00 and 5
     minutes. An unset value still reads as the default (6 hours, 09:00–17:00,
     5 minutes), as the server's routes answer.
@@ -2570,8 +2572,10 @@ until each kind's own turn-on change. The gate rules are in
     at this kind.
   - **Roll back** by removing `planner-preferences` from
     `UREDAN_SYNC_ENTITY_KINDS`. Browsers stop reading the stored row and read
-    the three preference routes again; offline they show the defaults and the
-    notices, as before. The stored row waits for the next snapshot. Nothing
+    the three preference routes again, once the device's start settles and
+    never more than one second after the page opens; offline they show the
+    defaults and the notices, as before. The stored row waits for the next
+    snapshot. Nothing
     queued is held, because the kind has no write.
 - `add-attachment` and `remove-attachment` (Track E, ADR 0056) are registered
   behind `UREDAN_SYNC_MUTATION_KINDS` alone, each off until its own turn-on

@@ -1958,14 +1958,24 @@ The step delta is zero, online and offline.
   the routes answer.
 - **Otherwise unchanged.** While the kind is not advertised, its stores are
   stale, or its first snapshot has not completed, Planner and Tasks read the
-  routes as before.
+  routes as before, once the device's start settles (at most one second).
 - **Requests and notices.** While the replica may still answer, no request is
   sent and no notice shows. That covers the time before its start settles,
   when its stored advertisement is not known yet, and the time while its read
-  runs. Once it holds the row, nothing is sent at all. Once it cannot answer,
-  the requests go as today, and a failed one shows today's notice. Offline, a
-  device that holds the row never sees "could not be loaded"; a device without
-  it sees the same notice as today, a moment later.
+  runs. The wait is bounded at one second. A normal start settles in tens of
+  milliseconds, and the longest wait a start plans is the 300 ms cross-tab
+  projection probe. A blocked start (an IndexedDB upgrade held by another tab,
+  or a stalled session check) therefore delays today's requests by one
+  second, never indefinitely. Once the replica holds the row, nothing is sent
+  at all. Once it cannot answer, or the wait runs out, the requests go as
+  today, and a failed one shows today's notice. If the replica answers after
+  that, its values replace the server's or the defaults, and the notice is
+  withdrawn: a notice stays only while neither source can answer.
+- **Step delta with the kind off.** The requests still happen, with the same
+  results and notices. They now go out once the device's start settles,
+  rather than at Planner's first render, and at most one second later than
+  today. Planner shows its loading skeleton until that start settles, so the
+  day columns are not on screen during the wait.
 - **Settings** is unchanged. It saves to the server only and does not write
   the device's copy. So a saved change reaches Planner and Tasks with their
   next sync, in the same tab as in any other. Opening the page starts that
@@ -2018,9 +2028,15 @@ Review still offers Discard only for this kind.
 ### Verification plan
 
 - Automated: the pure mapping and the real replica's offline read; the hook's
-  reads, render stability, and `reading` until the replica's start settles;
-  Planner's hook holding every request while the replica may answer, and its
-  notices once it cannot; the whole Planner, with notices read from the
+  reads, render stability, and its wait until the replica's start settles,
+  bounded at one second with no timer or render for a normal start; Planner's
+  hook holding every request while it waits, its notices once the replica
+  cannot answer, and their withdrawal once it answers after all; the two hooks
+  composed on fake timers: a start that never settles sends the request at
+  exactly one second and shows today's notice, and a normal start without the
+  kind sends it as the start settles; the whole Planner, with a start that
+  never settles and one that settles late with the row, and with the notices
+  read from the
   recorded toasts, showing the replica's capacity after a sync and when opened
   offline with no request and no toast, and today's request and toast without
   the kind; Tasks sending no preference request online while the replica holds

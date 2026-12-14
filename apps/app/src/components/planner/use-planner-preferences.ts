@@ -11,13 +11,16 @@ type PlanningIncrement = 5 | 10 | 15 | 30 | 60;
 type UsePlannerPreferencesOptions = {
   mode: "mock" | "live";
   onLoadError: (message: string) => void;
+  /** Withdraws a reported failure once the replica's values replace the defaults it names. */
+  onLoadErrorWithdrawn?: (message: string) => void;
   plannerMode: PlannerMode;
   timelinePanelOpen: boolean;
   /**
    * The replica's preferences (ADR 0055, Track B step B6). While they are present Planner uses
-   * them and asks the server for nothing. While the replica may still answer (`reading`) it
-   * sends nothing and reports nothing; once the replica cannot answer, it reads the server as
-   * before.
+   * them and asks the server for nothing. While the replica may still answer, for at most the
+   * wait limit (`waiting`), it sends nothing and reports nothing. After that it reads the server
+   * as before. If the replica answers later, its values win and a reported failure is withdrawn:
+   * a failure stays reported only while neither source can answer.
    */
   projected?: ProjectedPlannerPreferences;
 };
@@ -30,6 +33,7 @@ const PLANNING_LOAD_ERROR =
 export function usePlannerPreferences({
   mode,
   onLoadError,
+  onLoadErrorWithdrawn,
   plannerMode,
   timelinePanelOpen,
   projected
@@ -40,20 +44,32 @@ export function usePlannerPreferences({
   const [dailyCapacityMinutes, setDailyCapacityMinutes] = useState(360);
   const [dailyCapacityLoaded, setDailyCapacityLoaded] = useState(mode !== "live");
   const [failedLoads, setFailedLoads] = useState<readonly string[]>([]);
+  const [reportedLoads, setReportedLoads] = useState<readonly string[]>([]);
   const replicaPreferences = projected?.preferences ?? null;
   const replicaAnswers = replicaPreferences !== null;
-  const replicaReading = projected?.reading ?? false;
+  const replicaWaiting = projected?.waiting ?? false;
 
-  // A failed server read is reported only while the replica cannot answer: not while it may still
-  // answer, and not at all once it holds the values, which replace the defaults the notice names.
+  // A failed server read is reported only while the replica cannot answer: not while Planner
+  // still waits for it, and not at all once it holds the values, which replace the defaults the
+  // notice names.
   useEffect(() => {
-    if (failedLoads.length === 0 || replicaReading) return;
+    if (failedLoads.length === 0 || replicaWaiting) return;
     setFailedLoads([]);
-    if (!replicaAnswers) for (const message of failedLoads) onLoadError(message);
-  }, [failedLoads, onLoadError, replicaAnswers, replicaReading]);
+    if (replicaAnswers) return;
+    for (const message of failedLoads) onLoadError(message);
+    setReportedLoads((current) => [...current, ...failedLoads]);
+  }, [failedLoads, onLoadError, replicaAnswers, replicaWaiting]);
+
+  // The replica answered after the wait ran out and a failure was reported: its values replace
+  // the defaults the notice names, so the notice is withdrawn.
+  useEffect(() => {
+    if (!replicaAnswers || reportedLoads.length === 0) return;
+    setReportedLoads([]);
+    for (const message of reportedLoads) onLoadErrorWithdrawn?.(message);
+  }, [onLoadErrorWithdrawn, replicaAnswers, reportedLoads]);
 
   useEffect(() => {
-    if (mode !== "live" || dailyCapacityLoaded || replicaAnswers || replicaReading) return;
+    if (mode !== "live" || dailyCapacityLoaded || replicaAnswers || replicaWaiting) return;
     let cancelled = false;
     void fetch("/api/preferences/daily-capacity", { headers: { accept: "application/json" } })
       .then(async (response) => {
@@ -70,7 +86,7 @@ export function usePlannerPreferences({
     return () => {
       cancelled = true;
     };
-  }, [dailyCapacityLoaded, mode, replicaAnswers, replicaReading]);
+  }, [dailyCapacityLoaded, mode, replicaAnswers, replicaWaiting]);
 
   useEffect(() => {
     if (
@@ -78,7 +94,7 @@ export function usePlannerPreferences({
       workingHoursLoaded ||
       mode !== "live" ||
       replicaAnswers ||
-      replicaReading
+      replicaWaiting
     ) {
       return;
     }
@@ -117,7 +133,7 @@ export function usePlannerPreferences({
     return () => {
       cancelled = true;
     };
-  }, [mode, plannerMode, replicaAnswers, replicaReading, timelinePanelOpen, workingHoursLoaded]);
+  }, [mode, plannerMode, replicaAnswers, replicaWaiting, timelinePanelOpen, workingHoursLoaded]);
 
   return replicaPreferences
     ? {

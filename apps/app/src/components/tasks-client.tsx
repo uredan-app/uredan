@@ -1488,7 +1488,8 @@ export function TasksClient({
     DEFAULT_TOMORROW_INSERTION_PREFERENCES
   );
   // ADR 0055, Track B step B6: while the replica holds the planning preferences, a move to
-  // tomorrow uses them and the server is not asked; nor is it while the replica may still answer.
+  // tomorrow uses them and the server is not asked; nor is it while the replica may still answer,
+  // for at most a second.
   const projectedPlannerPreferences = useProjectedPlannerPreferences(
     offlineCaptureEnabled ? quickAddReplica : null,
     offlineCaptureEnabled ? localReplicaSnapshot : null,
@@ -1498,7 +1499,7 @@ export function TasksClient({
   );
   const replicaPlannerPreferences = projectedPlannerPreferences.preferences;
   const holdPlannerPreferenceRequest =
-    replicaPlannerPreferences !== null || projectedPlannerPreferences.reading;
+    replicaPlannerPreferences !== null || projectedPlannerPreferences.waiting;
   useEffect(() => {
     if (mode !== "live" || quickAddOffline || holdPlannerPreferenceRequest) return;
     const controller = new AbortController();
