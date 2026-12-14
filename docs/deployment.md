@@ -2215,7 +2215,8 @@ until each kind's own turn-on change. The gate rules are in
   List them in `UREDAN_SYNC_MUTATION_KINDS` only after `label` is on and
   verified, and after the List-label manager change (B2b2, #891) has merged
   and deployed, so the Labels section and the List-label manager save on the
-  device together.
+  device together. #910 and #911 (B3b) must be deployed first too (see
+  "Deploy #910" and "Deploy #911" below).
   - **What users see.** In the Tasks sidebar's Labels section, **Create a
     label**, **Rename label**, **Change color**, **Change icon**, **Archive
     label**, the archive toast's **Undo**, **Restore**, and a **Move up**,
@@ -2236,23 +2237,36 @@ until each kind's own turn-on change. The gate rules are in
   - **Known limit.** The Labels pickers list the labels this device last read
     from the server, so a label created on the device can be assigned once it
     syncs.
-  - **Known limit: a create whose name was taken elsewhere.** ADR 0055's
-    **Use existing** and **Rename** for a create that conflicts as
-    `already-exists` are not built. The device refuses a name it already
-    shows, so this needs another device or an MCP client to create a label
-    with the same name while this device is offline. Then the create is a
-    conflict in Review, which says "This label's name is already in use, or
-    its identity is, so it cannot be created again. Your attempted change is
-    retained below." and offers only **Discard local change**. The device's
-    new label leaves the sidebar, and the other label with that name shows
-    after the next pull. With #910 deployed, every change queued behind the
-    create waits, including those uploaded in the same request: label choices
-    on tasks that name it (`set-labels`, `set-list-labels`), later changes of
-    those tasks, its own later edits, and saved views whose filters name it.
-    Review lists them under the create, and `planner_sync_completed` counts
-    them in `deferredMutationCount`, not `gateHeldMutationCount`. Discard sets
-    them aside, and restoring them conflicts again, because they name a label
-    the server never created. The owner then applies the other label by hand.
+  - **A create whose name was taken elsewhere** (needs #911, B3b). The device
+    refuses a name it already shows, so this needs another device or an MCP
+    client to create a label with the same name while this device is
+    offline. The server then answers the create `conflict/already-exists`,
+    and every change queued behind it waits: label choices on tasks that name
+    it (`set-labels`, `set-list-labels`), later changes of those tasks, its
+    own later edits, and saved views whose filters name it.
+    `planner_sync_completed` counts them in `deferredMutationCount`, not
+    `gateHeldMutationCount`. The device's new label leaves the sidebar, and
+    the other label shows after the next pull. Review lists the waiting
+    changes under the create and offers:
+    - **Use existing “Calls”**, when the other label is active and in the
+      same scope (both outside any List, or in the same List). The waiting
+      changes name that label instead and sync in their original order. The
+      new label's own edits are set aside, where Restore to queue keeps them;
+      Review marks each one "Set aside if you use “Calls”" beforehand.
+    - **Rename**, which creates the label under another name, ahead of the
+      waiting changes. It is the only choice besides Discard when the other
+      label is archived (Review says so, and that it can be restored from
+      Archived items in Tasks), in another List, or not synced yet.
+    - **Discard local change**, which sets the waiting changes aside. It is
+      the only choice when no label has the name, because the label's
+      identity is what was taken.
+
+    **Before #911,** Review offered only Discard, with "This label's name is
+    already in use, or its identity is, so it cannot be created again.".
+    Restoring the set-aside changes conflicted again, because they named a
+    label the server never created, so the owner applied the other label by
+    hand.
+
   - **Refusals and conflicts.** A change the server would refuse is refused on
     the device before anything is saved, in the server's words, such as "A
     label with that name already exists." or "At most 500 labels can be
@@ -2264,6 +2278,12 @@ until each kind's own turn-on change. The gate rules are in
     go offline: rename, recolour, reorder, archive, and Undo; open a List's
     labels and create one there; and reload: the changes stay. Reconnect: they
     upload in order, and a reload shows the same labels from the server.
+    Then, offline, create a label "Calls test" and add it to a task; in a
+    second browser or through MCP, create a label with the same name; and
+    reconnect the first. Review shows the create with the task's change
+    waiting under it. **Use existing “Calls test”** clears it, and the task
+    shows the other label after the next sync. Repeat and choose **Rename**:
+    the label is created under the new name, with the task's change.
   - **Watch** `planner_sync_completed` records whose `mutationKinds` count the
     `label-` kinds, compared as for the `list-` kinds. Also compare
     `planner_sync_failed` with the days before.
@@ -2459,22 +2479,18 @@ until each kind's own turn-on change. The gate rules are in
     a restore. A view whose filters name a List or label that no longer
     exists on the server is refused there (`rejected/invalid`), and Review
     says so.
-  - **Known limit: a create whose name was taken elsewhere.** ADR 0055's
-    **Use existing** and **Rename** for a create that conflicts as
-    `already-exists` are not built, for saved views as for labels. The device
-    refuses a name it already shows, so this needs another device or an MCP
-    client to create a view with the same name while this device is offline.
-    Then the create is a conflict in Review, which says "This saved view's
-    name is already in use, or its identity is, so it cannot be created
-    again. Your attempted change is retained below." and offers only
-    **Discard local change**. The device's new view leaves Tasks, and the
-    other view with that name shows after the next pull. With #910 deployed,
-    the view's own later changes wait behind the create, including those
-    uploaded in the same request, and Discard sets them aside.
-    `planner_sync_completed` counts them in `deferredMutationCount`, not
-    `gateHeldMutationCount`. To keep the
-    filters, the owner opens the other view or saves the filters again under
-    another name.
+  - **A create whose name was taken elsewhere** (needs #911, B3b), as for
+    labels. Saved-view names are unique across all of an owner's views,
+    archived included. When another device or an MCP client saved a view
+    with the same name while this device was offline, the server answers the
+    create `conflict/already-exists`, and the view's own later changes wait
+    behind it (`deferredMutationCount`, not `gateHeldMutationCount`). Review
+    offers **Use existing “Focus”** for an active view (the new view's own
+    changes are set aside, marked beforehand), **Rename** (the only other
+    choice for an archived view or one not synced yet), and **Discard local change**, which is the
+    only choice when no view has the name. **Before #911,** Review offered
+    only Discard; to keep the filters, the owner opened the other view or
+    saved the filters again under another name.
   - **Verify** in live mode at desktop and 375 px. The
     `x-uredan-sync-features` header lists the four `mutation:saved-view-`
     kinds. Online, choose a sort or filter and **Save view**: the view shows
@@ -2483,7 +2499,9 @@ until each kind's own turn-on change. The gate rules are in
     it, move it up and down, archive it and choose **Undo**, archive another
     and restore it from Archived items, and reload: the changes stay.
     Reconnect: they upload in order, and a reload shows the same saved views
-    from the server.
+    from the server. Then save a view offline, save one with the same name in
+    a second browser or through MCP, and reconnect the first: Review offers
+    **Use existing** and **Rename**, and each clears the create as for labels.
   - **Watch** `planner_sync_completed` records whose `mutationKinds` count the
     `saved-view-` kinds. Compare those requests' `resultStatuses` and
     `resultReasons` with the days before, and look in Review for the reasons.
@@ -2699,6 +2717,14 @@ until each kind's own turn-on change. The gate rules are in
   once, for the request in which the create conflicted; from then on the
   device holds them and does not upload them. `gateHeldMutationCount` counts
   only changes behind a closed gate, so this hold leaves it at zero.
+
+- **Deploy #911 (B3b) before listing `label-create` or `saved-view-create`.**
+  Without it, a create whose name was taken on another device leaves the
+  owner only Discard, which sets every change waiting behind it aside, and
+  those changes cannot be restored usefully. With it, Review offers **Use
+  existing** and **Rename**, as each kind's notes describe. `list-create`
+  does not need it: a List's name is not unique, so its create keeps Discard
+  only.
 
 **Turning a kind off.** Removing a kind is the rollback lever:
 
