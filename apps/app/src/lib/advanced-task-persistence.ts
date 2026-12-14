@@ -41,6 +41,10 @@ import {
   TaskLabelAlreadyExistsError,
   TaskLabelFieldConflictError,
   TaskLabelLimitError,
+  TaskSavedViewAlreadyExistsError,
+  TaskSavedViewFieldConflictError,
+  TaskSavedViewLimitError,
+  TaskSavedViewReferenceMissingError,
   TaskLabelScopeError,
   TaskNotFoundError,
   type Task,
@@ -344,6 +348,45 @@ async function withLabelCatalogConflicts<Result>(write: () => Promise<Result>): 
     }
     if (error instanceof AdvancedEntityConflictError) {
       throw new ApplicationError("CONFLICT", "The label changed. Refresh and try again.");
+    }
+    throw error;
+  }
+}
+
+/**
+ * Runs an ADR 0055 saved-view write (`saved_views.apply_v2`), reporting a repository conflict as
+ * a typed catalog conflict, as `withLabelCatalogConflicts` does for labels. A List or label the
+ * definition names that the owner does not have is `reference-missing` on `definition`.
+ */
+async function withSavedViewCatalogConflicts<Result>(
+  write: () => Promise<Result>
+): Promise<Result> {
+  try {
+    return await write();
+  } catch (error) {
+    if (error instanceof TaskSavedViewAlreadyExistsError) {
+      throw catalogConflictError({ reason: "already-exists" }, error.message);
+    }
+    if (error instanceof TaskSavedViewFieldConflictError) {
+      throw catalogConflictError(
+        { reason: "changed-field", fields: [...error.fields] },
+        error.message
+      );
+    }
+    if (error instanceof TaskSavedViewReferenceMissingError) {
+      throw catalogConflictError(
+        { reason: "reference-missing", fields: ["definition"] },
+        error.message
+      );
+    }
+    if (error instanceof TaskSavedViewLimitError) {
+      throw catalogConflictError({ reason: "limit-reached" }, error.message);
+    }
+    if (error instanceof AdvancedEntityNotFoundError) {
+      throw new ApplicationError("NOT_FOUND", "The saved view was not found.");
+    }
+    if (error instanceof AdvancedEntityConflictError) {
+      throw new ApplicationError("CONFLICT", "The saved view changed. Refresh and try again.");
     }
     throw error;
   }
@@ -3929,6 +3972,32 @@ export function createAdvancedTaskPersistencePort(
       );
     },
 
+    async applySavedViewV2(ownerId, command) {
+      const savedViews = repositories().savedViews;
+      return canonicalSavedView(
+        await withSavedViewCatalogConflicts(() => {
+          switch (command.kind) {
+            case "create":
+              return savedViews.createWithId(ownerId, {
+                id: command.id,
+                name: command.name,
+                definition: command.definition
+              });
+            case "update":
+              return savedViews.updateFields(ownerId, command.viewId, {
+                values: command.values,
+                ...(command.expected ? { expected: command.expected } : {})
+              });
+            case "move":
+              return savedViews.moveAnchored(ownerId, command.viewId, {
+                afterId: command.afterId,
+                beforeId: command.beforeId
+              });
+          }
+        })
+      );
+    },
+
     async previewImport(ownerId, input) {
       const activeRepositories = repositories();
       const now = new Date();
@@ -4879,7 +4948,8 @@ export async function replayAdvancedTaskMutation(input: {
       if (!selection) throw new ApplicationError("NOT_FOUND", "The task was not found.");
       return { selection };
     }
-    case "saved_views.apply": {
+    case "saved_views.apply":
+    case "saved_views.apply_v2": {
       const command = recordValue(payload.command);
       const viewId = String(command.kind === "create" ? command.id : command.viewId);
       const view = (await input.port.listSavedViews(input.ownerId, { archived: "all" })).find(

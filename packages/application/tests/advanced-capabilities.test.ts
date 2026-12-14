@@ -167,6 +167,7 @@ describe("advanced capability contracts", () => {
       "work_sessions.update",
       "saved_views.list",
       "saved_views.apply",
+      "saved_views.apply_v2",
       "imports.preview",
       "imports.commit",
       "imports.status",

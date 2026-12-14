@@ -7,6 +7,7 @@ import {
 import { advertisedEntityKinds, readEntities, readEntity, writeSettledEntity } from "./entities";
 import { LABEL_MUTATION_FOLDS, LABEL_SIBLING_FOLDS } from "./label-folds";
 import { LIST_MUTATION_FOLDS } from "./list-folds";
+import { SAVED_VIEW_MUTATION_FOLDS } from "./saved-view-folds";
 import type {
   ReplicaEntityRecord,
   ReplicaMetaRecord,
@@ -36,9 +37,10 @@ export type EntityMutationFolds = {
  * theirs with the kind's schema and handler.
  */
 export const ENTITY_MUTATION_FOLDS: EntityMutationFolds = {
-  // Track B steps B1 and B2 (ADR 0055).
+  // Track B steps B1 to B3 (ADR 0055).
   list: LIST_MUTATION_FOLDS,
-  label: LABEL_MUTATION_FOLDS
+  label: LABEL_MUTATION_FOLDS,
+  "saved-view": SAVED_VIEW_MUTATION_FOLDS
 };
 
 /**

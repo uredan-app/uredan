@@ -491,6 +491,8 @@ const taskApplicationDispatch: Record<
     application.listSavedViews(principal, input),
   "saved_views.apply": (application, principal, input) =>
     application.applySavedView(principal, input),
+  "saved_views.apply_v2": (application, principal, input) =>
+    application.applySavedViewV2(principal, input),
   "imports.preview": (application, principal, input) => application.previewImport(principal, input),
   "imports.commit": (application, principal, input) => application.commitImport(principal, input),
   "imports.status": (application, principal, input) =>
@@ -633,6 +635,7 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "work_sessions.update": "Update task integration work session",
   "saved_views.list": "List saved views",
   "saved_views.apply": "Apply saved-view command",
+  "saved_views.apply_v2": "Create, update, or move saved view with expected values",
   "imports.preview": "Preview task import",
   "imports.commit": "Commit task import",
   "imports.status": "Get import status",

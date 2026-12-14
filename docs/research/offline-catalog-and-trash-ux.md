@@ -1385,3 +1385,150 @@ cannot come back, but the user's intent to keep it can, as a new task.
   only in a page, which a metafile assertion keeps.
 - **At turn-on:** as B4b1, plus a Delete permanently on a second device while
   the first restores offline, then Restore as new task on the first.
+
+## Amendment 2026-12-14: saved-view edits and their Retry (B3)
+
+### User outcome and frequency
+
+This applies the List and label designs above ("List edits in the Tasks
+sidebar", "label edits in the Tasks sidebar", and their Retry amendments) to
+saved views (Track B, B3; ADR 0055, "saved views"). Once the saved-view kinds
+are turned on, an owner can save the current filters as a view, rename a view,
+move it up or down, archive it (with Undo), and restore it without a
+connection. Each change finishes when it is saved on the device. Opening a
+saved view already works offline: it copies the view's filters into the Tasks
+filters. Saved-view edits are rarer than List edits and cluster in the same
+reorganizing sessions. No kind is turned on here: until the saved-view turn-on
+change, every control behaves exactly as today.
+
+### Existing journey and regression surface
+
+Traced in code on 2026-12-14 at `647a7f21` (#902). The authenticated app was
+not run: no saved-view kind is advertised in any environment yet, so the new
+path is not reachable in the running app. Its whole-journey check belongs to
+the saved-view turn-on change.
+
+Every saved-view control goes through one function, `applySavedViewCommand`,
+which posts one command to `POST /api/task-system/saved-views`:
+
+| Control                                               | Command today        |
+| ----------------------------------------------------- | -------------------- |
+| **Save view** (toolbar, then the name form)           | `create`             |
+| **Rename saved view** (overflow menu)                 | `rename`             |
+| **Move up**, **Move down** (overflow menu)            | `reorder` to index   |
+| **Archive saved view**, the toast's **Undo**          | `archive`, `restore` |
+| **Restore** in the Archive view's Saved views section | `restore`            |
+
+Tasks reads the active and archived views when it loads its metadata. Offline,
+every control above is disabled (`savedViewChangesDisabled`); the views it last
+read stay listed and open. There is no permanent deletion of a saved view, and
+Tasks does not edit a view's filters in place (MCP's `update_definition` does).
+
+Adjacent journeys that must not regress: opening a view and its "archived" and
+"unavailable" messages, the URL's `savedViewId`, the "This view is already
+saved" state of **Save view**, the List and label edits and their overlays,
+the Lists and labels a view's filters reference, the conflict Review dialog,
+read-only entitlement, and the offline shell.
+
+### Current pattern evidence
+
+This is the accepted design above, revalidated with Todoist and Linear on
+2026-11-08 and applied to Lists and labels. Saved views use the same controls,
+steps, saving rule, and Retry, so further research would not change the
+decision.
+
+### Decision
+
+- **Saving on the device.** While the server advertises `saved-view-create`,
+  `saved-view-update`, `saved-view-move`, and `saved-view-set-archived`, and
+  the replica holds the saved-view snapshot, every control in the table saves
+  on the device, online or offline, and syncs later. With only some of the
+  four advertised, every control keeps its online request.
+- **What Tasks shows.** While saved-view edits save on the device, Tasks lists
+  the replica's saved views (the server's with this device's queued changes),
+  active and archived, in the server's order.
+- **Commands.** **Save view** queues one create with the ID Tasks generated
+  and the current filters as its definition. **Rename** queues one
+  `saved-view-update` of the name, expecting the current name. **Move up** and
+  **Move down** queue one move between the view's new neighbours among the
+  active views, with a provisional key that shows it there until the server's
+  key arrives. **Archive**, **Undo**, and **Restore** queue one
+  `saved-view-set-archived`.
+- **References.** A view's List and label filters name Lists and labels. A
+  queued view waits behind the create of a List or label it names while that
+  create needs attention, as a task's List does (ADR 0055, "Ordering and
+  dependencies"). A List or label that no longer exists on the server makes
+  the server refuse the view (`rejected/invalid`), which Review shows.
+- **Refusals.** A change the device can already tell the server would refuse
+  saves nothing and shows the existing error line, in the server's words: an
+  empty name or one over 100 characters; "A saved view with that name already
+  exists." (any view, archived included); "At most 100 saved views can be
+  active or archived."; "The saved view was not found.".
+- **Retry in Review.** As for labels, Review offers **Try my change again**
+  where the rebuild would queue, over this device's projected saved views:
+  - **Rename or definition** (`saved-view-update`): the same values, expecting
+    the view's current ones; already applied clears the conflict; a name
+    another view has offers only Discard ("Another saved view is already
+    named “Focus”.").
+  - **Reorder** (`saved-view-move`): the same neighbours; already in place
+    clears the conflict.
+  - **Archive or restore** (`saved-view-set-archived`): the same state;
+    already in it clears the conflict.
+  - **Create** gets no Retry, like a List or label create. Review says "This
+    saved view's name is already in use, or its identity is, so it cannot be
+    created again." or, for a refused one, "It names a List or label that no
+    longer exists, or you already have 100 saved views."
+  - **Not synced yet** or **removed**: Discard only, as for labels.
+  - The attempted change reads `Save view “Focus”`, `Rename to “Focus”`,
+    `Change filters`, `Reorder saved view`, `Archive saved view`, or
+    `Restore saved view`. The card's title is the name the change sets, else
+    the view's stored name.
+
+The step delta is zero online and offline.
+
+### State, responsive, accessibility, and data contract
+
+- **Offline.** The controls in the table stay enabled while edits save on the
+  device. The offline notice counts queued saved-view changes with the others.
+- **Loading.** The views last read render first, as today. The replica's
+  views replace them once its saved-view snapshot is held.
+- **Empty.** The empty Saved views section is unchanged.
+- **Error.** A failed save on the device changes nothing and uses the existing
+  error line and the unsafe-storage notice.
+- **Read-only.** Unchanged: read-only access disables every saved-view control.
+- **Keyboard, touch, focus, narrow viewport, reduced motion.** No control,
+  focus target, layout, or animation changes.
+- **Rollback.** A change the server refuses later stays in Review with the
+  attempted value, and Tasks then shows the server's view.
+- **Destructive.** Archive keeps its Undo toast. Nothing is deleted.
+- **Before saving on the device.** Before the kinds are advertised, before the
+  first saved-view snapshot, and after a server rollback, every control keeps
+  today's request and offline state.
+- **Data.** `saved_views.apply_v2` (browser through `/api/sync`, MCP
+  `saved_views_apply_v2`) creates with a caller ID, updates the name or
+  definition with field-level expected values (a definition is compared
+  whole), and moves between anchors. The server counts the 100-view bound
+  under its lock and checks references. Archive and restore use the current
+  version on the server, so the later accepted one wins.
+- **Worker.** The folds, the kind registrations, and the reference rule run in
+  the Background Sync worker (about 1.2 KB raw, 0.3 KB gzip). The Retry plan,
+  Review, the commands, and the schemas stay out of it, which a metafile
+  assertion checks.
+
+### Verification
+
+- Unit: the saved-view commands save on the device with all four kinds and
+  the snapshot, keep the online path otherwise or need a connection offline,
+  and refuse what the server would; the folds; the reference rule; the Retry
+  plan per kind.
+- Replica: Retry re-queues each edit kind with a fresh base; an applied change
+  clears; a create is never retried; a view naming a List whose create needs
+  attention waits.
+- Server and PostgreSQL: `saved_views.apply_v2` through `/api/sync` and MCP,
+  including taken IDs and names, the 100-view bound, missing references,
+  field conflicts, anchored moves, and archive at the current version.
+- Component, Tasks: with the kinds advertised, offline save, rename, move,
+  archive and Undo, and restore save on the device; without all four, today's
+  states are unchanged. Review's saved-view wording and Retry.
+- The saved-view turn-on change runs the whole journey in live mode, at
+  desktop and 375 px, offline then online.

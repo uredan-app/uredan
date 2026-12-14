@@ -314,7 +314,7 @@ describe("entity mutation registry (ADR 0055)", () => {
     ).toEqual(["label:label-one", "list:list-a"]);
   });
 
-  it("parses the registered List and label kinds (Track B steps B1 and B2) and no other entity kind", () => {
+  it("parses the registered List, label, and saved-view kinds (Track B steps B1 to B3) and no other entity kind", () => {
     expect(SYNC_ENTITY_MUTATION_KINDS).toEqual([
       "list-create",
       "list-update",
@@ -323,7 +323,11 @@ describe("entity mutation registry (ADR 0055)", () => {
       "label-create",
       "label-update",
       "label-move",
-      "label-set-archived"
+      "label-set-archived",
+      "saved-view-create",
+      "saved-view-update",
+      "saved-view-move",
+      "saved-view-set-archived"
     ]);
     const create = {
       schemaVersion: 1,
@@ -401,12 +405,63 @@ describe("entity mutation registry (ADR 0055)", () => {
     expect(syncEntityMutationSchema.safeParse(move).success).toBe(true);
     // A label is never its own anchor.
     expect(syncEntityMutationSchema.safeParse({ ...move, beforeId: taskId }).success).toBe(false);
-    // Saved views are a later step.
+    const definition = { base: "all", filters: [], sort: "due_asc" };
+    const viewCreate = {
+      ...create,
+      entityKind: "saved-view",
+      kind: "saved-view-create",
+      list: undefined,
+      view: { name: "Due soon", definition, sortKey: 2048 }
+    };
+    delete (viewCreate as { list?: unknown }).list;
+    expect(syncEntityMutationSchema.safeParse(viewCreate).success).toBe(true);
+    // A view carries its definition and a provisional key, and never a List's fields.
     expect(
       syncEntityMutationSchema.safeParse({
-        ...create,
-        entityKind: "saved-view",
-        kind: "saved-view-create"
+        ...viewCreate,
+        view: { name: "Due soon", sortKey: 2048 }
+      }).success
+    ).toBe(false);
+    expect(
+      syncEntityMutationSchema.safeParse({
+        ...viewCreate,
+        view: { ...viewCreate.view, icon: null }
+      }).success
+    ).toBe(false);
+    const viewUpdate = {
+      ...viewCreate,
+      kind: "saved-view-update",
+      baseRevision: "4",
+      values: { definition: { ...definition, sort: "title_asc" } },
+      expected: { definition }
+    };
+    delete (viewUpdate as { view?: unknown }).view;
+    expect(syncEntityMutationSchema.safeParse(viewUpdate).success).toBe(true);
+    expect(syncEntityMutationSchema.safeParse({ ...viewUpdate, expected: {} }).success).toBe(false);
+    const viewMove = {
+      ...viewUpdate,
+      kind: "saved-view-move",
+      afterId: "33333333-3333-4333-8333-333333333333",
+      beforeId: null,
+      sortKey: 3072,
+      previousSortKey: 1024
+    };
+    delete (viewMove as { values?: unknown }).values;
+    delete (viewMove as { expected?: unknown }).expected;
+    expect(syncEntityMutationSchema.safeParse(viewMove).success).toBe(true);
+    // A view is never its own anchor, and always has a key.
+    expect(syncEntityMutationSchema.safeParse({ ...viewMove, afterId: taskId }).success).toBe(
+      false
+    );
+    expect(syncEntityMutationSchema.safeParse({ ...viewMove, previousSortKey: null }).success).toBe(
+      false
+    );
+    // Another entity kind is not registered.
+    expect(
+      syncEntityMutationSchema.safeParse({
+        ...viewCreate,
+        entityKind: "planner-preferences",
+        kind: "planner-preferences-update"
       }).success
     ).toBe(false);
   });

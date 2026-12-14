@@ -27,6 +27,7 @@ import {
   removeLabelInputSchema,
   removeLabelOutputSchema,
   savedTaskViewCommandSchema,
+  savedTaskViewCommandV2Schema,
   savedTaskViewSchema,
   savedTaskViewsSchema
 } from "./labels-saved-views";
@@ -800,6 +801,9 @@ const listSavedViewsInputSchema = z
 const listSavedViewsOutputSchema = z.object({ views: savedTaskViewsSchema }).strict();
 const applySavedViewInputSchema = z.object({ command: savedTaskViewCommandSchema }).strict();
 const applySavedViewOutputSchema = z.object({ view: savedTaskViewSchema }).strict();
+/** `saved_views.apply_v2` (ADR 0055): create with a caller ID, field updates, and anchored moves. */
+const applySavedViewV2InputSchema = z.object({ command: savedTaskViewCommandV2Schema }).strict();
+const applySavedViewV2OutputSchema = applySavedViewOutputSchema;
 
 const boundedImportRowSchema = z.unknown().refine(
   (value) => {
@@ -1251,6 +1255,10 @@ export const advancedCapabilitySchemasById = {
     input: applySavedViewInputSchema,
     output: applySavedViewOutputSchema
   },
+  "saved_views.apply_v2": {
+    input: applySavedViewV2InputSchema,
+    output: applySavedViewV2OutputSchema
+  },
   "imports.preview": {
     input: previewImportInputSchema,
     output: previewImportOutputSchema
@@ -1308,6 +1316,7 @@ export {
   applyRecurrenceInputSchema,
   setRecurrencePreviewVisibilityInputSchema,
   applySavedViewInputSchema,
+  applySavedViewV2InputSchema,
   assignTaskStatusInputSchema,
   assignTaskStatusV4InputSchema,
   assignLabelsInputSchema,

@@ -4,6 +4,7 @@ import {
   AdvancedEntityNotFoundError,
   createTaskLabelRepository,
   createTaskListRepository,
+  createTaskSavedViewRepository,
   TaskListConflictError,
   TaskNotFoundError
 } from "@uredan/db";
@@ -17,7 +18,11 @@ import type {
   listCreateMutationSchema,
   listMoveMutationSchema,
   listSetArchivedMutationSchema,
-  listUpdateMutationSchema
+  listUpdateMutationSchema,
+  savedViewCreateMutationSchema,
+  savedViewMoveMutationSchema,
+  savedViewSetArchivedMutationSchema,
+  savedViewUpdateMutationSchema
 } from "../planner-sync-protocol/entities";
 import type { SyncEntityMutation, SyncMutationResult } from "../planner-sync-protocol";
 import type { EntityMutationContext, SyncEntityMutationHandlers } from "./context";
@@ -361,6 +366,105 @@ export const labelEntityMutationHandlers: SyncEntityMutationHandlers = {
               listId: current.listId,
               command
             })
+      );
+    }
+  }
+};
+
+/**
+ * The saved-view family (ADR 0055, Track B step B3). Create, update, and move call
+ * `saved_views.apply_v2`, and archive and restore call v1 `saved_views.apply` at the current
+ * version, as the label family does, so MCP and sync writes share one capability. Outcomes follow
+ * the List family's: a taken ID or name is `already-exists`; a field holding neither its expected
+ * nor its attempted value is `changed-field`; a List or label the definition names that the owner
+ * does not have, an invalid definition, or a full catalog is `rejected/invalid`; a view that never
+ * existed for the owner is `rejected/not-found`.
+ */
+
+type SavedViewCreateMutation = z.infer<typeof savedViewCreateMutationSchema>;
+type SavedViewUpdateMutation = z.infer<typeof savedViewUpdateMutationSchema>;
+type SavedViewMoveMutation = z.infer<typeof savedViewMoveMutationSchema>;
+type SavedViewSetArchivedMutation = z.infer<typeof savedViewSetArchivedMutationSchema>;
+
+function applySavedViewV2(context: EntityMutationContext, command: Record<string, unknown>) {
+  const { advanced } = context;
+  return advanced.application.applySavedViewV2(advanced.principal, { command });
+}
+
+export const savedViewEntityMutationHandlers: SyncEntityMutationHandlers = {
+  "saved-view-create": {
+    target: "entity",
+    creates: true,
+    apply(context, raw) {
+      const mutation = raw as unknown as SavedViewCreateMutation;
+      return settle(context, raw, ["view"], () =>
+        applySavedViewV2(context, {
+          kind: "create",
+          idempotencyKey: mutation.mutationId,
+          id: mutation.entityId,
+          name: mutation.view.name,
+          definition: mutation.view.definition
+        })
+      );
+    }
+  },
+  "saved-view-update": {
+    target: "entity",
+    creates: false,
+    apply(context, raw) {
+      const mutation = raw as unknown as SavedViewUpdateMutation;
+      return settle(context, raw, Object.keys(mutation.values), () =>
+        applySavedViewV2(context, {
+          kind: "update",
+          idempotencyKey: mutation.mutationId,
+          viewId: mutation.entityId,
+          values: mutation.values,
+          expected: mutation.expected
+        })
+      );
+    }
+  },
+  "saved-view-move": {
+    target: "entity",
+    creates: false,
+    apply(context, raw) {
+      const mutation = raw as unknown as SavedViewMoveMutation;
+      return settle(context, raw, ["sortKey"], () =>
+        applySavedViewV2(context, {
+          kind: "move",
+          idempotencyKey: mutation.mutationId,
+          viewId: mutation.entityId,
+          afterId: mutation.afterId,
+          beforeId: mutation.beforeId
+        })
+      );
+    }
+  },
+  "saved-view-set-archived": {
+    target: "entity",
+    creates: false,
+    async apply(context, raw) {
+      const mutation = raw as unknown as SavedViewSetArchivedMutation;
+      const { advanced } = context;
+      // The later accepted archive or restore wins: the version is the current one, read under
+      // the owner lock, not the browser's. Setting the state the view already has is applied.
+      const current = await createTaskSavedViewRepository(context.transaction).getById(
+        context.ownerId,
+        mutation.entityId
+      );
+      if (!current) return context.storeResult(rejectedResult(mutation.mutationId, "not-found"));
+      if ((current.archivedAt !== null) === mutation.archived) {
+        return applied(context, mutation.mutationId);
+      }
+      return settle(context, raw, ["archivedAt"], () =>
+        advanced.application.applySavedView(advanced.principal, {
+          command: {
+            kind: mutation.archived ? "archive" : "restore",
+            idempotencyKey: mutation.mutationId,
+            viewId: mutation.entityId,
+            expectedVersion: current.version
+          }
+        })
       );
     }
   }
