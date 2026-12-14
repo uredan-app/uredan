@@ -1,7 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { useState } from "react";
+import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
 
-import { TaskRecurrenceControl, TaskRecurrencePopover } from "./task-recurrence-control";
+import {
+  TaskRecurrenceControl,
+  type TaskRecurrenceControlProps,
+  TaskRecurrencePopover
+} from "./task-recurrence-control";
 
 const recurrence = {
   id: "series-1",
@@ -255,6 +260,178 @@ export const Narrow: Story = {
     await expect(
       canvas.getByRole("button", { name: "Change repeat end date: No end date" })
     ).toBeVisible();
+    await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
+  }
+};
+
+// The summary view: the series has not been read yet, so only its projected status shows.
+
+const offlineReason = "Connect to the internet to change recurrence.";
+
+export const SummaryOffline: Story = {
+  args: { previewStatus: "active", offline: true },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Repeats · One task at a time")).toBeVisible();
+    const edit = canvas.getByRole("button", { name: "Edit repeat" });
+    await expect(edit).toHaveAttribute("aria-disabled", "true");
+    await expect(edit).toHaveAccessibleDescription(offlineReason);
+    await expect(canvas.getByText(offlineReason)).toBeVisible();
+    await userEvent.tab();
+    await expect(edit).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect(
+      canvas.queryByRole("combobox", { name: "Repeat pattern" })
+    ).not.toBeInTheDocument();
+    await expect(args.onSave).not.toHaveBeenCalled();
+  }
+};
+
+export const SummaryPaused: Story = {
+  args: { previewStatus: "paused", offline: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Repeats · Paused")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Edit repeat" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+  }
+};
+
+export const SummaryNotRepeating: Story = {
+  args: { previewStatus: null, offline: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Does not repeat")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Add repeat" })).toHaveAccessibleDescription(
+      offlineReason
+    );
+  }
+};
+
+type ReadExampleProps = TaskRecurrenceControlProps & {
+  failed?: boolean;
+  initiallyRepeating?: boolean;
+};
+
+/** Stands in for task details: the read is pending or failed until "Finish the read". */
+function ReadExample({ failed = false, initiallyRepeating = true, ...args }: ReadExampleProps) {
+  const [read, setRead] = useState<"pending" | "failed" | "done">(failed ? "failed" : "pending");
+  return (
+    <div className="space-y-3">
+      <TaskRecurrenceControl
+        {...args}
+        recurrence={
+          read === "done" && initiallyRepeating ? { ...recurrence, status: "paused" } : null
+        }
+        previewStatus={read === "done" ? undefined : initiallyRepeating ? "paused" : null}
+        loading={read === "pending"}
+        error={read === "failed" ? "The recurrence details could not be loaded." : null}
+        onRetry={() => {
+          args.onRetry?.();
+          setRead("pending");
+        }}
+      />
+      <button type="button" data-finish-read onClick={() => setRead("done")}>
+        Finish the read
+      </button>
+    </div>
+  );
+}
+
+export const SummaryWhileReading: Story = {
+  args: { onRetry: fn() },
+  render: (args) => <ReadExample {...args} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Repeats · Paused")).toBeVisible();
+    await expect(canvasElement.querySelector("section")).toHaveAttribute("aria-busy", "true");
+    const edit = canvas.getByRole("button", { name: "Edit repeat" });
+    await expect(edit).toHaveAttribute("aria-disabled", "true");
+    await expect(canvas.queryByText(offlineReason)).not.toBeInTheDocument();
+    edit.focus();
+    // A click event alone, so focus stays where a keyboard user left it.
+    fireEvent.click(canvasElement.querySelector("[data-finish-read]")!);
+    await waitFor(() => expect(canvas.getByText("Every week · Paused")).toBeVisible());
+    const loadedEdit = canvas.getByRole("button", { name: "Edit repeat" });
+    await expect(loadedEdit).toBe(edit);
+    await expect(loadedEdit).toHaveFocus();
+    await expect(loadedEdit).not.toHaveAttribute("aria-disabled");
+    await expect(canvasElement.querySelector("section")).not.toHaveAttribute("aria-busy");
+  }
+};
+
+export const SummaryFailedReadTryAgain: Story = {
+  args: { onRetry: fn() },
+  render: (args) => <ReadExample {...args} failed initiallyRepeating={false} />,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("Does not repeat")).toBeVisible();
+    const add = canvas.getByRole("button", { name: "Add repeat" });
+    await expect(add).toHaveAttribute("aria-disabled", "true");
+    await expect(add).toHaveAccessibleDescription("The recurrence details could not be loaded.");
+    await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
+    await expect(args.onRetry).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(add).toHaveFocus());
+    await expect(canvas.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    fireEvent.click(canvasElement.querySelector("[data-finish-read]")!);
+    await waitFor(() => expect(add).not.toHaveAttribute("aria-disabled"));
+    await userEvent.click(add);
+    await expect(canvas.getByRole("combobox", { name: "Repeat pattern" })).toBeVisible();
+  }
+};
+
+export const SummaryFailedReadOffline: Story = {
+  args: {
+    previewStatus: "active",
+    offline: true,
+    error: "The recurrence details could not be loaded.",
+    onRetry: fn()
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // Offline, a Try again could not succeed: the reason says what to do instead.
+    await expect(canvas.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    await expect(canvas.getByRole("button", { name: "Edit repeat" })).toHaveAccessibleDescription(
+      offlineReason
+    );
+  }
+};
+
+export const CardPopoverSummaryOffline: Story = {
+  args: { previewStatus: "active", offline: true },
+  render: (args) => (
+    <TaskRecurrencePopover taskTitle="Prepare weekly review" status="active">
+      <TaskRecurrenceControl {...args} initiallyEditing escapeClosesEditor={false} />
+    </TaskRecurrencePopover>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const screen = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", {
+      name: "Repeat for Prepare weekly review: Repeating task"
+    });
+    await userEvent.click(trigger);
+    await waitFor(() => expect(screen.getByText("Repeats · One task at a time")).toBeVisible());
+    // The editor waits for the read: no rule to show, and nothing to change offline.
+    await expect(
+      screen.queryByRole("combobox", { name: "Repeat pattern" })
+    ).not.toBeInTheDocument();
+    await expect(screen.getByRole("button", { name: "Edit repeat" })).toHaveAccessibleDescription(
+      offlineReason
+    );
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(canvasElement.ownerDocument.activeElement).toBe(trigger));
+  }
+};
+
+export const SummaryNarrow: Story = {
+  args: { previewStatus: "active", offline: true },
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(offlineReason)).toBeVisible();
     await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
   }
 };
