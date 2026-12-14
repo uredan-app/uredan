@@ -42,6 +42,7 @@ import {
   TASK_ATTACHMENT_IMAGE_URL_RECONNECT_MESSAGE,
   TaskAttachmentDraftList,
   taskAttachmentDraftErrors,
+  taskNotAddedMessage,
   type TaskAttachmentDraft
 } from "./task-attachment-drafts";
 import { TaskDurationPicker, TaskPriorityPicker } from "./task-property-controls";
@@ -195,6 +196,8 @@ function TaskComposer({
   const { title, priority, plannedMinutes, listId, dueDate, labelIds } = value;
   const [error, setError] = useState<string | null>(null);
   const [followUps, setFollowUps] = useState<TaskComposerFollowUp[]>([]);
+  // A refused task the user had already moved on from; typing in the next one does not clear it.
+  const [notAdded, setNotAdded] = useState<string | null>(null);
   const [retryingFollowUpId, setRetryingFollowUpId] = useState<string | null>(null);
   const { announcement, announce, setAnnouncement } = useLiveAnnouncement();
   const selectedList = listOptions.find((list) => list.id === listId);
@@ -407,6 +410,7 @@ function TaskComposer({
     submittingRef.current = true;
     draftChangedDuringSubmitRef.current = false;
     setError(null);
+    setNotAdded(null);
     setAttachmentErrors({});
     setImageUrlsWaiting(false);
     const submittedDraft: TaskComposerDraftValue = {
@@ -446,17 +450,19 @@ function TaskComposer({
         });
       }
     } catch (submitError) {
-      const restored = !draftChangedDuringSubmitRef.current;
-      if (restored) {
-        updateDisplayedDraft(submittedDraft);
-        setAttachments(options.attachments);
-        onDraftChange?.(submittedDraft);
+      if (draftChangedDuringSubmitRef.current) {
+        // The user has started the next task, so it stays and the alert names the refused one.
+        for (const draft of options.attachments) releaseAttachmentDraft(draft);
+        setNotAdded(taskNotAddedMessage(trimmedTitle, submitError));
+        return;
       }
+      updateDisplayedDraft(submittedDraft);
+      setAttachments(options.attachments);
+      onDraftChange?.(submittedDraft);
       // A refusal of particular files is shown on those files; the task text stays.
-      const fileErrors =
-        restored && isTaskAttachmentDraftError(submitError)
-          ? taskAttachmentDraftErrors(submitError, options.attachments)
-          : {};
+      const fileErrors = isTaskAttachmentDraftError(submitError)
+        ? taskAttachmentDraftErrors(submitError, options.attachments)
+        : {};
       if (Object.keys(fileErrors).length > 0) {
         setAttachmentErrors(fileErrors);
         announce((submitError as Error).message);
@@ -749,6 +755,9 @@ function TaskComposer({
         <InlineError id={errorId} className="mt-2 px-2.5 py-1.5 text-xs">
           {error ?? draftStorageError}
         </InlineError>
+      ) : null}
+      {notAdded ? (
+        <InlineError className="mt-2 px-2.5 py-1.5 text-xs">{notAdded}</InlineError>
       ) : null}
       {showImageUrlHint ? (
         <p className="mt-2 px-2.5 text-xs leading-5 text-muted-foreground">

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ComponentProps } from "react";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 
 import {
   TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE,
@@ -951,5 +951,74 @@ export const DeviceStorageRefusalRepeatsAnnouncement: Story = {
     observer.disconnect();
     // The region empties first, then the same message arrives as a new announcement.
     await expect(texts).toContain("");
+  }
+};
+
+/** A submit the story settles later, so the user can start the next task while it waits. */
+let settleHeldSubmit: (refuse: boolean) => void = () => undefined;
+const heldDeviceStorageRefusal = fn(
+  (_title: string, options: { attachments: Array<{ id: string }> }) =>
+    new Promise<void>((resolve, reject) => {
+      settleHeldSubmit = (refuse) =>
+        refuse
+          ? reject(
+              new TaskAttachmentDraftError(
+                TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE,
+                options.attachments.map(({ id }) => id)
+              )
+            )
+          : resolve();
+    })
+);
+
+/**
+ * A refusal that arrives after the user has started the next task keeps that task, and an alert
+ * names the one that was not added. Typing does not clear it, and focus stays in the field.
+ */
+export const DeviceStorageRefusalAfterNextTaskStarted: Story = {
+  args: {
+    attachmentsOffline: true,
+    attachmentsSavedOnDevice: true,
+    onSubmit: heldDeviceStorageRefusal
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole("textbox", { name: "Add task to Tuesday" });
+    await pasteFile(
+      input,
+      new File(["video"], "site-walkthrough.mov", { type: "video/quicktime" })
+    );
+    await pasteFile(input, new File(["image-data"], "site-photo.png", { type: "image/png" }));
+    const preview = canvasElement.querySelector("img")?.getAttribute("src");
+    await expect(preview).toMatch(/^blob:/);
+    await userEvent.type(input, "Share the walkthrough{Enter}");
+    await expect(input).toHaveValue("");
+    await userEvent.type(input, "Book the venue");
+
+    const revoke = spyOn(URL, "revokeObjectURL");
+    try {
+      settleHeldSubmit(true);
+      const alert = await canvas.findByRole("alert");
+      await expect(alert).toHaveTextContent(
+        `“Share the walkthrough” was not added. ${TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE}.`
+      );
+      // The refused task's files are not shown again, so their previews are released.
+      await expect(revoke).toHaveBeenCalledWith(preview);
+    } finally {
+      revoke.mockRestore();
+    }
+    const alert = canvas.getByRole("alert");
+    await expect(input).toHaveValue("Book the venue");
+    await expect(input).toHaveFocus();
+    await expect(canvas.queryByText("site-walkthrough.mov")).not.toBeInTheDocument();
+    await expect(canvas.queryByText("site-photo.png")).not.toBeInTheDocument();
+
+    await userEvent.type(input, " for Friday");
+    await expect(alert).toBeInTheDocument();
+    await userEvent.type(input, "{Enter}");
+    await waitFor(() => expect(args.onSubmit).toHaveBeenCalledTimes(2));
+    await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
+    settleHeldSubmit(false);
+    await waitFor(() => expect(input).toHaveValue(""));
   }
 };

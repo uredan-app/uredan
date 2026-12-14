@@ -685,3 +685,78 @@ export const OfflineDeviceStorageRefusal: Story = {
     await waitFor(() => expect(canvas.getByRole("button", { name: "Attach files" })).toHaveFocus());
   }
 };
+
+/** A submit the story settles later, so the user can start the next task while it waits. */
+let settleHeldSubmit: (outcome: "refuse-file" | "fail" | "accept") => void = () => undefined;
+const heldSubmit = fn(
+  (_value: QuickAddValue, _keys: unknown, attachments: Array<{ id: string }>) =>
+    new Promise<void>((resolve, reject) => {
+      settleHeldSubmit = (outcome) => {
+        if (outcome === "accept") resolve();
+        else if (outcome === "fail") reject(new Error("Server unavailable"));
+        else
+          reject(
+            new TaskAttachmentDraftError(
+              TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE,
+              attachments.map(({ id }) => id)
+            )
+          );
+      };
+    })
+);
+
+/**
+ * A refusal that arrives after the user has started the next task keeps that task, and an alert
+ * names the one that was not added. Typing does not clear it, and focus stays in the field.
+ */
+export const DeviceStorageRefusalAfterNextTaskStarted: Story = {
+  args: { offline: true, attachmentsSavedOnDevice: true, onSubmit: heldSubmit },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("textbox", { name: "Task title" });
+    const clipboard = new DataTransfer();
+    clipboard.items.add(new File(["video"], "walkthrough.mov", { type: "video/quicktime" }));
+    await userEvent.click(title);
+    await userEvent.paste(clipboard);
+    await userEvent.type(title, "Share the walkthrough{Enter}");
+    await expect(title).toHaveValue("");
+    await userEvent.type(title, "Book the venue");
+
+    settleHeldSubmit("refuse-file");
+    const alert = await canvas.findByRole("alert");
+    await expect(alert).toHaveTextContent(
+      `“Share the walkthrough” was not added. ${TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE}.`
+    );
+    await expect(title).toHaveValue("Book the venue");
+    await expect(title).toHaveFocus();
+    await expect(canvas.queryByText("walkthrough.mov")).not.toBeInTheDocument();
+
+    await userEvent.type(title, " for Friday");
+    await expect(alert).toBeInTheDocument();
+    await userEvent.type(title, "{Enter}");
+    await waitFor(() => expect(args.onSubmit).toHaveBeenCalledTimes(2));
+    await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
+    settleHeldSubmit("accept");
+    await waitFor(() => expect(title).toHaveValue(""));
+  }
+};
+
+/** Any other failure after the next task was started names the lost task, not a kept draft. */
+export const FailureAfterNextTaskStarted: Story = {
+  args: { offline: true, attachmentsSavedOnDevice: true, onSubmit: heldSubmit },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const title = canvas.getByRole("textbox", { name: "Task title" });
+    await userEvent.type(title, "Pay rent{Enter}");
+    await expect(title).toHaveValue("");
+    await userEvent.type(title, "Call the bank");
+
+    settleHeldSubmit("fail");
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "“Pay rent” was not added. Try adding it again."
+    );
+    await expect(canvas.queryByText(/Your draft is still here/)).not.toBeInTheDocument();
+    await expect(title).toHaveValue("Call the bank");
+    await expect(title).toHaveFocus();
+  }
+};
