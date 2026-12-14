@@ -2,7 +2,7 @@
   "name": "uredan",
   "version": "0.1.0",
   "private": true,
-  "packageManager": "pnpm@11.29.0",
+  "packageManager": "pnpm@12.29.0",
   "engines": {
     "node": ">=22 <23"
   },
@@ -44,15 +44,15 @@
     "typecheck": "turbo run typecheck"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
+    "@biomejs/biome": "2.6.11",
     "@fontsource/figtree": "5.3.1",
-    "@types/node": "22.20.7",
-    "fontkit": "2.0.4",
+    "@types/node": "22.20.8",
+    "fontkit": "3.0.0",
     "prettier": "3.10.2",
     "sharp": "0.35.6",
     "turbo": "2.11.14",
     "typescript": "7.0.2",
-    "vercel": "58.11.0",
-    "vitest": "4.1.12"
+    "vercel": "69.1.0",
+    "vitest": "5.1.2"
   }
 }
