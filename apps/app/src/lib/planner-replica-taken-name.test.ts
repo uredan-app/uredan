@@ -20,6 +20,7 @@ import {
   resetTabCoordination,
   TestLockManager
 } from "./planner-replica-tab-test-support";
+import { positionKeyFromLegacySortKey } from "./planner-position";
 import type { PlannerReplica } from "./planner-replica";
 import { renameRefusedCreate, useExistingEntity } from "./planner-replica/page-replica";
 import { ReplicaDatabase, syncLockName } from "./planner-replica/storage";
@@ -50,7 +51,8 @@ const advertised = [
   "mutation:saved-view-create",
   "mutation:saved-view-update",
   "mutation:saved-view-move",
-  "mutation:saved-view-set-archived"
+  "mutation:saved-view-set-archived",
+  "mutation:split-duration"
 ].join(", ");
 
 type Label = SyncEntityPayloads["label"];
@@ -339,6 +341,56 @@ describe("Use existing for a label create refused for its name (B3b)", () => {
     replica.close();
   });
 
+  it("points a waiting split's copy at the existing label, so the copy shows it before the next pull", async () => {
+    const { replica, databaseName } = await replicaWith([label(existing, "Calls")]);
+    const copy = "d0000000-0000-4000-8000-00000000000e";
+    const create = await queueLabelCreate(replica);
+    await replica.setLabels(taskId, [{ id: created, name: "calls" }] as never);
+    // As the split command queues it: the copy takes the source's labels on this device.
+    await replica.write((write) =>
+      write.append({
+        schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+        taskId,
+        baseRevision: "6",
+        kind: "split-duration",
+        createdTaskId: copy,
+        originalPlannedMinutes: 40,
+        createdPlannedMinutes: 20,
+        expectedPlannedMinutes: 60,
+        created: {
+          title: "Call the plumber",
+          notes: null,
+          priority: "none",
+          plannedDate: "2026-07-28",
+          backlogWeekStart: null,
+          plannedStartMinutes: null,
+          positionKey: positionKeyFromLegacySortKey(1536),
+          organizationSortKey: 1536,
+          listId: null,
+          dueDate: null,
+          dueTime: null,
+          labels: [{ id: created, name: "calls" }]
+        },
+        affectedTaskIds: [copy]
+      } as never)
+    );
+    await replica.sync();
+    expect(replica.getSnapshot().queuedChanges.map(({ heldBy }) => heldBy)).toEqual([
+      create.mutationId,
+      create.mutationId
+    ]);
+
+    await useExistingEntity(replica, create.mutationId, existing);
+
+    const [, split] = await storedQueue(databaseName);
+    expect(split!.mutation).toMatchObject({
+      kind: "split-duration",
+      created: { labels: [{ id: existing, name: "Calls" }] }
+    });
+    expect(replica.getTask(copy)).toMatchObject({ labels: ["Calls"], labelIds: [existing] });
+    replica.close();
+  });
+
   it("refuses a label that is no longer the usable match, and changes nothing", async () => {
     const { replica, databaseName } = await replicaWith([
       label(existing, "Calls"),
@@ -495,6 +547,43 @@ describe("Rename for a label create refused for its name (B3b)", () => {
     await expect(renameRefusedCreate(replica, create.mutationId, "Other")).rejects.toThrow(
       "This change was already resolved. Check Review again."
     );
+    replica.close();
+  });
+
+  it("skips a position a set-aside change holds, so Restore to queue puts it back after the create", async () => {
+    const { replica, databaseName } = await replicaWith([label(existing, "Calls")]);
+    const create = await queueLabelCreate(replica);
+    await replica.setLabels(taskId, [{ id: created, name: "calls" }] as never);
+    await queueViewNaming(replica, created);
+    await replica.sync();
+    const [setLabels, viewCreate] = await storedQueue(databaseName);
+    expect([setLabels!.mutation.kind, viewCreate!.mutation.kind]).toEqual([
+      "set-labels",
+      "saved-view-create"
+    ]);
+    // Remove from queue sets the task's change aside, right before the view, which still waits.
+    await replica.setAsideQueuedTask(taskId, [setLabels!.mutationId]);
+    expect((await storedQueue(databaseName)).map(({ mutationId }) => mutationId)).toEqual([
+      viewCreate!.mutationId
+    ]);
+
+    await renameRefusedCreate(replica, create.mutationId, "Clients");
+
+    const [renamed, waiting] = await storedQueue(databaseName);
+    expect(renamed!.mutation).toMatchObject({ kind: "label-create", label: { name: "Clients" } });
+    expect(waiting!.mutationId).toBe(viewCreate!.mutationId);
+    // The position before the view belongs to the set-aside change, so the create takes the one
+    // before that.
+    expect(renamed!.sequenceKey < setLabels!.sequenceKey).toBe(true);
+
+    await replica.restoreQueuedTask(taskId);
+    const restored = await storedQueue(databaseName);
+    expect(restored.map(({ mutationId }) => mutationId)).toEqual([
+      renamed!.mutationId,
+      setLabels!.mutationId,
+      viewCreate!.mutationId
+    ]);
+    expect(new Set(restored.map(({ sequenceKey }) => sequenceKey)).size).toBe(3);
     replica.close();
   });
 });

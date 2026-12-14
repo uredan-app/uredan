@@ -235,6 +235,41 @@ describe("Use existing's re-pointing (B3b)", () => {
     });
   });
 
+  it("points a split copy's labels at it, once, and keeps the rest of the split", () => {
+    const split = {
+      kind: "split-duration",
+      taskId: other,
+      createdTaskId: home,
+      created: {
+        title: "Call the plumber",
+        listId: null,
+        labels: [
+          { id: existing, name: "Calls" },
+          { id: created, name: "calls" },
+          { id: other, name: "Errands" }
+        ]
+      },
+      affectedTaskIds: [home]
+    };
+    expect(repointedLabelReferences(split, created, target)).toEqual({
+      ...split,
+      created: {
+        ...split.created,
+        labels: [
+          { id: existing, name: "Calls" },
+          { id: other, name: "Errands" }
+        ]
+      }
+    });
+    expect(
+      repointedLabelReferences(
+        { ...split, created: { ...split.created, labels: [{ id: other, name: "Errands" }] } },
+        created,
+        target
+      )
+    ).toBeNull();
+  });
+
   it("leaves every change that does not name the label", () => {
     expect(
       repointedLabelReferences(

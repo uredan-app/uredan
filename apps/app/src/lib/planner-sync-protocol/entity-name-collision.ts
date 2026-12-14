@@ -199,7 +199,8 @@ function definitionNames(definition: unknown, id: string): boolean {
 
 /**
  * A queued change that names label `from` (task labels, List labels, a saved view's label
- * filter), naming label `to` instead, or null when it does not name `from`. Use existing rewrites
+ * filter, a split copy's labels), naming label `to` instead, or null when it does not name
+ * `from`. Use existing rewrites
  * a waiting change in place: the server never settled it, so it has no receipt to disagree with.
  * The base it expected (`previousLabelIds`, a view's expected definition) moves with it, since the
  * waiting change before it moved too.
@@ -238,6 +239,14 @@ export function repointedLabelReferences<Mutation extends Record<string, unknown
         ? { ...fields, definition: repointedDefinition(fields.definition, from, to.id) }
         : fields;
     return { ...mutation, values: repoint(values), expected: repoint(expected) };
+  }
+  if (mutation.kind === "split-duration") {
+    // The server copies the source's labels itself and ignores these; they are the copy's
+    // labels on this device until the next pull, so they follow the source's re-pointed labels.
+    const created = mutation.created as Record<string, unknown>;
+    const labels = created.labels as Reference[];
+    if (!labels.some(({ id }) => id === from)) return null;
+    return { ...mutation, created: { ...created, labels: repointedLabels(labels, from, to) } };
   }
   return null;
 }
