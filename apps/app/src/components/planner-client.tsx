@@ -84,6 +84,7 @@ import { useAzureDevOpsAvailableWork } from "@/hooks/use-azure-devops-available-
 import { useCachedStatusWorkflows } from "@/hooks/use-cached-status-workflows";
 import { useAttachmentReview } from "@/hooks/use-attachment-review";
 import { useLabelCacheServed } from "@/hooks/use-label-cache-served";
+import { useProjectedPlannerPreferences } from "@/hooks/use-projected-planner-preferences";
 import { useLinearWorkDrag } from "@/hooks/use-linear-work-drag";
 import { linearPlannerDropDestination } from "@/lib/linear-work-drop-destination";
 import { useLinearCaptureFeedback } from "@/hooks/use-linear-capture-feedback";
@@ -709,12 +710,6 @@ export function PlannerClient({
   const [placementTaskIds, setPlacementTaskIds] = useState<ReadonlySet<string>>(() => new Set());
   const [sortingDay, setSortingDay] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const { dailyCapacityMinutes, planningIncrementMinutes, workingHours } = usePlannerPreferences({
-    mode,
-    onLoadError: setNotice,
-    plannerMode,
-    timelinePanelOpen
-  });
   const [dragAnnouncement, setDragAnnouncement] = useState("");
   const [actionAnnouncement, setActionAnnouncement] = useState("");
   const {
@@ -792,6 +787,18 @@ export function PlannerClient({
     user,
     usesLocalPersistence,
     usesReplica
+  });
+  // ADR 0055, Track B step B6: capacity, working hours, and increment read from the replica.
+  const projectedPlannerPreferences = useProjectedPlannerPreferences(
+    mode === "live" && usesReplica ? quickAddReplica : null,
+    replicaSnapshot ?? null
+  );
+  const { dailyCapacityMinutes, planningIncrementMinutes, workingHours } = usePlannerPreferences({
+    mode,
+    onLoadError: setNotice,
+    plannerMode,
+    timelinePanelOpen,
+    projected: projectedPlannerPreferences
   });
   /**
    * Writes canonical results of online endpoints into the replica, the only read model

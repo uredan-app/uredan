@@ -1,0 +1,296 @@
+// @vitest-environment happy-dom
+
+/**
+ * Planner preferences from the replica (ADR 0055, Track B step B6; offline catalog UX amendment
+ * "Planner preference reads"): once the server advertises `planner-preferences`, the day columns
+ * use the owner's daily capacity from the replica, offline too; until then Planner reads
+ * `/api/preferences/daily-capacity` as before.
+ */
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { IDBFactory } from "fake-indexeddb";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlannerReplica, PlannerReplicaOptions } from "@/lib/planner-replica";
+import {
+  entitlement,
+  IDBKeyRange,
+  instant,
+  jsonResponse,
+  options,
+  syncTasksToPlannerTasks
+} from "@/lib/planner-replica-test-support";
+import { SYNC_SINGLETON_ENTITY_ID } from "@/lib/planner-sync-protocol";
+import {
+  catalogResponse,
+  FakeTaskServer,
+  fixtureOtherTask,
+  fixtureSourceTask,
+  parseRequestBody,
+  recordNotifications,
+  type RecordedRequest
+} from "./page-client-commands-test-support";
+
+// Each case mounts the whole Planner over IndexedDB; a loaded runner needs the headroom.
+vi.setConfig({ testTimeout: 180_000, hookTimeout: 60_000 });
+
+const injected = vi.hoisted(() => ({
+  replicaOptions: {} as Partial<PlannerReplicaOptions>,
+  replicas: [] as PlannerReplica[]
+}));
+
+vi.mock("@/lib/planner-replica", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/planner-replica")>();
+  return {
+    ...actual,
+    createPlannerReplica(input: PlannerReplicaOptions) {
+      const replica = actual.createPlannerReplica({ ...input, ...injected.replicaOptions });
+      injected.replicas.push(replica);
+      return replica;
+    }
+  };
+});
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), prefetch: vi.fn() })
+}));
+vi.mock("@/components/authenticated-product-shell", () => ({
+  AUTHENTICATED_PRODUCT_IDENTITY_ID: "test-product-identity",
+  ProductShellActions: ({ children }: { children: ReactNode }) => children,
+  ProductShellCenter: ({ children }: { children: ReactNode }) => children,
+  useProductShellAccount: () => undefined,
+  useProductShellQuickAdd: () => undefined,
+  useAuthenticatedProductShell: () => ({
+    braindumpCollapsed: false,
+    mobilePlannerView: "planner",
+    initializeMobilePlannerView: vi.fn(),
+    focusBraindumpToggle: vi.fn(),
+    setBraindumpCollapsed: vi.fn(),
+    setMobileNavigationHidden: vi.fn(),
+    setMobilePlannerView: vi.fn()
+  })
+}));
+vi.mock("./theme-runtime", () => ({
+  ThemePreferenceSync: () => null,
+  useThemeRuntime: () => ({
+    appearance: { colorMode: "system", visualTheme: "neutral" },
+    phase: "day"
+  })
+}));
+vi.mock("@/lib/task-completion-sound", () => ({
+  playTaskCompletionSound: vi.fn(),
+  prepareTaskCompletionSound: vi.fn()
+}));
+// The day column is the seam: it receives the capacity Planner shows for each date.
+vi.mock("@uredan/ui", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@uredan/ui")>()),
+  QuickAddPopup: ({ children }: { children: ReactNode }) => children,
+  QuickAddPanel: () => null,
+  DayTimeline: () => null,
+  DayColumn: ({
+    destinationId,
+    dailyCapacityMinutes
+  }: {
+    destinationId: string;
+    dailyCapacityMinutes?: number;
+  }) => <section data-day={destinationId} data-capacity={dailyCapacityMinutes ?? ""} />
+}));
+vi.mock("@/hooks/use-desktop-fine-pointer", () => ({ useDesktopFinePointer: () => false }));
+
+import { PlannerClient } from "./planner-client";
+
+const TODAY = "2026-07-28";
+
+type ReplicaSnapshot = ReturnType<PlannerReplica["getSnapshot"]>;
+
+function replicaReaches(
+  replica: PlannerReplica,
+  ready: (snapshot: ReplicaSnapshot) => boolean
+): Promise<void> {
+  return new Promise((resolve) => {
+    const unsubscribe = replica.subscribe(() => {
+      if (!ready(replica.getSnapshot())) return;
+      unsubscribe();
+      resolve();
+    });
+    if (ready(replica.getSnapshot())) {
+      unsubscribe();
+      resolve();
+    }
+  });
+}
+
+async function until(assertion: () => void): Promise<void> {
+  await vi.waitFor(
+    async () => {
+      await act(async () => undefined);
+      assertion();
+    },
+    { timeout: 60_000, interval: 25 }
+  );
+}
+
+let container: HTMLDivElement;
+let root: Root;
+let online: boolean;
+let requests: RecordedRequest[];
+let server: FakeTaskServer;
+
+function replica(): PlannerReplica {
+  return injected.replicas[0]!;
+}
+
+/** The capacity today's column shows, in minutes. */
+function todayCapacity(): string | null {
+  return container.querySelector(`[data-day="${TODAY}"]`)?.getAttribute("data-capacity") ?? null;
+}
+
+async function mount(features?: string) {
+  injected.replicas = [];
+  const seed = [fixtureSourceTask(), fixtureOtherTask()];
+  server = new FakeTaskServer(seed, { features });
+  const owner = `owner-${crypto.randomUUID()}`;
+  injected.replicaOptions = options(`planner-preferences-${crypto.randomUUID()}`, {
+    ownerId: owner,
+    initialTasks: seed,
+    fetch: server.fetch,
+    online: () => online,
+    retryDelaysMs: [0]
+  });
+  await act(async () => {
+    root.render(
+      <PlannerClient
+        initialTasks={syncTasksToPlannerTasks(seed)}
+        initialStartDate="2026-07-27"
+        initialToday={TODAY}
+        initialSelectedDate={TODAY}
+        offlineAccessEndsAt="2099-01-01T00:00:00.000Z"
+        syncScopeToken={"a".repeat(64)}
+        entitlement={entitlement}
+        user={{
+          id: owner,
+          name: "Test owner",
+          email: "owner@example.test",
+          timeZone: "Europe/Zagreb"
+        }}
+        mode="live"
+      />
+    );
+  });
+  await act(async () => {
+    await replicaReaches(replica(), (snapshot) => snapshot.initialized || !!snapshot.storageError);
+  });
+  expect(replica().getSnapshot().storageError).toBeNull();
+  await until(() => expect(replica().getSnapshot().lastSyncedAt).toBe(instant));
+  await act(async () => {
+    await replicaReaches(replica(), (snapshot) => snapshot.phase === "idle");
+  });
+}
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("IntersectionObserver", undefined);
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  vi.stubGlobal("IDBKeyRange", IDBKeyRange);
+  online = true;
+  vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  vi.spyOn(window, "matchMedia").mockImplementation((media) => ({
+    matches: false,
+    media,
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: () => true
+  }));
+  window.localStorage.clear();
+  window.history.replaceState({}, "", "/planner");
+  requests = [];
+  recordNotifications();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "https://app.uredan.test");
+      const method = init?.method ?? "GET";
+      const path = url.pathname;
+      requests.push({ method, path, body: parseRequestBody(init) });
+      if (!online) throw new TypeError("Failed to fetch");
+      const catalog = catalogResponse(url);
+      if (catalog) return catalog;
+      if (path === "/api/preferences/daily-capacity") {
+        return jsonResponse({ dailyCapacityMinutes: 420 });
+      }
+      if (path === "/api/daily-planning") return jsonResponse({ session: null });
+      if (path === "/api/preferences/planner-quick-links") {
+        return new Response(JSON.stringify({}), { status: 404 });
+      }
+      throw new Error(`Unexpected Planner request: ${method} ${path}`);
+    })
+  );
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+
+afterEach(async () => {
+  await act(async () => {
+    for (const replica of injected.replicas) {
+      await replicaReaches(replica, (snapshot) => snapshot.phase !== "syncing");
+      await replica.purge();
+    }
+    root.unmount();
+  });
+  container.remove();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("Planner preferences from the replica (ADR 0055, B6)", () => {
+  it("shows the owner's daily capacity from the replica, offline too", async () => {
+    await mount("v1, entity:planner-preferences");
+    server.entitySnapshots = [
+      {
+        entityKind: "planner-preferences",
+        revision: "5",
+        entities: [
+          {
+            entityId: SYNC_SINGLETON_ENTITY_ID,
+            revision: "4",
+            entity: {
+              dailyCapacityMinutes: 300,
+              workingHoursStartMinutes: 480,
+              workingHoursEndMinutes: 960,
+              planningIncrementMinutes: 15
+            }
+          }
+        ],
+        next: null
+      }
+    ];
+    await act(async () => {
+      await replica().sync();
+    });
+    await until(() => expect(todayCapacity()).toBe("300"));
+
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    requests.length = 0;
+    await act(async () => {
+      await replica()
+        .sync()
+        .catch(() => undefined);
+    });
+    await until(() => expect(replica().getSnapshot().phase).toBe("offline"));
+    expect(todayCapacity()).toBe("300");
+    expect(container.textContent).not.toContain("Daily capacity could not be loaded");
+    expect(requests.filter(({ path }) => path.startsWith("/api/preferences/"))).toEqual([]);
+  });
+
+  it("reads the server's daily capacity as before while the kind is not advertised", async () => {
+    await mount();
+    await until(() => expect(todayCapacity()).toBe("420"));
+    expect(requests.map(({ path }) => path)).toContain("/api/preferences/daily-capacity");
+  });
+});

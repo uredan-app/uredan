@@ -1290,15 +1290,29 @@ function restoreReview(
 function organizationOrderReview(
   conflict: PlannerReplicaConflict
 ): { summary: string; retry: false } | null {
-  if (conflict.mutation.kind !== "set-organization-order") return null;
-  if (conflict.reason === "deleted" && conflict.serverTask !== null) {
+  // Only the handler's List refusals name `listId` and carry the task; a task that is gone
+  // (Trash or deleted forever) settles as `deleted` with no fields and no task, and keeps the
+  // general message.
+  if (
+    conflict.mutation.kind !== "set-organization-order" ||
+    conflict.serverTask === null ||
+    !conflict.fields.includes("listId")
+  ) {
+    return null;
+  }
+  if (conflict.reason === "deleted") {
     return {
       summary:
         "This task's List was archived or removed before its new order synced. Your attempted change is retained below.",
       retry: false
     };
   }
-  if (conflict.reason === "changed-field" && conflict.serverTask !== null) {
+  // Only a task now in another List left it. A conflict that leaves it in the same List (a full
+  // List, or an order changed elsewhere) keeps the general wording.
+  if (
+    conflict.reason === "changed-field" &&
+    conflict.serverTask.listId !== conflict.mutation.listId
+  ) {
     return {
       summary:
         "This task moved to another List before its new order synced. Your attempted change is retained below.",

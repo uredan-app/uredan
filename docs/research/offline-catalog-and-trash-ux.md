@@ -1890,3 +1890,136 @@ The step delta is zero online and offline.
 - The B5 turn-on change runs the whole journey in live mode, at desktop and
   375 px: offline moves, a reload, then reconnect, with Planner showing the
   day in the List's new order.
+
+## Amendment 2026-12-14: Planner preference reads (B6)
+
+### User outcome and frequency
+
+Planner's day columns show the owner's daily capacity. Plan and the timeline
+use their working hours and planning increment. Moving a task to tomorrow
+places it from their working-hours start. Once `planner-preferences` is turned
+on, all of this uses the owner's own values offline too, instead of the
+defaults. Every Planner visit reads these values, and an offline visit is
+where the defaults show today. Nothing is turned on here: until the kind's
+turn-on change, Planner and Tasks behave exactly as today.
+
+### Existing journey and regression surface
+
+Traced in code on 2026-12-14 at `e44993ca`. The authenticated app was not run,
+because `planner-preferences` is not advertised in any environment, so the
+new path is not reachable in the running app. Its whole-journey check belongs
+to the kind's turn-on note in `docs/deployment.md`.
+
+Today:
+
+- **Planner.** On mount, Planner reads `/api/preferences/daily-capacity`.
+  When Plan or the timeline first opens, it reads `working-hours` and
+  `planning-increment` (`use-planner-preferences.ts`). If a request fails,
+  for example offline, a notice says "Daily capacity could not be loaded.
+  Planner is showing the default 6 hours." or "Planning preferences could not
+  be loaded. Plan is using 09:00–17:00 and 5-minute increments." The defaults
+  stay until the page reloads.
+- **Planner's move to tomorrow** uses working hours only after the timeline
+  has loaded them. Before that it uses 09:00 and 5 minutes.
+- **Tasks' move to tomorrow** reads `working-hours` and `planning-increment`
+  in the background while online, and uses the defaults until that read
+  succeeds. Offline it never reads them.
+- **Settings** edits all three online. Each save records a
+  `planner-preferences` entity change (A3).
+
+Adjacent journeys that must not regress:
+
+- the capacity breakdown and remaining time in each day column, at desktop
+  and in the 375 px day view;
+- the timeline's working-hours band and drop targets;
+- Planner's notices;
+- the Settings edits;
+- moving to tomorrow with the `t` shortcut and the Plan menu, in Planner and
+  Tasks;
+- the offline shell.
+
+### Current pattern evidence
+
+This is decision D4 of ADR 0055, accepted with the design above: replicate
+the preferences for offline reads, and keep edits in Settings. It adds no
+control, step, or wording. Only the values shown and the notices' timing
+change, so there is no new workflow to compare. The read follows the cached
+catalog rule this brief already uses for Lists, labels, and saved views: read
+the replica while it can answer for the kind, and keep today's path
+otherwise.
+
+The step delta is zero, online and offline.
+
+### Decision
+
+- **Reading on the device.** While the replica can answer for
+  `planner-preferences`, Planner and Tasks use its values and request none of
+  the preference routes. An unset value reads as the server's default, as
+  the routes answer.
+- **Otherwise unchanged.** While the kind is not advertised, its stores are
+  stale, or its first snapshot has not completed, Planner and Tasks read the
+  routes as before.
+- **Notices.** A failed request is reported only once the replica cannot
+  answer either. While the replica's read is still running, the notice waits
+  for it. Offline, a device that holds the row never sees "could not be
+  loaded". A device without it sees the same notice as today.
+- **Settings** is unchanged. A saved change reaches Planner and Tasks with
+  their next sync, which runs when the page opens. Until that sync completes,
+  they show the values stored before. This is accepted as a known limit, not
+  hidden.
+- **Rejected alternatives:**
+  - _Keep the requests, and use the replica only when one fails._ An offline
+    page would still show the notice whenever the request failed before the
+    replica answered.
+  - _Let Settings write through the replica._ This is decision D4's rejected
+    alternative: it would amend ADR 0025's Settings boundary.
+  - _Read only after the first sync completes._ Offline, a page would show the
+    defaults until it reconnects, which is the gap this step closes.
+
+### Review hardening (B5b follow-up)
+
+Review's two List messages for a move inside a List ("This task's List was
+archived or removed before its new order synced." and "This task moved to
+another List before its new order synced.") now need a conflict that both
+names `listId` and carries the task:
+
+- A task that went to Trash or was deleted forever settles as `deleted` with
+  neither, and keeps the general "This task was removed on another device."
+- "This task moved to another List…" also needs the task to be in another
+  List now. A conflict that leaves it in its List, such as a full List or an
+  order changed elsewhere, keeps the general field message.
+- A conflict on another field keeps the general field message.
+
+Review still offers Discard only for this kind.
+
+### State, responsive, accessibility, and data contract
+
+- **Loading.** The defaults show until the replica's read or the request
+  answers, as today. The replica's read is local and usually faster.
+- **Error.** The notice text is unchanged. It appears only when neither
+  source can answer.
+- **Offline and read-only access.** The values are read only, so read-only
+  access changes nothing. Offline is the case this step serves.
+- **Empty.** With no saved value, the defaults show, as the server answers.
+- **Keyboard, touch, reduced motion, and the 375 px layout.** No control or
+  layout changes. The values feed the same day column, timeline, and
+  move-to-tomorrow rule at every width.
+- **Data.** The server remains the authority. Settings writes the values, and
+  the device reads only what sync delivered for its owner. The session fence
+  clears the row with the other product records.
+- **Rollback.** Removing the kind from `UREDAN_SYNC_ENTITY_KINDS` restores
+  today's requests and notices. There is no queued write to hold.
+
+### Verification plan
+
+- Automated: the pure mapping and the real replica's offline read; the hook's
+  reads and render stability; Planner's hook choosing between the replica and
+  the server, and the notice timing; the whole Planner showing the replica's
+  capacity offline, and the server's without the kind; the offline Tasks shell
+  placing a move to tomorrow from the replica's working-hours start, and from
+  the default without the kind; Review's general messages for a gone task,
+  another field, and a task still in its List; the worker metafile assertion.
+  Each of these was also run with its change removed, and failed.
+- At turn-on: the signed-in browser check in the kind's turn-on note in
+  `docs/deployment.md`, at desktop and 375 px, online, offline, and after a
+  reload.
