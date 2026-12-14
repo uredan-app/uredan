@@ -31,6 +31,7 @@ import {
 } from "../planner-sync-protocol/status";
 import { appendAttachmentAdd } from "./attachment-blobs";
 import type { ProjectedEntityRecord } from "./entity-projection";
+import { readTrashedTask } from "./page-replica";
 import { ReplicaAttachmentFileMissingError, type PlannerReplicaSnapshot } from "./storage";
 import type {
   PlannerReplicaMutationInput,
@@ -236,14 +237,21 @@ export const CONFLICT_RETRY_REBUILDERS: {
   // ADR 0056, "Conflicts and recovery": Upload again. The same file is queued again, and the write
   // resets its upload, so the transfer uploads it from this device before the add is sent; an
   // object the server refused, or queued for deletion, is never sent again. With the task or the
-  // file gone from this device, the add stays in Review for Discard. When the server's rows
-  // already show the attachment, nothing is queued, and the sweep deletes the device copy.
+  // file gone from this device, the add stays in Review for Discard. A task in Trash counts while
+  // `trashed-task` is served, as for a new add: `appendAttachmentAdd` bases it on the stored Trash
+  // row's revision. When the server's rows already show the attachment, nothing is queued, and the
+  // sweep deletes the device copy.
   "add-attachment": async (mutation, replica) => {
     const attachments = await replica.readProjectedEntities("attachment");
     if (attachments?.some(({ id }) => id === mutation.attachmentId)) return "unchanged";
     try {
       const { result } = await replica.write(async (write): Promise<ConflictRetryOutcome> => {
-        if (!(await write.get(mutation.taskId))) return "unavailable";
+        if (
+          !(await write.get(mutation.taskId)) &&
+          !(await readTrashedTask(write, mutation.taskId))
+        ) {
+          return "unavailable";
+        }
         await appendAttachmentAdd(write, mutation);
         return "queued";
       });

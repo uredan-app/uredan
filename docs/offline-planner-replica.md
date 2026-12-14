@@ -1631,7 +1631,8 @@ to queue `add-attachment` until the server advertises it.
   - `add-attachment` is ADR 0056's **Upload again**. It queues the same file again, and the write
     resets the upload, so the refused object is never sent again. If the server's `attachment`
     rows already show the file, Retry resolves without queueing. If the task or the file is no
-    longer on this device, the add stays in Review.
+    longer on this device, the add stays in Review. A task in Trash counts while `trashed-task`
+    is served, and the add is queued again on its stored Trash row's revision, as a new add is.
   - `remove-attachment` queues the removal again on the task's current revision. If the server's
     rows show the file gone, Retry resolves without queueing. If they show it on another task, the
     removal stays in Review.
@@ -1641,8 +1642,6 @@ to queue `add-attachment` until the server advertises it.
   - the "N files" wording, in the offline notice and the sign-out check;
   - Review's Save file and its wording for these kinds;
   - registering the transfer in pages.
-
-  Retry still keeps an add for a task in Trash in Review: its rebuilder requires the task row.
 
 - **Tests.** `planner-replica-attachment-queue.test.ts` covers:
   - the two steps;
