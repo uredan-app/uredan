@@ -1236,3 +1236,129 @@ As B4, with these specifics:
   schema and fold, which the drain needs), within 409,600 and 117,760.
 - **At turn-on:** as B4, plus Undo after a synced Move to Trash, offline, and
   a reload before reconnecting.
+
+## Amendment 2026-12-14: Restore as new task (B4b2)
+
+### User outcome and frequency
+
+The last part of the B4 decision: when a queued restore conflicts because the
+task was deleted forever on another device, Review offers **Restore as new
+task**. It puts a copy of the task, as this device last saw it, back on its
+day, backlog week, or Braindump, and the copy uploads with the queue. Rare:
+it needs a restore queued here (Undo or Restore offline, `restore` on) and a
+Delete permanently of the same task elsewhere before this device syncs.
+
+### Existing journey and regression surface
+
+Traced in code on 2026-12-14 at `1df20696` (B4b1, #899). The authenticated app
+was not run: `restore` is not advertised in any environment, so the conflict
+cannot occur there; its whole-journey check belongs to the turn-on change.
+
+- After B4b1, Review shows the `deleted` restore conflict with "This task was
+  deleted forever on another device, so it can't be restored." and only
+  **Discard local change**. The task stays gone.
+- Review is Planner's sync conflict dialog. Its Retry button already takes a
+  per-kind label ("Group again", "Upload again"), and a kind's
+  `CONFLICT_RETRY_REBUILDERS` entry decides what Retry queues.
+- Regression surface: Review's other kinds and their Retry, Discard, the
+  dialog's auto-close and focus return, the offline notice's count, and
+  B4b1's restore path.
+
+### Current pattern evidence
+
+Checked on 2026-12-14:
+
+- **Dropbox** ([conflicted copy](https://help.dropbox.com/organize/conflicted-copy)):
+  when edits cannot merge, Dropbox keeps both, saving the user's version as a
+  separate copy beside the original.
+- **Notion** ([use pages offline](https://www.notion.com/help/use-pages-offline)):
+  merges text edits made offline, and warns that other offline changes can
+  conflict instead of merging them silently.
+- **Things** ([State of Sync](https://culturedcode.com/things/blog/2010/12/state-of-sync-part-1/)):
+  names a delete on one device against a change on another as a conflict that
+  needs a decision, without documenting which wins.
+
+All three keep the user's work recoverable and none merges a deletion
+silently. Dropbox's separate copy fits a task deleted forever: the original
+cannot come back, but the user's intent to keep it can, as a new task.
+
+### Decision
+
+- **Restore as new task** is the Retry of a `deleted` restore conflict, under
+  its own label, beside **Discard local change**. No new control, step, or
+  dialog: it uses Review's per-kind Retry label and summary.
+- **Copy:** "This task was deleted forever on another device, so it can't be
+  restored. Restore as new task makes a copy of it. Your attempted change is
+  retained below." When the task had any, the second sentence names what the
+  copy leaves out instead, in this order: "…makes a copy without its files,
+  checklist items, reminder or source link."
+- **What the copy keeps:** title, notes, duration, timeline start, priority,
+  day or backlog week, due date and time, List, labels, and completion.
+  Files and checklist items were deleted forever with the task. A reminder
+  has no change that queues on this device. A source link stays with the
+  task it was captured into, so exact-source deduplication never links the
+  same source twice. Status, order, and the completion time are not kept
+  either: the copy takes the default status, goes to the top of its group,
+  and, when completed, is completed at the time it is restored.
+- **One copy only:** the copy's ID is derived from the restore (a version 8
+  UUID from SHA-256 of its mutation ID). Pressing it again, in another tab, or
+  after a page stopped before the conflict was removed finds the copy instead
+  of making a second.
+- **When it isn't offered:** without write access (read-only), Review shows
+  neither the button nor the copy sentence. Every other restore conflict
+  (`changed-field`, access changed) stays Discard-only.
+- **When it can't make a copy:** if this device no longer serves its Trash
+  (`trashed-task` rolled back) or still holds the task in Trash, it cannot
+  tell the task is gone; the conflict stays, with Review's existing "This
+  sync decision could not be saved. Try again." If the task is active here
+  again (restored elsewhere before the delete), no copy is made and the
+  conflict closes.
+- **After it:** Review stays open and announces "Restored “Title” as a new
+  task." in its status line, which takes focus, so the outcome is read before
+  the dialog closes. The copy is on its day at once.
+- **B4c deferred:** a file added offline to a task moved to Trash on this
+  device is not built. **Known limit:** Files can't be added on this device
+  to a task moved to Trash here until that Move to Trash syncs.
+
+### State, responsive, accessibility, and data contract
+
+- **Offline:** the copy queues offline and counts in the offline notice.
+- **Switch off:** `restore` never queues, so the conflict cannot occur. If the
+  switch is rolled back with a conflict still held, the conflict stays
+  Discard-only in practice (the device's Trash is no longer served).
+- **Waiting and error:** Review's existing busy state and its "could not be
+  saved" error.
+- **Keyboard, touch, focus, narrow viewport, reduced motion:** the button is
+  Review's ordinary Retry button. After it, focus moves to the status line;
+  closing the dialog returns focus as before.
+- **Destructive and rollback:** nothing is deleted. The copy is an ordinary
+  task the user can move to Trash; Discard remains available until the copy
+  is made.
+- **Data:** the copy is an ordinary `create`, then `assign-list`,
+  `set-labels`, and `set-completion` as needed, all core kinds with no switch.
+  The server checks the List and labels as for any task.
+
+### Verification
+
+- **Unit** (`restore-retry.test.ts`): the same mutation ID gives the same ID;
+  64 different ones give 64 different IDs; each has version 8 and the RFC 9562
+  variant and passes `z.uuid()`; the mapping, including a backlog week; each
+  omission and the sentence's variants.
+- **Replica** (`planner-replica-trash.test.ts`): a deleted-forever conflict
+  queues the copy with its List, labels, and completion under the derived ID,
+  closes the conflict, and uploads; a second Retry finds the copy; a plain
+  task queues only the create; the conflict stays when the Trash is not
+  served and while the task is still in Trash here; no copy for a task active
+  here again.
+- **Review** (`planner-sync-conflict-dialog.test.tsx`): the button and copy,
+  the omissions sentence, read-only, Discard-only for other reasons, and the
+  dialog staying open with its focused announcement.
+- **Planner** (`planner-client-trash.test.tsx`): Undo offline queues the
+  restore, the server answers it deleted forever, Review's Restore as new task
+  puts the copy back, and the copy uploads.
+- **Mutation checks:** each guard above was broken by hand, and a test failed
+  every time.
+- **Worker:** no change (403,344 bytes raw, 115,701 gzip): the rebuild runs
+  only in a page, which a metafile assertion keeps.
+- **At turn-on:** as B4b1, plus a Delete permanently on a second device while
+  the first restores offline, then Restore as new task on the first.

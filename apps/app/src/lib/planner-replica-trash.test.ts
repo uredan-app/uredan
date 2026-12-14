@@ -24,6 +24,8 @@ import {
 } from "./planner-replica-tab-test-support";
 import { PLANNER_SYNC_SCHEMA_VERSION } from "./planner-sync-protocol";
 import { drainPlannerOutbox } from "./planner-replica/background-drain";
+import { retryRegisteredConflict } from "./planner-replica/conflict-retry";
+import { restoredCopyTaskId } from "./planner-sync-protocol/restore-retry";
 import { cancelUnsentDelete, readTrashedTask } from "./planner-replica/page-replica";
 import { ReplicaDatabase, syncLockName, type ReplicaOutboxRecord } from "./planner-replica/storage";
 import { PlannerReplicaClosedKindError } from "./planner-replica";
@@ -569,7 +571,7 @@ describe("a queued restore (ADR 0055, Task restore; B4)", () => {
     harness.replica.close();
   });
 
-  it("puts the task back in Trash when the restore conflicts, and offers no Retry", async () => {
+  it("puts the task back in Trash when the restore conflicts, and keeps it while the task is still in Trash here", async () => {
     const { replica, database } = await trashHere(({ mutationId }) => ({
       mutationId,
       status: "conflict",
@@ -582,7 +584,8 @@ describe("a queued restore (ADR 0055, Task restore; B4)", () => {
     const [conflict] = replica.getSnapshot().conflicts;
     expect(conflict).toMatchObject({ taskId: newerTrash, mutation: { kind: "restore" } });
     expect(replica.getSnapshot().tasks.map(({ id }) => id)).not.toContain(newerTrash);
-    // Retry would send the same restore again; the conflict stays for Discard.
+    // Restore as new task needs to know the task is gone, and this device still holds it in
+    // Trash, so the conflict stays.
     expect(await replica.resolveConflict(conflict!.mutationId, "retry")).toBe(false);
     expect(replica.getSnapshot().conflicts).toHaveLength(1);
     expect(await database.outbox.count()).toBe(0);
@@ -675,6 +678,177 @@ describe("a queued restore (ADR 0055, Task restore; B4)", () => {
     write.mockRejectedValueOnce(new PlannerReplicaClosedKindError("restore"));
     await expect(restoreOnDevice(replica, newerTrash)).resolves.toEqual({ kind: "server" });
     expect(await database.outbox.count()).toBe(0);
+    replica.close();
+  });
+});
+
+describe("Restore as new task (ADR 0055, Task restore; B4b2)", () => {
+  const features = "v1, entity:trashed-task, mutation:restore";
+  const listId = "00000000-0000-4000-8000-0000000000b1";
+  const label = { id: "00000000-0000-4000-8000-0000000000c1", name: "Focus" };
+  type Script = { after?: (call: number) => Record<string, unknown>; features?: string };
+
+  /**
+   * The server's Trash holds `trashed`; once this device sends its restore, the task is deleted
+   * forever elsewhere: the restore conflicts as `deleted`, and the same answer removes the task
+   * from Trash. Later changes are applied at revision 7.
+   */
+  async function deletedForever(
+    trashed = task({ id: newerTrash, title: "Newer plan" }),
+    { after = () => ({}), features: later }: Script = {}
+  ) {
+    const harness = await replicaWith((request, call) => {
+      const snapshot = (request.headers["x-uredan-sync-entity-snapshot"] ?? "").includes(
+        "trashed-task"
+      );
+      return {
+        body: body({
+          results: request.body.mutations.map(({ mutationId, kind }) =>
+            kind === "restore"
+              ? { mutationId, status: "conflict", reason: "deleted", fields: [], serverTask: null }
+              : { mutationId, status: "applied", revision: "7" }
+          ),
+          ...(call >= 3
+            ? {
+                cursor: "6",
+                changes: [
+                  {
+                    kind: "entity-delete",
+                    revision: "6",
+                    entityKind: "trashed-task",
+                    entityId: newerTrash
+                  }
+                ]
+              }
+            : {}),
+          ...(snapshot
+            ? {
+                entitySnapshots: [
+                  {
+                    entityKind: "trashed-task",
+                    revision: "5",
+                    entities: [
+                      serverTrash[0],
+                      { ...serverTrash[1], entity: { ...serverTrash[1]!.entity, task: trashed } }
+                    ],
+                    next: null
+                  }
+                ]
+              }
+            : {}),
+          ...after(call)
+        }),
+        features: later && call >= 4 ? later : features
+      };
+    });
+    await harness.replica.sync();
+    await harness.replica.sync();
+    await restoreOnDevice(harness.replica, newerTrash);
+    await harness.replica.sync();
+    const [conflict] = harness.replica.getSnapshot().conflicts;
+    expect(conflict).toMatchObject({ taskId: newerTrash, reason: "deleted" });
+    expect((await trashOnDevice(harness.replica))?.map(({ id }) => id)).toEqual([olderTrash]);
+    return { ...harness, conflict: conflict! };
+  }
+
+  async function queuedKinds(database: ReplicaDatabase) {
+    return (await database.outbox.toArray()).map(({ mutation }) => mutation.kind);
+  }
+
+  it("queues a copy under an ID derived from the restore, with its List, labels, and completion", async () => {
+    const { replica, database, requests, conflict } = await deletedForever(
+      task({
+        id: newerTrash,
+        title: "Newer plan",
+        plannedMinutes: 30,
+        listId,
+        labels: [label],
+        completedAt: "2026-06-02T08:00:00.000Z"
+      })
+    );
+    const copyId = await restoredCopyTaskId(conflict.mutationId);
+    expect(await replica.resolveConflict(conflict.mutationId, "retry")).toBe(true);
+    expect(replica.getSnapshot().conflicts).toEqual([]);
+    expect(replica.getSnapshot().tasks.find(({ id }) => id === copyId)).toMatchObject({
+      title: "Newer plan",
+      plannedDate: "2026-07-28",
+      plannedMinutes: 30,
+      listId,
+      labels: ["Focus"],
+      completedAt: expect.any(String)
+    });
+    expect(replica.getSnapshot().tasks.map(({ id }) => id)).not.toContain(newerTrash);
+    expect(await queuedKinds(database)).toEqual([
+      "create",
+      "assign-list",
+      "set-labels",
+      "set-completion"
+    ]);
+
+    // Pressing it again, as another tab or a page that stopped before the conflict went would,
+    // finds the copy.
+    expect(await retryRegisteredConflict(conflict.mutation, replica)).toBe("unchanged");
+    expect(await queuedKinds(database)).toHaveLength(4);
+
+    await replica.sync();
+    const sent = requests.at(-1)!.body.mutations;
+    expect(sent.map(({ kind }) => kind)).toEqual([
+      "create",
+      "assign-list",
+      "set-labels",
+      "set-completion"
+    ]);
+    expect(sent.every((mutation) => "taskId" in mutation && mutation.taskId === copyId)).toBe(true);
+    replica.close();
+  });
+
+  it("queues only the create for a task with no List, labels, or completion", async () => {
+    const { replica, database, conflict } = await deletedForever();
+    expect(await replica.resolveConflict(conflict.mutationId, "retry")).toBe(true);
+    expect(await queuedKinds(database)).toEqual(["create"]);
+    expect((await database.outbox.toArray())[0]?.mutation).toMatchObject({
+      kind: "create",
+      taskId: await restoredCopyTaskId(conflict.mutationId),
+      task: { title: "Newer plan", plannedDate: "2026-07-28" }
+    });
+    replica.close();
+  });
+
+  it("keeps the conflict once this device no longer serves its Trash", async () => {
+    // A rollback stops advertising trashed-task, so this device cannot tell the task is gone.
+    const { replica, database, conflict } = await deletedForever(undefined, {
+      features: "v1, mutation:restore"
+    });
+    await replica.sync();
+    expect(await replica.resolveConflict(conflict.mutationId, "retry")).toBe(false);
+    expect(replica.getSnapshot().conflicts).toHaveLength(1);
+    expect(await database.outbox.count()).toBe(0);
+    replica.close();
+  });
+
+  it("makes no copy of a task this device shows as active again", async () => {
+    const { replica, database, conflict } = await deletedForever(undefined, {
+      after: (call) =>
+        call >= 4
+          ? {
+              cursor: "8",
+              changes: [
+                {
+                  kind: "upsert",
+                  revision: "8",
+                  task: task({ id: newerTrash, title: "Newer plan", revision: "8" })
+                }
+              ]
+            }
+          : {}
+    });
+    await replica.sync();
+    expect(replica.getSnapshot().tasks.map(({ id }) => id)).toContain(newerTrash);
+    expect(await replica.resolveConflict(conflict.mutationId, "retry")).toBe(true);
+    expect(await database.outbox.count()).toBe(0);
+    expect(replica.getSnapshot().tasks.map(({ id }) => id)).not.toContain(
+      await restoredCopyTaskId(conflict.mutationId)
+    );
     replica.close();
   });
 });
