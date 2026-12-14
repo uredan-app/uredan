@@ -1488,14 +1488,19 @@ export function TasksClient({
     DEFAULT_TOMORROW_INSERTION_PREFERENCES
   );
   // ADR 0055, Track B step B6: while the replica holds the planning preferences, a move to
-  // tomorrow uses them and the server is not asked.
-  const replicaPlannerPreferences = useProjectedPlannerPreferences(
+  // tomorrow uses them and the server is not asked; nor is it while the replica may still answer.
+  const projectedPlannerPreferences = useProjectedPlannerPreferences(
     offlineCaptureEnabled ? quickAddReplica : null,
-    offlineCaptureEnabled ? localReplicaSnapshot : null
-  ).preferences;
-  const replicaHoldsPlannerPreferences = replicaPlannerPreferences !== null;
+    offlineCaptureEnabled ? localReplicaSnapshot : null,
+    offlineQuickAdd.initialized ||
+      offlineQuickAdd.storageError !== null ||
+      offlineQuickAdd.lastError !== null
+  );
+  const replicaPlannerPreferences = projectedPlannerPreferences.preferences;
+  const holdPlannerPreferenceRequest =
+    replicaPlannerPreferences !== null || projectedPlannerPreferences.reading;
   useEffect(() => {
-    if (mode !== "live" || quickAddOffline || replicaHoldsPlannerPreferences) return;
+    if (mode !== "live" || quickAddOffline || holdPlannerPreferenceRequest) return;
     const controller = new AbortController();
     void loadTomorrowInsertionPreferences(controller.signal)
       .then((preferences) => {
@@ -1503,7 +1508,7 @@ export function TasksClient({
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [mode, quickAddOffline, replicaHoldsPlannerPreferences]);
+  }, [holdPlannerPreferenceRequest, mode, quickAddOffline]);
   /**
    * A new card may promise an automatic duration only when the same server
    * rollout, owner preference, and online transport that produce one are

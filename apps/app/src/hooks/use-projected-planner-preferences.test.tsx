@@ -59,25 +59,26 @@ afterEach(() => {
 
 async function mount(
   read: () => Promise<ProjectedEntityRecord<"planner-preferences">[] | null>,
-  state: Snapshot = snapshot()
+  state: Snapshot = snapshot(),
+  initiallySettled = true
 ) {
   const replica = {
     readProjectedEntities: vi.fn(read)
   } as unknown as Pick<PlannerReplica, "readProjectedEntities">;
   const values: ProjectedPlannerPreferences[] = [];
-  function Probe({ state }: { state: Snapshot }) {
-    values.push(useProjectedPlannerPreferences(replica, state));
+  function Probe({ state, settled }: { state: Snapshot; settled: boolean }) {
+    values.push(useProjectedPlannerPreferences(replica, state, settled));
     return null;
   }
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  const render = async (next: Snapshot) => {
+  const render = async (next: Snapshot, settled = true) => {
     await act(async () => {
-      root!.render(<Probe state={next} />);
+      root!.render(<Probe state={next} settled={settled} />);
     });
   };
-  await render(state);
+  await render(state, initiallySettled);
   return { replica, values, render };
 }
 
@@ -119,6 +120,24 @@ describe("useProjectedPlannerPreferences", () => {
     );
     expect(values.at(-1)).toEqual({ preferences: null, reading: false });
     expect(replica.readProjectedEntities).not.toHaveBeenCalled();
+  });
+
+  it("counts as reading until the replica's start settles, before its advertisement is known", async () => {
+    const { replica, values, render } = await mount(
+      async () => [record(300)],
+      snapshot({ syncFeatures: null }),
+      false
+    );
+    expect(values.at(-1)).toEqual({ preferences: null, reading: true });
+    expect(replica.readProjectedEntities).not.toHaveBeenCalled();
+    // Started, and the stored advertisement names the kind: the read answers.
+    await render(snapshot());
+    expect(values.at(-1)?.preferences?.dailyCapacityMinutes).toBe(300);
+  });
+
+  it("answers nothing, without waiting, once started with no advertisement, or with no replica", async () => {
+    const { values } = await mount(async () => [record(300)], snapshot({ syncFeatures: null }));
+    expect(values.at(-1)).toEqual({ preferences: null, reading: false });
   });
 
   it("stops reading once the replica cannot answer, or its read fails", async () => {

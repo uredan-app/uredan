@@ -95,19 +95,26 @@ describe("usePlannerPreferences", () => {
     expect(onLoadError).not.toHaveBeenCalled();
   });
 
-  it("reports nothing when the server fails while the replica is still reading and then answers", async () => {
+  it("sends nothing and reports nothing while the replica may still answer, or once it does", async () => {
     const { onLoadError, values, render } = await mount(replicaReading);
-    expect(urls()).toContain("/api/preferences/daily-capacity");
+    expect(fetcher).not.toHaveBeenCalled();
     expect(onLoadError).not.toHaveBeenCalled();
+    expect(values.at(-1)?.dailyCapacityMinutes).toBe(360);
     await render(replicaValues);
+    expect(fetcher).not.toHaveBeenCalled();
     expect(onLoadError).not.toHaveBeenCalled();
     expect(values.at(-1)?.dailyCapacityMinutes).toBe(300);
   });
 
-  it("reports the failed reads once the replica cannot answer either", async () => {
+  it("reads the server once the replica cannot answer, and reports its failures once", async () => {
     const { onLoadError, values, render } = await mount(replicaReading);
-    expect(onLoadError).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
     await render(replicaCannotAnswer);
+    expect(urls().toSorted()).toEqual([
+      "/api/preferences/daily-capacity",
+      "/api/preferences/planning-increment",
+      "/api/preferences/working-hours"
+    ]);
     expect(onLoadError.mock.calls.map(([message]) => message).toSorted()).toEqual(
       [CAPACITY_NOTICE, PLANNING_NOTICE].toSorted()
     );
@@ -116,7 +123,10 @@ describe("usePlannerPreferences", () => {
       planningIncrementMinutes: 5,
       workingHours: { startMinutes: 540, endMinutes: 1020 }
     });
+    // A later read that still cannot answer neither asks again nor reports again.
+    await render(replicaReading);
     await render(replicaCannotAnswer);
+    expect(fetcher).toHaveBeenCalledTimes(3);
     expect(onLoadError).toHaveBeenCalledTimes(2);
   });
 

@@ -1959,13 +1959,18 @@ The step delta is zero, online and offline.
 - **Otherwise unchanged.** While the kind is not advertised, its stores are
   stale, or its first snapshot has not completed, Planner and Tasks read the
   routes as before.
-- **Notices.** A failed request is reported only once the replica cannot
-  answer either. While the replica's read is still running, the notice waits
-  for it. Offline, a device that holds the row never sees "could not be
-  loaded". A device without it sees the same notice as today.
-- **Settings** is unchanged. A saved change reaches Planner and Tasks with
-  their next sync, which runs when the page opens. Until that sync completes,
-  they show the values stored before. This is accepted as a known limit, not
+- **Requests and notices.** While the replica may still answer, no request is
+  sent and no notice shows. That covers the time before its start settles,
+  when its stored advertisement is not known yet, and the time while its read
+  runs. Once it holds the row, nothing is sent at all. Once it cannot answer,
+  the requests go as today, and a failed one shows today's notice. Offline, a
+  device that holds the row never sees "could not be loaded"; a device without
+  it sees the same notice as today, a moment later.
+- **Settings** is unchanged. It saves to the server only and does not write
+  the device's copy. So a saved change reaches Planner and Tasks with their
+  next sync, in the same tab as in any other. Opening the page starts that
+  sync; until it completes, they show the values stored before, and offline
+  they keep them until a sync succeeds. This is accepted as a known limit, not
   hidden.
 - **Rejected alternatives:**
   - _Keep the requests, and use the replica only when one fails._ An offline
@@ -2013,13 +2018,16 @@ Review still offers Discard only for this kind.
 ### Verification plan
 
 - Automated: the pure mapping and the real replica's offline read; the hook's
-  reads and render stability; Planner's hook choosing between the replica and
-  the server, and the notice timing; the whole Planner showing the replica's
-  capacity offline, and the server's without the kind; the offline Tasks shell
-  placing a move to tomorrow from the replica's working-hours start, and from
-  the default without the kind; Review's general messages for a gone task,
-  another field, and a task still in its List; the worker metafile assertion.
-  Each of these was also run with its change removed, and failed.
+  reads, render stability, and `reading` until the replica's start settles;
+  Planner's hook holding every request while the replica may answer, and its
+  notices once it cannot; the whole Planner, with notices read from the
+  recorded toasts, showing the replica's capacity after a sync and when opened
+  offline with no request and no toast, and today's request and toast without
+  the kind; Tasks sending no preference request online while the replica holds
+  the row, and placing a move to tomorrow from its working-hours start
+  offline; Review's general messages for a gone task, another field, and a
+  task still in its List; the worker metafile assertion. Each of these was
+  also run with its change removed, and failed.
 - At turn-on: the signed-in browser check in the kind's turn-on note in
   `docs/deployment.md`, at desktop and 375 px, online, offline, and after a
   reload.

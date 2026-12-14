@@ -19,8 +19,9 @@ export type ProjectedPlannerPreferences = {
    */
   preferences: PlannerPreferenceValues | null;
   /**
-   * True while `preferences` is null and a read that may still answer is running, so a surface
-   * waits before it reports that the server could not be read.
+   * True while `preferences` is null and the replica may still answer: it has not finished
+   * starting, so its stored advertisement is not known yet, or a read is running. A surface
+   * sends no request and reports no failure meanwhile.
    */
   reading: boolean;
 };
@@ -28,14 +29,17 @@ export type ProjectedPlannerPreferences = {
 /**
  * Planner preferences from the replica (ADR 0055, Track B step B6, decision D4). Read only:
  * Settings keeps editing them online. It reads again whenever `useProjectedCatalog` would, and
- * keeps the previous values while that read runs.
+ * keeps the previous values while that read runs. `startupSettled` is false until the replica's
+ * start finished or failed: before then its snapshot has no advertisement yet, so the replica
+ * counts as still reading rather than as unable to answer.
  */
 export function useProjectedPlannerPreferences(
   replica: Pick<PlannerReplica, "readProjectedEntities"> | null,
   snapshot: Pick<
     PlannerReplicaSnapshot,
     "phase" | "lastSyncedAt" | "entityStoresStale" | "syncFeatures" | "queuedChanges"
-  > | null
+  > | null,
+  startupSettled = true
 ): ProjectedPlannerPreferences {
   const key = projectedEntityReadKey(replica, snapshot, "planner-preferences");
   const [read, setRead] = useState<{
@@ -62,6 +66,8 @@ export function useProjectedPlannerPreferences(
       cancelled = true;
     };
   }, [replica, key]);
+  if (!replica) return { preferences: null, reading: false };
+  if (!startupSettled) return { preferences: null, reading: true };
   if (key === null) return { preferences: null, reading: false };
   return {
     preferences: read.preferences,

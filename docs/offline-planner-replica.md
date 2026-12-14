@@ -2741,17 +2741,24 @@ online.
 - **Planner.** `usePlannerPreferences` takes the read as `projected`:
   - While it holds values, Planner uses them and requests none of the three
     preference routes.
-  - Otherwise it reads them as before: daily capacity on mount, and working
-    hours with the increment when Plan or the timeline first opens.
-  - A failed route is reported only once the replica cannot answer either. If
-    the replica's read is still running, the notice waits for it. So offline,
-    a device with the row shows no "could not be loaded" notice.
-  - The call moved below `usePlannerSession`, which provides the replica.
+  - While the replica may still answer (`reading`), it sends nothing and
+    reports nothing. `reading` holds until `replicaStartupReady`, because
+    before the replica's start settles its snapshot has no advertisement, so
+    the read key is null. It also holds while a read for the current key
+    runs.
+  - Once the replica cannot answer, it reads the routes as before, each once:
+    daily capacity at once, and working hours with the increment when Plan or
+    the timeline first opens. A failed route shows today's notice.
+  - The call moved below `usePlannerSession`, which provides the replica and
+    `replicaStartupReady`.
 - **Tasks.** A move to tomorrow uses the replica's working-hours start and
-  increment while it holds them, and skips its background request. Otherwise
-  it uses the last values the server sent, or the defaults.
-- **Known limit.** A change saved in Settings reaches a page with its next
-  sync. Until then the page shows the values stored before.
+  increment while it holds them. Its background request is held while the
+  replica holds them or may still answer. Its startup signal is the offline
+  store's `initialized`, or an error. Otherwise it uses the last values the
+  server sent, or the defaults.
+- **Known limit.** Settings saves to the server only and does not write the
+  replica. So a change reaches Planner and Tasks with their next sync, in the
+  same tab too. Until then they show the values stored before.
 - **Review hardening (from #914).** `organizationOrderReview` now needs a
   conflict that both names `listId` and carries the task:
   - A task that is gone (in Trash or deleted forever) settles as `deleted`
@@ -2775,19 +2782,29 @@ online.
     - the real replica answering offline from its snapshot, and answering
       nothing while the kind is not advertised.
   - `hooks/use-projected-planner-preferences.test.tsx`: the read, kept values
-    with no extra render, new values after a sync, and no read while the kind
-    is not advertised or the replica cannot answer.
+    with no extra render, new values after a sync, `reading` until the
+    replica's start settles, and no read while the kind is not advertised or
+    the replica cannot answer.
   - `components/planner/use-planner-preferences.test.tsx`:
     - the replica's values with no request;
-    - no notice when the replica answers after a failed request;
-    - the notices once neither can answer;
+    - no request and no notice while the replica may still answer, or once it
+      does;
+    - the requests, once each, and their notices once the replica cannot
+      answer;
     - today's requests without the replica.
-  - `planner-client-preferences.test.tsx`: Planner's day column shows the
-    replica's daily capacity, offline too, with no preference request and no
-    notice; without the kind, it shows the server's.
-  - `tasks-client-planner-preferences.test.tsx`: in the offline Tasks shell,
-    `t` puts a 30-minute task before tomorrow's fixed 08:30 task with an 08:00
-    working-hours start, and after it with the 09:00 default.
+  - `planner-client-preferences.test.tsx`, the whole Planner, with notices
+    read from the recorded toasts:
+    - after a sync, the day column shows the replica's capacity, offline too;
+    - opened offline with the row stored: no preference request, no toast,
+      and the replica's capacity;
+    - opened offline without the kind: today's request and its toast;
+    - online without the kind: the server's capacity.
+  - `tasks-client-planner-preferences.test.tsx`:
+    - in the offline Tasks shell, `t` puts a 30-minute task before tomorrow's
+      fixed 08:30 task with an 08:00 working-hours start, and after it with
+      the 09:00 default;
+    - opened online with the row stored, Tasks never sends its preference
+      request; without the kind, it does, as before.
   - `planner-sync-conflict-dialog-list-move.test.tsx`: a gone task, a
     conflict on another field, and a conflict that leaves the task in its
     List keep the general messages.

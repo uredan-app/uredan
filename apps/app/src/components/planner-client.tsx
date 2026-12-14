@@ -788,10 +788,12 @@ export function PlannerClient({
     usesLocalPersistence,
     usesReplica
   });
-  // ADR 0055, Track B step B6: capacity, working hours, and increment read from the replica.
+  // ADR 0055, Track B step B6: capacity, working hours, and increment read from the replica,
+  // which may answer once its start settles.
   const projectedPlannerPreferences = useProjectedPlannerPreferences(
     mode === "live" && usesReplica ? quickAddReplica : null,
-    replicaSnapshot ?? null
+    replicaSnapshot ?? null,
+    replicaStartupReady
   );
   const { dailyCapacityMinutes, planningIncrementMinutes, workingHours } = usePlannerPreferences({
     mode,

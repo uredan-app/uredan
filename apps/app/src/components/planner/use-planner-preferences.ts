@@ -15,8 +15,9 @@ type UsePlannerPreferencesOptions = {
   timelinePanelOpen: boolean;
   /**
    * The replica's preferences (ADR 0055, Track B step B6). While they are present Planner uses
-   * them and asks the server for nothing; otherwise it reads the server as before. A failed
-   * server read is reported only once the replica cannot answer either.
+   * them and asks the server for nothing. While the replica may still answer (`reading`) it
+   * sends nothing and reports nothing; once the replica cannot answer, it reads the server as
+   * before.
    */
   projected?: ProjectedPlannerPreferences;
 };
@@ -37,13 +38,14 @@ export function usePlannerPreferences({
   const [planningIncrementMinutes, setPlanningIncrementMinutes] = useState<PlanningIncrement>(5);
   const [workingHoursLoaded, setWorkingHoursLoaded] = useState(mode !== "live");
   const [dailyCapacityMinutes, setDailyCapacityMinutes] = useState(360);
+  const [dailyCapacityLoaded, setDailyCapacityLoaded] = useState(mode !== "live");
   const [failedLoads, setFailedLoads] = useState<readonly string[]>([]);
   const replicaPreferences = projected?.preferences ?? null;
   const replicaAnswers = replicaPreferences !== null;
   const replicaReading = projected?.reading ?? false;
 
-  // A failed server read is reported once the replica has answered, and not at all when it holds
-  // the values; the replica's values then replace the defaults the notice would describe.
+  // A failed server read is reported only while the replica cannot answer: not while it may still
+  // answer, and not at all once it holds the values, which replace the defaults the notice names.
   useEffect(() => {
     if (failedLoads.length === 0 || replicaReading) return;
     setFailedLoads([]);
@@ -51,7 +53,7 @@ export function usePlannerPreferences({
   }, [failedLoads, onLoadError, replicaAnswers, replicaReading]);
 
   useEffect(() => {
-    if (mode !== "live" || replicaAnswers) return;
+    if (mode !== "live" || dailyCapacityLoaded || replicaAnswers || replicaReading) return;
     let cancelled = false;
     void fetch("/api/preferences/daily-capacity", { headers: { accept: "application/json" } })
       .then(async (response) => {
@@ -61,18 +63,22 @@ export function usePlannerPreferences({
       })
       .catch(() => {
         if (!cancelled) setFailedLoads((current) => [...current, DAILY_CAPACITY_LOAD_ERROR]);
+      })
+      .finally(() => {
+        if (!cancelled) setDailyCapacityLoaded(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [mode, replicaAnswers]);
+  }, [dailyCapacityLoaded, mode, replicaAnswers, replicaReading]);
 
   useEffect(() => {
     if (
       (plannerMode !== "timeline" && !timelinePanelOpen) ||
       workingHoursLoaded ||
       mode !== "live" ||
-      replicaAnswers
+      replicaAnswers ||
+      replicaReading
     ) {
       return;
     }
@@ -111,7 +117,7 @@ export function usePlannerPreferences({
     return () => {
       cancelled = true;
     };
-  }, [mode, plannerMode, replicaAnswers, timelinePanelOpen, workingHoursLoaded]);
+  }, [mode, plannerMode, replicaAnswers, replicaReading, timelinePanelOpen, workingHoursLoaded]);
 
   return replicaPreferences
     ? {

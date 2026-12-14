@@ -187,8 +187,8 @@ function advertisingSync(advertised: string[]) {
   }) as typeof fetch;
 }
 
-/** The seeded replica, opened by the offline Tasks shell on Work's List view. */
-async function openOfflineList(advertised: string[]) {
+/** A device that synced in an earlier visit against a server advertising `advertised`. */
+async function syncedDevice(advertised: string[]): Promise<string> {
   const databaseName = `task-library-preferences-${crypto.randomUUID()}`;
   const { createPlannerReplica } =
     await vi.importActual<typeof import("@/lib/planner-replica")>("@/lib/planner-replica");
@@ -200,6 +200,12 @@ async function openOfflineList(advertised: string[]) {
     lists: [{ id: WORK, name: "Work", icon: null, colorToken: "teal", version: 1 }]
   });
   seed.close();
+  return databaseName;
+}
+
+/** The seeded replica, opened by the offline Tasks shell on Work's List view. */
+async function openOfflineList(advertised: string[]) {
+  const databaseName = await syncedDevice(advertised);
 
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   const { online: _online, ...shellOptions } = options(databaseName, {
@@ -241,6 +247,69 @@ async function openOfflineList(advertised: string[]) {
   });
   return replica;
 }
+
+/**
+ * The same device opened online in Tasks, after a first sync. Returns the paths of every request
+ * the page sent besides `/api/sync`.
+ */
+async function openOnline(advertised: string[]): Promise<string[]> {
+  const databaseName = await syncedDevice(advertised);
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  injected.replicaOptions = options(databaseName, { fetch: advertisingSync(advertised) });
+  const paths: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "https://app.uredan.test");
+      paths.push(url.pathname);
+      const json = (body: unknown) =>
+        new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+      switch (url.pathname) {
+        case "/api/preferences/working-hours":
+          return json({ workingHours: { startMinutes: 540, endMinutes: 1020 } });
+        case "/api/preferences/planning-increment":
+          return json({ planningIncrementMinutes: 5 });
+        case "/api/task-system/lists":
+          return json({ lists: url.searchParams.get("archived") === "true" ? [] : [work()] });
+        case "/api/task-system/tasks":
+          return json({ tasks: [], nextCursor: null, total: 0 });
+        case "/api/task-system/labels":
+          return json({ labels: [] });
+        case "/api/task-system/saved-views":
+          return json({ views: [] });
+        case "/api/task-system/statuses/tasks":
+          return json({ selections: [] });
+      }
+      if (/^\/api\/task-system\/lists\/[^/]+\/labels$/.test(url.pathname)) {
+        return json({ labels: [] });
+      }
+      throw new Error(`Unexpected client request: ${url.pathname}`);
+    })
+  );
+  await act(async () => {
+    root.render(
+      <TasksClient
+        initialTasks={[]}
+        initialView="all"
+        initialCompletion="active"
+        today={TODAY}
+        timeZone="Europe/Zagreb"
+        mode="live"
+        entitlement={entitlement}
+        user={{ id: ownerId, name: "Test owner", email: "owner@example.test" }}
+        offlineReplicaOwnerId={ownerId}
+        offlineReplicaSessionBinding={"a".repeat(64)}
+      />
+    );
+  });
+  const replica = injected.replicas[0]!;
+  await until(() => expect(replica.getSnapshot().initialized).toBe(true));
+  await until(() => expect(replica.getSnapshot().lastSyncedAt).toBe(instant));
+  await until(() => expect(paths).toContain("/api/task-system/tasks"));
+  return paths;
+}
+
+const PLANNING_ROUTES = ["/api/preferences/working-hours", "/api/preferences/planning-increment"];
 
 async function until(check: () => void) {
   await vi.waitFor(
@@ -293,5 +362,22 @@ describe("moving a task to tomorrow in the offline Tasks shell", () => {
 
     expect(tomorrowOrder(replica)).toEqual(["Standup", "Draft"]);
     expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("Tasks' planning-preference request online", () => {
+  it("is never sent while the replica holds the preferences, from the first open on", async () => {
+    const paths = await openOnline(["entity:planner-preferences"]);
+    await act(async () => undefined);
+    expect(paths.filter((path) => PLANNING_ROUTES.includes(path))).toEqual([]);
+  });
+
+  it("is sent in the background, as before, while the kind is not advertised", async () => {
+    const paths = await openOnline([]);
+    await until(() =>
+      expect(paths.filter((path) => PLANNING_ROUTES.includes(path)).toSorted()).toEqual(
+        PLANNING_ROUTES.toSorted()
+      )
+    );
   });
 });

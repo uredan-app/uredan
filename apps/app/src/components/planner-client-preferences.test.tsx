@@ -3,8 +3,10 @@
 /**
  * Planner preferences from the replica (ADR 0055, Track B step B6; offline catalog UX amendment
  * "Planner preference reads"): once the server advertises `planner-preferences`, the day columns
- * use the owner's daily capacity from the replica, offline too; until then Planner reads
- * `/api/preferences/daily-capacity` as before.
+ * use the owner's daily capacity from the replica, offline too, with no preference request and
+ * no "could not be loaded" notice, from the first open on; until then Planner reads
+ * `/api/preferences/daily-capacity` as before. Notices are toasts, so they are read from the
+ * recorded notifications.
  */
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -133,9 +135,51 @@ let root: Root;
 let online: boolean;
 let requests: RecordedRequest[];
 let server: FakeTaskServer;
+let notices: ReturnType<typeof recordNotifications>;
 
 function replica(): PlannerReplica {
   return injected.replicas[0]!;
+}
+
+const PREFERENCES_FEATURES = "v1, entity:planner-preferences";
+const seed = () => [fixtureSourceTask(), fixtureOtherTask()];
+
+function preferencesSnapshots(): unknown[] {
+  return [
+    {
+      entityKind: "planner-preferences",
+      revision: "5",
+      entities: [
+        {
+          entityId: SYNC_SINGLETON_ENTITY_ID,
+          revision: "4",
+          entity: {
+            dailyCapacityMinutes: 300,
+            workingHoursStartMinutes: 480,
+            workingHoursEndMinutes: 960,
+            planningIncrementMinutes: 15
+          }
+        }
+      ],
+      next: null
+    }
+  ];
+}
+
+/** Titles of the toasts Planner showed. */
+function noticeTitles(): string[] {
+  return notices.records.map(({ title }) => title);
+}
+
+const PLANNING_PREFERENCE_ROUTES = new Set([
+  "/api/preferences/daily-capacity",
+  "/api/preferences/working-hours",
+  "/api/preferences/planning-increment"
+]);
+
+/** Requests for the three planning preferences the replica replaces. */
+function preferenceRequests(): string[] {
+  return requests.map(({ path }) => path).filter((path) => PLANNING_PREFERENCE_ROUTES.has(path));
 }
 
 /** The capacity today's column shows, in minutes. */
@@ -143,14 +187,52 @@ function todayCapacity(): string | null {
   return container.querySelector(`[data-day="${TODAY}"]`)?.getAttribute("data-capacity") ?? null;
 }
 
-async function mount(features?: string) {
+type Device = { databaseName: string; owner: string };
+
+/**
+ * A device that synced in an earlier visit against a server advertising `features`: its replica
+ * database, closed again. With the kind advertised, the `planner-preferences` row is stored.
+ */
+async function syncedDevice(features?: string): Promise<Device> {
+  const device = {
+    databaseName: `planner-preferences-${crypto.randomUUID()}`,
+    owner: `owner-${crypto.randomUUID()}`
+  };
+  server = new FakeTaskServer(seed(), { features });
+  const { createPlannerReplica } =
+    await vi.importActual<typeof import("@/lib/planner-replica")>("@/lib/planner-replica");
+  const earlier = createPlannerReplica(
+    options(device.databaseName, {
+      ownerId: device.owner,
+      initialTasks: seed(),
+      fetch: server.fetch
+    })
+  );
+  await earlier.initialize();
+  await earlier.sync();
+  if (features) server.entitySnapshots = preferencesSnapshots();
+  await earlier.sync();
+  expect(await earlier.readProjectedEntities("planner-preferences")).toEqual(
+    features ? [expect.objectContaining({ id: SYNC_SINGLETON_ENTITY_ID })] : null
+  );
+  earlier.close();
+  return device;
+}
+
+/**
+ * Planner on `device`, or on a new device whose server advertises `features`. Online, it waits
+ * for the first sync; offline, for the replica to settle offline.
+ */
+async function mount(features?: string, device?: Device) {
   injected.replicas = [];
-  const seed = [fixtureSourceTask(), fixtureOtherTask()];
-  server = new FakeTaskServer(seed, { features });
-  const owner = `owner-${crypto.randomUUID()}`;
-  injected.replicaOptions = options(`planner-preferences-${crypto.randomUUID()}`, {
+  if (!device) server = new FakeTaskServer(seed(), { features });
+  const { databaseName, owner } = device ?? {
+    databaseName: `planner-preferences-${crypto.randomUUID()}`,
+    owner: `owner-${crypto.randomUUID()}`
+  };
+  injected.replicaOptions = options(databaseName, {
     ownerId: owner,
-    initialTasks: seed,
+    initialTasks: seed(),
     fetch: server.fetch,
     online: () => online,
     retryDelaysMs: [0]
@@ -158,7 +240,7 @@ async function mount(features?: string) {
   await act(async () => {
     root.render(
       <PlannerClient
-        initialTasks={syncTasksToPlannerTasks(seed)}
+        initialTasks={syncTasksToPlannerTasks(seed())}
         initialStartDate="2026-07-27"
         initialToday={TODAY}
         initialSelectedDate={TODAY}
@@ -181,7 +263,9 @@ async function mount(features?: string) {
   expect(replica().getSnapshot().storageError).toBeNull();
   await until(() => expect(replica().getSnapshot().lastSyncedAt).toBe(instant));
   await act(async () => {
-    await replicaReaches(replica(), (snapshot) => snapshot.phase === "idle");
+    await replicaReaches(replica(), (snapshot) =>
+      online ? snapshot.phase === "idle" : snapshot.phase === "offline"
+    );
   });
 }
 
@@ -206,7 +290,7 @@ beforeEach(() => {
   window.localStorage.clear();
   window.history.replaceState({}, "", "/planner");
   requests = [];
-  recordNotifications();
+  notices = recordNotifications();
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -248,25 +332,7 @@ afterEach(async () => {
 describe("Planner preferences from the replica (ADR 0055, B6)", () => {
   it("shows the owner's daily capacity from the replica, offline too", async () => {
     await mount("v1, entity:planner-preferences");
-    server.entitySnapshots = [
-      {
-        entityKind: "planner-preferences",
-        revision: "5",
-        entities: [
-          {
-            entityId: SYNC_SINGLETON_ENTITY_ID,
-            revision: "4",
-            entity: {
-              dailyCapacityMinutes: 300,
-              workingHoursStartMinutes: 480,
-              workingHoursEndMinutes: 960,
-              planningIncrementMinutes: 15
-            }
-          }
-        ],
-        next: null
-      }
-    ];
+    server.entitySnapshots = preferencesSnapshots();
     await act(async () => {
       await replica().sync();
     });
@@ -284,8 +350,32 @@ describe("Planner preferences from the replica (ADR 0055, B6)", () => {
     });
     await until(() => expect(replica().getSnapshot().phase).toBe("offline"));
     expect(todayCapacity()).toBe("300");
-    expect(container.textContent).not.toContain("Daily capacity could not be loaded");
-    expect(requests.filter(({ path }) => path.startsWith("/api/preferences/"))).toEqual([]);
+    expect(noticeTitles().filter((title) => title.includes("could not be loaded"))).toEqual([]);
+    expect(preferenceRequests()).toEqual([]);
+  });
+
+  it("opens offline with the stored preferences: no request, no notice, the replica's values", async () => {
+    const device = await syncedDevice(PREFERENCES_FEATURES);
+    online = false;
+    await mount(undefined, device);
+    await until(() => expect(todayCapacity()).toBe("300"));
+    // Settle every effect and read before checking that nothing was asked or reported.
+    await act(async () => undefined);
+    expect(noticeTitles().filter((title) => title.includes("could not be loaded"))).toEqual([]);
+    expect(preferenceRequests()).toEqual([]);
+  });
+
+  it("opens offline without the kind: today's request fails and its notice shows", async () => {
+    const device = await syncedDevice();
+    online = false;
+    await mount(undefined, device);
+    await until(() =>
+      expect(noticeTitles()).toContain(
+        "Daily capacity could not be loaded. Planner is showing the default 6 hours."
+      )
+    );
+    expect(preferenceRequests()).toEqual(["/api/preferences/daily-capacity"]);
+    expect(todayCapacity()).toBe("360");
   });
 
   it("reads the server's daily capacity as before while the kind is not advertised", async () => {

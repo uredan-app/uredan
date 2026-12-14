@@ -2533,9 +2533,10 @@ until each kind's own turn-on change. The gate rules are in
   deployment, because mock auth never calls `/api/sync` (LF-40).
   - **What users see.** Once the snapshot is stored, Planner's day columns
     show the owner's daily capacity, and Plan and the timeline use their
-    working hours and planning increment, offline too. Planner then sends no
-    `GET` to `/api/preferences/daily-capacity`, `working-hours`, or
-    `planning-increment`, and offline the notices "Daily capacity could not be
+    working hours and planning increment, offline too. From the first open,
+    while the device's copy is still loading, Planner and Tasks send no `GET`
+    to `/api/preferences/daily-capacity`, `working-hours`, or
+    `planning-increment`. Offline, the notices "Daily capacity could not be
     loaded…" and "Planning preferences could not be loaded…" no longer
     appear. Moving a task to tomorrow, in Planner and in Tasks, places it from
     the owner's working-hours start and increment instead of 09:00 and 5
@@ -2543,20 +2544,24 @@ until each kind's own turn-on change. The gate rules are in
     5 minutes), as the server's routes answer.
   - **Stays online.** Editing the three values stays in Settings, which saves
     to the server (ADR 0055, decision D4). Settings itself is unchanged.
-  - **Known limit.** A change saved in Settings reaches Planner and Tasks with
-    the next sync, which runs when the page opens. Until that sync completes
-    they show the values the device stored before.
+  - **Known limit.** Settings saves to the server only; it does not write the
+    device's stored copy. So a change saved in Settings reaches Planner and
+    Tasks with their next sync, in the same tab as in any other. Opening
+    Planner or Tasks starts that sync. Until it completes, they show the values
+    the device stored before, and offline they keep them until a sync
+    succeeds.
   - **Verify** with DevTools open, at desktop and 375 px. An `/api/sync`
     response's `x-uredan-sync-features` header lists
     `entity:planner-preferences`, and a later response carries an
     `entitySnapshots` page with `entityKind` `planner-preferences`. Under
     Application, IndexedDB, `uredan-planner-replica-v1`, the
     `plannerPreferences` store holds one row. Then, in Settings, set daily
-    capacity to 5 hours and working hours to start at 08:00, and open Planner:
-    after its sync, today's column shows the 5-hour capacity, and Planner
-    sends no `GET` to `/api/preferences/`. Go offline and reload Planner: the
-    capacity still reads 5 hours, the timeline starts its working hours at
-    08:00, and no "could not be loaded" notice shows. In Tasks, offline, move
+    capacity to 5 hours and working hours to start at 08:00, and open Planner
+    in the same tab: after its sync, today's column shows the 5-hour capacity,
+    and Planner sends no `GET` to the three preference routes. Go offline and
+    reload Planner: the capacity still reads 5 hours, the timeline starts its
+    working hours at 08:00, no preference `GET` is sent, and no "could not be
+    loaded" toast shows. In Tasks, offline, move
     a task to tomorrow with the `t` shortcut on a day that has a task fixed at
     08:30: a 30-minute task lands before it. Reconnect, and put the Settings
     values back.
