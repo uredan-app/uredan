@@ -423,6 +423,23 @@ function plannerReminder(reminder: ReminderPayload | null): PlannerTask["reminde
     : null;
 }
 
+/**
+ * The key for a control that shows a summary until its read lands. The value that replaces the
+ * summary keeps the summary's key, so the control updates in place and focus stays where it was;
+ * any later change gets its own key and remounts the control, as before.
+ */
+function useSummaryKey(summary: boolean, loadedKey: string): string {
+  const [state, setState] = useState<{ summary: boolean; replacedBy: string | null }>({
+    summary,
+    replacedBy: null
+  });
+  if (state.summary !== summary) {
+    setState({ summary, replacedBy: summary ? null : loadedKey });
+  }
+  if (summary) return "summary";
+  return state.replacedBy === loadedKey ? "summary" : loadedKey;
+}
+
 const LABEL_CREATE_FAILED = "The label could not be created and applied. Try again.";
 
 /**
@@ -550,6 +567,13 @@ function TaskAdvancedProperties({
   const [reminder, setReminder] = useState<ReminderPayload | null>(null);
   const [reminderUndo, setReminderUndo] = useState<ReminderPayload | null>(null);
   const [recurrence, setRecurrence] = useState<RecurrenceSeries | null>(null);
+  // The task whose reminder and series this panel has read from the server. Until then, live mode
+  // shows each one's projected summary, and every change waits for the read (offline checklist
+  // operations UX amendment "reminder and repeat summaries in task details").
+  const [serverReadFor, setServerReadFor] = useState<{
+    reminder: string | null;
+    recurrence: string | null;
+  }>({ reminder: null, recurrence: null });
   const [recurrenceUndo, setRecurrenceUndo] = useState<RecurrenceUndo | null>(null);
   const [labels, setLabels] = useState<TaskLabelOption[]>(() => [...(labelOptions ?? [])]);
   const [taskLabels, setTaskLabels] = useState<TaskLabelOption[]>(initialTaskLabels);
@@ -780,6 +804,9 @@ function TaskAdvancedProperties({
   const commitReminder = useCallback(
     (nextReminder: ReminderPayload | null, version?: number) => {
       setReminder(nextReminder);
+      setServerReadFor((current) =>
+        current.reminder === task.id ? current : { ...current, reminder: task.id }
+      );
       if (version !== undefined) updateTaskVersion(version);
       onTaskMetadataChange(task.id, {
         ...(version === undefined ? {} : { version }),
@@ -792,6 +819,9 @@ function TaskAdvancedProperties({
   const commitRecurrence = useCallback(
     (nextRecurrence: RecurrenceSeries | null, futureDates: string[] = [], version?: number) => {
       setRecurrence(nextRecurrence);
+      setServerReadFor((current) =>
+        current.recurrence === task.id ? current : { ...current, recurrence: task.id }
+      );
       if (version !== undefined) updateTaskVersion(version);
       onTaskMetadataChange(task.id, {
         ...(version === undefined ? {} : { version }),
@@ -920,6 +950,69 @@ function TaskAdvancedProperties({
       return request;
     },
     [mode]
+  );
+
+  // Try again for a failed reminder or series read. Reconnecting and reopening the details read
+  // again through the load effect.
+  const retryControllersRef = useRef<Partial<Record<"reminder" | "recurrence", AbortController>>>(
+    {}
+  );
+  useEffect(() => {
+    const controllers = retryControllersRef.current;
+    return () => {
+      controllers.reminder?.abort();
+      controllers.recurrence?.abort();
+    };
+  }, [task.id]);
+
+  const retryRead = useCallback(
+    (section: "reminder" | "recurrence") => {
+      if (mode !== "live") return;
+      retryControllersRef.current[section]?.abort();
+      const controller = new AbortController();
+      retryControllersRef.current[section] = controller;
+      setSectionError(section);
+      setSectionLoading(section, true);
+      void ensureTaskPrepared("read")
+        .then(async () => {
+          if (section === "reminder") {
+            const payload = await readJson<{ reminder: ReminderPayload | null }>(
+              await fetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}/reminder`, {
+                cache: "no-store",
+                signal: controller.signal
+              })
+            );
+            if (!controller.signal.aborted) commitReminder(payload.reminder);
+          } else {
+            const payload = await readJson<OptionalRecurrencePayload>(
+              await fetch(`/api/task-system/recurrence?taskId=${encodeURIComponent(task.id)}`, {
+                cache: "no-store",
+                signal: controller.signal
+              })
+            );
+            if (!controller.signal.aborted) commitRecurrence(payload.series, payload.futureDates);
+          }
+        })
+        .catch((error: unknown) => {
+          if (controller.signal.aborted) return;
+          setSectionError(
+            section,
+            errorMessage(error, `The ${section} details could not be loaded.`)
+          );
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setSectionLoading(section, false);
+        });
+    },
+    [
+      commitRecurrence,
+      commitReminder,
+      ensureTaskPrepared,
+      mode,
+      setSectionError,
+      setSectionLoading,
+      task.id
+    ]
   );
 
   async function reconcileAdvancedConflict(
@@ -2312,10 +2405,22 @@ function TaskAdvancedProperties({
       ? null
       : reminder;
   const recurrenceControlValue = recurrenceValue(recurrence);
+  const reminderSummary = mode === "live" && serverReadFor.reminder !== task.id;
+  const recurrenceSummary = mode === "live" && serverReadFor.recurrence !== task.id;
+  const reminderKey = useSummaryKey(
+    reminderSummary,
+    `${visibleReminder?.id ?? "none"}:${visibleReminder?.version ?? 0}`
+  );
+  const recurrenceKey = useSummaryKey(
+    recurrenceSummary,
+    `${recurrenceControlValue?.id ?? "none"}:${recurrenceControlValue?.version ?? 0}`
+  );
   const recurrenceControl = (
     <TaskRecurrenceControl
-      key={`recurrence:${recurrenceControlValue?.id ?? "none"}:${recurrenceControlValue?.version ?? 0}`}
+      key={`recurrence:${recurrenceKey}`}
       recurrence={recurrenceControlValue}
+      previewStatus={recurrenceSummary ? (task.recurrenceStatus ?? null) : undefined}
+      onRetry={() => retryRead("recurrence")}
       defaultAnchorKind={task.dueDate ? "due_date" : "planned_date"}
       dueAnchorAvailable={Boolean(task.dueDate)}
       loading={loading.recurrence}
@@ -2486,8 +2591,10 @@ function TaskAdvancedProperties({
       </div>
       {task.parentTaskId ? null : recurrenceControl}
       <TaskReminderControl
-        key={`reminder:${visibleReminder?.id ?? "none"}:${visibleReminder?.version ?? 0}`}
+        key={`reminder:${reminderKey}`}
         reminder={visibleReminder}
+        preview={reminderSummary ? (task.reminder ?? null) : undefined}
+        onRetry={() => retryRead("reminder")}
         defaultDate={task.dueDate ?? task.plannedDate ?? today}
         defaultTime={
           task.dueTime ??

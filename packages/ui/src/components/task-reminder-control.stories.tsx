@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { useState } from "react";
+import { expect, fireEvent, fn, userEvent, waitFor, within } from "storybook/test";
 
-import { TaskReminderControl } from "./task-reminder-control";
+import { TaskReminderControl, type TaskReminderControlProps } from "./task-reminder-control";
 
 const reminder = {
   id: "reminder-1",
@@ -206,4 +207,124 @@ export const Offline: Story = {
 export const Narrow: Story = {
   args: { reminder },
   parameters: { viewport: { defaultViewport: "mobile1" } }
+};
+
+// The summary view: the reminder has not been read yet, so only its projected fields show.
+
+const offlineReason = "Connect to the internet to create or change a reminder.";
+const preview = {
+  localDate: "2026-07-30",
+  localTime: "09:00",
+  timezone: "Europe/Zagreb",
+  status: "scheduled" as const
+};
+
+export const SummaryOffline: Story = {
+  args: { preview, offline: true },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("2026-07-30 at 09:00 (Europe/Zagreb)")).toBeVisible();
+    const edit = canvas.getByRole("button", { name: "Edit reminder" });
+    await expect(edit).toHaveAttribute("aria-disabled", "true");
+    await expect(edit).toHaveAccessibleDescription(offlineReason);
+    await expect(canvas.getByText(offlineReason)).toBeVisible();
+    await userEvent.tab();
+    await expect(edit).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.queryByLabelText("Reminder date")).not.toBeInTheDocument();
+    await expect(args.onSet).not.toHaveBeenCalled();
+  }
+};
+
+export const SummarySuspended: Story = {
+  args: { preview: { ...preview, status: "suspended" }, offline: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("2026-07-30 at 09:00 (Europe/Zagreb) · Suspended")).toBeVisible();
+  }
+};
+
+export const SummaryNoReminder: Story = {
+  args: { preview: null, offline: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    // Delivered and dismissed reminders are not projected, so this does not claim there is none.
+    await expect(canvas.getByText("No upcoming reminder")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Add reminder" })).toHaveAccessibleDescription(
+      offlineReason
+    );
+  }
+};
+
+type ReadExampleProps = TaskReminderControlProps & { failed?: boolean };
+
+/** Stands in for task details: the read is pending or failed until "Finish the read". */
+function ReadExample({ failed = false, ...args }: ReadExampleProps) {
+  const [read, setRead] = useState<"pending" | "failed" | "done">(failed ? "failed" : "pending");
+  return (
+    <div className="space-y-3">
+      <TaskReminderControl
+        {...args}
+        reminder={read === "done" ? reminder : null}
+        preview={read === "done" ? undefined : preview}
+        loading={read === "pending"}
+        error={read === "failed" ? "The reminder details could not be loaded." : null}
+        onRetry={() => {
+          args.onRetry?.();
+          setRead("pending");
+        }}
+      />
+      <button type="button" data-finish-read onClick={() => setRead("done")}>
+        Finish the read
+      </button>
+    </div>
+  );
+}
+
+export const SummaryWhileReading: Story = {
+  args: { onRetry: fn() },
+  render: (args) => <ReadExample {...args} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("2026-07-30 at 09:00 (Europe/Zagreb)")).toBeVisible();
+    await expect(canvasElement.querySelector("section")).toHaveAttribute("aria-busy", "true");
+    const edit = canvas.getByRole("button", { name: "Edit reminder" });
+    await expect(edit).toHaveAttribute("aria-disabled", "true");
+    edit.focus();
+    // A click event alone, so focus stays where a keyboard user left it.
+    fireEvent.click(canvasElement.querySelector("[data-finish-read]")!);
+    await waitFor(() => expect(edit).not.toHaveAttribute("aria-disabled"));
+    await expect(canvas.getByRole("button", { name: "Edit reminder" })).toBe(edit);
+    await expect(edit).toHaveFocus();
+    await expect(canvasElement.querySelector("section")).not.toHaveAttribute("aria-busy");
+  }
+};
+
+export const SummaryFailedReadTryAgain: Story = {
+  args: { onRetry: fn() },
+  render: (args) => <ReadExample {...args} failed />,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const edit = canvas.getByRole("button", { name: "Edit reminder" });
+    await expect(edit).toHaveAttribute("aria-disabled", "true");
+    await expect(edit).toHaveAccessibleDescription("The reminder details could not be loaded.");
+    await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
+    await expect(args.onRetry).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(edit).toHaveFocus());
+    await expect(canvas.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    fireEvent.click(canvasElement.querySelector("[data-finish-read]")!);
+    await waitFor(() => expect(edit).not.toHaveAttribute("aria-disabled"));
+    await userEvent.click(edit);
+    await expect(canvas.getByLabelText("Reminder date")).toBeVisible();
+  }
+};
+
+export const SummaryNarrow: Story = {
+  args: { preview, offline: true },
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText(offlineReason)).toBeVisible();
+    await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth);
+  }
 };

@@ -178,7 +178,7 @@ due, planned date, or an existing server reminder.
 | Mobile/touch       | Use task details, shared date/time controls, 44 px targets, safe-area spacing, and concise permission status.                                                                                                                                              |
 | Keyboard/focus     | Full labels, logical field order, Calendar keyboard behavior, Escape return, and no focus move when a push arrives.                                                                                                                                        |
 | Reduced motion     | No ringing, pulse, countdown, or movement; use text and platform notification behavior.                                                                                                                                                                    |
-| Offline            | Existing reminders are readable. Creating or changing them is disabled; a browser cannot authoritatively schedule while offline.                                                                                                                           |
+| Offline            | Existing reminders are readable. Creating or changing them is disabled; a browser cannot authoritatively schedule while offline. Task details show a summary; see the offline checklist operations UX, amendment 2026-12-14.                               |
 
 Store local `reminder_date`, local `reminder_time`, saved-zone semantics,
 resolved UTC instant, exact or due-relative schedule kind, optional bounded
