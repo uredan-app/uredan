@@ -2340,3 +2340,71 @@ Every kind stays off until its turn-on change.
   - `planner-sync-conflict-dialog-saved-views.test.tsx` covers Review.
   - `tasks-client-saved-view-edits.test.tsx` covers Tasks offline and
     online.
+
+## Changes behind an entity create the server did not create (Track B, before B3b)
+
+- **Before.** The server held a request's later changes only behind a create
+  it left unsettled, for example behind a closed gate. A List, label, or
+  saved-view create answered with a conflict or a rejection counted as
+  settled. A device uploads a create and the changes that name it in one
+  request, so each of those changes settled on its own against an entity that
+  does not exist:
+  - a label choice (`set-labels`, `set-list-labels`) became a `deleted`
+    conflict on `labels`, as if the label had been removed elsewhere;
+  - a saved view naming it was `rejected/invalid`;
+  - a move into a List whose create conflicted on a taken ID filed the task
+    into the owner's other List with that ID.
+
+  Only changes uploaded after the device stored the create's conflict waited
+  behind it.
+
+- **Now** (`syncPlanner` in `planner-sync-server.ts`).
+  - Once an entity create (`isEntityCreate`: `list-create`, `label-create`,
+    `saved-view-create`) is answered `conflict` or `rejected`, its entity key
+    is unsettled for the rest of the request. A replay of such a receipt
+    counts too.
+  - Later changes in the request that write or reference the entity are left
+    unsettled, with no result and no receipt. So are later changes of any
+    record a held change writes, such as a held task's later title edit, so
+    none overtakes a held one.
+  - An `applied` or `duplicate` create settled its entity. No create of an
+    existing entity is an applied no-op: the same ID is `already-exists`, and
+    a resend whose receipt expired is `rejected/invalid` (the receipt
+    horizon).
+  - A task `create` is not an entity create, so its conflict holds nothing,
+    as before. Core kinds wait only after a held change of the same task.
+- **One mapping.** `referencedEntityKeys` and `isEntityCreate` now live in
+  `planner-sync-protocol/gates.ts`, beside the record keys, and the client's
+  `entity-dependencies.ts` re-exports them. The server's own copy skipped
+  entity kinds; with the shared one, a List-scoped `label-create` and a saved
+  view's `list` and `label` filters also wait behind an unsettled or
+  gate-held List or label, as they already did on the device.
+- **On the device.** A change with no result is the existing unsettled
+  outcome: it stays queued, with no error, no backoff, and no message.
+  - The device stores the create's conflict from the same response, and
+    `heldOutboxRecords` holds the same changes behind it, so none is uploaded
+    again in that sync. A second unsettled answer in one sync would have been
+    the "need a newer server" error; the hold prevents it.
+  - Review lists them under the create ("Waiting for this"), each "Waiting
+    for a List or label that needs attention". Discarding the create sets them
+    aside, where **Restore to queue** brings them back.
+  - They have no receipt, so their next upload is a first attempt. A resend of
+    the whole batch replays the create's conflict and holds them again.
+- **Telemetry.** Unchanged. The route's `deferredMutationCount` counts them,
+  as it counts every unsettled change.
+- **Worker size.** +5 bytes raw and +20 gzip, from renamed identifiers only:
+  404,541 and 116,033.
+- **Tests.**
+  - `sync-entity-create-dependents.integration.test.ts`, through `/api/sync`
+    against PostgreSQL:
+    - a taken label name, with a task's labels, its later edit, and a saved
+      view, and the replay;
+    - a List create on a taken ID, with a move;
+    - a rejected List create, with a move, a List-scoped label, and a saved
+      view;
+    - an applied create, and its `duplicate` replay;
+    - a task create's conflict, which holds nothing.
+  - `planner-sync-server-entity-create-dependents.test.ts` covers each result
+    status and a malformed `kind`.
+  - `planner-replica-entity-mutations.test.ts` covers the device: no error,
+    no resend, and the hold.

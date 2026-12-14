@@ -49,6 +49,7 @@ import {
   syncDeferredMutationResultSchema,
   syncEntityMutationReceiptIdentitySchema,
   syncMutationKindSwitchedOff,
+  syncMutationAddressKey,
   syncMutationRecordKeys,
   syncMutationReceiptIdentitySchema,
   syncMutationResultSchema,
@@ -69,6 +70,7 @@ import {
   type SyncMutationResult,
   type SyncTask
 } from "./planner-sync-protocol";
+import { isEntityCreate, referencedEntityKeys } from "./planner-sync-protocol/gates";
 import { syncEntityMutationSchema } from "./planner-sync-protocol/entity-schemas";
 import {
   readEntitySnapshotPages,
@@ -1435,22 +1437,6 @@ function parsePlannerSyncMutation(
   return parsed.success ? { success: true, data: parsed.data } : { success: false };
 }
 
-/** Entities a mutation references besides the record it addresses (ADR 0055). */
-function referencedEntityKeys(mutation: PlannerSyncMutation): string[] {
-  // Entity kinds add the records they reference with the kinds themselves (Track B).
-  if (isSyncEntityMutation(mutation)) return [];
-  if (mutation.kind === "assign-list") {
-    return mutation.listId === null ? [] : [`list:${mutation.listId}`];
-  }
-  if (mutation.kind === "set-labels") return mutation.labels.map(({ id }) => `label:${id}`);
-  // A List-label assignment names its List and that List's labels (ADR 0026,
-  // 2026-11-08 amendment), so it waits for either one's create.
-  if (mutation.kind === "set-list-labels") {
-    return [`list:${mutation.listId}`, ...mutation.labels.map(({ id }) => `label:${id}`)];
-  }
-  return [];
-}
-
 export async function syncPlanner(
   context: PlannerSyncContext,
   request: PlannerSyncRequestEnvelope,
@@ -1510,9 +1496,10 @@ export async function syncPlanner(
     }
     // Each mutation is validated on its own so one poison item cannot block the batch.
     const parsed = parsePlannerSyncMutation(rawMutation);
-    // A mutation that references an entity whose own mutation was left
-    // unsettled waits too, as does every later mutation of its record, so an
-    // assignment never reaches the server before the List or label it names.
+    // A mutation that references an entity whose create was left unsettled, or
+    // was not created (below), waits too, as does every later mutation of its
+    // record, so an assignment never reaches the server before the List or
+    // label it names. The client holds with the same mapping.
     const referenced = parsed.success ? referencedEntityKeys(parsed.data) : [];
     if (referenced.some((key) => deferredEntityKeys.has(key))) {
       hold(referenced.some((key) => gateHeldKeys.has(key)));
@@ -1541,6 +1528,23 @@ export async function syncPlanner(
         continue;
       }
       results.push(result);
+      // ADR 0055, "Ordering and dependencies": a List, label, or saved-view create
+      // answered with a conflict or a rejection created nothing, so the rest of this
+      // request treats its entity as unsettled. Later mutations that write or
+      // reference it wait without a receipt, instead of each settling against an
+      // entity that does not exist. The client stores the create's conflict from
+      // this response and holds the same mutations behind it (`heldOutboxRecords`),
+      // so none is sent again while it needs attention. An applied or `duplicate`
+      // create settled it; a task `create` is not an entity create.
+      if (
+        // The request envelope checks only `mutationId`, so a raw `kind` may be anything.
+        typeof rawMutation.kind === "string" &&
+        isEntityCreate({ kind: rawMutation.kind, entityKind: rawMutation.entityKind }) &&
+        (result.status === "conflict" || result.status === "rejected")
+      ) {
+        const created = syncMutationAddressKey(rawMutation);
+        if (created !== null) deferredEntityKeys.add(created);
+      }
     } catch (cause) {
       throw new PlannerSyncExecutionError({
         cause,
