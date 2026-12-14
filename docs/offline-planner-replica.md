@@ -2065,15 +2065,29 @@ the task's oldest image.
   its server row and what is left in the queue (`rebuildRowAfterAttachmentChange`). The rebuild
   replaces the task-rows stamp, as every row write does. This covers:
   - **Cancel and Undo in details.** `cancelUnsentAttachmentChange` cancels a file never sent, or
-    undoes a queued removal. It then rereads the row with `reloadRows`, because with a channel
-    between tabs a refresh rereads only the queue. It names the row to other tabs, with its step.
+    undoes a queued removal. Its write runs in the projection queue with the row's reread
+    (`reloadRows`) queued right behind it, so this tab never publishes a reread of the queue alone
+    in between. With a channel between tabs, a refresh rereads only the queue. It names the row
+    to other tabs, with its step.
   - **A refused upload moved to Review.** `moveRefusedAttachmentAdd` rebuilds the row in the
     transfer's own write. A page wraps its transfer (`rereadRowsAfter`): when a run changes the
     task-rows key, the tab rereads every row and tells other tabs to. Refusals are rare.
 
     Until the run ends, which can be up to two minutes while other files upload, a tab's row can
     still name the refused file as the preview after a command has reread the queue without it.
-    The card covers that window (below), so it never asks the server for that file.
+    The file is in Review then, so the card (below) does not ask the server for it.
+
+  - **Discard from Review.** `resolveConflict` runs the discard in the projection queue with the
+    task's row reread right behind it, then names the row to other tabs. A refused file discarded
+    during the run is then in neither the queue nor Review, so this tab's row must not still name
+    it as the preview.
+  - **Other tabs.** Each rereads a named row when the change notice arrives. A tab can reread the
+    queue between another tab's write and that notice: for its own command, or for a notice
+    naming other tasks. If a cancelled or discarded image was the preview, that tab's card can
+    then request its thumbnail once and fall back to the image tile.
+
+    Closing this would need every queue reread to also reread the rows of changes that left the
+    queue or Review. That is a change to `replica-base.ts`, outside Track E.
 
   - **A server refusal of a sent change** rebuilds the row as for any kind.
 - **The card.**
@@ -2081,8 +2095,8 @@ the task's oldest image.
     (`components/task-card.tsx`) reads `unsyncedFileIds` from the replica:
     `TaskThumbnailCacheProvider` holds one subscription for every card. These are the queued adds
     and the refused adds in Review, the same files `unsyncedFileCounts` counts. A refused add
-    moves from the queue to Review in one transaction, and a snapshot reads both together, so a
-    file never drops out of the list while a row may still name it.
+    moves from the queue to Review in one transaction, and a snapshot reads both together, so the
+    refusal never drops a file out of the list while a row may still name it.
   - **The device's copy.** Such a preview shows the file through an object URL
     (`useLocalAttachmentPreviews`). The card is told to show only cached thumbnails, so it
     requests none.
@@ -2100,7 +2114,9 @@ the task's oldest image.
     - with a channel between two tabs: cancel, Undo, and the upload route's refusal through the
       leader's sync, each reread in both tabs;
     - a refusal while another file's upload is still running: the other tab's row still names the
-      refused file after a queue reread, and `unsyncedFileIds` still holds it.
+      refused file after a queue reread, and `unsyncedFileIds` still holds it;
+    - a Discard of that refused file during the run: no snapshot in either tab names it as the
+      preview once it has left Review, and both rows drop it.
   - `task-card.test.tsx` covers:
     - the device's copy, with no thumbnail request until the add is acknowledged, or while the
       refused add is in Review;

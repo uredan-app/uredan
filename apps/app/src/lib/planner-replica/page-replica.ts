@@ -404,9 +404,9 @@ class PlannerPageReplica extends PlannerReplica {
     if (!this.initialized) return false;
     const ownerId = this.options.ownerId;
     // The rebuilt row's step, for this tab's reread and for peers.
-    let rows: ReplicaTaskRowsStep | null = null;
-    const cancel = () =>
-      this.enqueueProjection(() =>
+    const steps: ReplicaTaskRowsStep[] = [];
+    const cancel = async () => {
+      const cancelling = this.enqueueProjection(() =>
         this.db.transaction(
           "rw",
           [this.db.outbox, this.db.attachmentBlobs, this.db.tasks, this.db.meta],
@@ -435,11 +435,18 @@ class PlannerPageReplica extends PlannerReplica {
               await tables.attachmentBlobs.delete([ownerId, attachmentId]);
             }
             // The change projected the card's preview, which now follows what is left.
-            rows = await rebuildRowAfterAttachmentChange(tables, ownerId, taskId);
+            const step = await rebuildRowAfterAttachmentChange(tables, ownerId, taskId);
+            if (step) steps.push(step);
             return true;
           }
         )
       );
+      // The row is reread right behind the cancel, with the queue, so no reread of the queue
+      // alone can show the change gone while this tab's row still reflects it (with a peer
+      // channel, a refresh rereads only the queue). The steps are read once the cancel has run.
+      const [cancelled] = await Promise.all([cancelling, this.reloadRows([taskId], steps)]);
+      return cancelled;
+    };
     const lockManager =
       typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;
     let cancelled: boolean;
@@ -456,11 +463,7 @@ class PlannerPageReplica extends PlannerReplica {
       cancelled = await cancel();
     }
     if (!cancelled) return false;
-    const step = rows as ReplicaTaskRowsStep | null;
-    // With a peer channel, a refresh rereads only the queue: the rebuilt row is read here.
-    if (step) await this.reloadRows([taskId], [step]);
-    else await this.refresh();
-    this.notifyChanged([taskId], false, step ?? undefined);
+    this.notifyChanged([taskId], false, steps[0]);
     return true;
   }
 

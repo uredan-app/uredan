@@ -795,6 +795,10 @@ change it.
   - A file cancelled before it was sent, an undone removal, or a refused upload leaves the
     server's preview. A refused file's preview can stay until the upload run ends, up to two
     minutes while other files upload. Until then it still shows from the device, with no request.
+  - Discarding the refused file from Review clears the preview at once in that tab, and in other
+    tabs when they hear of the change. If another tab rereads its queue before then, its card can
+    request the missing thumbnail once and fall back to the image tile. The same holds for a file
+    cancelled in another tab.
   - Once the add is acknowledged, the card loads the server's thumbnail and caches it, as before.
 - **Step delta.** None.
 - **States.**
@@ -810,6 +814,7 @@ change it.
   queue, so nothing is stored differently.
 - **Verification.**
   - Replica tests cover the projection's rules and each way a change leaves the queue unsent,
-    including in two tabs that share a channel and a refusal while another upload is running.
+    including in two tabs that share a channel, and a refusal and its Discard while another upload
+    is running.
   - Card tests cover the device's copy with no request (queued, or refused into Review),
     revocation, a missing file, and a removed preview.

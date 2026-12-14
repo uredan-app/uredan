@@ -394,4 +394,75 @@ describe("a card's preview in tabs that share a channel (ADR 0056)", () => {
     expect(preview(leader, taskId)).toBeNull();
     await vi.waitFor(() => expect(preview(other, taskId)).toBeNull());
   });
+
+  it("rereads the row of a refused file discarded during the run, in this tab and the other", async () => {
+    installTabCoordination(new TestLockManager());
+    const refused = imageDraft();
+    const held = imageDraft();
+    let releaseHeld: (response: Response) => void = () => undefined;
+    const refusal = () =>
+      Response.json({ error: "Refused.", code: "unsafe_request" }, { status: 403 });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: unknown, init?: RequestInit) => {
+        const { payload } = JSON.parse(String(init?.body)) as {
+          payload: { clientPayload: string };
+        };
+        const { attachmentId } = JSON.parse(payload.clientPayload) as { attachmentId: string };
+        if (attachmentId !== held.id) return refusal();
+        return new Promise<Response>((resolve) => (releaseHeld = resolve));
+      })
+    );
+    const databaseName = `replica-attachment-preview-discard-${crypto.randomUUID()}`;
+    databases.push(databaseName);
+    const connection = { online: true };
+    const leader = await openTab(databaseName, { online: () => connection.online, leader: true });
+    await leader.sync();
+    connection.online = false;
+    const other = await openTab(databaseName, { online: () => false });
+    await addTaskFiles(leader, taskId, [refused], 0, noEstimate);
+    await addTaskFiles(leader, previewedTaskId, [held], 0, noEstimate);
+    await vi.waitFor(() => expect(preview(other, taskId)).toMatchObject({ id: refused.id }));
+
+    connection.online = true;
+    const syncing = leader.sync();
+    const rereadQueue = (replica: PlannerReplica) =>
+      (replica as unknown as { refresh(): Promise<unknown> }).refresh();
+    await vi.waitFor(async () => {
+      await rereadQueue(other);
+      expect(other.getSnapshot().conflicts).toHaveLength(1);
+    });
+    expect(preview(other, taskId)).toMatchObject({ id: refused.id });
+
+    // No published snapshot may name the refused file as the preview once it is in neither the
+    // queue nor Review: the card would ask the server for it.
+    const unsafe: string[] = [];
+    const watch = (name: string, replica: PlannerReplica) =>
+      replica.subscribe(() => {
+        const snapshot = replica.getSnapshot();
+        if (
+          preview(replica, taskId)?.id === refused.id &&
+          !unsyncedFileIds(snapshot).includes(refused.id)
+        ) {
+          unsafe.push(name);
+        }
+      });
+    const stops = [watch("discarding tab", other), watch("leader", leader)];
+    try {
+      const [conflict] = other.getSnapshot().conflicts;
+      await expect(other.resolveConflict(conflict!.mutationId, "discard")).resolves.toBe(true);
+      expect(other.getSnapshot().conflicts).toHaveLength(0);
+      expect(preview(other, taskId)).toBeNull();
+      await vi.waitFor(() => expect(preview(leader, taskId)).toBeNull());
+      expect(unsafe).toEqual([]);
+    } finally {
+      for (const stop of stops) stop();
+    }
+
+    releaseHeld(refusal());
+    await syncing;
+    expect(leader.getSnapshot().conflicts).toHaveLength(1);
+    expect(preview(leader, taskId)).toBeNull();
+    expect(preview(other, taskId)).toBeNull();
+  });
 });
