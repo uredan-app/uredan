@@ -4,6 +4,7 @@ import {
   createProfileRepository,
   createTaskListRepository,
   createTaskRepository,
+  legacySortKeyFromPositionKey,
   positionKeyFromLegacySortKey
 } from "@uredan/db";
 import { createPostgresTestHarness, type PostgresTestHarness } from "@uredan/db/testing";
@@ -372,6 +373,88 @@ describePostgres(
         expect(after[title]!.positionKey).toBe(positionKeyFromLegacySortKey(after[title]!.sortKey));
         expect(after[title]!.version).toBe(before[title]!.version + 1);
       }
+    });
+
+    it("trades exact Planner positions, so deep midpoint keys keep tasks outside the List in place", async () => {
+      switchOn();
+      // The List's tasks are created first, so a tie on both keys would put an outside task after
+      // them.
+      const { listId, ids } = await listWith([
+        { title: "A", key: 1024 },
+        { title: "B", key: 2048 },
+        { title: "C", key: 3072 },
+        { title: "O1", key: 0, outside: true },
+        { title: "O2", key: 0, outside: true },
+        { title: "O3", key: 0, outside: true }
+      ]);
+      // Deep midpoints near sort key 20,000, where a double is 4 position units apart: none of
+      // these position keys survives a round trip through its sort key.
+      const position = (offset: bigint) =>
+        (20_000n * 1_000_000_000_000n + offset).toString().padStart(40, "0");
+      const seeded: Record<string, { sortKey: number; positionKey: string }> = {};
+      for (const [title, offset] of [
+        ["O1", 0n],
+        ["A", 1n],
+        ["O2", 2n],
+        ["B", 3n],
+        ["O3", 5n],
+        ["C", 6n]
+      ] as const) {
+        const positionKey = position(offset);
+        const sortKey = legacySortKeyFromPositionKey(positionKey);
+        seeded[title] = { sortKey, positionKey };
+        await harness.queryRows(
+          `update tasks set sort_key = $3, position_key = $4 where owner_id = $1 and id = $2
+          returning id`,
+          [ownerId, ids[title]!, sortKey, positionKey]
+        );
+      }
+      for (const title of ["A", "O2", "B", "O3", "C"]) {
+        expect(positionKeyFromLegacySortKey(seeded[title]!.sortKey)).not.toBe(
+          seeded[title]!.positionKey
+        );
+      }
+      const before = await rows();
+      for (const [title, keys] of Object.entries(seeded)) {
+        expect(before[title]).toMatchObject(keys);
+      }
+
+      /** The day as the server orders it, and as a device orders it. */
+      const dayOrders = async () => {
+        const server = await harness.queryRows<{ title: string }>(
+          `select title from tasks where owner_id = $1 and planned_date = $2
+          order by sort_key, position_key, created_at, id`,
+          [ownerId, day]
+        );
+        const device = await harness.queryRows<{ title: string }>(
+          `select title from tasks where owner_id = $1 and planned_date = $2
+          order by position_key, created_at, id`,
+          [ownerId, day]
+        );
+        return [server.map(({ title }) => title), device.map(({ title }) => title)];
+      };
+      expect(await dayOrders()).toEqual([
+        ["O1", "A", "O2", "B", "O3", "C"],
+        ["O1", "A", "O2", "B", "O3", "C"]
+      ]);
+
+      // C moves to the start of the List: C, A, B take the positions A, B, C held.
+      const { body } = await sync([
+        await move({ taskId: ids.C!, listId, beforeId: ids.A!, afterId: null })
+      ]);
+      expect(body.results.map(({ status }) => status)).toEqual(["applied"]);
+      expect(await listOrder(listId)).toEqual(["C", "A", "B"]);
+      const after = await rows();
+      expect(after.C).toMatchObject(seeded.A!);
+      expect(after.A).toMatchObject(seeded.B!);
+      expect(after.B).toMatchObject(seeded.C!);
+      for (const title of ["O1", "O2", "O3"]) {
+        expect(after[title]).toEqual(before[title]);
+      }
+      expect(await dayOrders()).toEqual([
+        ["O1", "C", "O2", "A", "O3", "B"],
+        ["O1", "C", "O2", "A", "O3", "B"]
+      ]);
     });
 
     it("places an open task by its open-lane anchors when a completed task sits between them", async () => {

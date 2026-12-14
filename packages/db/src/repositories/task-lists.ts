@@ -197,27 +197,47 @@ export function plannerSortKeysForListOrder(
   return sortKeys;
 }
 
+/** One Planner position on a day: the server orders by `sort_key`, the device by `position_key`. */
+export type PlannerSlot = { sortKey: number; positionKey: string };
+
 /**
- * The Planner sort keys after one task moves inside its List (ADR 0055, "The Planner mirror is
- * preserved"): the List's tasks on the moved task's planned day trade the sort-key slots they
- * already hold, in the List's new relative order (`listOrder`). Only that day's relative order
- * changed, so no other day, and no task outside the List, is touched. Returns only the keys that
- * change. `plannerSortKeysForListOrder` (the whole-set reorder) is left as it is.
+ * The Planner positions after one task moves inside its List (ADR 0055, "The Planner mirror is
+ * preserved"): the List's tasks on the moved task's planned day trade the positions they already
+ * hold, each a `sort_key` and `position_key` pair, in the List's new relative order
+ * (`listOrder`). A pair moves whole, so no key goes through a float: a deep midpoint
+ * `position_key` that a double cannot hold keeps its exact digits. The day's List tasks hold the
+ * same pairs before and after, so a task outside the List keeps its keys and its place among
+ * them, and no other day is touched. Slots sort as the server orders a day, by `sort_key` and
+ * then `position_key`; a task with no `position_key` yet takes the one sync reconciliation would
+ * give it. Returns only the tasks whose pair changes. `plannerSortKeysForListOrder` (the
+ * whole-set reorder) is left as it is.
  */
-export function plannerSortKeysForListMove(
-  listOrder: readonly Pick<TaskView, "id" | "plannedDate" | "sortKey">[],
+export function plannerSlotsForListMove(
+  listOrder: readonly Pick<TaskView, "id" | "plannedDate" | "sortKey" | "positionKey">[],
   movedTaskId: string
-): ReadonlyMap<string, number> {
+): ReadonlyMap<string, PlannerSlot> {
   const moved = listOrder.find(({ id }) => id === movedTaskId);
   if (!moved?.plannedDate) return new Map();
   const day = listOrder.filter(({ plannedDate }) => plannedDate === moved.plannedDate);
-  const slots = day.map(({ sortKey }) => sortKey).sort((left, right) => left - right);
-  const sortKeys = new Map<string, number>();
+  const slotOf = (task: (typeof day)[number]): PlannerSlot => ({
+    sortKey: task.sortKey,
+    positionKey: task.positionKey ?? positionKeyFromLegacySortKey(task.sortKey)
+  });
+  const slots = day
+    .map(slotOf)
+    .sort(
+      (left, right) =>
+        left.sortKey - right.sortKey ||
+        (left.positionKey < right.positionKey ? -1 : left.positionKey > right.positionKey ? 1 : 0)
+    );
+  const changes = new Map<string, PlannerSlot>();
   for (const [index, task] of day.entries()) {
     const slot = slots[index]!;
-    if (slot !== task.sortKey) sortKeys.set(task.id, slot);
+    if (slot.sortKey !== task.sortKey || slot.positionKey !== task.positionKey) {
+      changes.set(task.id, slot);
+    }
   }
-  return sortKeys;
+  return changes;
 }
 
 /** The most tasks a List may hold for a single-task move, as for a whole-set reorder. */
@@ -962,9 +982,8 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
      * Moves one task inside its List between sibling anchors (ADR 0055, `set-organization-order`,
      * `tasks.move_in_list`), under the owner lock. The task takes the midpoint of its new
      * neighbours' List keys; when none fits, the whole List is renumbered in the same
-     * transaction. The List's tasks on the task's planned day then trade their Planner slots in
-     * the new order, writing `sort_key` and the `position_key` derived from it, all in one
-     * revision. Returns the changed tasks, the moved one first; a move that changes nothing
+     * transaction. The List's tasks on the task's planned day then trade the Planner positions
+     * they hold (`sort_key` and `position_key` pairs) in the new order, all in one revision. Returns the changed tasks, the moved one first; a move that changes nothing
      * returns the task as it is.
      */
     async moveTaskInList(
@@ -1003,10 +1022,10 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
           const organizationKeys = anchoredSortKeys(siblings, parsed.taskId, index);
           const listOrder = current.filter(({ id }) => id !== parsed.taskId);
           listOrder.splice(index, 0, moving);
-          const plannerKeys = plannerSortKeysForListMove(listOrder, parsed.taskId);
+          const plannerSlots = plannerSlotsForListMove(listOrder, parsed.taskId);
           const changed = listOrder
             .map(({ id }) => id)
-            .filter((id) => organizationKeys.has(id) || plannerKeys.has(id))
+            .filter((id) => organizationKeys.has(id) || plannerSlots.has(id))
             .sort((left, right) => (left === parsed.taskId ? -1 : right === parsed.taskId ? 1 : 0));
           const updatedAt = new Date();
           // The move, a renumbered List, and the re-slotted day are one revision group, so a
@@ -1030,11 +1049,11 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
                   set: { ownerId, listId: parsed.listId, sortKey: organizationKey, updatedAt }
                 });
             }
-            const plannerKey = plannerKeys.get(taskId);
-            if (plannerKey !== undefined) {
+            const plannerSlot = plannerSlots.get(taskId);
+            if (plannerSlot !== undefined) {
               await taskDatabase
                 .update(tasks)
-                .set({ sortKey: plannerKey, positionKey: positionKeyFromLegacySortKey(plannerKey) })
+                .set({ sortKey: plannerSlot.sortKey, positionKey: plannerSlot.positionKey })
                 .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, taskId)));
             }
             await bumpTaskVersion(

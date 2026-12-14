@@ -2599,11 +2599,17 @@ yet; the device fold and the Tasks call site are B5b.
   anchors' current `task_organization.sort_key`. When no midpoint fits, the
   List is renumbered at 1024 steps. A completed task between two open-lane
   anchors keeps its key; the task lands between the anchors either way.
-- **Planner mirror.** `plannerSortKeysForListMove`: the List's tasks on the
-  moved task's planned day trade the `sort_key` slots they hold, in the new
-  List order. It writes `sort_key` and `position_key` (derived from it), and
-  only for tasks whose slot changed. Other days, unplanned tasks, and tasks
-  outside the List are not touched.
+- **Planner mirror.** `plannerSlotsForListMove`: the List's tasks on the
+  moved task's planned day trade the Planner positions they hold, in the new
+  List order. A position is a `sort_key` and `position_key` pair and moves
+  whole, so no key goes through a float. Above a sort key of about 9,007
+  (2^53 / 10^12), a double cannot hold every 40-digit position key: deep
+  midpoint keys would round onto, or past, a neighbour's. The List's tasks
+  hold the same pairs before and after, so a task outside the List keeps its
+  exact keys and its place among them. Positions sort as the server orders a
+  day, by `sort_key` and then `position_key`. A task with no `position_key`
+  yet takes the one sync reconciliation would give it. Only tasks whose pair
+  changes are written. Other days and unplanned tasks are not touched.
 - **One revision.** The move, a renumber, and the re-slotted day share one
   owner revision, so a device never sees half of it.
 - **Conflicts.** The task no longer in `listId` is `changed-field` on
@@ -2618,7 +2624,8 @@ yet; the device fold and the Tasks call site are B5b.
 - **Tests.**
   - `organization-order.test.ts` (protocol): the schema's bounds, the gate,
     and the record keys.
-  - `task-list-move-planner-order.test.ts` (db): the pure mirror.
+  - `task-list-move-planner-order.test.ts` (db): the pure mirror, including
+    deep midpoint keys that a double cannot hold.
   - `handlers.test.ts`: canonical error mapping, and both conflicts.
   - `advanced-capabilities.test.ts` and the MCP `protocol.test.ts`: manifest
     parity, dispatch, and idempotency.
@@ -2628,6 +2635,8 @@ yet; the device fold and the Tasks call site are B5b.
     `NOT_FOUND`.
   - `sync-set-organization-order.integration.test.ts`, through `/api/sync`
     against PostgreSQL: the hold while gated, including a slot task's later
-    change; a midpoint move and its replay; the day re-slotted; a completed
+    change; a midpoint move and its replay; the day re-slotted; deep midpoint
+    keys, with the tasks outside the List keeping their exact keys and their
+    order as the server and a device sort the day; a completed
     task between open-lane anchors; a renumber in one revision and two
     concurrent moves under the owner lock; and both conflicts.

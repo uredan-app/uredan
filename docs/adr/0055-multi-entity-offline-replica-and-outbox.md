@@ -314,9 +314,11 @@ with server state kept canonical, and the attempted value stays recoverable.
   change's rows from that change alone, after a reload or when an earlier
   change settles. The server reads it only to derive gate record keys, so
   while the kind is switched off it also holds later changes of those
-  tasks. The mirror touches only the List's tasks on that day. The existing
-  whole-set reorder (`tasks.reorder_in_list` v1) is unchanged and still
-  writes only `sort_key`.
+  tasks. The mirror touches only the List's tasks on that day, which trade
+  the `sort_key` and `position_key` pairs they hold, each pair whole, so a
+  deep midpoint `position_key` is never rounded through the float
+  `sort_key`. The existing whole-set reorder (`tasks.reorder_in_list` v1) is
+  unchanged and still writes only `sort_key`.
 
 ### Task restore (LF-05)
 
