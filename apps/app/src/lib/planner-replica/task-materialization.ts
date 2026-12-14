@@ -437,11 +437,26 @@ export function applyMutation(
       // `MULTI_ROW_MUTATION_EFFECTS` (`checklist-effects.ts`), which `applyMutationToRow`
       // consults first.
       return task;
+    // Track E (ADR 0056): the card's preview, as the server picks it, the task's oldest image. A
+    // queued image is newer than every stored one, so it shows only when the task has none. The
+    // descriptors themselves fold in the Files view and details.
     case "add-attachment":
+      return task.attachmentPreview || !mutation.contentType.startsWith("image/")
+        ? task
+        : {
+            ...task,
+            attachmentPreview: {
+              id: mutation.attachmentId,
+              filename: mutation.filename,
+              contentType: mutation.contentType
+            },
+            updatedAt: at
+          };
+    // Removing the preview clears it; which image is next is the server's to say.
     case "remove-attachment":
-      // Track E (ADR 0056): the task's preview fields are not projected, so a card's preview
-      // changes when the server's row arrives. The descriptors fold in the Files view and details.
-      return task;
+      return task.attachmentPreview?.id === mutation.attachmentId
+        ? { ...task, attachmentPreview: null, updatedAt: at }
+        : task;
   }
 }
 

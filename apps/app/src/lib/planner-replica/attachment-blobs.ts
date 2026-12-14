@@ -5,11 +5,15 @@ import {
 } from "../task-attachments-client";
 import { classifyPlannerReplicaStorageFailure } from "./durability";
 import { readTrashedTask } from "./page-replica";
+import { rebuildRowsFromQueue } from "./queued-row-rebuild";
 import type { PlannerReplicaAttachmentTransferContext } from "./replica";
-import type {
-  AttachmentTransferRefusal,
-  ReplicaAttachmentBlobRecord,
-  ReplicaTransactionTables
+import type { ReplicaTaskRowsStep } from "./replica-base";
+import {
+  type AttachmentTransferRefusal,
+  type ReplicaAttachmentBlobRecord,
+  type ReplicaTransactionTables,
+  taskRowsKey,
+  withTaskRowsStamp
 } from "./storage";
 import type { PlannerReplicaMutationInput, PlannerReplicaWrite } from "./task-operations";
 
@@ -238,7 +242,7 @@ const REFUSED_UPLOAD_REASONS: Readonly<Record<AttachmentTransferRefusal, string>
  * Run in the transaction that marks the file. Returns whether an add was moved.
  */
 export async function moveRefusedAttachmentAdd(
-  tables: Pick<ReplicaTransactionTables, "outbox" | "conflicts" | "tasks">,
+  tables: ReplicaTransactionTables,
   file: Pick<ReplicaAttachmentBlobRecord, "ownerId" | "taskId" | "attachmentId">,
   refusal: AttachmentTransferRefusal,
   at: string
@@ -268,7 +272,29 @@ export async function moveRefusedAttachmentAdd(
     createdAt: at
   });
   await tables.outbox.delete([add.ownerId, add.mutationId]);
+  await rebuildRowAfterAttachmentChange(tables, file.ownerId, file.taskId);
   return true;
+}
+
+/**
+ * Rebuilds a task's row from its server row and the queue once one of its attachment changes
+ * leaves the queue without reaching the server (refused into Review, cancelled, or undone): the
+ * change projected the card's preview. Like every write of task rows, it replaces the stamp, so
+ * tabs know to reread the row; the step is null when there was no row to write. Run in a
+ * transaction that holds `tasks`, `outbox`, and `meta`.
+ */
+export async function rebuildRowAfterAttachmentChange(
+  tables: ReplicaTransactionTables,
+  ownerId: string,
+  taskId: string
+): Promise<ReplicaTaskRowsStep | null> {
+  const outbox = await tables.outbox.where("ownerId").equals(ownerId).toArray();
+  const written = await rebuildRowsFromQueue(tables, ownerId, new Set([taskId]), outbox);
+  const meta = await tables.meta.get(ownerId);
+  if (written.length === 0 || !meta) return null;
+  const stamped = withTaskRowsStamp(meta);
+  await tables.meta.put(stamped);
+  return { before: taskRowsKey(meta), after: taskRowsKey(stamped) };
 }
 
 /**

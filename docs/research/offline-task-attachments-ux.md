@@ -770,3 +770,51 @@ regression plan. No new interaction is added, so new external research would not
 
   A Quick Add story covers a failure that is not a file refusal. The existing refusal stories
   cover the unchanged path.
+
+### The card's preview from a queued image (2026-12-14)
+
+A narrow extension of the capture and task details records above, with the same evidence and
+regression plan. The card's preview is an existing element, so new external research would not
+change it.
+
+- **User outcome.** A photo just added on this device shows on its task's card at once, offline
+  or before it uploads. Before, the card changed only when the server's row arrived.
+- **Options.**
+  - **Show the device's copy (chosen).** The card shows the queued image from the file saved on
+    the device, and requests no thumbnail until the server acknowledges the add.
+  - **A placeholder tile until upload.** Rejected: an image tile plus a thumbnail request that
+    fails until the add syncs is not worth the worker bytes.
+  - **A file count on the card.** Rejected: the card has no count, and one would add a new
+    element.
+  - **Keep the documented gap.** Rejected once a device thumbnail proved practical.
+- **Behavior.**
+  - A queued image becomes the preview only when the task has none, as the server keeps the
+    task's oldest image.
+  - Removing the preview clears it. The card shows no preview until the server's row names the
+    next image.
+  - A file cancelled before it was sent, an undone removal, or a refused upload leaves the
+    server's preview. A refused file's preview can stay until the upload run ends, up to two
+    minutes while other files upload. Until then it still shows from the device, with no request.
+  - Discarding the refused file from Review clears the preview at once in that tab, and in other
+    tabs when they hear of the change. If another tab rereads its queue before then, its card can
+    request the missing thumbnail once and fall back to the image tile. The same holds for a file
+    cancelled in another tab.
+  - Once the add is acknowledged, the card loads the server's thumbnail and caches it, as before.
+- **Step delta.** None.
+- **States.**
+  - **Offline or online:** the same, because the image comes from the device.
+  - **While the device's file is read:** the existing image tile. It also shows when the file is
+    no longer on the device or cannot be decoded. None of these requests a thumbnail.
+  - **Read-only:** unchanged. Nothing is queued.
+- **Accessibility, responsive, and motion.** Unchanged. The preview stays decorative (an empty
+  `alt`, or a hidden tile) at the existing size, and no animation is added.
+- **Privacy.** The object URL is revoked once the server acknowledges the add or the file leaves
+  Review, and on unmount, as for details' chips ("Privacy and the session fence").
+- **Rollback.** Reverting the code restores the earlier card. The preview is derived from the
+  queue, so nothing is stored differently.
+- **Verification.**
+  - Replica tests cover the projection's rules and each way a change leaves the queue unsent,
+    including in two tabs that share a channel, and a refusal and its Discard while another upload
+    is running.
+  - Card tests cover the device's copy with no request (queued, or refused into Review),
+    revocation, a missing file, and a removed preview.
