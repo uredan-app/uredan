@@ -2245,11 +2245,13 @@ until each kind's own turn-on change. The gate rules are in
     its identity is, so it cannot be created again. Your attempted change is
     retained below." and offers only **Discard local change**. The device's
     new label leaves the sidebar, and the other label with that name shows
-    after the next pull. Every change queued behind the create waits: label
-    choices on tasks that name it (`set-labels`, `set-list-labels`), its own
-    later edits, and saved views whose filters name it. Discard sets them
-    aside, and restoring them conflicts again, because they name a label the
-    server never created. The owner then applies the other label by hand.
+    after the next pull. With #910 deployed, every change queued behind the
+    create waits, including those uploaded in the same request: label choices
+    on tasks that name it (`set-labels`, `set-list-labels`), later changes of
+    those tasks, its own later edits, and saved views whose filters name it.
+    Review lists them under the create. Discard sets them aside, and restoring
+    them conflicts again, because they name a label the server never created.
+    The owner then applies the other label by hand.
   - **Refusals and conflicts.** A change the server would refuse is refused on
     the device before anything is saved, in the server's words, such as "A
     label with that name already exists." or "At most 500 labels can be
@@ -2465,8 +2467,9 @@ until each kind's own turn-on change. The gate rules are in
     name is already in use, or its identity is, so it cannot be created
     again. Your attempted change is retained below." and offers only
     **Discard local change**. The device's new view leaves Tasks, and the
-    other view with that name shows after the next pull. The view's own later
-    changes wait behind the create, and Discard sets them aside. To keep the
+    other view with that name shows after the next pull. With #910 deployed,
+    the view's own later changes wait behind the create, including those
+    uploaded in the same request, and Discard sets them aside. To keep the
     filters, the owner opens the other view or saves the filters again under
     another name.
   - **Verify** in live mode at desktop and 375 px. The
@@ -2677,6 +2680,19 @@ until each kind's own turn-on change. The gate rules are in
   saved on the device would be missing from it until sync. With a subset
   listed, every saved-view command keeps its online path, so the subset
   changes nothing in browsers.
+- **Deploy #910 before listing `list-create`, `label-create`, or
+  `saved-view-create`.** A browser uploads a create and the changes that name
+  it in one request. Without #910, when the server answers the create with a
+  conflict or a rejection, each of those changes settles on its own against an
+  entity that was not created:
+  - a label choice becomes a `deleted` conflict on `labels`;
+  - a later edit of that task applies;
+  - a saved view naming the label is rejected;
+  - a move into a List whose create hit a taken ID files the task into the
+    owner's other List with that ID.
+
+  With #910 they wait behind the create in Review, as the notes for each kind
+  describe.
 
 **Turning a kind off.** Removing a kind is the rollback lever:
 
