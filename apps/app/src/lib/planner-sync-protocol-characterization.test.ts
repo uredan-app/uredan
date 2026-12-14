@@ -387,6 +387,45 @@ const mutationCorpus: Record<string, unknown> = {
     task: { ...trashedTask, id: ids.other }
   },
   "restore: without its task": { ...base, kind: "restore" },
+  "set-organization-order: valid": {
+    ...base,
+    kind: "set-organization-order",
+    listId: ids.list,
+    beforeId: ids.other,
+    afterId: null,
+    organizationSortKey: 512,
+    previousOrganizationSortKey: 2048,
+    previousBeforeId: null,
+    previousAfterId: ids.other,
+    plannerSlots: [{ taskId: ids.task, positionKey }]
+  },
+  "set-organization-order: anchored on itself": {
+    ...base,
+    kind: "set-organization-order",
+    listId: ids.list,
+    beforeId: ids.task,
+    afterId: null,
+    organizationSortKey: 512,
+    previousOrganizationSortKey: 2048,
+    previousBeforeId: null,
+    previousAfterId: ids.other,
+    plannerSlots: [{ taskId: ids.task, positionKey }]
+  },
+  "set-organization-order: a slot twice": {
+    ...base,
+    kind: "set-organization-order",
+    listId: ids.list,
+    beforeId: ids.other,
+    afterId: null,
+    organizationSortKey: 512,
+    previousOrganizationSortKey: 2048,
+    previousBeforeId: null,
+    previousAfterId: ids.other,
+    plannerSlots: [
+      { taskId: ids.task, positionKey },
+      { taskId: ids.task, positionKey }
+    ]
+  },
   "unknown kind": { ...base, kind: "restore-from-trash" },
   "missing kind": { ...base },
   "newer schema version": { ...base, schemaVersion: 2, kind: "delete" },
@@ -467,7 +506,8 @@ describe("planner sync protocol characterization", () => {
       "group-as-checklist",
       "add-attachment",
       "remove-attachment",
-      "restore"
+      "restore",
+      "set-organization-order"
     ]);
   });
 

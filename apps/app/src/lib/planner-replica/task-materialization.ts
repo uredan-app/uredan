@@ -326,6 +326,8 @@ export function mutationFields(mutation: SyncMutation): string[] {
       return ["plannedDate", "backlogWeekStart", "position"];
     case "assign-list":
       return ["listId"];
+    case "set-organization-order":
+      return ["organizationSortKey"];
     case "set-labels":
       return ["labels"];
     case "set-status":
@@ -404,6 +406,10 @@ export function applyMutation(
         positionKey: mutation.positionKey,
         updatedAt: at
       };
+    case "set-organization-order":
+      // The moved task's provisional List key (ADR 0055, Track B step B5). The Planner mirror of
+      // its day writes other rows, which the device's multi-row effect for this kind applies.
+      return { ...task, organizationSortKey: mutation.organizationSortKey, updatedAt: at };
     case "assign-list":
       // The server keeps one selection per task and effective catalog, so what the task shows in
       // another List depends on that List's workflow, its Statuses setting, and any selection the

@@ -131,6 +131,7 @@ describe("advanced capability contracts", () => {
       "tasks.split_duration_v2",
       "tasks.group_as_checklist_v4",
       "tasks.reorder_in_list",
+      "tasks.move_in_list",
       "lists.get_custom_icon",
       "lists.set_custom_icon",
       "labels.get_custom_icon",
@@ -245,6 +246,14 @@ describe("advanced capability contracts", () => {
         operation: "PUT"
       },
       mcp: { tool: "tasks_reorder_in_list", scope: "tasks:write" }
+    });
+    expect(getCapability("tasks.move_in_list")).toMatchObject({
+      mode: "write",
+      browser: {
+        entrypoint: "apps/app/src/app/api/sync/route.ts",
+        operation: "POST:set-organization-order"
+      },
+      mcp: { tool: "tasks_move_in_list", scope: "tasks:write" }
     });
     expect(getCapability("lists.set_custom_icon")).toMatchObject({
       mode: "write",
@@ -548,6 +557,48 @@ describe("advanced capability contracts", () => {
       expect.objectContaining({ operation: "tasks.reorder_in_list", idempotencyKey }),
       expect.any(Function)
     );
+  });
+
+  it("validates and dispatches one task's move inside its List as an idempotent write", async () => {
+    const input = {
+      idempotencyKey,
+      taskId,
+      listId,
+      beforeId: nextTaskId,
+      afterId: null,
+      expectedVersion: 3
+    };
+    const movedTasks = [{ id: taskId, version: 4, sortKey: 512, organizationSortKey: 512 }];
+    const moveTaskInList = vi.fn().mockResolvedValue({ tasks: movedTasks });
+    const { application, executeIdempotently } = createHarness({ moveTaskInList });
+
+    await expect(application.moveTaskInList(principal, input)).resolves.toEqual({
+      tasks: movedTasks
+    });
+    expect(moveTaskInList).toHaveBeenCalledWith(ownerId, input);
+    expect(executeIdempotently).toHaveBeenCalledWith(
+      expect.objectContaining({ operation: "tasks.move_in_list", idempotencyKey }),
+      expect.any(Function)
+    );
+  });
+
+  it("refuses a move anchored on the task itself or on one task twice", () => {
+    const schemas = advancedCapabilitySchemasById["tasks.move_in_list"];
+    const base = {
+      idempotencyKey,
+      taskId,
+      listId,
+      beforeId: null,
+      afterId: null,
+      expectedVersion: 3
+    };
+    expect(schemas.input.safeParse(base).success).toBe(true);
+    expect(schemas.input.safeParse({ ...base, beforeId: taskId }).success).toBe(false);
+    expect(schemas.input.safeParse({ ...base, afterId: taskId }).success).toBe(false);
+    expect(
+      schemas.input.safeParse({ ...base, beforeId: nextTaskId, afterId: nextTaskId }).success
+    ).toBe(false);
+    expect(schemas.output.safeParse({ tasks: [] }).success).toBe(false);
   });
 
   it("accepts a complete List order as large as the repository allows", () => {

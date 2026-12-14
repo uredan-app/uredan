@@ -272,6 +272,18 @@ const requests: Record<string, Record<string, unknown>> = {
       createdAt: instant,
       updatedAt: instant
     }
+  },
+  "set-organization-order": {
+    ...base,
+    kind: "set-organization-order",
+    listId: ids.list,
+    beforeId: ids.other,
+    afterId: null,
+    organizationSortKey: 512,
+    previousOrganizationSortKey: 2048,
+    previousBeforeId: null,
+    previousAfterId: ids.other,
+    plannerSlots: [{ taskId: ids.task, positionKey }]
   }
 };
 
@@ -394,6 +406,11 @@ describe("sync receipt request hash characterization", () => {
             "canonical": "0c58eebdc4dfeba61f6737899cea960f2249e9ed16347cd32b56947dd1477978",
             "legacy": "c897dc05ee95561acb25419a25ffd089409a5b9a47e49211b77e497005ad4e76",
             "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"set-list-labels","listId":"00000000-0000-4000-8000-000000000004","labels":[{"id":"00000000-0000-4000-8000-000000000005","name":"Design"}],"previousLabelIds":["00000000-0000-4000-8000-000000000006"]}",
+          },
+          "set-organization-order": {
+            "canonical": "30732ee067a5a6f97e9e8d0cc2be078556069d271a80f25b8f197f7f6996abb5",
+            "legacy": "cc9cc6ec50718aadfbfbea6332d7574032fc329d7bdd95c4455698c8e38d81bd",
+            "parsed": "{"schemaVersion":1,"mutationId":"00000000-0000-4000-8000-000000000001","clientId":"00000000-0000-4000-8000-000000000002","clientSequence":"7","taskId":"00000000-0000-4000-8000-000000000003","baseRevision":"4","kind":"set-organization-order","listId":"00000000-0000-4000-8000-000000000004","beforeId":"00000000-0000-4000-8000-000000000006","afterId":null,"organizationSortKey":512,"previousOrganizationSortKey":2048,"previousBeforeId":null,"previousAfterId":"00000000-0000-4000-8000-000000000006","plannerSlots":[{"taskId":"00000000-0000-4000-8000-000000000003","positionKey":"0000000000000000000000000000000000001024"}]}",
           },
           "set-status": {
             "canonical": "f2e1a847f040c3003f28e95ee6f69e7eac6a32d2c07dd959bad0f44b24d0d119",

@@ -82,7 +82,8 @@ describe("sync mutation handler registry", () => {
       "group-as-checklist": "patch",
       "add-attachment": "patch",
       "remove-attachment": "patch",
-      restore: "patch"
+      restore: "patch",
+      "set-organization-order": "patch"
     });
   });
 });
@@ -122,7 +123,9 @@ describe("sync mutation dispatch targets", () => {
       "add-attachment": "active-task, settles a missing task",
       "remove-attachment": "active-task, settles a missing task",
       // Restores a task in Trash; an active one is a no-op (ADR 0055, "Task restore").
-      restore: "active-task, settles a missing task"
+      restore: "active-task, settles a missing task",
+      // Moves the task inside its List; a task deleted forever is settled by the generic path.
+      "set-organization-order": "active-task"
     });
   });
 });

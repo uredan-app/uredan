@@ -426,6 +426,8 @@ const taskApplicationDispatch: Record<
     application.groupTasksAsChecklistTasksV4(principal, input),
   "tasks.reorder_in_list": (application, principal, input) =>
     application.reorderListTasks(principal, input),
+  "tasks.move_in_list": (application, principal, input) =>
+    application.moveTaskInList(principal, input),
   "lists.get_custom_icon": (application, principal, input) =>
     application.getCustomListIcon(principal, input),
   "lists.set_custom_icon": (application, principal, input) =>
@@ -599,6 +601,7 @@ const taskTitles: Record<TaskCapabilityId, string> = {
   "tasks.split_duration_v2": "Split task duration with an expected estimate",
   "tasks.group_as_checklist_v4": "Group tasks as a checklist with expected source state",
   "tasks.reorder_in_list": "Reorder tasks in List",
+  "tasks.move_in_list": "Move task within List",
   "lists.get_custom_icon": "Get custom List icon",
   "lists.set_custom_icon": "Set custom List icon",
   "labels.get_custom_icon": "Get custom label icon",

@@ -305,6 +305,20 @@ with server state kept canonical, and the attempted value stays recoverable.
   closes a known gap: today's mirror updates only `sort_key`. The replica
   applies the same pure mirror function locally, so the Planner reflects the
   move before sync.
+- **Amendment (2026-12-14, Track B step B5): `plannerSlots`.** The
+  `set-organization-order` wire adds one field, `plannerSlots`: the device's
+  mirror result, as `{ taskId, positionKey }` for each List task on the moved
+  task's planned day (at most 500, unique, valid task IDs). It is additive
+  and the server ignores it: the server computes the order and the mirror
+  from its own rows. The device needs it because it rebuilds a queued
+  change's rows from that change alone, after a reload or when an earlier
+  change settles. The server reads it only to derive gate record keys, so
+  while the kind is switched off it also holds later changes of those
+  tasks. The mirror touches only the List's tasks on that day, which trade
+  the `sort_key` and `position_key` pairs they hold, each pair whole, so a
+  deep midpoint `position_key` is never rounded through the float
+  `sort_key`. The existing whole-set reorder (`tasks.reorder_in_list` v1) is
+  unchanged and still writes only `sort_key`.
 
 ### Task restore (LF-05)
 

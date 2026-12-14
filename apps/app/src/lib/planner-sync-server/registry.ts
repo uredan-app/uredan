@@ -25,6 +25,7 @@ import { fieldMutationHandlers } from "./fields";
 import { labelMutationHandlers } from "./labels";
 import { listLabelMutationHandlers } from "./list-labels";
 import { organizationMutationHandlers } from "./organization";
+import { organizationOrderMutationHandlers } from "./organization-order";
 import { placementMutationHandlers } from "./placement";
 import { conflictResult, mutationBaseIsValid, rejectedResult } from "./results";
 import { statusMutationHandlers } from "./status";
@@ -46,7 +47,8 @@ export const SYNC_MUTATION_HANDLER_FAMILIES = {
   listLabels: listLabelMutationHandlers,
   checklists: checklistMutationHandlers,
   attachments: attachmentMutationHandlers,
-  restore: restoreMutationHandlers
+  restore: restoreMutationHandlers,
+  organizationOrder: organizationOrderMutationHandlers
 } as const;
 
 export const SYNC_MUTATION_HANDLERS: SyncMutationHandlers<SyncMutation["kind"]> = {
@@ -60,7 +62,8 @@ export const SYNC_MUTATION_HANDLERS: SyncMutationHandlers<SyncMutation["kind"]> 
   ...listLabelMutationHandlers,
   ...checklistMutationHandlers,
   ...attachmentMutationHandlers,
-  ...restoreMutationHandlers
+  ...restoreMutationHandlers,
+  ...organizationOrderMutationHandlers
 };
 
 export function legacyReceiptMutationKind(kind: SyncMutation["kind"]): LegacyReceiptMutationKind {

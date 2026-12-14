@@ -3754,6 +3754,26 @@
         "additionalScopes": ["tasks:read", "tasks:write", "external-issue-reviews:read"]
       },
       "exemption": null
+    },
+    {
+      "id": "tasks.move_in_list",
+      "description": "Move one task between sibling anchors inside its List, renumbering the List only when no midpoint fits, and mirror the new order into the task's planned day without changing placement.",
+      "application": "tasks.move_in_list",
+      "authentication": "required",
+      "data": "user",
+      "mode": "write",
+      "inputSchema": "tasks.move_in_list.input.v1",
+      "outputSchema": "tasks.move_in_list.output.v1",
+      "browser": {
+        "kind": "route",
+        "entrypoint": "apps/app/src/app/api/sync/route.ts",
+        "operation": "POST:set-organization-order"
+      },
+      "mcp": {
+        "tool": "tasks_move_in_list",
+        "scope": "tasks:write"
+      },
+      "exemption": null
     }
   ]
 }

@@ -1374,6 +1374,8 @@ function attemptedChange(conflict: Pick<PlannerReplicaConflict, "mutation">): st
           : "Move to Braindump";
     case "assign-list":
       return mutation.listId ? "Assign to List" : "Move to Braindump";
+    case "set-organization-order":
+      return "Move within its List";
     case "set-labels":
       return mutation.labels.length > 0 ? "Change labels" : "Remove all labels";
     case "delete":

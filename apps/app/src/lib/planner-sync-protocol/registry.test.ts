@@ -35,7 +35,8 @@ describe("sync mutation schema registry", () => {
       ["group-as-checklist", "checklists"],
       ["add-attachment", "attachments"],
       ["remove-attachment", "attachments"],
-      ["restore", "restore"]
+      ["restore", "restore"],
+      ["set-organization-order", "organizationOrder"]
     ]);
   });
 });

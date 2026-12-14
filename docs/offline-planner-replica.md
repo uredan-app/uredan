@@ -2567,3 +2567,76 @@ rules are in `planner-sync-protocol/entity-name-collision.ts`.
   set-aside change keeps in its `queuedRecord`. Restore to queue puts such a
   change back at that key, so it keeps its place after the renamed create.
   `planner-replica-taken-name.test.ts` covers both.
+
+## Task order inside a List: the server (Track B, B5a)
+
+`set-organization-order` moves one task between sibling anchors inside its
+List (ADR 0055, "Ordering keys"). B5a ships the server, the capability, and
+the MCP tool. It is behind its own default-off switch and no device queues it
+yet; the device fold and the Tasks call site are B5b.
+
+- **Wire.** `listId` (the List the client saw the task in), `beforeId`,
+  `afterId`, a provisional `organizationSortKey`, the previous key and
+  neighbours, and `plannerSlots`. The server reads none of the provisional or
+  previous fields. `plannerSlots` is the device's Planner mirror (at most 500,
+  unique task IDs, valid position keys). The server reads it only to derive
+  gate record keys (`organizationOrderRecordKeys`), so while the switch is
+  closed it holds later changes of those tasks as well as the moved one. See
+  the 2026-12-14 amendment in ADR 0055.
+- **Capability.** `tasks.move_in_list` v1, MCP tool `tasks_move_in_list`
+  (`tasks:write`), browser entrypoint `POST /api/sync` kind
+  `set-organization-order`. It is idempotent on `idempotencyKey` (the
+  mutation ID through `/api/sync`) and checks the moved task's version only.
+  The first answer lists every task it changed, the moved one first. The
+  request names only the moved task, so a replay answers with that task's
+  stored keys, as the other advanced replays read stored rows.
+- **Errors.** The port reports a missing task or List as `NOT_FOUND` and a
+  version or List conflict as `CONFLICT`, each with the repository error as
+  its `cause`, so an MCP client never reads `INTERNAL` for them. The sync
+  handler reads the cause to settle a missing List as `deleted`.
+- **Order.** Under the owner lock, the List's active tasks (completed ones
+  included) are read in List order. The task takes the midpoint of its
+  anchors' current `task_organization.sort_key`. When no midpoint fits, the
+  List is renumbered at 1024 steps. A completed task between two open-lane
+  anchors keeps its key; the task lands between the anchors either way.
+- **Planner mirror.** `plannerSlotsForListMove`: the List's tasks on the
+  moved task's planned day trade the Planner positions they hold, in the new
+  List order. A position is a `sort_key` and `position_key` pair and moves
+  whole, so no key goes through a float. Above a sort key of about 9,007
+  (2^53 / 10^12), a double cannot hold every 40-digit position key: deep
+  midpoint keys would round onto, or past, a neighbour's. The List's tasks
+  hold the same pairs before and after, so a task outside the List keeps its
+  exact keys and its place among them. Positions sort as the server orders a
+  day, by `sort_key` and then `position_key`. A task with no `position_key`
+  yet takes the one sync reconciliation would give it. Only tasks whose pair
+  changes are written. Other days and unplanned tasks are not touched.
+- **One revision.** The move, a renumber, and the re-slotted day share one
+  owner revision, so a device never sees half of it.
+- **Conflicts.** The task no longer in `listId` is `changed-field` on
+  `listId`, before any write. A List archived or removed is `deleted` on
+  `listId`. Review offers Discard only (B5b adds its wording).
+- **Unchanged.** `tasks.reorder_in_list` v1, its whole-set request,
+  `reorderTasksWithPlannerDays`, and `plannerSortKeysForListOrder`. The
+  whole-set mirror still writes only `sort_key`.
+- **Worker size.** The schema is in the registry the worker validates with:
+  406,011 raw and 116,382 gzip, from 404,787 and 116,094 on `main` (+1,224
+  and +288).
+- **Tests.**
+  - `organization-order.test.ts` (protocol): the schema's bounds, the gate,
+    and the record keys.
+  - `task-list-move-planner-order.test.ts` (db): the pure mirror, including
+    deep midpoint keys that a double cannot hold.
+  - `handlers.test.ts`: canonical error mapping, and both conflicts.
+  - `advanced-capabilities.test.ts` and the MCP `protocol.test.ts`: manifest
+    parity, dispatch, and idempotency.
+  - `mcp-postgres.integration.test.ts`: `tasks_move_in_list` against
+    PostgreSQL: the move and its Planner slots, the replay, a stale version
+    and a task outside the List as `CONFLICT`, and another owner's List as
+    `NOT_FOUND`.
+  - `sync-set-organization-order.integration.test.ts`, through `/api/sync`
+    against PostgreSQL: the hold while gated, including a slot task's later
+    change; a midpoint move and its replay; the day re-slotted; deep midpoint
+    keys, with the tasks outside the List keeping their exact keys and their
+    order as the server and a device sort the day; a completed
+    task between open-lane anchors; a renumber in one revision and two
+    concurrent moves under the owner lock; and both conflicts.

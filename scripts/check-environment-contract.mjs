@@ -64,6 +64,9 @@ export const SYNC_MUTATION_SWITCH_KINDS = Object.freeze([
   // Track B step B4 (ADR 0055): a task kind gated by the `trashed-task` entity kind too, listed in
   // registry order with the task kinds.
   "restore",
+  // Track B step B5 (ADR 0055): a task kind behind its own switch, after `restore` in registry
+  // order.
+  "set-organization-order",
   // Track B step B1 (ADR 0055): gated by the `list` entity kind.
   "list-create",
   "list-update",

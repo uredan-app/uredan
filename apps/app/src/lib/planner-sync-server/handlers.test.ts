@@ -60,6 +60,20 @@ function mutation(kind: string, fields: Record<string, unknown>): SyncMutation {
   });
 }
 
+/** A `set-organization-order` of the task inside `listId`, to the start of the List. */
+function organizationOrder() {
+  return {
+    listId,
+    beforeId: null,
+    afterId: null,
+    organizationSortKey: 512,
+    previousOrganizationSortKey: 2048,
+    previousBeforeId: null,
+    previousAfterId: null,
+    plannerSlots: []
+  };
+}
+
 /** A context whose every canonical capability throws `error`. */
 function contextFor(error: unknown, syncTask: Record<string, unknown> = {}) {
   const throwing = vi.fn(async () => {
@@ -273,6 +287,13 @@ const cases: Case[] = [
     }),
     capability: "addAttachmentV2",
     fields: ["attachments"]
+  },
+  {
+    name: "set-organization-order",
+    mutation: mutation("set-organization-order", organizationOrder()),
+    syncTask: { listId },
+    capability: "moveTaskInList",
+    fields: ["listId"]
   }
 ];
 
@@ -508,4 +529,46 @@ describe("references to a List or label that changed elsewhere (ADR 0055)", () =
       });
     }
   );
+
+  it.each([
+    ["raw", new TaskListNotFoundError(listId)],
+    [
+      "as the capability reports it",
+      new ApplicationError("NOT_FOUND", "The List was not found.", {
+        cause: new TaskListNotFoundError(listId)
+      })
+    ]
+  ] as const)(
+    "settles an order in a removed or archived List, %s, as a `deleted` conflict on `listId`",
+    async (_, error) => {
+      const order = mutation("set-organization-order", organizationOrder());
+      const { context, canonicalConflict, storeResult } = contextFor(error, { listId });
+      await apply(context, order);
+      expect(canonicalConflict).not.toHaveBeenCalled();
+      expect(storeResult.mock.calls[0]![0]).toMatchObject({
+        mutationId: order.mutationId,
+        status: "conflict",
+        reason: "deleted",
+        fields: ["listId"],
+        serverTask: { listId }
+      });
+    }
+  );
+
+  it("settles an order of a task that left the List as `changed-field` on `listId`, without moving it", async () => {
+    const order = mutation("set-organization-order", organizationOrder());
+    const { context, canonicalConflict, storeResult, throwing } = contextFor(new Error("unused"), {
+      listId: null
+    });
+    await apply(context, order);
+    expect(throwing).not.toHaveBeenCalled();
+    expect(canonicalConflict).not.toHaveBeenCalled();
+    expect(storeResult.mock.calls[0]![0]).toMatchObject({
+      mutationId: order.mutationId,
+      status: "conflict",
+      reason: "changed-field",
+      fields: ["listId"],
+      serverTask: { listId: null }
+    });
+  });
 });
