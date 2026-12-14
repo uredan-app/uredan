@@ -1,7 +1,28 @@
 import { parseCalendarEventsResponse } from "../calendar-events-client";
 import type { PlannerTask } from "../planner";
-import type { SyncTask } from "../planner-sync-protocol";
+import {
+  SYNC_MUTATION_GATES,
+  syncEntityMutationKey,
+  type SyncEntityMutation,
+  type SyncTask
+} from "../planner-sync-protocol";
 import { syncEntityMutationSchema } from "../planner-sync-protocol/entity-schemas";
+import {
+  nameCollision,
+  rebasedOwnRename,
+  renameRefusal,
+  renamedCreate,
+  renamedCreateOrderKey,
+  repointedLabelReferences,
+  takenNameCreate,
+  TakenNameResolutionError,
+  type NameCollision,
+  type NameCollisionEntity,
+  type TakenNameCreate
+} from "../planner-sync-protocol/entity-name-collision";
+import { syncMutationKindQueueable } from "../planner-sync-protocol/gates";
+import { labelRetryLabels } from "../planner-sync-protocol/label-retry";
+import { savedViewRetryViews } from "../planner-sync-protocol/saved-view-retry";
 
 import { rebuildRowAfterAttachmentChange } from "./attachment-blobs";
 import { createAttachmentTransfer, followAttachmentUploads } from "./attachment-transfer";
@@ -12,8 +33,16 @@ import {
   reconcileCalendarProjectionEpochMeta
 } from "./calendar-cache";
 import { retryRegisteredConflict } from "./conflict-retry";
-import { entityKindServed } from "./entity-projection";
-import { applyQueuedToRow, queuedRowIds } from "./queued-mutations";
+import { readEntities } from "./entities";
+import { heldOutboxRecords } from "./entity-dependencies";
+import { entityKindServed, projectEntities } from "./entity-projection";
+import {
+  applyQueuedToRow,
+  queuedFields,
+  queuedRowIds,
+  storedEntityMutationTitle
+} from "./queued-mutations";
+import { rebuildRowsFromQueue, writtenRowIds } from "./queued-row-rebuild";
 import {
   PlannerReplica,
   type PlannerReplicaAttachmentTransfer,
@@ -28,18 +57,30 @@ import {
 import {
   ACTIVE_REPLICA_META_KEY,
   CALENDAR_EVENT_RETENTION_MILLISECONDS,
+  outboxEntityKey,
   PLANNER_REPLICA_CALENDAR_EVENT_RANGE_LIMIT,
+  PlannerReplicaClosedKindError,
+  replicaEntityStoreTables,
   syncLockName,
   taskRowsKey,
   transactionTables,
   type PlannerReplicaCalendarEventRange,
   type PlannerReplicaCalendarEventRangeInput,
+  type PlannerReplicaConflict,
   type ReplicaCalendarEventRangeRecord,
+  type ReplicaMetaRecord,
   type ReplicaOutboxRecord,
   type ReplicaTaskRecord,
+  type ReplicaTransactionTables,
   withTaskRowsStamp
 } from "./storage";
-import { plannerTaskFromSyncTask, syncTasksToPlannerTasks, taskKey } from "./task-materialization";
+import {
+  nextSequence,
+  plannerTaskFromSyncTask,
+  sequenceKey,
+  syncTasksToPlannerTasks,
+  taskKey
+} from "./task-materialization";
 
 /**
  * A page replica's options: Review's Retry is always the registered rebuilders, and entity
@@ -289,40 +330,294 @@ class PlannerPageReplica extends PlannerReplica {
         step = committedTaskRowsStep(committed);
         return restored as SyncTask | null;
       });
-    const lockManager =
-      typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;
-    let restored: SyncTask | null;
-    if (lockManager) {
-      // Every tab syncs under this lock, and so does the Background Sync worker's drain. Waiting
-      // for it orders the cancel after any sync in flight.
-      const waited = new AbortController();
-      const timer = setTimeout(() => waited.abort(), lockWaitMs);
-      try {
-        restored = await lockManager.request(
-          syncLockName(this.coordinationKey),
-          { signal: waited.signal },
-          async () => {
-            clearTimeout(timer);
-            return await cancel();
-          }
-        );
-      } catch (error) {
-        // The lock was still held when the wait ran out; the `delete` stays.
-        if (waited.signal.aborted && error instanceof DOMException && error.name === "AbortError") {
-          return null;
-        }
-        throw error;
-      } finally {
-        clearTimeout(timer);
-      }
-    } else {
+    const ran = await this.underSyncLock(
+      cancel,
+      lockWaitMs,
       // Without locks, only an offline tab with no sync running can rule out an upload.
-      if (this.isOnline() || this.syncActive() || this.syncPromise) return null;
-      restored = await cancel();
-    }
+      () => !this.isOnline() && !this.syncActive() && !this.syncPromise
+    );
+    // The lock was still held when the wait ran out, or it could not be ruled out without
+    // locks; the `delete` stays.
+    const restored = ran === null ? null : ran.value;
     if (!restored) return null;
     this.notifyChanged([taskId], false, step);
     return this.projection.task(taskId) ?? syncTaskToPlannerTask(restored);
+  }
+
+  /**
+   * Runs `run` under the sync lock, which every tab and the Background Sync worker's drain sync
+   * under, so it is ordered after any sync in flight and no sync reads the queue halfway through
+   * it. Null when the lock was still held after `lockWaitMs`. Without Web Locks, `run` runs only
+   * when `withoutLocks` says nothing else can be syncing.
+   */
+  private async underSyncLock<T>(
+    run: () => Promise<T>,
+    lockWaitMs: number,
+    withoutLocks: () => boolean
+  ): Promise<{ value: T } | null> {
+    const lockManager =
+      typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;
+    if (!lockManager) return withoutLocks() ? { value: await run() } : null;
+    const waited = new AbortController();
+    const timer = setTimeout(() => waited.abort(), lockWaitMs);
+    try {
+      return await lockManager.request(
+        syncLockName(this.coordinationKey),
+        { signal: waited.signal },
+        async () => {
+          clearTimeout(timer);
+          return { value: await run() };
+        }
+      );
+    } catch (error) {
+      if (waited.signal.aborted && error instanceof DOMException && error.name === "AbortError") {
+        return null;
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Use existing for a label or saved-view create the server refused because its name is taken
+   * (ADR 0055, Track B step B3b): the changes that wait for it name `existingId` instead, keep
+   * their place in the queue, and sync in their original order; the new entity's own edits are
+   * set aside, where Restore to queue keeps them; and the refused create leaves Review. The match
+   * is checked again inside the write, over this device's catalog then.
+   *
+   * It runs under the sync lock: a sync reads the queue and the conflicts in two reads, so a
+   * sync between them could upload the waiting changes before they were pointed at `existingId`.
+   */
+  async useExistingEntity(
+    mutationId: string,
+    existingId: string,
+    { lockWaitMs = UNSENT_DELETE_LOCK_WAIT_MS }: { lockWaitMs?: number } = {}
+  ): Promise<void> {
+    await this.resolveTakenName(mutationId, lockWaitMs, async (tables, refused) => {
+      const { create, collision, outbox, held, meta } = refused;
+      if (collision?.kind !== "usable" || collision.existing.id !== existingId) {
+        throw new TakenNameResolutionError(changedSinceReview(create));
+      }
+      const ownerId = this.options.ownerId;
+      const ownKey = `${entityKindOf(create)}:${create.entityId}`;
+      const target = { id: collision.existing.id, name: collision.existing.name };
+      const setAside: ReplicaOutboxRecord[] = [];
+      const rewritten = new Map<string, ReplicaOutboxRecord>();
+      for (const record of outbox) {
+        if (!held.get(record.mutationId)?.includes(mutationId)) continue;
+        if (outboxEntityKey(record) === ownKey) {
+          setAside.push(record);
+          continue;
+        }
+        // Only labels are named by other changes; a saved view's own edits are all it holds.
+        if (create.kind !== "label-create") continue;
+        const next = repointedLabelReferences(
+          record.mutation as unknown as Record<string, unknown>,
+          create.entityId,
+          target
+        );
+        if (next) {
+          rewritten.set(record.mutationId, {
+            ...record,
+            mutation: next as unknown as ReplicaOutboxRecord["mutation"]
+          });
+        }
+      }
+      for (const record of setAside) {
+        await tables.conflicts.put({
+          ownerId,
+          mutationId: record.mutationId,
+          taskId: record.taskId,
+          entityKey: outboxEntityKey(record),
+          mutation: record.mutation,
+          status: "paused",
+          reason: "set-aside",
+          fields: queuedFields(record.mutation),
+          taskTitle: await storedEntityMutationTitle(
+            tables,
+            ownerId,
+            record.mutation as unknown as SyncEntityMutation
+          ),
+          localTask: null,
+          serverTask: null,
+          createdAt: this.now(),
+          queuedRecord: record
+        });
+        await tables.outbox.delete(taskKey(ownerId, record.mutationId));
+      }
+      for (const record of rewritten.values()) await tables.outbox.put(record);
+      await tables.conflicts.delete(taskKey(ownerId, mutationId));
+      const rowIds = writtenRowIds([...setAside, ...rewritten.values()]);
+      if (rowIds.size === 0) return;
+      const remaining = outbox
+        .filter((record) => !setAside.includes(record))
+        .map((record) => rewritten.get(record.mutationId) ?? record);
+      await rebuildRowsFromQueue(tables, ownerId, rowIds, remaining);
+      await tables.meta.put(withTaskRowsStamp(meta));
+    });
+  }
+
+  /**
+   * Rename for a label or saved-view create the server refused because its name is taken (ADR
+   * 0055, Track B step B3b): the same create, with the same entity ID and `name`, queued again as
+   * a new mutation with a new client sequence. It takes the last free queue position before the
+   * first change that waits for it, so it uploads ahead of them whatever another tab queued
+   * since; a queued rename of the new entity that expected the refused name expects `name`. A
+   * name the server would refuse saves nothing and says why (`field` "name").
+   *
+   * A create refused for its identity rather than its name is never renamed, so a renamed create
+   * that is refused again for its identity leaves only Discard.
+   */
+  async renameRefusedCreate(
+    mutationId: string,
+    name: string,
+    { lockWaitMs = UNSENT_DELETE_LOCK_WAIT_MS }: { lockWaitMs?: number } = {}
+  ): Promise<void> {
+    await this.resolveTakenName(mutationId, lockWaitMs, async (tables, refused) => {
+      const { create, collision, catalog, outbox, held, conflicts, meta, conflict } = refused;
+      if (!collision) throw new TakenNameResolutionError(changedSinceReview(create));
+      const refusal = renameRefusal(create, name, catalog);
+      if (refusal) throw new TakenNameResolutionError(refusal, "name");
+      if (!syncMutationKindQueueable(create.kind, meta.syncFeatures, SYNC_MUTATION_GATES)) {
+        throw new PlannerReplicaClosedKindError(create.kind);
+      }
+      const ownerId = this.options.ownerId;
+      const waiting = outbox
+        .filter(({ mutationId: id }) => held.get(id)?.includes(mutationId))
+        .sort((left, right) => left.sequenceKey.localeCompare(right.sequenceKey));
+      const taken = new Set([
+        ...outbox.map(({ sequenceKey }) => sequenceKey),
+        ...conflicts.flatMap(({ queuedRecord }) => (queuedRecord ? [queuedRecord.sequenceKey] : []))
+      ]);
+      const sequence = nextSequence(meta.clientSequence);
+      const mutation = this.parseEntityMutation({
+        ...renamedCreate(conflict.mutation as unknown as Record<string, unknown>, name),
+        mutationId: this.newMutationId(),
+        clientSequence: sequence
+      });
+      await tables.outbox.put({
+        ownerId,
+        mutationId: mutation.mutationId,
+        taskId: mutation.entityId,
+        entityKey: syncEntityMutationKey(mutation),
+        sequenceKey: renamedCreateOrderKey(
+          waiting[0]?.sequenceKey ?? null,
+          taken,
+          sequenceKey(sequence)
+        ),
+        mutation,
+        createdAt: this.now(),
+        attempts: 0
+      });
+      for (const record of waiting) {
+        const rebased = rebasedOwnRename(
+          record.mutation as unknown as Record<string, unknown>,
+          create,
+          name
+        );
+        if (rebased) {
+          await tables.outbox.put({
+            ...record,
+            mutation: rebased as unknown as ReplicaOutboxRecord["mutation"]
+          });
+        }
+      }
+      await tables.conflicts.delete(taskKey(ownerId, mutationId));
+      await tables.meta.put(withTaskRowsStamp({ ...meta, clientSequence: sequence }));
+    });
+  }
+
+  /**
+   * Reads a refused label or saved-view create and this device's catalog and queue inside one
+   * write under the sync lock, and runs `apply` there. Refuses a create that is no longer refused
+   * for a taken name, and a write the lock or the browser cannot make safe.
+   */
+  private async resolveTakenName(
+    mutationId: string,
+    lockWaitMs: number,
+    apply: (tables: ReplicaTransactionTables, refused: RefusedCreate) => Promise<void>
+  ): Promise<void> {
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized) throw new Error("Planner replica has not been initialized.");
+    if (!this.projection.loaded) await this.reloadAll();
+    const write = () =>
+      this.enqueueProjection(async () => {
+        try {
+          await this.db.transaction(
+            "rw",
+            [
+              this.db.tasks,
+              this.db.outbox,
+              this.db.conflicts,
+              this.db.meta,
+              ...replicaEntityStoreTables(this.db)
+            ],
+            async (transaction) => {
+              const tables = transactionTables(transaction);
+              const ownerId = this.options.ownerId;
+              const meta = await this.boundMeta(tables);
+              this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+              this.assertWritable(meta);
+              const conflict = await tables.conflicts.get(taskKey(ownerId, mutationId));
+              const create =
+                conflict?.status === "conflict" && conflict.reason === "already-exists"
+                  ? takenNameCreate(conflict.mutation)
+                  : null;
+              if (!conflict || !create) {
+                throw new TakenNameResolutionError(
+                  "This change was already resolved. Check Review again."
+                );
+              }
+              const [outbox, conflicts] = await Promise.all([
+                tables.outbox.where("ownerId").equals(ownerId).toArray(),
+                tables.conflicts.where("ownerId").equals(ownerId).toArray()
+              ]);
+              const catalog = await this.collisionCatalog(tables, create, outbox);
+              await apply(tables, {
+                conflict,
+                create,
+                catalog,
+                collision: nameCollision(create, catalog),
+                outbox,
+                conflicts,
+                held: heldOutboxRecords(outbox, conflicts),
+                meta
+              });
+            }
+          );
+        } catch (error) {
+          if (error instanceof TakenNameResolutionError) throw error;
+          throw this.recordStorageWriteFailure(error);
+        }
+        this.recordStorageWriteSuccess();
+      });
+    const ran = await this.underSyncLock(write, lockWaitMs, () => false);
+    if (ran === null) {
+      throw new TakenNameResolutionError(
+        typeof navigator !== "undefined" && "locks" in navigator
+          ? "Another tab is still syncing. Try again in a moment."
+          : "This browser cannot safely coordinate queue recovery."
+      );
+    }
+    // The queue and the rows changed outside the projection's incremental path.
+    await this.reloadAll();
+    this.notifyChanged(null);
+  }
+
+  /** The labels or saved views this device shows inside a write, as the collision rules read them. */
+  private async collisionCatalog(
+    tables: ReplicaTransactionTables,
+    create: TakenNameCreate,
+    outbox: readonly ReplicaOutboxRecord[]
+  ): Promise<NameCollisionEntity[]> {
+    const ownerId = this.options.ownerId;
+    if (create.kind === "label-create") {
+      const stored = await readEntities(tables, ownerId, "label");
+      return [...labelRetryLabels(projectEntities("label", stored, outbox)).values()];
+    }
+    const stored = await readEntities(tables, ownerId, "saved-view");
+    return [...savedViewRetryViews(projectEntities("saved-view", stored, outbox)).values()];
   }
 
   /**
@@ -589,6 +884,56 @@ export function cancelUnsentDelete(
   return replica instanceof PlannerPageReplica
     ? replica.cancelUnsentDelete(taskId, options)
     : Promise.resolve(null);
+}
+
+/**
+ * {@link PlannerPageReplica.useExistingEntity} for a page's replica. Any other replica never
+ * reaches Review, so it refuses.
+ */
+export function useExistingEntity(
+  replica: object,
+  mutationId: string,
+  existingId: string,
+  options?: { lockWaitMs?: number }
+): Promise<void> {
+  return replica instanceof PlannerPageReplica
+    ? replica.useExistingEntity(mutationId, existingId, options)
+    : Promise.reject(new Error("Only a page's replica resolves a taken name."));
+}
+
+/**
+ * {@link PlannerPageReplica.renameRefusedCreate} for a page's replica. Any other replica never
+ * reaches Review, so it refuses.
+ */
+export function renameRefusedCreate(
+  replica: object,
+  mutationId: string,
+  name: string,
+  options?: { lockWaitMs?: number }
+): Promise<void> {
+  return replica instanceof PlannerPageReplica
+    ? replica.renameRefusedCreate(mutationId, name, options)
+    : Promise.reject(new Error("Only a page's replica resolves a taken name."));
+}
+
+/** What `resolveTakenName` reads for Use existing and Rename, inside their write. */
+type RefusedCreate = {
+  conflict: PlannerReplicaConflict;
+  create: TakenNameCreate;
+  catalog: NameCollisionEntity[];
+  collision: NameCollision | null;
+  outbox: ReplicaOutboxRecord[];
+  conflicts: PlannerReplicaConflict[];
+  held: Map<string, readonly string[]>;
+  meta: ReplicaMetaRecord;
+};
+
+function entityKindOf(create: TakenNameCreate): "label" | "saved-view" {
+  return create.kind === "label-create" ? "label" : "saved-view";
+}
+
+function changedSinceReview(create: TakenNameCreate): string {
+  return `Your ${create.kind === "label-create" ? "labels" : "saved views"} changed since Review opened. Check this change again.`;
 }
 
 function syncTaskToPlannerTask(task: SyncTask): PlannerTask {

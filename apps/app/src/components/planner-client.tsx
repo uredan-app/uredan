@@ -365,6 +365,7 @@ import {
   splitTaskDurationCommand
 } from "@/lib/task-commands/checklist";
 import { placeTask, placeTasks, placementInsertionIndex } from "@/lib/task-commands/placement";
+import { resolveTakenName } from "@/lib/task-commands/taken-name";
 import { restoreOnDevice, withRestoreProgress } from "@/lib/task-commands/trash";
 import {
   assignTaskListLabels,
@@ -8364,6 +8365,10 @@ export function PlannerClient({
           onOpenChange={updateSyncReviewOpen}
           onDiscard={discardSyncConflict}
           onRetry={retrySyncConflict}
+          onResolveTakenName={async (conflict, decision) => {
+            await resolveTakenName(currentReplica(), conflict, decision);
+            await retryReplica();
+          }}
           queuedChanges={replicaSnapshot?.queuedChanges ?? []}
           syncError={replicaSnapshot?.syncError}
           syncDisabled={

@@ -12,6 +12,16 @@ import {
 } from "@/lib/checklist-rules";
 import { PlannerQueueRecoveryError } from "@/lib/planner-queue-recovery-error";
 import {
+  nameCollision,
+  renameRefusal,
+  takenNameCreate,
+  TakenNameResolutionError,
+  type NameCollision,
+  type NameCollisionEntity,
+  type TakenNameCreate,
+  type TakenNameDecision
+} from "@/lib/planner-sync-protocol/entity-name-collision";
+import {
   groupConflictRegroups,
   groupRetryDestination,
   planChecklistAddRetry,
@@ -51,7 +61,8 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  InlineError
+  InlineError,
+  Input
 } from "@uredan/ui";
 import { getPlannerWeekStart } from "@/lib/planner";
 import {
@@ -62,7 +73,7 @@ import {
 import { restoreAsNewTaskCopy } from "@/lib/planner-sync-protocol/restore-retry";
 import { MAX_TASK_ATTACHMENTS } from "@/lib/task-attachments-client";
 import { addDays, format, parseISO } from "date-fns";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 
 type PlannerSyncConflictDialogProps = {
   open: boolean;
@@ -70,6 +81,14 @@ type PlannerSyncConflictDialogProps = {
   onOpenChange: (open: boolean) => void;
   onDiscard: (conflict: PlannerReplicaConflict) => Promise<void>;
   onRetry: (conflict: PlannerReplicaConflict) => Promise<void>;
+  /**
+   * Use existing and Rename for a label or saved-view create refused for a taken name (ADR 0055,
+   * Track B step B3b). Without it, Review offers Discard only for that create.
+   */
+  onResolveTakenName?: (
+    conflict: PlannerReplicaConflict,
+    decision: TakenNameDecision
+  ) => Promise<void>;
   canRetryReadOnly: boolean;
   queuedChanges?: PlannerReplicaQueuedChange[];
   syncError?: string | null;
@@ -770,6 +789,153 @@ const LABEL_FIELD_NAMES: Readonly<Record<string, string>> = {
  * offers Retry exactly where the rebuild queues; without the labels it offers none. A create is
  * never retried: the changes waiting for it were queued before it. Null for any other change.
  */
+/** A label or saved-view create refused for a taken name, and what has the name (B3b). */
+type TakenNameReview = { create: TakenNameCreate; collision: NameCollision | null };
+
+/**
+ * The refused create and its name collision (ADR 0055, Track B step B3b), over the labels or
+ * saved views this device shows; null for any other conflict, and while Review cannot read them,
+ * when it keeps the general wording and Discard only.
+ */
+function takenNameReview(
+  conflict: PlannerReplicaConflict,
+  catalog: ConflictReferenceCatalog | null
+): TakenNameReview | null {
+  if (conflict.status !== "conflict" || conflict.reason !== "already-exists") return null;
+  const create = takenNameCreate(conflict.mutation);
+  if (!create) return null;
+  const entities = create.kind === "label-create" ? catalog?.labels : catalog?.savedViews;
+  if (!entities) return null;
+  return { create, collision: nameCollision(create, entities.values()) };
+}
+
+/** The entities a Rename checks its name against, as `takenNameReview` read them. */
+function takenNameCatalog(
+  create: TakenNameCreate,
+  catalog: ConflictReferenceCatalog | null
+): NameCollisionEntity[] {
+  const entities = create.kind === "label-create" ? catalog?.labels : catalog?.savedViews;
+  return entities ? [...entities.values()] : [];
+}
+
+/** Why a create's name is taken, and what Review offers for it. */
+function takenNameSummary(
+  { create, collision }: TakenNameReview,
+  catalog: ConflictReferenceCatalog | null,
+  retained: string
+): string {
+  const noun = create.kind === "label-create" ? "label" : "saved view";
+  if (!collision) {
+    return `This ${noun}'s identity is already in use, so it cannot be created again. ${retained}`;
+  }
+  const name = quotedNames([collision.existing.name]);
+  switch (collision.kind) {
+    case "usable":
+      return create.kind === "label-create"
+        ? `A label named ${name} already exists. Use it for the changes waiting below, or rename this one.`
+        : `A saved view named ${name} already exists. Use it, or rename this one.`;
+    case "archived":
+      return `A ${noun} named ${name} is archived. Rename this one, or restore ${name} from Archived items in Tasks instead.`;
+    case "queued":
+      return `A ${noun} named ${name} is waiting to sync on this device. Rename this one.`;
+    case "other-scope": {
+      const listId = collision.existing.listId ?? null;
+      const listName = listId === null ? null : (catalog?.listNames?.get(listId) ?? null);
+      const where =
+        listId === null
+          ? `A label named ${name} already exists outside this List.`
+          : listName === null
+            ? `Another List already has a label named ${name}.`
+            : `The List ${quotedNames([listName])} already has a label named ${name}.`;
+      return `${where} Label names are unique across your labels, so rename this one.`;
+    }
+  }
+}
+
+/**
+ * Rename's name field for a refused create (B3b): filled with the attempted name and selected
+ * when it opens. A name the device can tell the server would refuse, or that the replica refuses,
+ * keeps the field open, focused, and marked invalid, with the reason under it.
+ */
+function TakenNameRename({
+  create,
+  catalog,
+  working,
+  disabled,
+  onSave,
+  onCancel
+}: {
+  create: TakenNameCreate;
+  catalog: readonly NameCollisionEntity[];
+  working: boolean;
+  disabled: boolean;
+  onSave: (name: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(create.name);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const inputId = useId();
+  const refusalId = useId();
+  useEffect(() => {
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, []);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const refused = renameRefusal(create, name, catalog);
+    if (refused) {
+      setRefusal(refused);
+      inputRef.current?.focus();
+      return;
+    }
+    setRefusal(null);
+    try {
+      await onSave(name.trim());
+    } catch (cause) {
+      if (!(cause instanceof TakenNameResolutionError && cause.field === "name")) throw cause;
+      setRefusal(cause.message);
+      inputRef.current?.focus();
+    }
+  }
+
+  return (
+    <form className="grid gap-2" onSubmit={(event) => void save(event)}>
+      <label htmlFor={inputId} className="text-sm font-medium">
+        New name
+      </label>
+      <Input
+        ref={inputRef}
+        id={inputId}
+        value={name}
+        maxLength={100}
+        // Read-only rather than disabled while saving, so a refusal can return focus to it.
+        readOnly={disabled}
+        aria-invalid={refusal ? true : undefined}
+        aria-describedby={refusal ? refusalId : undefined}
+        onChange={(event) => {
+          setName(event.currentTarget.value);
+          setRefusal(null);
+        }}
+      />
+      {refusal ? (
+        <p id={refusalId} role="alert" className="text-sm text-destructive">
+          {refusal}
+        </p>
+      ) : null}
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <Button type="button" variant="outline" disabled={disabled} onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={disabled}>
+          {working ? "Saving…" : "Save name"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function labelReview(
   conflict: PlannerReplicaConflict,
   catalog: ConflictReferenceCatalog | null
@@ -794,9 +960,11 @@ function labelReview(
   }
   if (mutation.kind === "label-create") {
     const scoped = typeof mutation.label?.listId === "string";
+    const taken = takenNameReview(conflict, catalog);
     return {
-      summary:
-        conflict.reason === "already-exists"
+      summary: taken
+        ? takenNameSummary(taken, catalog, retained)
+        : conflict.reason === "already-exists"
           ? `This label's name is already in use, or its identity is, so it cannot be created again. ${retained}`
           : conflict.status === "rejected"
             ? scoped
@@ -925,13 +1093,16 @@ function savedViewReview(
   const accessChanged = "Your access changed before this device could upload the change.";
   if (conflict.reason === "deleted" || conflict.reason === "not-found") return removed;
   if (mutation.kind === "saved-view-create") {
+    const taken = takenNameReview(conflict, catalog);
     return {
       summary:
         conflict.reason === "read-only"
           ? accessChanged
-          : conflict.reason === "already-exists"
-            ? `This saved view's name is already in use, or its identity is, so it cannot be created again. ${retained}`
-            : `It names a List or label that no longer exists, or you already have 100 saved views. ${retained}`,
+          : taken
+            ? takenNameSummary(taken, catalog, retained)
+            : conflict.reason === "already-exists"
+              ? `This saved view's name is already in use, or its identity is, so it cannot be created again. ${retained}`
+              : `It names a List or label that no longer exists, or you already have 100 saved views. ${retained}`,
       retry: false
     };
   }
@@ -1345,10 +1516,16 @@ function groupByTask<T extends { taskId: string }>(items: readonly T[]): Map<str
 /** Queued changes that wait for an entity create needing attention, listed under it. */
 function HeldChanges({
   changes,
-  note
+  note,
+  setAsideIf = null
 }: {
   changes: readonly PlannerReplicaQueuedChange[];
   note: string;
+  /**
+   * For a create Use existing can resolve (B3b): its entity, whose own edits Use existing sets
+   * aside, and the existing name; each such edit says so.
+   */
+  setAsideIf?: { entityId: string; name: string } | null;
 }) {
   if (changes.length === 0) return null;
   return (
@@ -1362,6 +1539,12 @@ function HeldChanges({
           >
             <span className="block font-medium">{change.taskTitle}</span>
             <span className="text-muted-foreground">{attemptedChange(change)}</span>
+            {setAsideIf &&
+            (change.mutation as { entityId?: unknown }).entityId === setAsideIf.entityId ? (
+              <span className="mt-1 block text-xs text-muted-foreground">
+                Set aside if you use {quotedNames([setAsideIf.name])}
+              </span>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -1376,6 +1559,7 @@ export function PlannerSyncConflictDialog({
   onOpenChange,
   onDiscard,
   onRetry,
+  onResolveTakenName,
   canRetryReadOnly,
   queuedChanges = [],
   syncError = null,
@@ -1396,6 +1580,9 @@ export function PlannerSyncConflictDialog({
   const [workingId, setWorkingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<string | null>(null);
+  // The refused create whose Rename field is open (B3b), and the button that opened it.
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const renameButtons = useRef(new Map<string, HTMLButtonElement>());
   const resultRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (announcement && !workingId) resultRef.current?.focus();
@@ -1461,6 +1648,35 @@ export function PlannerSyncConflictDialog({
       if (conflicts.length === 1 && queuedChanges.length === 0) onOpenChange(false);
     } catch {
       setError("This sync decision could not be saved. Try again.");
+    } finally {
+      setWorkingId(null);
+    }
+  }
+
+  /**
+   * Use existing or Rename for a refused create (B3b). A refused name stays at Rename's field;
+   * any other refusal uses the dialog's error line.
+   */
+  async function resolveTakenName(
+    conflict: PlannerReplicaConflict,
+    decision: TakenNameDecision,
+    done: string
+  ): Promise<void> {
+    if (!onResolveTakenName) return;
+    setWorkingId(conflict.mutationId);
+    setError(null);
+    setAnnouncement(null);
+    try {
+      await onResolveTakenName(conflict, decision);
+      setRenamingId(null);
+      setAnnouncement(done);
+    } catch (cause) {
+      if (cause instanceof TakenNameResolutionError && cause.field === "name") throw cause;
+      setError(
+        cause instanceof TakenNameResolutionError
+          ? cause.message
+          : "This sync decision could not be saved. Your changes are still kept on this device. Try again."
+      );
     } finally {
       setWorkingId(null);
     }
@@ -1676,6 +1892,10 @@ export function PlannerSyncConflictDialog({
             const working = workingId === conflict.mutationId;
             const savedFile =
               attachmentConflictReview(conflict, attachmentReview, groupContext)?.file ?? null;
+            const taken = takenNameReview(conflict, referenceCatalog);
+            // Use existing and Rename change the queue, so read-only access hides them as it
+            // hides Retry.
+            const takenActions = Boolean(onResolveTakenName) && canRetryReadOnly && taken !== null;
             return (
               <section
                 key={conflict.mutationId}
@@ -1705,7 +1925,36 @@ export function PlannerSyncConflictDialog({
                 <HeldChanges
                   changes={heldByCreate.get(conflict.mutationId) ?? []}
                   note="They sync after this change does. Discarding it sets them aside, where you can restore them."
+                  setAsideIf={
+                    taken?.collision?.kind === "usable" && takenActions
+                      ? {
+                          entityId: taken.create.entityId,
+                          name: taken.collision.existing.name
+                        }
+                      : null
+                  }
                 />
+                {taken && renamingId === conflict.mutationId ? (
+                  <TakenNameRename
+                    create={taken.create}
+                    catalog={takenNameCatalog(taken.create, referenceCatalog)}
+                    working={working}
+                    disabled={Boolean(workingId)}
+                    onSave={(name) =>
+                      resolveTakenName(
+                        conflict,
+                        { action: "rename", name },
+                        `Renamed to ${quotedNames([name])}.`
+                      )
+                    }
+                    onCancel={() => {
+                      setRenamingId(null);
+                      requestAnimationFrame(() =>
+                        renameButtons.current.get(conflict.mutationId)?.focus()
+                      );
+                    }}
+                  />
+                ) : null}
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                   <Button
                     type="button"
@@ -1731,6 +1980,41 @@ export function PlannerSyncConflictDialog({
                       }}
                     >
                       Save file
+                    </Button>
+                  ) : null}
+                  {takenActions && taken?.collision && renamingId !== conflict.mutationId ? (
+                    <Button
+                      type="button"
+                      variant={taken.collision.kind === "usable" ? "outline" : "default"}
+                      disabled={Boolean(workingId)}
+                      ref={(button) => {
+                        if (button) renameButtons.current.set(conflict.mutationId, button);
+                        else renameButtons.current.delete(conflict.mutationId);
+                      }}
+                      onClick={() => {
+                        setError(null);
+                        setRenamingId(conflict.mutationId);
+                      }}
+                    >
+                      Rename
+                    </Button>
+                  ) : null}
+                  {takenActions && taken?.collision?.kind === "usable" ? (
+                    <Button
+                      type="button"
+                      disabled={Boolean(workingId)}
+                      onClick={() => {
+                        const existing = taken.collision!.existing;
+                        void resolveTakenName(
+                          conflict,
+                          { action: "use-existing", existingId: existing.id },
+                          `Waiting changes now use ${quotedNames([existing.name])}.`
+                        );
+                      }}
+                    >
+                      {working
+                        ? "Saving…"
+                        : `Use existing ${quotedNames([taken.collision.existing.name])}`}
                     </Button>
                   ) : null}
                   {canRetry(

@@ -932,4 +932,24 @@ describe("Background Sync in the worker (ADR 0057 B)", () => {
     expect(modules).not.toContain("src/lib/planner-sync-protocol/entities.ts");
     expect(backgroundSyncWorkerSource).not.toContain("Another saved view is already named");
   });
+
+  // Use existing and Rename for a create refused for a taken name (ADR 0055, Track B step B3b)
+  // are Review's, which only a page runs. Measured on 2026-12-14: the worker is the same size
+  // with them (404,787 bytes minified, 116,094 gzipped).
+  it("leaves Use existing and Rename out of the worker with the drain", async () => {
+    const { metafile } = await buildServiceWorker({
+      write: false,
+      metafile: true,
+      define: { "globalThis.__UREDAN_BACKGROUND_SYNC_ENABLED__": "true" }
+    });
+    const modules = Object.keys(metafile!.inputs);
+    expect(modules).toContain("src/lib/planner-replica/entity-dependencies.ts");
+    expect(modules).not.toContain("src/lib/planner-sync-protocol/entity-name-collision.ts");
+    expect(modules).not.toContain("src/lib/task-commands/taken-name.ts");
+    expect(modules).not.toContain("src/lib/planner-replica/page-replica.ts");
+    expect(backgroundSyncWorkerSource).not.toContain("useExistingEntity");
+    expect(backgroundSyncWorkerSource).not.toContain("renameRefusedCreate");
+    expect(backgroundSyncWorkerSource).not.toContain("Set aside if you use");
+    expect(backgroundSyncWorkerSource).not.toContain("is waiting to sync on this device");
+  });
 });

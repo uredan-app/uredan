@@ -2482,3 +2482,76 @@ Every kind stays off until its turn-on change.
     status and a malformed `kind`.
   - `planner-replica-entity-mutations.test.ts` covers the device: no error,
     no resend, and the hold.
+
+## Use existing and Rename for a taken name (Track B, B3b)
+
+A label or saved-view create that the server answers `conflict/already-exists`
+holds every queued change that names it (above). Review now offers two ways
+to keep those changes instead of setting them aside. Both are page-only
+writes in `page-replica.ts`, wired through `task-commands/taken-name.ts`; the
+rules are in `planner-sync-protocol/entity-name-collision.ts`.
+
+- **When.** Only when the projected catalog (stored rows with this device's
+  queued changes) has another entity with the same normalized name. Label
+  names are unique across all of an owner's labels, and saved-view names
+  across all views, archived included.
+  - **Use existing**: the match is on the server (`revision` not null),
+    active, and, for a label, in the same scope. A task takes only labels of
+    its own List, or labels outside any List when it has none.
+  - **Rename only**: the match is archived, in another scope, or only queued
+    on this device.
+  - **Discard only**: no name match, so the create's identity is taken. A
+    List create, whose name is not unique, always keeps Discard only.
+- **Use existing** (`useExistingEntity`), in one transaction:
+  - every held change that names the new label is rewritten in place: task
+    labels and List labels (`labels` and `previousLabelIds`), and a saved
+    view's `label` filter ids in a create or in both sides of an update. Each
+    keeps its `mutationId`, `clientSequence`, and `sequenceKey`, so the
+    changes release in their original order. In-place rewriting is safe
+    because a held change never got a receipt: the server holds the same
+    changes (#910) and the device stopped uploading them;
+  - the new entity's own held edits (writes to its record) are set aside as
+    `paused/set-aside` conflicts with their `queuedRecord`, so Restore to
+    queue keeps them;
+  - the create's conflict is deleted, and the rewritten task rows are rebuilt
+    from the queue.
+- **Rename** (`renameRefusedCreate`), in one transaction:
+  - the create is queued again with the same entity ID and the new name, a
+    new `mutationId`, and the next `clientSequence`. A new sequence matters:
+    the refused one may be at or below the server's receipt horizon, which
+    would reject it as `rejected/invalid`;
+  - its `sequenceKey` is the last free key before the first held change
+    (`renamedCreateOrderKey`), counting queued records and set-aside
+    `queuedRecord`s as taken. It is not derived from the new sequence, so the
+    create uploads ahead of every change that waits for it, including those
+    another tab queued after the refusal. A stored conflict keeps no
+    `sequenceKey`, so a second Rename finds a free key the same way;
+  - a held rename of the new entity whose `expected.name` is the refused name
+    now expects the new one, so it does not conflict with the create;
+  - a name the server would refuse saves nothing (`TakenNameResolutionError`
+    with `field: "name"`).
+- **The sync lock.** A sync reads the outbox and the conflicts in two reads.
+  Between them, a Use existing could release the waiting changes before
+  their rewrite reached that sync, and the server would refuse them. Both
+  writes therefore run under `syncLockName`, as Undo's local cancel does, and
+  refuse after a 10-second wait or when the browser has no Web Locks.
+- **No loop.** Each Rename is the owner's action. A renamed create refused
+  again for its name offers the same choices; refused for its identity, it
+  matches no name, so only Discard is left.
+- **Worker size.** 0 bytes: 404,787 raw and 116,094 gzip on `main` and with
+  the change. A metafile assertion keeps the rules and the commands out.
+- **Tests.**
+  - `entity-name-collision.test.ts`: the match rules, the rewrites, and the
+    queue key.
+  - `planner-replica-taken-name.test.ts`, the page replica against a scripted
+    `/api/sync`: Use existing re-points a task's labels and a saved view's
+    filter in place, sets aside the new label's rename, and syncs the rest in
+    order; Rename queues ahead of the waiting changes, also after another
+    tab queued more; refusals, the lock, no Web Locks, and saved views.
+  - `planner-sync-conflict-dialog-taken-name.test.tsx`: the four offer cases
+    and their wording, the "Set aside if you use" marks, Rename's field
+    (focus, Enter, Cancel, invalid state, announcements), and read-only.
+  - `sync-entity-create-taken-name.integration.test.ts`, through `/api/sync`
+    against PostgreSQL: the re-pointed changes apply with the existing label;
+    a renamed create applies as a new mutation, the refused one's receipt
+    still answers only for itself, and the waiting changes apply.
