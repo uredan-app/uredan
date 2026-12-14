@@ -348,6 +348,46 @@ describe("a file added to a task in Trash (ADR 0056, Task in Trash)", () => {
     expect((await readTrashOnDevice(replica))?.map(({ id }) => id)).toEqual([trashedId]);
   });
 
+  it("queues a refused add again with Upload again, and it uploads while the task stays in Trash", async () => {
+    let refuse = true;
+    const { replica, sent } = await queueingReplica({
+      features: trashServed,
+      trash: true,
+      answer: (mutation) =>
+        mutation.kind === "add-attachment" && refuse
+          ? { mutationId: mutation.mutationId, status: "rejected", reason: "invalid" }
+          : undefined
+    });
+    const staged = await stageFor(replica, trashedId);
+    await replica.write((write) => appendAttachmentAdd(write, staged));
+    await transfer(replica);
+    await replica.sync();
+    const [conflict] = replica.getSnapshot().conflicts;
+    expect(conflict).toMatchObject({ taskId: trashedId });
+
+    await expect(replica.resolveConflict(conflict!.mutationId, "retry")).resolves.toBe(true);
+
+    expect(replica.getSnapshot().conflicts).toEqual([]);
+    const [again] = adds(queued(replica));
+    expect(again).toMatchObject({
+      taskId: trashedId,
+      baseRevision: "4",
+      attachmentId: staged.attachmentId,
+      pathname: null
+    });
+    refuse = false;
+    const put = await transfer(replica);
+    expect(put).toHaveBeenCalledTimes(1);
+    await replica.sync();
+
+    expect(adds(sent)).toHaveLength(2);
+    expect(adds(sent)[1]).toMatchObject({ mutationId: again!.mutationId, taskId: trashedId });
+    expect(queued(replica)).toEqual([]);
+    await expect(files(replica.attachmentFiles())).resolves.toEqual([]);
+    expect(inPlanner(replica, trashedId)).toBe(false);
+    expect((await readTrashOnDevice(replica))?.map(({ id }) => id)).toEqual([trashedId]);
+  });
+
   it("refuses as before while the server does not serve trashed-task, even with a stored row", async () => {
     const { replica, databaseName } = await queueingReplica();
     // A row the replica holds for a kind it is not serving, as after the advertisement is withdrawn.
@@ -717,12 +757,18 @@ describe("the attachment Retry rebuilders and the server's rows", () => {
   } as const;
   const remove = { ...base, kind: "remove-attachment" } as const;
 
-  /** A replica whose server rows are `rows` (null: not served) and whose task is `current`. */
+  /**
+   * A replica whose server rows are `rows` (null: not served) and whose task is `current`. With
+   * `trashed`, it stores a Trash row for the task at that revision, served unless `served` is
+   * false.
+   */
   function fakeReplica(
     rows: { id: string; taskId: string }[] | null,
-    current = task({ id: taskId, revision: "7" })
+    current = task({ id: taskId, revision: "7" }),
+    trashed: { revision: string; served?: boolean } | null = null
   ) {
     const appended: unknown[] = [];
+    const served = trashed !== null && trashed.served !== false;
     const replica: ConflictRetryReplica = {
       readProjectedEntities: (async () =>
         rows?.map(({ id, taskId }) => ({
@@ -733,7 +779,23 @@ describe("the attachment Retry rebuilders and the server's rows", () => {
         })) ?? null) as ConflictRetryReplica["readProjectedEntities"],
       write: (async (command: (write: PlannerReplicaWrite) => unknown) => ({
         result: await command({
+          meta: {
+            syncFeatures: { entityKinds: served ? ["trashed-task"] : [], mutationKinds: [] },
+            entityFloors: served ? { "trashed-task": "5" } : {}
+          },
           get: async (id: string) => (id === current?.id ? current : null),
+          readStoredTrashedTask: async (id: string) =>
+            trashed && id === taskId
+              ? {
+                  ownerId,
+                  id,
+                  revision: trashed.revision,
+                  entity: {
+                    task: task({ id, revision: trashed.revision }),
+                    trashedAt: instant
+                  }
+                }
+              : undefined,
           append: async (mutation: unknown) => {
             appended.push(mutation);
             return mutation;
@@ -761,6 +823,30 @@ describe("the attachment Retry rebuilders and the server's rows", () => {
 
   it("keeps an add for Review when its task is gone from this device", async () => {
     const { replica, appended } = fakeReplica([], null as never);
+    await expect(rebuild["add-attachment"]!(add, replica)).resolves.toBe("unavailable");
+    expect(appended).toEqual([]);
+  });
+
+  it("queues an add again for a task in Trash on its Trash row's revision", async () => {
+    const { replica, appended } = fakeReplica([], null as never, { revision: "4" });
+    await expect(rebuild["add-attachment"]!(add, replica)).resolves.toBe("queued");
+    expect(appended).toEqual([
+      expect.objectContaining({
+        kind: "add-attachment",
+        taskId,
+        attachmentId: attachment,
+        baseRevision: "4",
+        // The refused object is never sent again: the file uploads anew first.
+        pathname: null
+      })
+    ]);
+  });
+
+  it("keeps an add for a task in Trash in Review while trashed-task is not served", async () => {
+    const { replica, appended } = fakeReplica([], null as never, {
+      revision: "4",
+      served: false
+    });
     await expect(rebuild["add-attachment"]!(add, replica)).resolves.toBe("unavailable");
     expect(appended).toEqual([]);
   });
