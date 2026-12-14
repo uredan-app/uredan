@@ -2249,9 +2249,10 @@ until each kind's own turn-on change. The gate rules are in
     create waits, including those uploaded in the same request: label choices
     on tasks that name it (`set-labels`, `set-list-labels`), later changes of
     those tasks, its own later edits, and saved views whose filters name it.
-    Review lists them under the create. Discard sets them aside, and restoring
-    them conflicts again, because they name a label the server never created.
-    The owner then applies the other label by hand.
+    Review lists them under the create, and `planner_sync_completed` counts
+    them in `deferredMutationCount`, not `gateHeldMutationCount`. Discard sets
+    them aside, and restoring them conflicts again, because they name a label
+    the server never created. The owner then applies the other label by hand.
   - **Refusals and conflicts.** A change the server would refuse is refused on
     the device before anything is saved, in the server's words, such as "A
     label with that name already exists." or "At most 500 labels can be
@@ -2469,7 +2470,9 @@ until each kind's own turn-on change. The gate rules are in
     **Discard local change**. The device's new view leaves Tasks, and the
     other view with that name shows after the next pull. With #910 deployed,
     the view's own later changes wait behind the create, including those
-    uploaded in the same request, and Discard sets them aside. To keep the
+    uploaded in the same request, and Discard sets them aside.
+    `planner_sync_completed` counts them in `deferredMutationCount`, not
+    `gateHeldMutationCount`. To keep the
     filters, the owner opens the other view or saves the filters again under
     another name.
   - **Verify** in live mode at desktop and 375 px. The
@@ -2692,7 +2695,10 @@ until each kind's own turn-on change. The gate rules are in
     owner's other List with that ID.
 
   With #910 they wait behind the create in Review, as the notes for each kind
-  describe.
+  describe. `planner_sync_completed` counts them in `deferredMutationCount`,
+  once, for the request in which the create conflicted; from then on the
+  device holds them and does not upload them. `gateHeldMutationCount` counts
+  only changes behind a closed gate, so this hold leaves it at zero.
 
 **Turning a kind off.** Removing a kind is the rollback lever:
 
