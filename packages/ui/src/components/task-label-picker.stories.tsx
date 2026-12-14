@@ -483,3 +483,109 @@ export const DetailsFieldAction: Story = {
     });
   }
 };
+
+/**
+ * While only the List's labels need a connection, a new label can still be global. "Only in
+ * {List}" stays in the scope menu, reachable with the arrow keys, disabled and described by the
+ * same reason, as is the scope field.
+ */
+export const CreateWhileListLabelsOffline: Story = {
+  args: {
+    labels: listScopedLabels,
+    list: { id: "list-1", name: "Client launch" },
+    selectedIds: [],
+    listLabelsOffline: true
+  },
+  play: async ({ canvasElement, args }) => {
+    args.onCreate?.mockClear?.();
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole("button", { name: "Create" }));
+    const scope = canvas.getByRole("combobox", { name: "Label scope" });
+    await expect(scope).toHaveAccessibleDescription(listLabelsOfflineReason);
+    scope.focus();
+    await userEvent.keyboard("{ArrowDown}");
+    const listScope = await body.findByRole("option", { name: "Only in Client launch" });
+    await expect(listScope).toHaveAttribute("aria-disabled", "true");
+    await expect(listScope).toHaveAccessibleDescription(listLabelsOfflineReason);
+    await userEvent.keyboard("{ArrowDown}");
+    await waitFor(() => expect(listScope).toHaveFocus());
+    await userEvent.keyboard("{Enter}");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(scope).toHaveTextContent("Available everywhere"));
+    await userEvent.type(canvas.getByRole("textbox", { name: "Label name" }), "Errands");
+    await userEvent.click(canvas.getByRole("button", { name: "Create and apply" }));
+    await expect(args.onCreate).toHaveBeenCalledWith("Errands", "stone", null);
+  }
+};
+
+/** After a label is created and applied, focus returns to **Create** and the status names it. */
+export const CreateReturnsFocus: Story = {
+  args: { labels: [], selectedIds: [] },
+  render: (args) => (
+    <div className="flex min-h-96 w-[20rem] items-start p-8">
+      <TaskLabelPickerPopover {...args} taskTitle="Prepare weekly review" allowCreate />
+    </div>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Labels for Prepare weekly review/ })
+    );
+    await userEvent.click(await body.findByRole("button", { name: "Create" }));
+    await userEvent.type(body.getByRole("textbox", { name: "Label name" }), "Home");
+    await userEvent.keyboard("{Enter}");
+    await expect(args.onCreate).toHaveBeenCalledWith("Home", "stone", null);
+    await waitFor(() => expect(body.getByRole("button", { name: "Create" })).toHaveFocus());
+    await expect(body.getByRole("status")).toHaveTextContent("Created and applied “Home”.");
+    await expect(body.queryByRole("textbox", { name: "Label name" })).not.toBeInTheDocument();
+  }
+};
+
+function CreateRefusalExample() {
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="flex min-h-96 w-[20rem] items-start p-8">
+      <TaskLabelPickerPopover
+        taskTitle="Prepare weekly review"
+        labels={labels}
+        selectedIds={[]}
+        allowCreate
+        error={error}
+        onToggle={() => undefined}
+        onCreate={async () => {
+          setError(null);
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          setError("A label with that name already exists.");
+          throw new globalThis.Error("refused");
+        }}
+      />
+    </div>
+  );
+}
+
+/**
+ * A refused create keeps the form and its name, keeps focus on **Create and apply** while it saves
+ * and after, and announces the caller's reason rather than a general failure.
+ */
+export const CreateRefusalKeepsFocus: Story = {
+  render: () => <CreateRefusalExample />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Labels for Prepare weekly review/ })
+    );
+    await userEvent.click(await body.findByRole("button", { name: "Create" }));
+    await userEvent.type(body.getByRole("textbox", { name: "Label name" }), "Waiting");
+    const submit = body.getByRole("button", { name: "Create and apply" });
+    await userEvent.click(submit);
+    await expect(submit).toHaveFocus();
+    await expect(await body.findByRole("alert")).toHaveTextContent(
+      "A label with that name already exists."
+    );
+    await expect(submit).toHaveFocus();
+    await expect(body.getByRole("textbox", { name: "Label name" })).toHaveValue("Waiting");
+  }
+};
