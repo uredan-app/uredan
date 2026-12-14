@@ -1332,6 +1332,17 @@ cannot come back, but the user's intent to keep it can, as a new task.
 - **B4c deferred:** a file added offline to a task moved to Trash on this
   device is not built. **Known limit:** Files can't be added on this device
   to a task moved to Trash here until that Move to Trash syncs.
+- **Known minor limit, the sentence before Review reads the Lists and
+  labels:** until that read completes, or if it fails, the button's sentence
+  reads "…makes a copy of it" (or names only the files, checklist items,
+  reminder, or source link) without naming a List or labels the copy will
+  leave out. The read is a single local one when Review opens, and a device
+  that queued a restore has saved its catalog, so the gap is brief. A fix
+  could only give a general clause, because the items cannot be named until
+  the read completes; it is left until the gap is seen in use.
+- **Possible later improvement:** once `set-list-labels` is on, the copy could
+  keep its List labels by queueing one `set-list-labels` for its List, instead
+  of leaving them out and naming them.
 
 ### State, responsive, accessibility, and data contract
 
