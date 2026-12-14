@@ -1543,3 +1543,194 @@ The step delta is zero online and offline.
   states are unchanged. Review's saved-view wording and Retry.
 - The saved-view turn-on change runs the whole journey in live mode, at
   desktop and 375 px, offline then online.
+
+## Amendment 2026-12-14: Use existing and Rename for a taken name (B3b)
+
+### User outcome and frequency
+
+A label or saved view created on this device can reach the server after one
+with the same name was created elsewhere (on another device, through MCP, or
+online in another tab). The server refuses the create (`already-exists`), and
+every queued change that names the new label waits behind it in Review
+(ADR 0055, "Ordering and dependencies"). Today Review offers only Discard,
+which sets those waiting changes aside. This amendment adds the two actions
+the accepted design above already names for this case: **Use existing**,
+which keeps the waiting changes and points them at the label or view the
+server already has, and **Rename**, which creates the new one under another
+name. It is rare: it needs the same name created in two places before the
+device syncs. No kind is turned on here: until the label and saved-view
+turn-on changes, no create can reach Review.
+
+### Existing journey and regression surface
+
+Traced in code on 2026-12-14 at `65f2f31d` (#910). The authenticated app was
+not run: no create kind is advertised in any environment yet, so this path is
+not reachable in the running app. Its whole-journey check belongs to the
+turn-on changes.
+
+1. The owner creates a label (Tasks sidebar, List-label manager) or saves a
+   view while offline. It saves on the device, and the device shows it at
+   once. Changes that use it (task labels, List labels, a view's label filter)
+   save on the device too.
+2. The device syncs. The server answers the create with
+   `conflict/already-exists` and keeps every later change of the same request
+   that names it unsettled (#910); the device holds those changes too.
+3. The sync control shows that changes need attention. Review lists the
+   create, says "This label's name is already in use, or its identity is, so
+   it cannot be created again.", lists the held changes under "Waiting for
+   this", and offers **Discard local change**, which sets them aside.
+
+Adjacent journeys that must not regress: Discard and its set-aside, Restore to
+queue, every other conflict's Retry and wording, held changes for a List
+create (which keep Discard only), the label and saved-view commands' own
+name checks, the sync lock, the Background Sync worker, read-only access, and
+the dialog's focus return.
+
+### Current pattern evidence
+
+The accepted design above already chose **Use existing** for this case
+(revalidated with Todoist and Linear on 2026-11-08). ADR 0055 accepts both
+actions for an entity create refused for its name. Revalidated on 2026-12-14
+for the name-collision step itself:
+
+- **Todoist** (label guide): typing a label name that exists offers that
+  label; **Create** appears only for a name that does not exist. Reusing the
+  existing label is the default answer to a taken name.
+- **Google Drive** (Google Workspace Updates, 2016 deduplication flow, still
+  the documented behavior): an upload whose name exists in the folder
+  becomes a new version of the existing file by default, and **Keep as
+  separate file** keeps both under distinct names.
+
+Both resolve a taken name in place, at the point of collision, with "use the
+existing one" first and "keep mine under another name" second. Neither opens
+a separate editor or merges silently.
+
+### Options and rejected alternatives
+
+1. **Use existing, Rename, and Discard in the conflict's card** (chosen). One
+   decision at the card that already explains the refusal; zero new steps
+   elsewhere.
+2. **Discard only** (today). Correct but lossy: every waiting change is set
+   aside and must be restored or redone by hand.
+3. **Merge automatically into the same-named label.** Rejected: it changes
+   which label a task gets without the owner's decision, and a same-named
+   label can be archived or in another List.
+4. **Restore an archived same-named label and use it.** Rejected by the owner
+   on 2026-12-14: Review says the label is archived, and restoring it stays in
+   Archived items.
+5. **Rename in the label editor.** Rejected: it leaves Review for another
+   surface, and the create does not exist there to edit.
+
+### Decision
+
+- **When Review offers them.** Only for a label or saved-view create refused
+  with `already-exists` when this device's projected catalog (the server's
+  labels or views with this device's queued changes) has another entity with
+  the same normalized name (trimmed, NFKC, lower case; the server's rule).
+  Names are unique across all of an owner's labels, and across all saved
+  views, archived included.
+  - **Usable match** (on the server, active, and for a label in the same
+    scope: both outside any List, or in the same List): **Use existing “Calls”**,
+    **Rename**, and **Discard local change**. Review says "A label named
+    “Calls” already exists. Use it for the changes waiting below, or rename
+    this one." (for a view: "A saved view named “Focus” already exists. Use it,
+    or rename this one.").
+  - **Archived match:** **Rename** and **Discard local change**. Review says
+    "A label named “Calls” is archived. Rename this one, or restore “Calls”
+    from Archived items in Tasks instead." (for a view, "A saved view named
+    “Focus” is archived. …").
+  - **Match in another scope** (labels only): **Rename** and **Discard local
+    change**. Review says "The List “Work” already has a label named “Calls”.
+    Label names are unique across your labels, so rename this one." or "A
+    label named “Calls” already exists outside this List. …".
+  - **Match only queued on this device** (its own create has not synced):
+    **Rename** and **Discard local change**, with "A label named “Calls” is
+    waiting to sync on this device. Rename this one.".
+  - **No name match** (the label's or view's identity is taken): **Discard
+    local change** only, with "This label's identity is already in use, so it
+    cannot be created again." Lists keep Discard only.
+- **Use existing.** Saved on the device, in one step under the sync lock:
+  - every waiting change that names the new label points at the existing one
+    instead (task labels, List labels, a saved view's label filter), with its
+    name, without duplicates, and keeps its place in the queue, so the
+    changes sync in their original order;
+  - the new label's or view's own later edits (rename, color, move, archive)
+    have nothing to apply to, so they are set aside, where Restore to queue
+    keeps them. Review names them beforehand: each such waiting change says
+    "Set aside if you use “Calls”";
+  - the refused create leaves Review. Review announces "Waiting changes now
+    use “Calls”." The device shows the existing label on those tasks, and a
+    sync starts.
+- **Rename.** **Rename** opens a name field in the card, labelled "New name",
+  filled with the attempted name and selected. **Save name** (or Enter)
+  checks it with the commands' rules: 1 to 100 characters, and no other label
+  (or view) with that name in the projected catalog. A refusal keeps the
+  field open and focused, marks it invalid, and announces the reason in the
+  server's words ("A label with that name already exists.", "A label name must
+  have 1 to 100 characters."). **Cancel** closes the field and returns focus
+  to **Rename**. A valid name queues the create again with the same ID and
+  the new name, ahead of every change that waits for it, and removes the
+  refused create from Review; the waiting changes then sync behind it.
+  Review announces "Renamed to “Clients”." A queued rename of the new label
+  that expected the refused name now expects the new one. If the renamed
+  create is refused again for its name, Review offers the same choices; for
+  its identity, Discard only, so Rename cannot repeat on its own.
+- **Read-only access** hides Use existing and Rename, as it hides Retry.
+- **Without the Web Locks API**, both refuse with the existing message, since
+  another tab could upload the waiting changes halfway through.
+
+The step delta is zero for every other journey. For this conflict, the owner
+gains one click (Use existing) or one short form (Rename) in place of Discard
+and redoing the waiting changes.
+
+### State, responsive, accessibility, and data contract
+
+- **Offline.** Both work offline: they change only this device's queue. The
+  sync follows when a connection returns.
+- **Loading.** While either saves, the card's buttons show "Saving…" and every
+  decision in Review is disabled, as for Discard and Retry.
+- **Error.** A failed save keeps the conflict and shows the dialog's existing
+  error line. A name refused on the device keeps the field open with its
+  error under it (`aria-invalid`, `aria-describedby`) and announced.
+- **Stale catalog.** Both recheck the match, the scope, and the name inside
+  the write. If the existing label changed name, was archived, or is gone,
+  Use existing saves nothing and Review explains that the labels changed.
+- **Keyboard and focus.** Rename's field takes focus when it opens; Enter
+  saves; Cancel returns focus to Rename. After either action, focus follows the
+  dialog's existing rule for a resolved conflict.
+- **Touch and narrow viewport.** The buttons use the card's existing stacked
+  layout under `sm`; the field spans the card's width.
+- **Reduced motion.** No animation is added.
+- **Destructive.** Nothing is deleted. Use existing sets aside only the new
+  entity's own edits, named beforehand and restorable.
+- **Rollback.** Both are device-only until the next sync. A later refusal of
+  a waiting change, or of the renamed create, shows in Review as any other.
+- **Data.** No new server capability, kind, or schema: Use existing rewrites
+  held queue records in place (they have no server receipt, because the
+  server and the device both hold them), and Rename queues one ordinary
+  `label-create` or `saved-view-create` with a new mutation ID and client
+  sequence. It takes a queue position just before the first waiting change,
+  so it uploads ahead of them, even after another tab queues more changes.
+- **Worker.** Nothing ships in the Background Sync worker (0 bytes), which a
+  metafile assertion checks.
+
+### Verification plan
+
+- Unit: the match rule (usable, archived, other scope, no match, the same ID,
+  a queued-only create); the re-pointing of task labels, List labels, and a
+  view's label filter, deduplicated; the queue position for a Rename, with and
+  without waiting changes and with occupied positions.
+- Replica: Use existing re-points the waiting changes in place, sets aside the
+  new label's own edits, releases the rest in their original order, and
+  refuses a stale match; Rename queues the create ahead of the first waiting
+  change, also when another tab queued more after it, refuses a taken or
+  empty name, and rebases a queued rename of the new label.
+- PostgreSQL through `/api/sync`: after Use existing, the re-pointed changes
+  apply with the existing label, and a saved view's label filter names it;
+  after Rename, the create applies under the new name and the old mutation's
+  receipt does not answer for the new one; the held changes then apply.
+- Component, Review: the four offer cases and their wording, Use existing's
+  "Set aside if you use" marks, Rename's field focus, Enter, Cancel, invalid
+  state, and announcements; read-only hides both.
+- The label and saved-view turn-on changes run the whole journey in live mode,
+  at desktop and 375 px.
