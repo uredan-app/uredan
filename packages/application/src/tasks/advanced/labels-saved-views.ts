@@ -577,9 +577,100 @@ export const savedTaskViewCommandSchema = z.discriminatedUnion("kind", [
     .strict()
 ]);
 
+/**
+ * The saved-view fields a v2 field-level update may change (ADR 0055, "Field updates"). The
+ * definition is compared and replaced whole.
+ */
+const savedTaskViewFieldsV2Schema = z
+  .object({
+    name: normalizedShortNameSchema.optional(),
+    definition: savedTaskViewDefinitionSchema.optional()
+  })
+  .strict();
+
+/**
+ * `saved_views.apply_v2` (ADR 0055): the saved-view writes an offline client queues.
+ *
+ * - `create`: the caller generates the view ID. The server counts the 100-view bound under its
+ *   lock, so there is no `expectedCount`; an ID or name that is taken is a conflict, and a List
+ *   or label the definition names that the owner does not have is a missing reference.
+ * - `update`: field-level compare-and-set of the name or the whole definition, as for labels.
+ * - `move`: one view among the views in its archive state. `afterId` is the view it follows and
+ *   `beforeId` the view it precedes, each null at an edge, with the label fallbacks. The latest
+ *   accepted move wins.
+ *
+ * Archive and restore stay on v1 `saved_views.apply`.
+ */
+export const savedTaskViewCommandV2Schema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("create"),
+      idempotencyKey: idempotencyKeySchema,
+      id: advancedEntityIdSchema,
+      name: normalizedShortNameSchema,
+      definition: savedTaskViewDefinitionSchema
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("update"),
+      idempotencyKey: idempotencyKeySchema,
+      viewId: advancedEntityIdSchema,
+      values: savedTaskViewFieldsV2Schema,
+      expected: savedTaskViewFieldsV2Schema.optional()
+    })
+    .strict()
+    .superRefine(({ values, expected }, context) => {
+      if (Object.keys(values).length === 0) {
+        context.addIssue({
+          code: "custom",
+          message: "A saved-view update changes at least one field.",
+          path: ["values"]
+        });
+      }
+      for (const field of Object.keys(expected ?? {})) {
+        if (!(field in values)) {
+          context.addIssue({
+            code: "custom",
+            message: "An expected value needs an attempted value for the same field.",
+            path: ["expected", field]
+          });
+        }
+      }
+    }),
+  z
+    .object({
+      kind: z.literal("move"),
+      idempotencyKey: idempotencyKeySchema,
+      viewId: advancedEntityIdSchema,
+      afterId: advancedEntityIdSchema.nullable(),
+      beforeId: advancedEntityIdSchema.nullable()
+    })
+    .strict()
+    .superRefine(({ viewId, afterId, beforeId }, context) => {
+      for (const [field, value] of Object.entries({ afterId, beforeId })) {
+        if (value === viewId) {
+          context.addIssue({
+            code: "custom",
+            message: "A saved view cannot be its own anchor.",
+            path: [field]
+          });
+        }
+      }
+      if (afterId !== null && afterId === beforeId) {
+        context.addIssue({
+          code: "custom",
+          message: "A saved view cannot follow and precede the same view.",
+          path: ["beforeId"]
+        });
+      }
+    })
+]);
+
 export type SavedTaskView = z.output<typeof savedTaskViewSchema>;
 export type SavedTaskViewDefinition = z.output<typeof savedTaskViewDefinitionSchema>;
 export type SavedTaskViewCommand = z.output<typeof savedTaskViewCommandSchema>;
+export type SavedTaskViewCommandV2 = z.output<typeof savedTaskViewCommandV2Schema>;
 
 export type SavedTaskViewTransition = Readonly<{
   views: readonly SavedTaskView[];

@@ -4,8 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import type { PlannerReplica, PlannerReplicaSnapshot } from "@/lib/planner-replica";
 import type { ProjectedEntityRecord } from "@/lib/planner-replica/entity-projection";
 
-/** The catalog kinds the Tasks sidebar shows from the replica (ADR 0055, Track B). */
-export type ProjectedCatalogKind = "list" | "label";
+/** The catalog kinds Tasks shows from the replica (ADR 0055, Track B). */
+export type ProjectedCatalogKind = "list" | "label" | "saved-view";
 
 export type ProjectedCatalog<Item> = { items: Item[] | null; show(items: Item[]): void };
 

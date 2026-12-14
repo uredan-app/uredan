@@ -20,11 +20,13 @@ type MutationShape = {
   listId?: unknown;
   labels?: unknown;
   label?: unknown;
+  view?: unknown;
+  values?: unknown;
 };
 
 /**
- * The records a mutation references besides the one it addresses. Tracks B to D extend this
- * with `set-list-labels`, a List-scoped `label-create`, and saved-view definitions.
+ * The records a mutation references besides the one it addresses: a task's List and labels,
+ * a List-scoped label's List, and the Lists and labels a saved-view definition's filters name.
  */
 export function referencedEntityKeys(mutation: MutationShape): string[] {
   if (mutation.kind === "assign-list" && typeof mutation.listId === "string") {
@@ -41,7 +43,25 @@ export function referencedEntityKeys(mutation: MutationShape): string[] {
   }
   if (mutation.kind === "set-list-labels") return listLabelReferences(mutation);
   if (mutation.kind === "label-create") return labelScopeReference(mutation);
+  if (mutation.kind === "saved-view-create" || mutation.kind === "saved-view-update") {
+    return definitionReferences(mutation);
+  }
   return [];
+}
+
+/**
+ * Track B: a saved-view create or definition update names the Lists and labels in its `list` and
+ * `label` filters (`ids`). A rename carries no definition, so it references nothing.
+ */
+function definitionReferences(mutation: MutationShape): string[] {
+  const holder = (mutation.view ?? mutation.values) as { definition?: unknown } | undefined;
+  const filters = (holder?.definition as { filters?: unknown } | undefined)?.filters;
+  if (!Array.isArray(filters)) return [];
+  return filters.flatMap((filter: unknown) => {
+    const { field, ids } = (filter ?? {}) as { field?: unknown; ids?: unknown };
+    if ((field !== "list" && field !== "label") || !Array.isArray(ids)) return [];
+    return ids.filter((id): id is string => typeof id === "string").map((id) => `${field}:${id}`);
+  });
 }
 
 /** Track B: a List-scoped label's create names its List. */

@@ -13,6 +13,7 @@ import {
   labelCommandV2Schema,
   labelIconSchema,
   labelSchema,
+  savedTaskViewCommandV2Schema,
   savedTaskViewDefinitionSchema,
   validateLabelRemoval,
   validateListLabelRemoval
@@ -550,6 +551,83 @@ describe("label v2 commands (ADR 0055)", () => {
   it("leaves archive and restore to v1", () => {
     expect(
       labelCommandV2Schema.safeParse({ kind: "archive", idempotencyKey, labelId }).success
+    ).toBe(false);
+  });
+});
+
+describe("saved-view v2 commands (ADR 0055)", () => {
+  const idempotencyKey = "saved-view-v2-command-0001";
+  const viewId = "00000000-0000-4000-8000-000000000011";
+  const otherId = "00000000-0000-4000-8000-000000000012";
+  const definition = { base: "all", filters: [], sort: "due_asc" };
+
+  it("creates with a caller ID and no expected count, validating the definition", () => {
+    expect(
+      savedTaskViewCommandV2Schema.parse({
+        kind: "create",
+        idempotencyKey,
+        id: viewId,
+        name: " Due soon ",
+        definition
+      })
+    ).toEqual({ kind: "create", idempotencyKey, id: viewId, name: "Due soon", definition });
+    for (const extra of [
+      { expectedCount: 0 },
+      { definition: { ...definition, base: "nowhere" } }
+    ]) {
+      expect(
+        savedTaskViewCommandV2Schema.safeParse({
+          kind: "create",
+          idempotencyKey,
+          id: viewId,
+          name: "Due soon",
+          definition,
+          ...extra
+        }).success
+      ).toBe(false);
+    }
+  });
+
+  it("updates the name or definition, and only expects a value for a field it changes", () => {
+    const update = { kind: "update", idempotencyKey, viewId } as const;
+    expect(
+      savedTaskViewCommandV2Schema.safeParse({
+        ...update,
+        values: { name: "Focus", definition },
+        expected: { name: "Due soon" }
+      }).success
+    ).toBe(true);
+    expect(savedTaskViewCommandV2Schema.safeParse({ ...update, values: {} }).success).toBe(false);
+    expect(
+      savedTaskViewCommandV2Schema.safeParse({
+        ...update,
+        values: { name: "Focus" },
+        expected: { definition }
+      }).success
+    ).toBe(false);
+    // Its order is a move, and its archive state stays on v1.
+    expect(
+      savedTaskViewCommandV2Schema.safeParse({ ...update, values: { sortKey: 1024 } }).success
+    ).toBe(false);
+  });
+
+  it("moves between anchors, never its own and never the same one twice", () => {
+    const move = { kind: "move", idempotencyKey, viewId } as const;
+    expect(
+      savedTaskViewCommandV2Schema.safeParse({ ...move, afterId: null, beforeId: otherId }).success
+    ).toBe(true);
+    expect(
+      savedTaskViewCommandV2Schema.safeParse({ ...move, afterId: viewId, beforeId: null }).success
+    ).toBe(false);
+    expect(
+      savedTaskViewCommandV2Schema.safeParse({ ...move, afterId: otherId, beforeId: otherId })
+        .success
+    ).toBe(false);
+  });
+
+  it("leaves archive and restore to v1", () => {
+    expect(
+      savedTaskViewCommandV2Schema.safeParse({ kind: "archive", idempotencyKey, viewId }).success
     ).toBe(false);
   });
 });

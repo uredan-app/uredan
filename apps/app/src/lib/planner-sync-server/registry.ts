@@ -16,7 +16,11 @@ import type {
   SyncMutationHandlers,
   TaskMutationContext
 } from "./context";
-import { labelEntityMutationHandlers, listEntityMutationHandlers } from "./entities";
+import {
+  labelEntityMutationHandlers,
+  listEntityMutationHandlers,
+  savedViewEntityMutationHandlers
+} from "./entities";
 import { fieldMutationHandlers } from "./fields";
 import { labelMutationHandlers } from "./labels";
 import { listLabelMutationHandlers } from "./list-labels";
@@ -113,7 +117,9 @@ export const SYNC_ENTITY_MUTATION_HANDLER_FAMILIES: Readonly<
   // Track B step B1 (ADR 0055): Lists.
   lists: listEntityMutationHandlers,
   // Track B step B2 (ADR 0055): global and List-scoped labels.
-  labels: labelEntityMutationHandlers
+  labels: labelEntityMutationHandlers,
+  // Track B step B3 (ADR 0055): saved views.
+  savedViews: savedViewEntityMutationHandlers
 };
 
 export const SYNC_ENTITY_MUTATION_HANDLERS: SyncEntityMutationHandlers = Object.assign(

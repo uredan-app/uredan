@@ -33,6 +33,7 @@ import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useCachedStatusWorkflows } from "@/hooks/use-cached-status-workflows";
 import { useLabelCacheServed } from "@/hooks/use-label-cache-served";
 import { useProjectedLabels } from "@/hooks/use-projected-labels";
+import { useProjectedSavedViews } from "@/hooks/use-projected-saved-views";
 import { useDeviceTrash } from "@/hooks/use-device-trash";
 import { useProjectedLists } from "@/hooks/use-projected-lists";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
@@ -355,6 +356,12 @@ import {
 } from "@/lib/task-commands/catalog";
 import { restoreOnDevice, restoreQueueable, withRestoreProgress } from "@/lib/task-commands/trash";
 import {
+  savedViewEditsSaveOnDevice,
+  tasksSavedViewCommand,
+  type CatalogSavedView,
+  type SavedViewCommandResult
+} from "@/lib/task-commands/saved-view-catalog";
+import {
   labelEditsSaveOnDevice,
   moveLabelCommand,
   sidebarLabelCommand,
@@ -467,6 +474,10 @@ import {
   replaceActiveListLabels,
   libraryLabelFromCatalog
 } from "./tasks/task-library-catalog-labels";
+import {
+  createCatalogSavedViewOverlay,
+  librarySavedViewFromCatalog
+} from "./tasks/task-library-catalog-saved-views";
 import {
   createCatalogListOverlay,
   libraryListFromCatalog
@@ -1609,6 +1620,28 @@ export function TasksClient({
   useEffect(() => {
     listLabelReadsMergeRef.current = shownListScopedLabels !== null;
   }, [shownListScopedLabels]);
+  // ADR 0055, Track B step B3: the replica's saved views, and whether saved-view edits save on
+  // this device. While they do, Save view, Rename, Move up and down, Archive, Undo, and Restore
+  // stay enabled offline and Tasks shows the replica's views, active and archived.
+  const projectedSavedViews = useProjectedSavedViews(
+    offlineCaptureEnabled ? quickAddReplica : null,
+    offlineCaptureEnabled ? localReplicaSnapshot : null
+  );
+  const savedViewEditsSaveLocally =
+    offlineCaptureEnabled &&
+    savedViewEditsSaveOnDevice(listCommandContext, projectedSavedViews.views);
+  const savedViewEditsOffline =
+    mode === "live" && !offlineQuickAdd.online && !savedViewEditsSaveLocally;
+  const shownSavedViews = savedViewEditsSaveLocally ? projectedSavedViews.views : null;
+  const [catalogSavedViewOverlay] = useState(createCatalogSavedViewOverlay);
+  useEffect(() => {
+    // Every change to the shown views runs it, so the overlay sees the page's own changes.
+    void savedViews;
+    if (!shownSavedViews) return;
+    setSavedViews((current) =>
+      catalogSavedViewOverlay.apply(current, shownSavedViews, { offlineShell: offlineRestore })
+    );
+  }, [catalogSavedViewOverlay, offlineRestore, savedViews, shownSavedViews]);
   const serverOnlyTaskChangesDisabled =
     destructiveChangesDisabled || (mode === "live" && !offlineQuickAdd.online);
   // ADR 0055, Track B step B4: while the replica serves `trashed-task`, the Trash view lists the
@@ -5894,6 +5927,24 @@ export function TasksClient({
     }
   }
 
+  /**
+   * Saves a saved-view edit on this device while Tasks shows the replica's views (ADR 0055,
+   * Track B step B3). Null keeps today's request, so nothing queues while Tasks shows the
+   * server's views.
+   */
+  async function saveSavedViewChangeOnDevice(
+    command: (context: TaskCommandContext) => Promise<SavedViewCommandResult>
+  ): Promise<CatalogSavedView[] | null> {
+    if (mode !== "live" || !savedViewEditsSaveLocally) return null;
+    const result = await command(listCommandContext);
+    if (result.route === "online") return null;
+    projectedSavedViews.show(result.views);
+    setSavedViews((current) =>
+      catalogSavedViewOverlay.apply(current, result.views, { offlineShell: offlineRestore })
+    );
+    return result.views;
+  }
+
   function mergeSavedView(nextView: TaskLibrarySavedView) {
     setSavedViews((current) => [...current.filter((view) => view.id !== nextView.id), nextView]);
   }
@@ -5929,8 +5980,18 @@ export function TasksClient({
           targetIndex: number;
         }
   ): Promise<TaskLibrarySavedView> {
-    if (readOnly || (mode === "live" && !offlineQuickAdd.online)) {
+    if (readOnly || savedViewEditsOffline) {
       throw new Error("Saved-view changes are unavailable while Tasks is read-only or offline.");
+    }
+
+    const saved = await saveSavedViewChangeOnDevice((context) =>
+      tasksSavedViewCommand(context, command)
+    );
+    if (saved) {
+      const viewId = command.kind === "create" ? command.id : command.viewId;
+      const shown = saved.find(({ id }) => id === viewId);
+      if (!shown) throw new Error("The saved view is unavailable.");
+      return librarySavedViewFromCatalog(shown);
     }
 
     if (mode === "live") {
@@ -5987,7 +6048,7 @@ export function TasksClient({
     currentSavedDefinition !== null &&
     (currentSavedDefinition.filters.length > 0 || currentSavedDefinition.sort !== "default");
   const savedViewChangesDisabled =
-    readOnly || metadataLoading || (mode === "live" && !offlineQuickAdd.online) || savedViewSaving;
+    readOnly || metadataLoading || savedViewEditsOffline || savedViewSaving;
 
   async function createSavedView(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
