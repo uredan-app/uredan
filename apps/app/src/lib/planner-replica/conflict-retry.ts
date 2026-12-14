@@ -34,9 +34,8 @@ import {
   planStatusRetry,
   queuedShownStatusChange
 } from "../planner-sync-protocol/status";
-import { appendAttachmentAdd } from "./attachment-blobs";
+import { appendAttachmentAdd, attachmentChangeBaseRevision } from "./attachment-blobs";
 import type { ProjectedEntityRecord } from "./entity-projection";
-import { readTrashedTask } from "./page-replica";
 import { ReplicaAttachmentFileMissingError, type PlannerReplicaSnapshot } from "./storage";
 import type {
   PlannerReplicaMutationInput,
@@ -251,10 +250,7 @@ export const CONFLICT_RETRY_REBUILDERS: {
     if (attachments?.some(({ id }) => id === mutation.attachmentId)) return "unchanged";
     try {
       const { result } = await replica.write(async (write): Promise<ConflictRetryOutcome> => {
-        if (
-          !(await write.get(mutation.taskId)) &&
-          !(await readTrashedTask(write, mutation.taskId))
-        ) {
+        if ((await attachmentChangeBaseRevision(write, mutation.taskId)) === undefined) {
           return "unavailable";
         }
         await appendAttachmentAdd(write, mutation);
@@ -266,18 +262,20 @@ export const CONFLICT_RETRY_REBUILDERS: {
       throw error;
     }
   },
-  // ADR 0056: the same attachment removed again, based on the task's current revision. When the
-  // server's rows show it gone, nothing is queued; on another task, the removal stays in Review.
+  // ADR 0056: the same attachment removed again, based on the task's current revision, or a task
+  // in Trash's while `trashed-task` is served (`attachmentChangeBaseRevision`). When the server's
+  // rows show it gone, nothing is queued; on another task, or with the task gone from this device,
+  // the removal stays in Review.
   "remove-attachment": async (mutation, replica) => {
     const attachments = await replica.readProjectedEntities("attachment");
     const current = attachments?.find(({ id }) => id === mutation.attachmentId);
     if (attachments && !current) return "unchanged";
     if (current && current.entity.taskId !== mutation.taskId) return "unavailable";
     const { result } = await replica.write(async (write): Promise<ConflictRetryOutcome> => {
-      const task = await write.get(mutation.taskId);
-      if (!task) return "unavailable";
+      const baseRevision = await attachmentChangeBaseRevision(write, mutation.taskId);
+      if (baseRevision === undefined) return "unavailable";
       const { schemaVersion, kind, taskId, attachmentId } = mutation;
-      const removal = { schemaVersion, kind, taskId, attachmentId, baseRevision: task.revision };
+      const removal = { schemaVersion, kind, taskId, attachmentId, baseRevision };
       await write.append(removal as PlannerReplicaMutationInput);
       return "queued";
     });

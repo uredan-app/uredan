@@ -1601,13 +1601,14 @@ to queue `add-attachment` until the server advertises it.
     `pathname` null and the task's current revision as its base. `write()` includes
     `attachmentBlobs`: each queued add moves its file to `stored` and clears any earlier upload.
     A missing file aborts the whole write with `ReplicaAttachmentFileMissingError`.
-  - **A task in Trash** has no task row. While `trashed-task` is served, its add is based on its
-    stored Trash row's revision, which `readTrashedTask` (page-only) reads in the write. The
-    server's base check accepts it: a move to Trash, and every later change of a task in Trash,
-    records that row at the task's own new revision. Otherwise, including for a task in Trash
-    only through a `delete` queued here, the add is refused with "Task not found." as before. The
-    write adds no task row, and the acknowledgement updates only rows that exist, so the task
-    stays in Trash.
+  - **A task in Trash** has no task row. While `trashed-task` is served, its attachment changes
+    are based on its stored Trash row's revision: `attachmentChangeBaseRevision` reads the task
+    row, then that row with `readTrashedTask` (page-only), for an add, details' removal, and both
+    Retry rebuilders. The server's base check accepts it: a move to Trash, and every later change
+    of a task in Trash, records that row at the task's own new revision. Otherwise, including for
+    a task in Trash only through a `delete` queued here, the change is refused with "Task not
+    found." as before, and Retry keeps it in Review. The write adds no task row, and the
+    acknowledgement updates only rows that exist, so the task stays in Trash.
 - **Holding and releasing.**
   - `uploadableOutboxRecords` leaves out an add whose `pathname` is null, and any later record of
     the same attachment. The task's other records still upload. The sync loop, its uploadable
@@ -1633,9 +1634,10 @@ to queue `add-attachment` until the server advertises it.
     rows already show the file, Retry resolves without queueing. If the task or the file is no
     longer on this device, the add stays in Review. A task in Trash counts while `trashed-task`
     is served, and the add is queued again on its stored Trash row's revision, as a new add is.
-  - `remove-attachment` queues the removal again on the task's current revision. If the server's
-    rows show the file gone, Retry resolves without queueing. If they show it on another task, the
-    removal stays in Review.
+  - `remove-attachment` queues the removal again on the task's current revision, or a task in
+    Trash's while `trashed-task` is served. If the server's rows show the file gone, Retry
+    resolves without queueing. If they show it on another task, or the task is gone from this
+    device, the removal stays in Review.
 - **Not yet.** These come in later steps:
   - the commands, and the readers' fold of queued adds, with the task's local preview fields
     (until then a task's preview changes when the server's row arrives);

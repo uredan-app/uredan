@@ -152,16 +152,27 @@ export async function stageAttachmentFile(
 }
 
 /**
+ * Inside a replica write, the base revision of an attachment change to `taskId`: its task row's,
+ * or, for a task in Trash, its stored `trashed-task` row's (`readTrashedTask`). A task in Trash
+ * keeps its attachments and takes more (ADR 0056, "Task in Trash"), and the server's base check
+ * accepts that revision: the task moved to Trash, and has changed since, only at revisions it took
+ * itself. Undefined when this device cannot base a change on the task: it has no row and either
+ * `trashed-task` is not served, or the task is in Trash only through a `delete` queued here.
+ * Appending the change writes no task row for a task in Trash, so it stays in Trash.
+ */
+export async function attachmentChangeBaseRevision(
+  write: PlannerReplicaWrite,
+  taskId: string
+): Promise<string | undefined> {
+  return (await write.get(taskId))?.revision ?? (await readTrashedTask(write, taskId))?.revision;
+}
+
+/**
  * Step 2, inside a replica write: queues the file's `add-attachment` record with `pathname` null,
- * based on the task's current revision. The write moves the file to `stored` in its transaction,
- * and commits nothing when the file is no longer on this device
+ * based on the task's current revision, or a task in Trash's (`attachmentChangeBaseRevision`), and
+ * refuses with "Task not found." when there is neither. The write moves the file to `stored` in its
+ * transaction, and commits nothing when the file is no longer on this device
  * (`ReplicaAttachmentFileMissingError`). The engine holds the record until the upload releases it.
- *
- * A task in Trash takes files too (ADR 0056, "Task in Trash"). It has no task row, so its base is
- * its stored `trashed-task` row's revision (`readTrashedTask`), which the server's check accepts:
- * the task moved to Trash, and has changed since, only at revisions it took itself. While that kind
- * is not served, and for a task in Trash only through a delete queued here, the add is refused as
- * before. Nothing writes a task row for it: the row stays absent, and the task stays in Trash.
  */
 export async function appendAttachmentAdd(
   write: PlannerReplicaWrite,
@@ -170,9 +181,7 @@ export async function appendAttachmentAdd(
     "taskId" | "attachmentId" | "filename" | "contentType" | "sizeBytes" | "sha256"
   >
 ): Promise<SyncMutation> {
-  const baseRevision =
-    (await write.get(file.taskId))?.revision ??
-    (await readTrashedTask(write, file.taskId))?.revision;
+  const baseRevision = await attachmentChangeBaseRevision(write, file.taskId);
   if (baseRevision === undefined) throw new Error("Task not found.");
   const add: QueuedAttachmentAdd = {
     schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
