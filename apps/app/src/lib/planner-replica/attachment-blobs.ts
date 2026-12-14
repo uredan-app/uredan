@@ -4,6 +4,7 @@ import {
   sanitizeTaskAttachmentFilename
 } from "../task-attachments-client";
 import { classifyPlannerReplicaStorageFailure } from "./durability";
+import { readTrashedTask } from "./page-replica";
 import type { PlannerReplicaAttachmentTransferContext } from "./replica";
 import type {
   AttachmentTransferRefusal,
@@ -155,6 +156,12 @@ export async function stageAttachmentFile(
  * based on the task's current revision. The write moves the file to `stored` in its transaction,
  * and commits nothing when the file is no longer on this device
  * (`ReplicaAttachmentFileMissingError`). The engine holds the record until the upload releases it.
+ *
+ * A task in Trash takes files too (ADR 0056, "Task in Trash"). It has no task row, so its base is
+ * its stored `trashed-task` row's revision (`readTrashedTask`), which the server's check accepts:
+ * the task moved to Trash, and has changed since, only at revisions it took itself. While that kind
+ * is not served, and for a task in Trash only through a delete queued here, the add is refused as
+ * before. Nothing writes a task row for it: the row stays absent, and the task stays in Trash.
  */
 export async function appendAttachmentAdd(
   write: PlannerReplicaWrite,
@@ -163,13 +170,15 @@ export async function appendAttachmentAdd(
     "taskId" | "attachmentId" | "filename" | "contentType" | "sizeBytes" | "sha256"
   >
 ): Promise<SyncMutation> {
-  const task = await write.get(file.taskId);
-  if (!task) throw new Error("Task not found.");
+  const baseRevision =
+    (await write.get(file.taskId))?.revision ??
+    (await readTrashedTask(write, file.taskId))?.revision;
+  if (baseRevision === undefined) throw new Error("Task not found.");
   const add: QueuedAttachmentAdd = {
     schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
     kind: "add-attachment",
     taskId: file.taskId,
-    baseRevision: task.revision,
+    baseRevision,
     attachmentId: file.attachmentId,
     filename: file.filename,
     contentType: file.contentType,

@@ -7,6 +7,7 @@ import {
   describe,
   entitlement,
   expect,
+  IDBKeyRange,
   indexedDB,
   instant,
   it,
@@ -32,9 +33,11 @@ import {
   CONFLICT_RETRY_REBUILDERS,
   type ConflictRetryReplica
 } from "./planner-replica/conflict-retry";
+import { readTrashOnDevice } from "./planner-replica/page-replica";
 import {
   PlannerReplicaClosedKindError,
   ReplicaAttachmentFileMissingError,
+  ReplicaDatabase,
   type ReplicaAttachmentBlobRecord
 } from "./planner-replica/storage";
 import type { PlannerReplicaWrite } from "./planner-replica/task-operations";
@@ -52,6 +55,19 @@ import {
 
 const taskId = "00000000-0000-4000-8000-000000000001";
 const advertised = "v1, mutation:add-attachment, mutation:remove-attachment";
+
+/** A task in the server's Trash, moved there at revision 4, as its `trashed-task` row says. */
+const trashedId = "30000000-0000-4000-8000-000000000003";
+const serverTrash = [
+  {
+    entityId: trashedId,
+    revision: "4",
+    entity: {
+      task: task({ id: trashedId, title: "Archived plan", revision: "4" }),
+      trashedAt: "2026-06-02T09:00:00.000Z"
+    }
+  }
+];
 
 type Answer = (mutation: SyncMutation) => SyncMutationResult | undefined;
 
@@ -79,15 +95,29 @@ afterEach(async () => {
 /**
  * A replica holding one acknowledged task. Its server applies every upload unless `answer`
  * settles it otherwise, and advertises the attachment kinds unless `features` says otherwise.
+ * With `trash`, it sends its Trash (`serverTrash`) whenever a request asks for the `trashed-task`
+ * snapshot, and the replica syncs again to take it.
  */
 async function queueingReplica({
   answer,
-  features = advertised
-}: { answer?: Answer; features?: string } = {}) {
+  features = advertised,
+  trash = false
+}: { answer?: Answer; features?: string; trash?: boolean } = {}) {
   const sent: SyncMutation[] = [];
   const connection = { online: true };
   const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
     const request = JSON.parse(String(init?.body)) as PlannerSyncRequest;
+    const snapshotHeader =
+      (init?.headers as Record<string, string> | undefined)?.["x-uredan-sync-entity-snapshot"] ??
+      "";
+    const snapshot =
+      trash && snapshotHeader.includes("trashed-task")
+        ? {
+            entitySnapshots: [
+              { entityKind: "trashed-task", revision: "5", entities: serverTrash, next: null }
+            ]
+          }
+        : {};
     const mutations = request.mutations as SyncMutation[];
     sent.push(...mutations);
     const results = mutations.map(
@@ -98,7 +128,7 @@ async function queueingReplica({
           revision: "6"
         }
     );
-    return new Response(JSON.stringify(body({ cursor: "6", results })), {
+    return new Response(JSON.stringify(body({ cursor: "6", results, ...snapshot })), {
       headers: { "content-type": "application/json", "x-uredan-sync-features": features }
     });
   });
@@ -116,7 +146,8 @@ async function queueingReplica({
   await replica.initialize();
   // The first sync learns the advertisement.
   await replica.sync();
-  return { replica, sent, connection };
+  if (trash) await replica.sync();
+  return { replica, sent, connection, databaseName };
 }
 
 let sequence = 0;
@@ -253,6 +284,114 @@ describe("saving a file on the device (ADR 0056, two-step write)", () => {
     // The staged file has no add; the sweep deletes it after its grace period.
     await expect(files(replica.attachmentFiles())).resolves.toEqual([
       expect.objectContaining({ state: "staged" })
+    ]);
+  });
+});
+
+describe("a file added to a task in Trash (ADR 0056, Task in Trash)", () => {
+  const trashServed = `${advertised}, entity:trashed-task`;
+
+  async function stageFor(replica: PlannerReplica, forTask: string) {
+    return stageAttachmentFile(
+      replica.attachmentFiles(),
+      { taskId: forTask, attachmentId: attachmentId(), file: pdf() },
+      noEstimate
+    );
+  }
+
+  function inPlanner(replica: PlannerReplica, id: string) {
+    return replica.getSnapshot().tasks.some((task) => task.id === id);
+  }
+
+  it("queues the file on the stored Trash row's revision, uploads it, and leaves the task in Trash", async () => {
+    const { replica, sent } = await queueingReplica({ features: trashServed, trash: true });
+    expect((await readTrashOnDevice(replica))?.map(({ id }) => id)).toEqual([trashedId]);
+    const staged = await stageFor(replica, trashedId);
+
+    await replica.write((write) => appendAttachmentAdd(write, staged));
+
+    expect(adds(queued(replica))).toEqual([
+      expect.objectContaining({
+        taskId: trashedId,
+        baseRevision: "4",
+        attachmentId: staged.attachmentId,
+        pathname: null
+      })
+    ]);
+    await expect(files(replica.attachmentFiles())).resolves.toEqual([
+      expect.objectContaining({
+        attachmentId: staged.attachmentId,
+        taskId: trashedId,
+        state: "stored"
+      })
+    ]);
+    // The write adds no task row: the task stays out of the planner and in the device's Trash.
+    expect(inPlanner(replica, trashedId)).toBe(false);
+    expect((await readTrashOnDevice(replica))?.map(({ id }) => id)).toEqual([trashedId]);
+
+    // A task with no row is ready to upload: the token route answers for a task in Trash.
+    const put = await transfer(replica);
+    expect(put).toHaveBeenCalledTimes(1);
+    await replica.sync();
+
+    expect(adds(sent)).toEqual([
+      expect.objectContaining({
+        taskId: trashedId,
+        baseRevision: "4",
+        pathname: `task-attachments/${ownerId}/${trashedId}/${staged.attachmentId}/brief.pdf-x1`
+      })
+    ]);
+    // Acknowledged: the device copy goes, and the acknowledgement writes no task row either.
+    expect(queued(replica)).toEqual([]);
+    await expect(files(replica.attachmentFiles())).resolves.toEqual([]);
+    expect(inPlanner(replica, trashedId)).toBe(false);
+    expect((await readTrashOnDevice(replica))?.map(({ id }) => id)).toEqual([trashedId]);
+  });
+
+  it("refuses as before while the server does not serve trashed-task, even with a stored row", async () => {
+    const { replica, databaseName } = await queueingReplica();
+    // A row the replica holds for a kind it is not serving, as after the advertisement is withdrawn.
+    const database = new ReplicaDatabase(databaseName, indexedDB, IDBKeyRange);
+    await database.trashedTasks.put({ ownerId, id: trashedId, ...serverTrash[0]! } as never);
+    database.close();
+    const staged = await stageFor(replica, trashedId);
+
+    await expect(replica.write((write) => appendAttachmentAdd(write, staged))).rejects.toThrow(
+      "Task not found."
+    );
+    expect(queued(replica)).toEqual([]);
+    await expect(files(replica.attachmentFiles())).resolves.toEqual([
+      expect.objectContaining({ attachmentId: staged.attachmentId, state: "staged" })
+    ]);
+  });
+
+  it("refuses as before for a task in Trash only through a delete queued here", async () => {
+    const { replica } = await queueingReplica({ features: trashServed, trash: true });
+    await replica.delete(taskId);
+    // The device's Trash shows it, but the server has no Trash row for it yet.
+    expect((await readTrashOnDevice(replica))?.map(({ id }) => id)).toContain(taskId);
+    const staged = await stageFor(replica, taskId);
+
+    await expect(replica.write((write) => appendAttachmentAdd(write, staged))).rejects.toThrow(
+      "Task not found."
+    );
+    expect(queued(replica).map(({ kind }) => kind)).toEqual(["delete"]);
+    await expect(files(replica.attachmentFiles())).resolves.toEqual([
+      expect.objectContaining({ attachmentId: staged.attachmentId, state: "staged" })
+    ]);
+  });
+
+  it("queues nothing while the server does not advertise add-attachment", async () => {
+    const { replica } = await queueingReplica({ features: "v1, entity:trashed-task", trash: true });
+    expect((await readTrashOnDevice(replica))?.map(({ id }) => id)).toEqual([trashedId]);
+    const staged = await stageFor(replica, trashedId);
+
+    await expect(
+      replica.write((write) => appendAttachmentAdd(write, staged))
+    ).rejects.toBeInstanceOf(PlannerReplicaClosedKindError);
+    expect(queued(replica)).toEqual([]);
+    await expect(files(replica.attachmentFiles())).resolves.toEqual([
+      expect.objectContaining({ attachmentId: staged.attachmentId, state: "staged" })
     ]);
   });
 });
