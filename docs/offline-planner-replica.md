@@ -1377,9 +1377,9 @@ review and read rules of the entity-store section above.
 ## The attachment upload transfer (ADR 0056, "Transfer")
 
 `createAttachmentTransfer()` in `planner-replica/attachment-transfer.ts` builds the
-`PlannerReplicaAttachmentTransfer` the sync engine runs in the leader. Nothing registers it yet,
-and nothing writes `attachmentBlobs`, so it changes no behaviour until the `add-attachment`
-command ships.
+`PlannerReplicaAttachmentTransfer` the sync engine runs in the leader. Pages register it
+(`followAttachmentUploads`, from `createPlannerPageReplica`), and it uploads files only while
+`add-attachment` is advertised; the Background Sync worker never runs it.
 
 - **Which files.** `stored` files, oldest first, at most two at once. A file waits while its task
   was created here and is not yet acknowledged (its row has no `serverTask`), because the token
@@ -1410,9 +1410,9 @@ command ships.
 - **The engine's report** (`replica.attachmentTransferError`) also clears when a run is
   cancelled because this tab stopped leading, when this tab stops leading between runs, when the
   transfer is removed, and on close and purge.
-- **Not yet.** Releasing the held `add-attachment` record, and holding it until its file
-  uploads, ship with that mutation kind. Turning `needsAttention` into a Review item ships with
-  the Review actions. Registering the transfer ships with the app wiring.
+- **Later steps.** Holding the `add-attachment` record until its file uploads, and releasing it,
+  are described under "Files queued on the device". A file marked `needsAttention` reaches
+  Review through the moved add ("Review's file step"). Pages register the transfer, as above.
 - **Tests.** `planner-replica-attachment-upload.test.ts` drives the transfer against a real
   replica database with the token route and Blob storage faked.
   `planner-replica-attachment-transfer.test.ts` covers the engine and its report, and
@@ -1539,8 +1539,8 @@ server holds them with no receipt, as for every closed gate.
 
 `planner-sync-protocol/attachments.ts` and `planner-sync-server/attachments.ts` register both
 kinds, default-off: each opens only while `UREDAN_SYNC_MUTATION_KINDS` lists it. The `attachment`
-entity kind does not open them. No client queues either kind yet, so nothing changes until the
-attachment commands ship.
+entity kind does not open them. Capture, task details, and Review's Retry queue them on the
+device: see "Files queued on the device" and the sections after it.
 
 - **Payloads.** `add-attachment` carries `attachmentId`, `filename`, `contentType`, `sizeBytes`
   (at most 25 MB), `sha256` (lowercase hex of the bytes saved on the device), and `pathname`.
@@ -1587,9 +1587,9 @@ attachment commands ship.
 
 ## Files queued on the device (ADR 0056, "Local file storage" and "Gating")
 
-`planner-replica/attachment-blobs.ts` keeps files in `attachmentBlobs` until they upload. Nothing
-calls it yet: the composer and task details queue files in a later step, and the replica refuses
-to queue `add-attachment` until the server advertises it.
+`planner-replica/attachment-blobs.ts` keeps files in `attachmentBlobs` until they upload.
+Capture and task details save and queue files through it (`task-commands/attachments.ts`), and the
+replica refuses to queue `add-attachment` until the server advertises it.
 
 - **Two-step write.**
   - **Step 1.** `stageAttachmentFile` writes the file alone, `staged`, with its SHA-256 and
@@ -1638,12 +1638,10 @@ to queue `add-attachment` until the server advertises it.
     Trash's while `trashed-task` is served. If the server's rows show the file gone, Retry
     resolves without queueing. If they show it on another task, or the task is gone from this
     device, the removal stays in Review.
-- **Not yet.** These come in later steps:
-  - the commands, and the readers' fold of queued adds, with the task's local preview fields
-    (until then a task's preview changes when the server's row arrives);
-  - the "N files" wording, in the offline notice and the sign-out check;
-  - Review's Save file and its wording for these kinds;
-  - registering the transfer in pages.
+- **Not projected.** A task's preview fields: `applyMutation` leaves both kinds' task rows as they
+  are, so a queued file or removal changes a card's preview image only when the server's row
+  arrives. The commands, the readers' fold, the "N files" wording, Review's Save file, and the
+  transfer's registration in pages have shipped; the sections below describe them.
 
 - **Tests.** `planner-replica-attachment-queue.test.ts` covers:
   - the two steps;
@@ -1697,14 +1695,12 @@ the online one it was before, and no file is written.
 - **Worker size.** Binding and the one-transaction Discard add 257 bytes raw and 90 gzip to the
   Background Sync worker. That leaves 1,034 bytes raw and 775 gzip of headroom (408,566 and
   116,985 of 409,600 and 117,760).
-- **Readiness.** The kinds stay off until Review's attachment step lands; see `docs/deployment.md`.
-  Until then, a file the token route refuses for good keeps its add queued, and nothing shows it.
-- **Not yet.** These come with the next step:
-  - task details, including adding, removing, cancelling a file never uploaded, and Undo;
-  - the readers' fold of queued adds into task details and the Files view, with the task's local
-    preview fields;
-  - the "N files" wording;
-  - the 20-file check on the device for an existing task.
+- **Readiness.** Review's attachment step has landed, so the kinds can be turned on in the order
+  `docs/deployment.md` gives. A file the token route refuses for good moves its add to Review.
+- **Later steps.** Task details (adding, removing, cancelling a file never uploaded, Undo, and the
+  20-file check on the device), the readers' fold, and the "N files" wording follow in the
+  sections below. A task's preview fields are still not projected (see "Files queued on the
+  device").
 - **Tests.**
   - `planner-replica-attachment-capture.test.ts`:
     - saving at submit and its refusal;
@@ -1784,10 +1780,8 @@ it was before. Both inspectors receive the tab's replica as `attachmentReplica`.
     refused one loads the list again, because the change may have synced while the cancel waited
     for the sync lock.
 - **Not here.** The card's preview image still changes only when the server's rows arrive.
-- **Next step:**
-  - the Files view;
-  - reading the stored descriptors offline in details and in the Files view;
-  - the "N files" wording.
+- **Later step.** The Files view, the stored descriptors read offline in details and in the
+  Files view, and the "N files" wording: see "Files on the device" below.
 - **Worker size:** unchanged by this change: 407,123 raw and 116,650 gzip, with the entity
   schemas left out as described above.
 - **Tests.**
