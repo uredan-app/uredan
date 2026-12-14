@@ -29,8 +29,24 @@ const injected = vi.hoisted(() => ({
   replicaOptions: {} as Partial<PlannerReplicaOptions>,
   replicas: [] as PlannerReplica[],
   /** While set, the replica's start waits for it: a start blocked, for example, by an upgrade. */
-  startup: null as Promise<void> | null
+  startup: null as Promise<void> | null,
+  /**
+   * How long Tasks waits for the replica. Far beyond any case by default, so a loaded runner's
+   * slow start never sends a request a case does not expect; the bounded-wait case uses the real
+   * limit.
+   */
+  waitLimitMs: 600_000
 }));
+
+vi.mock("@/hooks/use-projected-planner-preferences", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/use-projected-planner-preferences")>();
+  return {
+    ...actual,
+    useProjectedPlannerPreferences: (
+      ...[replica, snapshot, settled]: Parameters<typeof actual.useProjectedPlannerPreferences>
+    ) => actual.useProjectedPlannerPreferences(replica, snapshot, settled, injected.waitLimitMs)
+  };
+});
 
 vi.mock("@/lib/planner-replica", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/planner-replica")>();
@@ -129,6 +145,7 @@ beforeEach(() => {
 afterEach(() => {
   releaseStartup();
   injected.startup = null;
+  injected.waitLimitMs = 600_000;
   act(() => root.unmount());
   container.remove();
   vi.restoreAllMocks();
@@ -401,6 +418,7 @@ describe("Tasks' planning-preference request online", () => {
   });
 
   it("waits at most a second for a start that never settles, then is sent as before", async () => {
+    injected.waitLimitMs = PLANNER_PREFERENCES_REPLICA_WAIT_MS;
     injected.startup = new Promise((resolve) => (releaseStartup = resolve));
     const paths = await openOnline([], true);
     await until(() =>

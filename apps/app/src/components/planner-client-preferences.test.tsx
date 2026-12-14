@@ -42,8 +42,12 @@ const injected = vi.hoisted(() => ({
   replicas: [] as PlannerReplica[],
   /** While set, the replica's start waits for it: a start blocked, for example, by an upgrade. */
   startup: null as Promise<void> | null,
-  /** Overrides how long Planner waits for the replica, when set. */
-  waitLimitMs: undefined as number | undefined
+  /**
+   * How long Planner waits for the replica. Far beyond any case by default, so a loaded runner's
+   * slow start never sends a request a case does not expect; the bounded-wait cases use the real
+   * limit.
+   */
+  waitLimitMs: 600_000
 }));
 
 vi.mock("@/lib/planner-replica", async (importOriginal) => {
@@ -68,13 +72,7 @@ vi.mock("@/hooks/use-projected-planner-preferences", async (importOriginal) => {
     ...actual,
     useProjectedPlannerPreferences: (
       ...[replica, snapshot, settled]: Parameters<typeof actual.useProjectedPlannerPreferences>
-    ) =>
-      actual.useProjectedPlannerPreferences(
-        replica,
-        snapshot,
-        settled,
-        injected.waitLimitMs ?? actual.PLANNER_PREFERENCES_REPLICA_WAIT_MS
-      )
+    ) => actual.useProjectedPlannerPreferences(replica, snapshot, settled, injected.waitLimitMs)
   };
 });
 vi.mock("next/navigation", () => ({
@@ -329,7 +327,7 @@ beforeEach(() => {
   preferenceRequestTimes = [];
   releaseStartup = () => undefined;
   injected.startup = null;
-  injected.waitLimitMs = undefined;
+  injected.waitLimitMs = 600_000;
   notices = recordNotifications();
   vi.stubGlobal(
     "fetch",
@@ -418,8 +416,7 @@ describe("Planner preferences from the replica (ADR 0055, B6)", () => {
   });
 
   it("reads the server's daily capacity as before while the kind is not advertised", async () => {
-    // A wait far longer than the test: the request goes out as the start settles, not at the limit.
-    injected.waitLimitMs = 600_000;
+    // The wait is far longer than the test: the request goes out as the start settles.
     await mount();
     await until(() => expect(todayCapacity()).toBe("420"));
     expect(preferenceRequests()).toEqual(["/api/preferences/daily-capacity"]);
@@ -428,6 +425,7 @@ describe("Planner preferences from the replica (ADR 0055, B6)", () => {
   it("waits at most a second for a start that never settles, then reads the server, and its failure shows today's notice", async () => {
     const device = await syncedDevice();
     online = false;
+    injected.waitLimitMs = PLANNER_PREFERENCES_REPLICA_WAIT_MS;
     injected.startup = new Promise((resolve) => (releaseStartup = resolve));
     const renderedAt = performance.now();
     await renderPlanner(undefined, device);
@@ -443,6 +441,7 @@ describe("Planner preferences from the replica (ADR 0055, B6)", () => {
   it("takes the stored values when the start settles after the limit, and withdraws the notice", async () => {
     const device = await syncedDevice(PREFERENCES_FEATURES);
     online = false;
+    injected.waitLimitMs = PLANNER_PREFERENCES_REPLICA_WAIT_MS;
     injected.startup = new Promise((resolve) => (releaseStartup = resolve));
     await renderPlanner(undefined, device);
     await until(() => expect(noticeTitles()).toContain(CAPACITY_NOTICE));
