@@ -53,11 +53,10 @@ const foldSavedViewSetArchived: EntityMutationFold<"saved-view"> = (entity, raw,
   return { ...entity, archivedAt: archived ? at : null, updatedAt: at };
 };
 
-export const SAVED_VIEW_MUTATION_FOLDS: Readonly<
-  Record<string, EntityMutationFold<"saved-view">>
-> = {
-  "saved-view-create": foldSavedViewCreate,
-  "saved-view-update": foldSavedViewUpdate,
-  "saved-view-move": foldSavedViewMove,
-  "saved-view-set-archived": foldSavedViewSetArchived
-};
+export const SAVED_VIEW_MUTATION_FOLDS: Readonly<Record<string, EntityMutationFold<"saved-view">>> =
+  {
+    "saved-view-create": foldSavedViewCreate,
+    "saved-view-update": foldSavedViewUpdate,
+    "saved-view-move": foldSavedViewMove,
+    "saved-view-set-archived": foldSavedViewSetArchived
+  };
