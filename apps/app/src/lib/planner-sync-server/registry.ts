@@ -24,7 +24,7 @@ import { organizationMutationHandlers } from "./organization";
 import { placementMutationHandlers } from "./placement";
 import { conflictResult, mutationBaseIsValid, rejectedResult } from "./results";
 import { statusMutationHandlers } from "./status";
-import { trashMutationHandlers } from "./trash";
+import { restoreMutationHandlers, trashMutationHandlers } from "./trash";
 
 /**
  * The one registry of sync mutation handlers, keyed by kind. Each family
@@ -41,7 +41,8 @@ export const SYNC_MUTATION_HANDLER_FAMILIES = {
   status: statusMutationHandlers,
   listLabels: listLabelMutationHandlers,
   checklists: checklistMutationHandlers,
-  attachments: attachmentMutationHandlers
+  attachments: attachmentMutationHandlers,
+  restore: restoreMutationHandlers
 } as const;
 
 export const SYNC_MUTATION_HANDLERS: SyncMutationHandlers<SyncMutation["kind"]> = {
@@ -54,7 +55,8 @@ export const SYNC_MUTATION_HANDLERS: SyncMutationHandlers<SyncMutation["kind"]> 
   ...statusMutationHandlers,
   ...listLabelMutationHandlers,
   ...checklistMutationHandlers,
-  ...attachmentMutationHandlers
+  ...attachmentMutationHandlers,
+  ...restoreMutationHandlers
 };
 
 export function legacyReceiptMutationKind(kind: SyncMutation["kind"]): LegacyReceiptMutationKind {

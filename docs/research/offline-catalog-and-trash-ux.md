@@ -1118,3 +1118,121 @@ research would not change the decision.
   queued `restore` and Track E's file added to a task in Trash use.
 - **B4b** adds the `restore` kind (step 2), its server handler, and Review's
   **Restore as new task**.
+
+## Amendment 2026-12-14: Restore on the device (B4b1)
+
+### User outcome and frequency
+
+Step 2 of the B4 decision above: while `restore` is on, **Undo** after Move to
+Trash and **Restore** in the Trash view save on the device for a task the
+server already holds in Trash, offline too. The task is back in its place at
+once and the change uploads with the queue. Frequency is as in B4: Undo
+follows every Move to Trash; the Trash view is visited rarely.
+
+### Existing journey and regression surface
+
+Traced in code on 2026-12-14 at `606ca7d1` (B4a, #897). The authenticated app
+was not run: `restore` is not advertised in any environment, so its path is
+not reachable there; its whole-journey check belongs to the turn-on change.
+
+- Once its `delete` has synced, Undo (Planner) and Restore (Tasks) go through
+  the server. Offline, Planner shows "Task wasn’t restored" and Tasks shows
+  "Restoring from Trash needs a connection. Try again when you’re online."
+- Offline, the Trash view's Restore is available only for a task whose Move
+  to Trash is still queued here (B4a's local cancel).
+- B4a's local cancel did not reach a task the server has never returned to
+  this device, such as one created here offline and then moved to Trash: its
+  row is not stored once it is in Trash, so Undo fell through to the server
+  and failed offline. B4b1 fixes this (below).
+
+The regression surface is B4's, plus conflict Review for a restore.
+
+### Current pattern evidence
+
+The accepted B4 decision, revalidated on 2026-11-08. B4b1 changes no control,
+name, or step; only where Undo and Restore save. Further research would not
+change the decision.
+
+### Decision
+
+- **Queue `restore`** (`task-commands/trash.ts`, `restoreOnDevice`): after
+  the local cancel, while `restore` is advertised (with `trashed-task`), Undo
+  and Restore queue `restore` for a task this device holds in its stored
+  Trash. The change carries the revision of that Trash row and the task as it
+  was trashed, so the task shows at once.
+- **Stays online:** a recurring task, a task this device does not hold in
+  Trash (its Trash change not pulled yet), and Delete permanently. They keep
+  today's path and messages.
+- **The Trash view's offline note** reads, while `restore` queues here:
+  "Delete permanently needs a connection, and so does Restore for a recurring
+  task." Its Restore is enabled for every other task. The note and its
+  `aria-describedby` wiring are B4a's.
+- **The device's Trash** leaves out any task this device shows as active: a
+  queued restore, or one the server applied before the pull removed its Trash
+  row.
+- **Storage failure:** if queueing fails to save, the task stays in Trash.
+  Tasks says "“Title” wasn’t restored. This device couldn’t save the change."
+  Planner shows its existing "Task wasn’t restored" toast. Neither falls
+  back to the server, which could restore a task the device failed to save.
+- **Local cancel** also cancels a Move to Trash of a task with no stored
+  row, rebuilding it from its queue (a task created here, or restored here).
+- **Server:** as B4: `tasks.restore` at the current version; a no-op for an
+  active task; a `deleted` conflict for a task deleted forever. A base above
+  the task's revision is `invalid`; a lower base, from an older Trash change,
+  still restores.
+- **Review offers Discard only** for a restore conflict in B4b1:
+  - deleted forever: "This task was deleted forever on another device, so it
+    can't be restored.";
+  - other reasons keep the general wording. The server answers `changed-field`
+    only for a closed recurring occurrence, which this device never queues, so
+    B4b1 adds no copy for it.
+    Discard leaves the task where the server has it. Retry would send the same
+    restore again, so the engine keeps it for Discard (its
+    `CONFLICT_RETRY_REBUILDERS` entry answers `unavailable`). **Restore as new task**, which B4 planned
+    for the `deleted` conflict, ships separately as B4b2, before `restore` is
+    turned on.
+
+### State, responsive, accessibility, and data contract
+
+As B4, with these specifics:
+
+- **Offline, switches on:** Undo and Restore finish in one step; the queued
+  restore counts in the offline notice with other changes.
+- **Switch off:** today's behavior, with the local-cancel fix.
+- **Waiting:** Restore keeps its progress state while the device saves, as for
+  the local cancel.
+- **Keyboard, touch, focus, narrow viewport, reduced motion:** no change. A
+  Restore enabled by the switch is an ordinary button; one that stays online
+  keeps B4a's focusable, described state.
+- **Data:** the server reads the version under the owner lock; no client
+  sends one. The snapshot a `restore` carries is display only; the server
+  ignores it.
+
+### Verification
+
+- **Server unit** (`planner-sync-server/trash.test.ts`): restore at the
+  server's version, a lower base, an active task's no-op, `deleted`,
+  `not-found`, a base above the Trash change, no base, the error mapping, and
+  a snapshot of another task.
+- **PostgreSQL** (`sync-trash-restore.integration.test.ts`): the gate holds
+  it without a receipt until both switches are listed; restore in one
+  revision with the Trash row's delete; a resend's receipt replay; an older
+  base; a no-op after a restore elsewhere; `deleted` after Delete
+  permanently; `not-found` for a missing task and another owner's; `invalid`
+  for a base above the Trash change.
+- **Replica** (`planner-replica-trash.test.ts`): queueing and the device's
+  Trash; settling before the pull; a pull while the restore waits; a conflict
+  and its Discard; a conflict whose task a pull brings back; Trash again with
+  its local cancel; the switch off; recurring, active and unstored tasks;
+  storage failure and a closed kind; and an offline-created task's cancel.
+- **Pages:** Tasks' Trash view restores offline with the note's copy and
+  focus, then uploads once online (`tasks-client-trash.test.tsx`). Planner's
+  Undo queues the restore after the `delete` synced
+  (`planner-client-trash.test.tsx`). Review's Discard-only copy is covered in
+  `planner-sync-conflict-dialog.test.tsx`.
+- **Mutation checks:** each guard above was broken by hand, and a test
+  failed every time.
+- **Worker:** 403,265 bytes raw and 115,679 gzip (+292 and +124 for the
+  schema and fold, which the drain needs), within 409,600 and 117,760.
+- **At turn-on:** as B4, plus Undo after a synced Move to Trash, offline, and
+  a reload before reconnecting.

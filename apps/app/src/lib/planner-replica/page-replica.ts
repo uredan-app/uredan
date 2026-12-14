@@ -238,8 +238,9 @@ class PlannerPageReplica extends PlannerReplica {
               const meta = await tables.meta.get(ownerId);
               if (!meta) throw new Error("Planner replica has not been initialized.");
               this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
-              // A task the server has never returned to this device, such as one created here,
-              // has no stored row once it is in Trash. Its queue still rebuilds it.
+              // A task the server has never returned to this device has no stored row once it
+              // is in Trash: one created here, or restored here from the server's Trash. Its
+              // queue still rebuilds it.
               const record = (await tables.tasks.get(taskKey(ownerId, taskId))) ?? {
                 ownerId,
                 id: taskId,
@@ -316,8 +317,10 @@ class PlannerPageReplica extends PlannerReplica {
 
   /**
    * The tasks in Trash as this device shows them (ADR 0055, Track B step B4): the stored
-   * `trashed-task` rows, and each task whose Move to Trash is queued here, as it was before that
-   * move. Newest first, as the server orders Trash: by when each was moved there, then by ID.
+   * `trashed-task` rows, less the tasks this device shows as active (a `restore` queued here, or
+   * applied before the pull caught up), and each task whose Move to Trash is queued here, as it
+   * was before that move. Newest first, as the server orders Trash: by when each was moved
+   * there, then by ID.
    * Null while the replica cannot answer for the kind, because the server does not advertise
    * it, the stores are stale after a rollback, or its first snapshot has not completed; the Trash
    * view then keeps its server read.
@@ -338,8 +341,18 @@ class PlannerPageReplica extends PlannerReplica {
           tables.trashedTasks.where("ownerId").equals(ownerId).toArray(),
           tables.outbox.where("ownerId").equals(ownerId).toArray()
         ]);
+        // A task this device shows as active is not in its Trash: its `restore` is queued here,
+        // or was applied before the pull that removes its Trash row. A later queued `delete`
+        // puts it back below.
+        const rows = await tables.tasks.bulkGet(
+          stored.map(({ entity }) => taskKey(ownerId, entity.task.id))
+        );
         const trash = new Map(
-          stored.map(({ entity }) => [entity.task.id, { task: entity.task, at: entity.trashedAt }])
+          stored.flatMap(({ entity }, index) =>
+            rows[index]?.task
+              ? []
+              : [[entity.task.id, { task: entity.task, at: entity.trashedAt }] as const]
+          )
         );
         const deleted = new Set(
           outbox.flatMap(({ taskId, mutation }) => (mutation.kind === "delete" ? [taskId] : []))

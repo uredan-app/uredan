@@ -3,12 +3,12 @@
 exports[`planner sync protocol characterization > keeps every exported schema's structure 1`] = `
 {
   "plannerSyncRequestEnvelopeSchema": "410f6ff58c26fd9a9d1494f3616d975c6c0ce9732843b4eac563e2b6713187a3",
-  "plannerSyncRequestSchema": "4be69dd9d95f337eba221f9277dfbcc1ee22b66d84bfe53053fe2749ea5e4204",
+  "plannerSyncRequestSchema": "0d544823ecde9d2814f93eb3114f89673bb611bee84494a76d9282b9ec1e2fbd",
   "plannerSyncResponseSchema": "9d903a5192160d241e62d4fb34bfc25dba7a41bc4ecf64a304068da4ffb3c3c7",
   "syncChangeSchema": "24a5f0c00f9d6f6515bf67b3eb4cf0465a1f8e422b31ee77fd8f608ac1b1dbb3",
   "syncMutationReceiptIdentitySchema": "59413e68a76caa1cc13ff0ab25e1607ee8e9b2cc4e506e6d78ed859707f07d5d",
   "syncMutationResultSchema": "14dc7ddd8ece14bd48454830ab2acd62f28383d5bfa485b2fd501892c4f6a828",
-  "syncMutationSchema": "76bfb06c7d6aa3fe971e6565717b11aaa614a342d8b45dbaab29b06f1aa564ea",
+  "syncMutationSchema": "4e3f51a511bea88e3b02331ac2b98dcfd9e6633685c7e9ed58014ec45cdf218a",
   "syncTaskPlacementSchema": "1720cb3d2c8b8357adaf0524cbb39f69f7503d5a06e956022799565239d069ec",
   "syncTaskSchema": "c7e4c68af966b8efe6acf45e4ef6148a321d742f211e999ead5450e05bb270c5",
 }
@@ -281,7 +281,7 @@ exports[`planner sync protocol characterization > parses every branch of the mut
     "issues": [
       {
         "code": "invalid_union",
-        "message": "Invalid discriminator value. Expected 'create' | 'patch' | 'set-completion' | 'correct-completed-timeline' | 'place' | 'assign-list' | 'set-labels' | 'delete' | 'set-status' | 'set-list-labels' | 'checklist-add' | 'checklist-reorder' | 'checklist-remove' | 'checklist-restore' | 'split-duration' | 'group-as-checklist' | 'add-attachment' | 'remove-attachment'",
+        "message": "Invalid discriminator value. Expected 'create' | 'patch' | 'set-completion' | 'correct-completed-timeline' | 'place' | 'assign-list' | 'set-labels' | 'delete' | 'set-status' | 'set-list-labels' | 'checklist-add' | 'checklist-reorder' | 'checklist-remove' | 'checklist-restore' | 'split-duration' | 'group-as-checklist' | 'add-attachment' | 'remove-attachment' | 'restore'",
         "path": [
           "kind",
         ],
@@ -607,6 +607,66 @@ exports[`planner sync protocol characterization > parses every branch of the mut
     },
     "success": true,
   },
+  "restore: another task": {
+    "issues": [
+      {
+        "code": "custom",
+        "message": "The task must be the one restored.",
+        "path": [],
+      },
+    ],
+    "success": false,
+  },
+  "restore: valid": {
+    "data": {
+      "baseRevision": "4",
+      "clientId": "00000000-0000-4000-8000-000000000002",
+      "clientSequence": "7",
+      "kind": "restore",
+      "mutationId": "00000000-0000-4000-8000-000000000001",
+      "schemaVersion": 1,
+      "task": {
+        "backlogWeekStart": null,
+        "checklistPlannedMinutes": null,
+        "checklistProgress": null,
+        "completedAt": null,
+        "createdAt": "2026-11-28T10:00:00.000Z",
+        "dueDate": null,
+        "dueTime": null,
+        "id": "00000000-0000-4000-8000-000000000003",
+        "labels": [],
+        "listId": null,
+        "notes": null,
+        "organizationSortKey": null,
+        "plannedDate": "2026-11-28",
+        "plannedMinutes": 30,
+        "positionKey": "0000000000000000000000000000000000001024",
+        "priority": "high",
+        "recurrenceStatus": null,
+        "reminder": null,
+        "revision": "4",
+        "rolloverCount": 0,
+        "title": "Draft the brief",
+        "updatedAt": "2026-11-28T10:00:00.000Z",
+        "version": 3,
+        "workSessions": [],
+      },
+      "taskId": "00000000-0000-4000-8000-000000000003",
+    },
+    "success": true,
+  },
+  "restore: without its task": {
+    "issues": [
+      {
+        "code": "invalid_type",
+        "message": "Invalid input: expected object, received undefined",
+        "path": [
+          "task",
+        ],
+      },
+    ],
+    "success": false,
+  },
   "revision above BIGINT": {
     "issues": [
       {
@@ -785,7 +845,7 @@ exports[`planner sync protocol characterization > parses every branch of the mut
     "issues": [
       {
         "code": "invalid_union",
-        "message": "Invalid discriminator value. Expected 'create' | 'patch' | 'set-completion' | 'correct-completed-timeline' | 'place' | 'assign-list' | 'set-labels' | 'delete' | 'set-status' | 'set-list-labels' | 'checklist-add' | 'checklist-reorder' | 'checklist-remove' | 'checklist-restore' | 'split-duration' | 'group-as-checklist' | 'add-attachment' | 'remove-attachment'",
+        "message": "Invalid discriminator value. Expected 'create' | 'patch' | 'set-completion' | 'correct-completed-timeline' | 'place' | 'assign-list' | 'set-labels' | 'delete' | 'set-status' | 'set-list-labels' | 'checklist-add' | 'checklist-reorder' | 'checklist-remove' | 'checklist-restore' | 'split-duration' | 'group-as-checklist' | 'add-attachment' | 'remove-attachment' | 'restore'",
         "path": [
           "kind",
         ],
@@ -1547,7 +1607,7 @@ exports[`planner sync protocol characterization > validates whole requests and t
       "issues": [
         {
           "code": "invalid_union",
-          "message": "Invalid discriminator value. Expected 'create' | 'patch' | 'set-completion' | 'correct-completed-timeline' | 'place' | 'assign-list' | 'set-labels' | 'delete' | 'set-status' | 'set-list-labels' | 'checklist-add' | 'checklist-reorder' | 'checklist-remove' | 'checklist-restore' | 'split-duration' | 'group-as-checklist' | 'add-attachment' | 'remove-attachment'",
+          "message": "Invalid discriminator value. Expected 'create' | 'patch' | 'set-completion' | 'correct-completed-timeline' | 'place' | 'assign-list' | 'set-labels' | 'delete' | 'set-status' | 'set-list-labels' | 'checklist-add' | 'checklist-reorder' | 'checklist-remove' | 'checklist-restore' | 'split-duration' | 'group-as-checklist' | 'add-attachment' | 'remove-attachment' | 'restore'",
           "path": [
             "mutations",
             "1",

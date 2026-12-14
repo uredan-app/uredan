@@ -61,6 +61,9 @@ export const SYNC_MUTATION_SWITCH_KINDS = Object.freeze([
   "group-as-checklist",
   "add-attachment",
   "remove-attachment",
+  // Track B step B4 (ADR 0055): a task kind gated by the `trashed-task` entity kind too, listed in
+  // registry order with the task kinds.
+  "restore",
   // Track B step B1 (ADR 0055): gated by the `list` entity kind.
   "list-create",
   "list-update",

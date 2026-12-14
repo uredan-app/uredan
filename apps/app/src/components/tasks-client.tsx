@@ -353,7 +353,7 @@ import {
   type CatalogList,
   type ListCommandResult
 } from "@/lib/task-commands/catalog";
-import { restoreUnsentTrash, withRestoreProgress } from "@/lib/task-commands/trash";
+import { restoreOnDevice, restoreQueueable, withRestoreProgress } from "@/lib/task-commands/trash";
 import {
   labelEditsSaveOnDevice,
   moveLabelCommand,
@@ -1634,8 +1634,9 @@ export function TasksClient({
   }, [deviceTrashShown, selectedView, syncDeviceTrash]);
   // Offline, Restore and Delete permanently need the server, except Restore for a task whose Move
   // to Trash is still queued here: Undo's local cancel restores it without the server, unless the
-  // delete may already have reached it. A read-only or saving page disables both for its own
-  // reason, so this is only the connection.
+  // delete may already have reached it. While `restore` is queueable, Restore of any task in the
+  // device's Trash queues it, except for a recurring task, whose Trash path stays online. A
+  // read-only or saving page disables both for its own reason, so this is only the connection.
   const trashChangesOffline =
     selectedView === "trash" &&
     !destructiveChangesDisabled &&
@@ -1650,6 +1651,12 @@ export function TasksClient({
       ),
     [localReplicaSnapshot.queuedChanges]
   );
+  const restoreQueuesHere =
+    deviceTrash !== null && restoreQueueable(localReplicaSnapshot.syncFeatures);
+  const restoreNeedsConnection = (task: PlannerTask) =>
+    trashChangesOffline &&
+    !trashQueuedHere.has(task.id) &&
+    !(restoreQueuesHere && !task.recurrenceStatus);
   const deviceTrashShownRef = useRef(deviceTrashShown);
   useEffect(() => {
     const wasShown = deviceTrashShownRef.current;
@@ -7189,14 +7196,16 @@ export function TasksClient({
     // task shows its progress meanwhile.
     const tryLocalCancel = !changeBlockedReason && action === "restore" && mode === "live";
     if (tryLocalCancel) setPendingTaskId(task.id);
-    const restoredOnDevice = tryLocalCancel
-      ? await restoreUnsentTrash(quickAddReplica, task.id)
-      : null;
+    // Then, while `restore` is queueable, the restore is queued here (ADR 0055, "Task restore").
+    const deviceRestore = tryLocalCancel ? await restoreOnDevice(quickAddReplica, task.id) : null;
+    const restoredOnDevice = deviceRestore?.kind === "restored" ? deviceRestore.task : null;
     const blockedReason =
       changeBlockedReason ??
-      (action === "restore" && mode === "live" && !restoredOnDevice && !offlineQuickAdd.online
-        ? "Restoring from Trash needs a connection. Try again when you’re online."
-        : null);
+      (deviceRestore?.kind === "failed"
+        ? `“${task.title}” wasn’t restored. This device couldn’t save the change.`
+        : action === "restore" && mode === "live" && !restoredOnDevice && !offlineQuickAdd.online
+          ? "Restoring from Trash needs a connection. Try again when you’re online."
+          : null);
     if (blockedReason) {
       if (tryLocalCancel) setPendingTaskId(null);
       setStatusMessage(blockedReason);
@@ -11068,8 +11077,9 @@ export function TasksClient({
               ) : null}
               {trashChangesOffline && tasks.length > 0 ? (
                 <p id={TRASH_OFFLINE_NOTE_ID} className="text-xs text-muted-foreground">
-                  Restore and Delete permanently need a connection, except Restore for a task moved
-                  to Trash on this device that has not synced yet.
+                  {restoreQueuesHere
+                    ? "Delete permanently needs a connection, and so does Restore for a recurring task."
+                    : "Restore and Delete permanently need a connection, except Restore for a task moved to Trash on this device that has not synced yet."}
                 </p>
               ) : null}
               <div className="grid gap-5">
@@ -11394,13 +11404,11 @@ export function TasksClient({
                                       size="sm"
                                       disabled={
                                         destructiveChangesDisabled ||
-                                        (trashChangesOffline && !trashQueuedHere.has(task.id)) ||
+                                        restoreNeedsConnection(task) ||
                                         taskPending
                                       }
                                       // Offline, it stays reachable and is described by the note.
-                                      {...(trashChangesOffline &&
-                                      !trashQueuedHere.has(task.id) &&
-                                      !taskPending
+                                      {...(restoreNeedsConnection(task) && !taskPending
                                         ? {
                                             focusableWhenDisabled: true,
                                             "aria-describedby": TRASH_OFFLINE_NOTE_ID

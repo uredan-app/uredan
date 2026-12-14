@@ -178,11 +178,11 @@ function announcement(): string {
   return container.querySelector("[data-planner-action-announcement]")?.textContent ?? "";
 }
 
-async function mount(seed: SyncTask[]) {
+async function mount(seed: SyncTask[], features?: string) {
   injected.cards.clear();
   injected.replicas = [];
   injected.inspector = null;
-  server = new FakeTaskServer(seed);
+  server = new FakeTaskServer(seed, { features });
   const owner = `owner-${crypto.randomUUID()}`;
   injected.replicaOptions = options(`planner-trash-${crypto.randomUUID()}`, {
     ownerId: owner,
@@ -390,5 +390,65 @@ describe("Planner Undo while a sync holds the sync lock (ADR 0055, local cancel)
     expect(replica().getTask(other.id)).toMatchObject({ title: other.title });
     expect(queuedMutations(replica())).toEqual([]);
     expect(server.uploads).toEqual([]);
+  });
+});
+
+describe("Planner Undo once the Move to Trash synced (ADR 0055, Task restore; B4)", () => {
+  it("queues the restore offline while restore is advertised, and sends it once online", async () => {
+    await mount(
+      [fixtureSourceTask(), fixtureOtherTask()],
+      "v1, entity:trashed-task, mutation:restore"
+    );
+    // The server answers the Move to Trash with the task's Trash row.
+    server.entitySnapshots = [
+      {
+        entityKind: "trashed-task",
+        revision: "5",
+        entities: [
+          {
+            entityId: fixtureIds.source,
+            revision: "4",
+            entity: { task: fixtureSourceTask(), trashedAt: "2026-07-28T09:00:00.000Z" }
+          }
+        ],
+        next: null
+      }
+    ];
+    await act(async () => {
+      card(fixtureIds.source).onEdit(card(fixtureIds.source).task);
+    });
+    await until(() => expect(injected.inspector?.task.id).toBe(fixtureIds.source));
+    await act(async () => {
+      await injected.inspector!.onDelete(injected.inspector!.task);
+    });
+    await until(() => expect(server.uploads.map(({ kind }) => kind)).toEqual(["delete"]));
+    await until(() => expect(queuedMutations(replica())).toEqual([]));
+    await until(() => expect(replica().getSnapshot().entityStoresStale).toBe(false));
+    expect(visibleCards()).not.toContain(fixtureIds.source);
+
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    requests.length = 0;
+    await act(async () => notices.press("planner-task-trash-undo"));
+    await until(() => expect(visibleCards()).toContain(fixtureIds.source));
+    expect(queuedMutations(replica())).toEqual([
+      expect.objectContaining({ kind: "restore", taskId: fixtureIds.source, baseRevision: "4" })
+    ]);
+    expect(announcement()).toBe("Restored Draft the brief from Trash.");
+    expect(notices.records.map(({ title }) => title)).not.toContain("Task wasn’t restored");
+    expect(requests).toEqual([]);
+
+    // Back online, the next sync sends it.
+    online = true;
+    await act(async () => {
+      await replica().sync();
+    });
+    await until(() =>
+      expect(server.uploads.map(({ kind }) => kind)).toEqual(["delete", "restore"])
+    );
+    await until(() => expect(queuedMutations(replica())).toEqual([]));
+    expect(visibleCards()).toContain(fixtureIds.source);
   });
 });

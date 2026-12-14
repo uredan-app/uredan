@@ -2335,3 +2335,87 @@ describe("PlannerSyncConflictDialog List changes (ADR 0055, Track B)", () => {
     expect(conflictReferenceCatalog(null, [projected(work, "Work")])).toBeNull();
   });
 });
+
+describe("PlannerSyncConflictDialog Restore from Trash (ADR 0055, Track B step B4)", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  const retained = "Your attempted change is retained below.";
+  const trashed = syncTask({ id: conflict.taskId, title: "Retired plan", revision: "4" });
+
+  function restoreConflict(
+    status: PlannerReplicaConflict["status"],
+    reason: PlannerReplicaConflict["reason"],
+    serverTask: PlannerReplicaConflict["serverTask"] = null
+  ): PlannerReplicaConflict {
+    return {
+      ...conflict,
+      status,
+      reason,
+      fields: reason === "changed-field" ? ["lifecycle"] : [],
+      mutation: mutationFixture({ ...mutationBase, kind: "restore", task: trashed }),
+      taskTitle: "Retired plan",
+      localTask: trashed,
+      serverTask
+    };
+  }
+
+  async function review(item: PlannerReplicaConflict) {
+    await act(async () =>
+      root.render(
+        <PlannerSyncConflictDialog
+          open
+          conflicts={[item]}
+          onOpenChange={vi.fn()}
+          onDiscard={vi.fn()}
+          onRetry={vi.fn()}
+          canRetryReadOnly
+        />
+      )
+    );
+    const buttons = [...document.querySelectorAll("button")].map(({ textContent }) => textContent);
+    return {
+      text: document.body.textContent ?? "",
+      buttons
+    };
+  }
+
+  // Discard only (its `CONFLICT_RETRY_REBUILDERS` entry keeps the conflict): a rebuild would send
+  // the same restore again.
+  it.each([
+    [
+      "the task was deleted forever",
+      restoreConflict("conflict", "deleted"),
+      `This task was deleted forever on another device, so it can't be restored. ${retained}`
+    ],
+    // Only a closed recurring occurrence answers a restore with `changed-field`, and this device
+    // never queues one, so it keeps the general wording.
+    [
+      "the server answers changed-field",
+      restoreConflict("conflict", "changed-field", syncTask({ id: conflict.taskId })),
+      "The same task field changed elsewhere before this device synchronized."
+    ],
+    [
+      "access changed",
+      restoreConflict("rejected", "read-only"),
+      "Your access changed before this device could upload the change."
+    ]
+  ])("offers only Discard when %s", async (_case, item, summary) => {
+    const shown = await review(item);
+    expect(shown.text).toContain(summary);
+    expect(shown.text).toContain("Restore “Retired plan” from Trash");
+    expect(shown.buttons).toContain("Discard local change");
+    expect(shown.buttons).not.toContain("Try my change again");
+  });
+});

@@ -279,7 +279,12 @@ export const CONFLICT_RETRY_REBUILDERS: {
   // now (`planLabelRetry`, which Review also runs). A `label-create` has no entry, as for Lists.
   "label-update": retryLabelEdit,
   "label-move": retryLabelEdit,
-  "label-set-archived": retryLabelEdit
+  "label-set-archived": retryLabelEdit,
+  // ADR 0055, Track B step B4b1: Restore from Trash. It conflicts when the task was deleted
+  // forever on another device. It was sent with no edit to keep, so a rebuild would send the
+  // same restore again: the conflict stays for Discard, which leaves the task where the server
+  // has it. Step B4b2 rebuilds it as a new task.
+  restore: async () => "unavailable"
 };
 
 /** Rebuilds a conflicted List edit over the projected Lists and queues it in one write. */
