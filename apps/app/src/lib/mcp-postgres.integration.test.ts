@@ -971,6 +971,92 @@ describePostgres("MCP and browser conformance with disposable PostgreSQL", () =>
     expect(await views.getById(ownerB, theirsId)).toMatchObject({ name: "Theirs", version: 1 });
   });
 
+  it("moves one task inside its List through tasks_move_in_list with sync's outcomes (ADR 0055, Track B step B5)", async () => {
+    const lists = createTaskListRepository();
+    const tasks = createTaskRepository();
+    const list = await lists.create(ownerA, { name: "Errands" });
+    // A day after any real clock, so the MCP request's overdue rollover leaves these tasks alone.
+    const plannedDate = "2099-06-01";
+    const ids: string[] = [];
+    for (const [title, sortKey] of [
+      ["A", 100],
+      ["B", 200],
+      ["C", 300]
+    ] as const) {
+      const task = await tasks.create(ownerA, {
+        title,
+        plannedDate,
+        backlogWeekStart: null,
+        sortKey
+      });
+      await lists.assignTasks(ownerA, { taskIds: [task.id], listId: list.id });
+      ids.push(task.id);
+    }
+    const [a, b, c] = ids as [string, string, string];
+    const before = await tasks.getById(ownerA, c);
+
+    // C moves to the start; the day's List tasks trade their slots in the new order.
+    const move = {
+      idempotencyKey: randomUUID(),
+      taskId: c,
+      listId: list.id,
+      beforeId: a,
+      afterId: null,
+      expectedVersion: before!.version
+    };
+    const moved: ToolResult = await rpc("tools/call", {
+      name: "tasks_move_in_list",
+      arguments: move
+    });
+    expect(moved.isError).not.toBe(true);
+    const order = (await lists.getTasks(ownerA, list.id)).map(({ id }) => id);
+    expect(order).toEqual([c, a, b]);
+    const planner = await Promise.all([c, a, b].map((id) => tasks.getById(ownerA, id)));
+    expect(planner.map((task) => task!.sortKey)).toEqual([100, 200, 300]);
+    expect((moved.structuredContent!.tasks as { id: string }[])[0]!.id).toBe(c);
+
+    // A retry with the same key moves nothing again. The request names only the moved task, so
+    // the replay answers with its stored keys, as the first answer gave them.
+    const first = moved.structuredContent!.tasks as Record<string, unknown>[];
+    expect(first.map(({ id }) => id).sort()).toEqual([c, a, b].sort());
+    const replayed: ToolResult = await rpc("tools/call", {
+      name: "tasks_move_in_list",
+      arguments: move
+    });
+    expect(replayed.structuredContent).toEqual({ tasks: [first[0]] });
+    expect((await tasks.getById(ownerA, c))!.version).toBe(planner[0]!.version);
+
+    // A stale version and a task no longer in the List are conflicts that move nothing.
+    const stale = await call("tasks_move_in_list", {
+      ...move,
+      idempotencyKey: randomUUID(),
+      beforeId: null,
+      afterId: b
+    });
+    expect(errorCode(stale)).toBe("CONFLICT");
+    await lists.assignTasks(ownerA, { taskIds: [b], listId: null });
+    const left = await call("tasks_move_in_list", {
+      idempotencyKey: randomUUID(),
+      taskId: b,
+      listId: list.id,
+      beforeId: c,
+      afterId: null,
+      expectedVersion: (await tasks.getById(ownerA, b))!.version
+    });
+    expect(errorCode(left)).toBe("CONFLICT");
+    expect((await lists.getTasks(ownerA, list.id)).map(({ id }) => id)).toEqual([c, a]);
+
+    // Another owner's List is missing as a target.
+    const theirs = await lists.create(ownerB, { name: "Theirs" });
+    const foreign = await call("tasks_move_in_list", {
+      ...move,
+      idempotencyKey: randomUUID(),
+      listId: theirs.id,
+      expectedVersion: (await tasks.getById(ownerA, c))!.version
+    });
+    expect(errorCode(foreign)).toBe("NOT_FOUND");
+  });
+
   it("rejects unknown tools and experimental task execution before any mutation", async () => {
     for (const [params, code] of [
       [{ name: "unknown_tool", arguments: {} }, -32602],

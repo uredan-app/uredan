@@ -530,22 +530,30 @@ describe("references to a List or label that changed elsewhere (ADR 0055)", () =
     }
   );
 
-  it("settles an order in a removed or archived List as a `deleted` conflict on `listId`", async () => {
-    const order = mutation("set-organization-order", organizationOrder());
-    const { context, canonicalConflict, storeResult } = contextFor(
-      new TaskListNotFoundError(listId),
-      { listId }
-    );
-    await apply(context, order);
-    expect(canonicalConflict).not.toHaveBeenCalled();
-    expect(storeResult.mock.calls[0]![0]).toMatchObject({
-      mutationId: order.mutationId,
-      status: "conflict",
-      reason: "deleted",
-      fields: ["listId"],
-      serverTask: { listId }
-    });
-  });
+  it.each([
+    ["raw", new TaskListNotFoundError(listId)],
+    [
+      "as the capability reports it",
+      new ApplicationError("NOT_FOUND", "The List was not found.", {
+        cause: new TaskListNotFoundError(listId)
+      })
+    ]
+  ] as const)(
+    "settles an order in a removed or archived List, %s, as a `deleted` conflict on `listId`",
+    async (_, error) => {
+      const order = mutation("set-organization-order", organizationOrder());
+      const { context, canonicalConflict, storeResult } = contextFor(error, { listId });
+      await apply(context, order);
+      expect(canonicalConflict).not.toHaveBeenCalled();
+      expect(storeResult.mock.calls[0]![0]).toMatchObject({
+        mutationId: order.mutationId,
+        status: "conflict",
+        reason: "deleted",
+        fields: ["listId"],
+        serverTask: { listId }
+      });
+    }
+  );
 
   it("settles an order of a task that left the List as `changed-field` on `listId`, without moving it", async () => {
     const order = mutation("set-organization-order", organizationOrder());

@@ -1,3 +1,4 @@
+import { ApplicationError } from "@uredan/application";
 import { TaskListNotFoundError } from "@uredan/db";
 
 import type { SyncMutationHandlers } from "./context";
@@ -42,8 +43,10 @@ export const organizationOrderMutationHandlers: SyncMutationHandlers<"set-organi
         });
       } catch (error) {
         // ADR 0055, "Delete wins": a List archived or removed elsewhere settles the order as a
-        // `deleted` conflict on `listId`; the task itself is still active.
-        if (error instanceof TaskListNotFoundError) {
+        // `deleted` conflict on `listId`; the task itself is still active. The capability reports
+        // it as `NOT_FOUND` with the repository error as its cause.
+        const cause = error instanceof ApplicationError ? error.cause : error;
+        if (cause instanceof TaskListNotFoundError) {
           return storeResult(
             metadataConflictResult(mutation.mutationId, "deleted", ["listId"], currentView)
           );

@@ -46,6 +46,7 @@ import {
   TaskSavedViewLimitError,
   TaskSavedViewReferenceMissingError,
   TaskLabelScopeError,
+  TaskListNotFoundError,
   TaskNotFoundError,
   type Task,
   type TaskImportBatchView,
@@ -1606,6 +1607,28 @@ function importPreviewFromView(view: TaskImportBatchView): taskAdvancedImports.I
     },
     hasBlockingErrors: invalidRows > 0
   });
+}
+
+/**
+ * Reports a single-task List move's repository errors as typed application errors, so an MCP
+ * client reads `NOT_FOUND` or `CONFLICT` rather than `INTERNAL`. Each keeps the repository error
+ * as its `cause`: the sync handler settles a missing List as a `deleted` conflict on `listId`.
+ */
+async function moveInListErrors<Result>(move: () => Promise<Result>): Promise<Result> {
+  try {
+    return await move();
+  } catch (error) {
+    if (error instanceof TaskListNotFoundError) {
+      throw new ApplicationError("NOT_FOUND", "The List was not found.", { cause: error });
+    }
+    if (error instanceof TaskNotFoundError) {
+      throw new ApplicationError("NOT_FOUND", "The task was not found.", { cause: error });
+    }
+    if (error instanceof TaskConflictError) {
+      throw new ApplicationError("CONFLICT", error.message, { cause: error });
+    }
+    throw error;
+  }
 }
 
 export function createAdvancedTaskPersistencePort(
@@ -3314,15 +3337,17 @@ export function createAdvancedTaskPersistencePort(
     },
 
     async moveTaskInList(ownerId, input) {
-      const moved = await repositories().lists.moveTaskInList(
-        ownerId,
-        {
-          taskId: input.taskId,
-          listId: input.listId,
-          beforeId: input.beforeId,
-          afterId: input.afterId
-        },
-        { expectedVersion: input.expectedVersion }
+      const moved = await moveInListErrors(() =>
+        repositories().lists.moveTaskInList(
+          ownerId,
+          {
+            taskId: input.taskId,
+            listId: input.listId,
+            beforeId: input.beforeId,
+            afterId: input.afterId
+          },
+          { expectedVersion: input.expectedVersion }
+        )
       );
       return {
         tasks: moved.map((task) => ({

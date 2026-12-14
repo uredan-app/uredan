@@ -2587,6 +2587,13 @@ yet; the device fold and the Tasks call site are B5b.
   (`tasks:write`), browser entrypoint `POST /api/sync` kind
   `set-organization-order`. It is idempotent on `idempotencyKey` (the
   mutation ID through `/api/sync`) and checks the moved task's version only.
+  The first answer lists every task it changed, the moved one first. The
+  request names only the moved task, so a replay answers with that task's
+  stored keys, as the other advanced replays read stored rows.
+- **Errors.** The port reports a missing task or List as `NOT_FOUND` and a
+  version or List conflict as `CONFLICT`, each with the repository error as
+  its `cause`, so an MCP client never reads `INTERNAL` for them. The sync
+  handler reads the cause to settle a missing List as `deleted`.
 - **Order.** Under the owner lock, the List's active tasks (completed ones
   included) are read in List order. The task takes the midpoint of its
   anchors' current `task_organization.sort_key`. When no midpoint fits, the
@@ -2615,6 +2622,10 @@ yet; the device fold and the Tasks call site are B5b.
   - `handlers.test.ts`: canonical error mapping, and both conflicts.
   - `advanced-capabilities.test.ts` and the MCP `protocol.test.ts`: manifest
     parity, dispatch, and idempotency.
+  - `mcp-postgres.integration.test.ts`: `tasks_move_in_list` against
+    PostgreSQL: the move and its Planner slots, the replay, a stale version
+    and a task outside the List as `CONFLICT`, and another owner's List as
+    `NOT_FOUND`.
   - `sync-set-organization-order.integration.test.ts`, through `/api/sync`
     against PostgreSQL: the hold while gated, including a slot task's later
     change; a midpoint move and its replay; the day re-slotted; a completed
