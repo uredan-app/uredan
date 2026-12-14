@@ -53,6 +53,7 @@ import {
   type AttachmentReviewState,
   type DeviceAttachmentFile
 } from "@/lib/task-commands/attachments";
+import { restoreAsNewTaskCopy } from "@/lib/planner-sync-protocol/restore-retry";
 import { MAX_TASK_ATTACHMENTS } from "@/lib/task-attachments-client";
 import { addDays, format, parseISO } from "date-fns";
 import { useEffect, useRef, useState, type RefObject } from "react";
@@ -954,20 +955,36 @@ function attachmentConflictReview(
 }
 
 /**
- * Restore from Trash (Track B step B4) offers Discard only (its `CONFLICT_RETRY_REBUILDERS` entry
- * keeps the conflict), which leaves the task where the server has it. Says why for a task
- * deleted forever; other reasons keep the general wording.
+ * Restore from Trash (Track B step B4). For a task deleted forever on another device, Retry is
+ * **Restore as new task** (B4b2), which its `CONFLICT_RETRY_REBUILDERS` entry rebuilds as a copy,
+ * and the copy says what the copy leaves out. Every other answer stays for Discard, which leaves
+ * the task where the server has it, with the general wording: a `changed-field` restore conflict
+ * comes only from a closed recurring occurrence, which this device never queues
+ * (`restoreQueueable`).
  */
-function restoreReview(conflict: PlannerReplicaConflict): string | null {
+function restoreReview(
+  conflict: PlannerReplicaConflict,
+  writable: boolean,
+  catalog: ConflictReferenceCatalog | null = null
+): { summary: string | null; retry: boolean } | null {
   if (conflict.mutation.kind !== "restore") return null;
-  const retained = "Your attempted change is retained below.";
-  if (conflict.reason === "deleted") {
-    return `This task was deleted forever on another device, so it can't be restored. ${retained}`;
+  if (conflict.status !== "conflict" || conflict.reason !== "deleted") {
+    return { summary: null, retry: false };
   }
-  // A `changed-field` restore conflict comes only from a closed recurring occurrence, which this
-  // device never queues (`restoreQueueable`), so it keeps the general wording, as do other
-  // reasons.
-  return null;
+  // The copy keeps only a List and labels this device shows active (`restoredCopy`), so the
+  // sentence names the rest once Review has read them.
+  const references = catalog
+    ? {
+        lists: catalog.lists ?? null,
+        labels: catalog.labels ?? null,
+        ...(catalog.listNames ? { listNames: catalog.listNames } : {})
+      }
+    : undefined;
+  const restore = writable ? ` ${restoreAsNewTaskCopy(conflict.mutation.task, references)}` : "";
+  return {
+    summary: `This task was deleted forever on another device, so it can't be restored.${restore} Your attempted change is retained below.`,
+    retry: writable
+  };
 }
 
 function conflictSummary(
@@ -975,9 +992,10 @@ function conflictSummary(
   catalog: ConflictReferenceCatalog | null,
   statusRetry: StatusRetryContext,
   group: GroupReviewContext = {},
-  attachmentReview: AttachmentReviewState | null = null
+  attachmentReview: AttachmentReviewState | null = null,
+  writable = false
 ): string {
-  const restoring = restoreReview(conflict);
+  const restoring = restoreReview(conflict, writable, catalog)?.summary;
   if (restoring) return restoring;
   const review =
     statusOrListLabelReview(conflict, catalog, statusRetry) ??
@@ -1158,8 +1176,9 @@ function canRetry(
   // `labelReview`); it carries no server task.
   const entity = listReview(conflict, catalog) ?? labelReview(conflict, catalog);
   if (entity) return entity.retry && (conflict.status !== "rejected" || canRetryReadOnly);
-  // A restore stays for Discard whatever the server said (`restoreReview`).
-  if (conflict.mutation.kind === "restore") return false;
+  // A restore offers Restore as new task only for a task deleted forever (`restoreReview`).
+  const restoring = restoreReview(conflict, canRetryReadOnly);
+  if (restoring) return restoring.retry;
   // Group again is keyed to its kind: a group's parent was never created, so its conflict carries
   // no server task (`groupReview`).
   const grouping = groupReview(conflict, catalog, group);
@@ -1298,6 +1317,18 @@ export function PlannerSyncConflictDialog({
     setError(null);
     try {
       await (action === "retry" ? onRetry(conflict) : onDiscard(conflict));
+      // Restore as new task stays open to say where the task went: the copy is new, so nothing
+      // on the page says so where focus returns.
+      if (action === "retry" && conflict.mutation.kind === "restore") {
+        const title = conflict.mutation.task.title;
+        // A task restored elsewhere before this Retry is back as itself, and no copy was made.
+        setAnnouncement(
+          currentTask?.(conflict.taskId)
+            ? `“${title}” is already back in your tasks.`
+            : `Restored “${title}” as a new task.`
+        );
+        return;
+      }
       if (conflicts.length === 1 && queuedChanges.length === 0) onOpenChange(false);
     } catch {
       setError("This sync decision could not be saved. Try again.");
@@ -1529,7 +1560,8 @@ export function PlannerSyncConflictDialog({
                       referenceCatalog,
                       statusRetry,
                       groupContext,
-                      attachmentReview
+                      attachmentReview,
+                      canRetryReadOnly
                     )}
                   </p>
                 </div>
@@ -1589,9 +1621,11 @@ export function PlannerSyncConflictDialog({
                         ? "Saving…"
                         : conflict.mutation.kind === "group-as-checklist"
                           ? "Group again"
-                          : conflict.mutation.kind === "add-attachment"
-                            ? "Upload again"
-                            : "Try my change again"}
+                          : conflict.mutation.kind === "restore"
+                            ? "Restore as new task"
+                            : conflict.mutation.kind === "add-attachment"
+                              ? "Upload again"
+                              : "Try my change again"}
                     </Button>
                   ) : null}
                 </div>

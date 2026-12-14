@@ -18,6 +18,7 @@ import {
 import type { SyncEntityMutationKind } from "../planner-sync-protocol/entity-sync";
 import { rebuildListLabelAssignment } from "../planner-sync-protocol/list-labels";
 import { listRetryLists, parseListEdit, planListRetry } from "../planner-sync-protocol/list-retry";
+import { restoredCopy, restoredCopyTaskId } from "../planner-sync-protocol/restore-retry";
 import {
   labelRetryLabels,
   parseLabelEdit,
@@ -288,11 +289,10 @@ export const CONFLICT_RETRY_REBUILDERS: {
   "label-update": retryLabelEdit,
   "label-move": retryLabelEdit,
   "label-set-archived": retryLabelEdit,
-  // ADR 0055, Track B step B4b1: Restore from Trash. It conflicts when the task was deleted
-  // forever on another device. It was sent with no edit to keep, so a rebuild would send the
-  // same restore again: the conflict stays for Discard, which leaves the task where the server
-  // has it. Step B4b2 rebuilds it as a new task.
-  restore: async () => "unavailable"
+  // ADR 0055, "Task restore" (Track B steps B4b1 and B4b2): Restore from Trash conflicts when the
+  // task was deleted forever on another device. Sending the same restore again would conflict
+  // again, so Review's Restore as new task re-creates it from the conflict's snapshot instead.
+  restore: retryRestoreAsNewTask
 };
 
 /** Rebuilds a conflicted List edit over the projected Lists and queues it in one write. */
@@ -365,4 +365,37 @@ export async function retryRegisteredConflict(
     >
   )[mutation.kind]!;
   return await rebuild(mutation, replica);
+}
+
+/**
+ * Restore as new task (Track B step B4b2): a copy of the task deleted forever, from the snapshot
+ * the `restore` kept, under an ID derived from that restore (`restoredCopyTaskId`), so a second
+ * Retry finds the copy instead of making another. It answers `unavailable` while this device
+ * cannot tell the task is gone: its Trash not served, or the task still in it.
+ */
+async function retryRestoreAsNewTask(
+  mutation: RetryMutation<"restore">,
+  replica: ConflictRetryReplica
+): Promise<ConflictRetryOutcome> {
+  const trash = await replica.readProjectedEntities("trashed-task");
+  if (!trash || trash.some(({ id }) => id === mutation.taskId)) return "unavailable";
+  // The copy re-applies only a List and labels this device shows active, as Review names them.
+  const [lists, labels] = await Promise.all([
+    replica.readProjectedEntities("list"),
+    replica.readProjectedEntities("label")
+  ]);
+  const copyId = await restoredCopyTaskId(mutation.mutationId);
+  const copy = restoredCopy(mutation.task, {
+    lists: lists && listRetryLists(lists),
+    labels: labels && labelRetryLabels(labels)
+  });
+  const { result } = await replica.write(async (write): Promise<ConflictRetryOutcome> => {
+    if ((await write.get(mutation.taskId)) || (await write.get(copyId))) return "unchanged";
+    await write.create({ id: copyId, ...copy.create });
+    if (copy.listId !== null) await write.assignList(copyId, copy.listId);
+    if (copy.labels.length > 0) await write.setLabels(copyId, copy.labels);
+    if (copy.completed) await write.setCompletion(copyId, true);
+    return "queued";
+  });
+  return result;
 }
