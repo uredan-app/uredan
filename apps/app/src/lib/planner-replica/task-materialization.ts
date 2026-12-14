@@ -7,6 +7,7 @@ import {
 } from "../planner-sync-protocol";
 
 import { CHECKLIST_MUTATION_EFFECTS } from "./checklist-effects";
+import { ORGANIZATION_ORDER_MUTATION_EFFECTS } from "./organization-order-effects";
 import type { PlannerReplicaSnapshot, ReplicaEntitlement } from "./storage";
 
 export const emptySnapshot = (): PlannerReplicaSnapshot => ({
@@ -285,7 +286,9 @@ export type MultiRowMutationEffects = {
 
 export const MULTI_ROW_MUTATION_EFFECTS: Partial<Record<string, MultiRowMutationEffects>> = {
   // Track D (ADR 0034, 2026-11-08 amendment).
-  ...CHECKLIST_MUTATION_EFFECTS
+  ...CHECKLIST_MUTATION_EFFECTS,
+  // Track B step B5 (ADR 0055, "Ordering keys").
+  ...ORGANIZATION_ORDER_MUTATION_EFFECTS
 };
 
 /** Task rows a queued mutation writes. */
@@ -406,10 +409,6 @@ export function applyMutation(
         positionKey: mutation.positionKey,
         updatedAt: at
       };
-    case "set-organization-order":
-      // The moved task's provisional List key (ADR 0055, Track B step B5). The Planner mirror of
-      // its day writes other rows, which the device's multi-row effect for this kind applies.
-      return { ...task, organizationSortKey: mutation.organizationSortKey, updatedAt: at };
     case "assign-list":
       // The server keeps one selection per task and effective catalog, so what the task shows in
       // another List depends on that List's workflow, its Statuses setting, and any selection the
@@ -442,6 +441,10 @@ export function applyMutation(
       // Track D (ADR 0034 amendment): these write more than one row, so they project through
       // `MULTI_ROW_MUTATION_EFFECTS` (`checklist-effects.ts`), which `applyMutationToRow`
       // consults first.
+      return task;
+    case "set-organization-order":
+      // Track B step B5: the moved task and its day's Planner mirror project through
+      // `MULTI_ROW_MUTATION_EFFECTS` (`organization-order-effects.ts`).
       return task;
     // Track E (ADR 0056): the card's preview, as the server picks it, the task's oldest image. A
     // queued image is newer than every stored one, so it shows only when the task has none. The

@@ -952,4 +952,21 @@ describe("Background Sync in the worker (ADR 0057 B)", () => {
     expect(backgroundSyncWorkerSource).not.toContain("Set aside if you use");
     expect(backgroundSyncWorkerSource).not.toContain("is waiting to sync on this device");
   });
+
+  // A move inside a List (ADR 0055, Track B step B5b): the drain replays a queued move over its
+  // rows, so the effect ships in the worker, but the Tasks command and Review's wording are a
+  // page's. Measured on 2026-12-14: the effect added 420 bytes minified and 147 bytes gzipped
+  // (406,431 and 116,529, from 406,011 and 116,382).
+  it("keeps only the List move's effect in the worker with the drain", async () => {
+    const { metafile } = await buildServiceWorker({
+      write: false,
+      metafile: true,
+      define: { "globalThis.__UREDAN_BACKGROUND_SYNC_ENABLED__": "true" }
+    });
+    const modules = Object.keys(metafile!.inputs);
+    expect(modules).toContain("src/lib/planner-replica/organization-order-effects.ts");
+    expect(modules).not.toContain("src/lib/task-commands/organization.ts");
+    expect(modules).not.toContain("src/components/planner-sync-conflict-dialog.tsx");
+    expect(backgroundSyncWorkerSource).not.toContain("before its new order synced");
+  });
 });
