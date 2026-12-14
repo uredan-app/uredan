@@ -160,6 +160,17 @@ export function taskAttachmentDraftErrors(
   );
 }
 
+/**
+ * The alert for a refused submit the composer cannot restore, because the user has already
+ * started the next task: it names the task that was not added and, for a refused file, why.
+ */
+export function taskNotAddedMessage(title: string, error: unknown): string {
+  const reason = isTaskAttachmentDraftError(error)
+    ? error.message.replace(/\.?$/, ".")
+    : "Try adding it again.";
+  return `“${title}” was not added. ${reason}`;
+}
+
 export function releaseAttachmentDraft(draft: TaskAttachmentDraft): void {
   if (draft.kind === "file" && draft.previewUrl) URL.revokeObjectURL(draft.previewUrl);
 }
