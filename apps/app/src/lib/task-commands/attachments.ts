@@ -9,6 +9,7 @@ import type {
 import {
   AttachmentDeviceStorageError,
   appendAttachmentAdd,
+  attachmentChangeBaseRevision,
   stageAttachmentFile,
   type AttachmentFileOptions,
   type AttachmentFileStore
@@ -347,7 +348,9 @@ export async function addTaskFiles(
  * Removes an attachment from task details. A file still queued on this device is cancelled
  * locally, with nothing sent; if its add may already have reached the server, or a sync holds the
  * lock, a removal is queued after it instead. A saved attachment's removal is queued, and
- * {@link undoTaskAttachmentRemoval} cancels it while it is unsent.
+ * {@link undoTaskAttachmentRemoval} cancels it while it is unsent. A task in Trash's removal is
+ * based on its stored Trash row while `trashed-task` is served (`attachmentChangeBaseRevision`);
+ * otherwise a task with no row refuses with "Task not found.".
  *
  * Returns `"cancelled"` or `"queued"`.
  */
@@ -364,13 +367,13 @@ export async function removeTaskAttachmentOnDevice(
     return "cancelled";
   }
   await replica.write(async (write) => {
-    const task = await write.get(taskId);
-    if (!task) throw new Error("Task not found.");
+    const baseRevision = await attachmentChangeBaseRevision(write, taskId);
+    if (baseRevision === undefined) throw new Error("Task not found.");
     await write.append({
       schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
       kind: "remove-attachment",
       taskId,
-      baseRevision: task.revision,
+      baseRevision,
       attachmentId
     } as PlannerReplicaMutationInput);
   });

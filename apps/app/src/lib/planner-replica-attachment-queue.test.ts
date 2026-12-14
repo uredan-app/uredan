@@ -42,6 +42,10 @@ import {
 } from "./planner-replica/storage";
 import type { PlannerReplicaWrite } from "./planner-replica/task-operations";
 import {
+  removeTaskAttachmentOnDevice,
+  undoTaskAttachmentRemoval
+} from "./task-commands/attachments";
+import {
   PLANNER_SYNC_SCHEMA_VERSION,
   type SyncMutation,
   type SyncMutationResult
@@ -288,8 +292,14 @@ describe("saving a file on the device (ADR 0056, two-step write)", () => {
   });
 });
 
-describe("a file added to a task in Trash (ADR 0056, Task in Trash)", () => {
+describe("a task in Trash's files (ADR 0056, Task in Trash)", () => {
   const trashServed = `${advertised}, entity:trashed-task`;
+  /** A file the server saved on the task in Trash. */
+  const savedInTrash = "20000000-0000-4000-8000-0000000000aa";
+
+  function removals(mutations: readonly SyncMutation[]) {
+    return mutations.filter(({ kind }) => kind === "remove-attachment");
+  }
 
   async function stageFor(replica: PlannerReplica, forTask: string) {
     return stageAttachmentFile(
@@ -386,6 +396,89 @@ describe("a file added to a task in Trash (ADR 0056, Task in Trash)", () => {
     await expect(files(replica.attachmentFiles())).resolves.toEqual([]);
     expect(inPlanner(replica, trashedId)).toBe(false);
     expect((await readTrashOnDevice(replica))?.map(({ id }) => id)).toEqual([trashedId]);
+  });
+
+  it("removes a saved file from task details on the Trash row's revision, with Undo while unsent", async () => {
+    const { replica, sent, connection } = await queueingReplica({
+      features: trashServed,
+      trash: true
+    });
+    connection.online = false;
+
+    await expect(
+      removeTaskAttachmentOnDevice(replica, trashedId, savedInTrash, false)
+    ).resolves.toBe("queued");
+    expect(queued(replica)).toEqual([
+      expect.objectContaining({
+        kind: "remove-attachment",
+        taskId: trashedId,
+        attachmentId: savedInTrash,
+        baseRevision: "4"
+      })
+    ]);
+    // Undo cancels it on the device, as for an active task.
+    await expect(undoTaskAttachmentRemoval(replica, trashedId, savedInTrash)).resolves.toBe(true);
+    expect(queued(replica)).toEqual([]);
+
+    await removeTaskAttachmentOnDevice(replica, trashedId, savedInTrash, false);
+    connection.online = true;
+    await replica.sync();
+
+    expect(removals(sent)).toEqual([
+      expect.objectContaining({ taskId: trashedId, attachmentId: savedInTrash, baseRevision: "4" })
+    ]);
+    expect(queued(replica)).toEqual([]);
+    expect(inPlanner(replica, trashedId)).toBe(false);
+    expect((await readTrashOnDevice(replica))?.map(({ id }) => id)).toEqual([trashedId]);
+  });
+
+  it("queues a refused removal again with Retry, and it is sent while the task stays in Trash", async () => {
+    let refuse = true;
+    const { replica, sent } = await queueingReplica({
+      features: trashServed,
+      trash: true,
+      answer: (mutation) =>
+        mutation.kind === "remove-attachment" && refuse
+          ? { mutationId: mutation.mutationId, status: "rejected", reason: "invalid" }
+          : undefined
+    });
+    await removeTaskAttachmentOnDevice(replica, trashedId, savedInTrash, false);
+    await replica.sync();
+    const [conflict] = replica.getSnapshot().conflicts;
+    expect(conflict).toMatchObject({ taskId: trashedId });
+
+    await expect(replica.resolveConflict(conflict!.mutationId, "retry")).resolves.toBe(true);
+
+    const [again] = removals(queued(replica));
+    expect(again).toMatchObject({ taskId: trashedId, baseRevision: "4" });
+    refuse = false;
+    await replica.sync();
+
+    expect(removals(sent)).toHaveLength(2);
+    expect(removals(sent)[1]).toMatchObject({ mutationId: again!.mutationId });
+    expect(replica.getSnapshot().conflicts).toEqual([]);
+    expect(queued(replica)).toEqual([]);
+    expect((await readTrashOnDevice(replica))?.map(({ id }) => id)).toEqual([trashedId]);
+  });
+
+  it("refuses a removal as before without a served Trash row, or through a delete queued here", async () => {
+    const unserved = await queueingReplica();
+    const database = new ReplicaDatabase(unserved.databaseName, indexedDB, IDBKeyRange);
+    await database.trashedTasks.put({ ownerId, id: trashedId, ...serverTrash[0]! } as never);
+    database.close();
+    unserved.connection.online = false;
+    await expect(
+      removeTaskAttachmentOnDevice(unserved.replica, trashedId, savedInTrash, false)
+    ).rejects.toThrow("Task not found.");
+    expect(queued(unserved.replica)).toEqual([]);
+
+    const served = await queueingReplica({ features: trashServed, trash: true });
+    served.connection.online = false;
+    await served.replica.delete(taskId);
+    await expect(
+      removeTaskAttachmentOnDevice(served.replica, taskId, savedInTrash, false)
+    ).rejects.toThrow("Task not found.");
+    expect(queued(served.replica).map(({ kind }) => kind)).toEqual(["delete"]);
   });
 
   it("refuses as before while the server does not serve trashed-task, even with a stored row", async () => {
@@ -840,6 +933,28 @@ describe("the attachment Retry rebuilders and the server's rows", () => {
         pathname: null
       })
     ]);
+  });
+
+  it("queues a removal again for a task in Trash on its Trash row's revision", async () => {
+    const { replica, appended } = fakeReplica(null, null as never, { revision: "4" });
+    await expect(rebuild["remove-attachment"]!(remove, replica)).resolves.toBe("queued");
+    expect(appended).toEqual([
+      {
+        schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+        kind: "remove-attachment",
+        taskId,
+        attachmentId: attachment,
+        baseRevision: "4"
+      }
+    ]);
+  });
+
+  it("keeps a removal for Review with its task gone, or in Trash while trashed-task is not served", async () => {
+    for (const trashed of [null, { revision: "4", served: false }]) {
+      const { replica, appended } = fakeReplica(null, null as never, trashed);
+      await expect(rebuild["remove-attachment"]!(remove, replica)).resolves.toBe("unavailable");
+      expect(appended).toEqual([]);
+    }
   });
 
   it("keeps an add for a task in Trash in Review while trashed-task is not served", async () => {
