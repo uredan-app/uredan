@@ -1740,6 +1740,157 @@ and redoing the waiting changes.
 - The label and saved-view turn-on changes run the whole journey in live mode,
   at desktop and 375 px.
 
+## Amendment 2026-12-14: moving a task within its List (B5b)
+
+### User outcome and frequency
+
+In a List's task view, **Move up in List**, **Move down in List**, and a
+desktop drag reorder the List's tasks. Once `set-organization-order` is
+turned on, each of these moves saves on the device, offline too, and syncs
+later. Planner then shows the moved task's day with the List's tasks in their
+new order. Owners who plan from Lists do this daily, and often several times
+in a row while tidying a List. No kind is turned on here: until the B5 turn-on
+change, every control behaves exactly as today.
+
+### Existing journey and regression surface
+
+Traced in code on 2026-12-14 at `685ae270`. The authenticated app was not
+run: `set-organization-order` is not advertised in any environment yet, so the
+new path is not reachable in the running app. Its whole-journey check belongs
+to the B5 turn-on change (see Verification).
+
+Today, in an unfiltered List view:
+
+- **Move up in List** and **Move down in List** are in the card's context menu
+  and in the task menu, including the 375 px **More actions** menu. Each one
+  swaps the task with its neighbour in its lane: open and completed tasks
+  reorder separately.
+- On a desktop with a fine pointer, a card can be dragged within its lane once
+  every task in the List has loaded.
+- Each move calls `reorderListTask`:
+  - When the view has not loaded every task in the List, the whole List is
+    loaded first.
+  - The new order shows at once, with the Planner mirror on `sort_key`.
+  - `PUT /api/task-system/lists/{id}/reorder-tasks` then sends every task ID
+    with its version. Every task in the List gets a new List key and version.
+- The Planner sorts a day by `position_key`, which this request does not
+  write. So the mirrored order appears in Planner only after a later pull
+  repairs the key (ADR 0055's known gap).
+- Offline, the menu items stay enabled but show "List reordering is
+  unavailable while offline.", and drag is off.
+
+Adjacent journeys that must not regress:
+
+- the same-day reorder in All (Track G);
+- List assignment;
+- the whole-set reorder while the kind is closed;
+- MCP `tasks_reorder_in_list` v1 and `tasks_move_in_list`;
+- Planner day order;
+- conflict Review;
+- read-only access;
+- the offline shell.
+
+### Current pattern evidence
+
+This is the accepted design above, and the same rule the List edits
+amendment of 2026-12-13 applies: a command saves on the device only while its
+kind is advertised, and keeps today's online path otherwise. Todoist and
+Linear, revalidated on 2026-11-08 for that design, reorder items in place
+offline and sync the order later. The controls, their steps, and their
+wording are unchanged, so further research would not change the decision.
+
+### Decision
+
+- **Saving on the device.** These conditions must all hold:
+  - `set-organization-order` is advertised with its gate open;
+  - the replica holds the moved task.
+
+  Then **Move up in List**, **Move down in List**, and drag save one move,
+  online or offline. The move places the task between its new neighbours in
+  its lane. The view shows the new order at once and loads nothing first.
+  The whole List no longer needs to be loaded or sent.
+
+- **Planner mirror on the device.** The List's tasks on the moved task's
+  planned day trade the Planner positions they hold, in the List's new order.
+  This is the server's rule, applied to the tasks this device holds. Each
+  `position_key` moves whole. Tasks outside the List, and other days, are not
+  touched. The server computes its own mirror from its rows, and its answer
+  brings the final keys of every task it changed.
+- **Otherwise unchanged.** While the kind is closed, or the replica does not
+  hold the task, every control keeps today's whole-set request. Offline it
+  keeps today's message.
+- **Drag offline.** Unchanged: drag stays online-only, as for the same-day
+  reorder in All, whose enabling condition Track G owns. The menu items work
+  offline. Enabling drag offline for both reorders is a follow-up for Track G.
+- **Conflicts.** Review offers Discard only:
+  - The task left the List before the move synced: "This task moved to
+    another List before its new order synced."
+  - The List was archived or removed: "This task's List was archived or
+    removed before its new order synced."
+
+  Retrying an order in a List the task has left, or in one that is gone,
+  means nothing. Gone anchors are not a conflict: the server falls back as
+  `place` does.
+
+- **Known limits.**
+  - A task outside the List that holds exactly the same `sort_key` and
+    `position_key` pair as a List task ties with it, so creation time and ID
+    decide which comes first. A trade can flip that tie. Only legacy equal
+    sort keys make such pairs.
+  - On the server, a List task on that day with no `position_key` yet gets
+    one filled in, and its version bumped, even when its position does not
+    change. The key is the one sync reconciliation would give it.
+  - The device mirror covers only the List tasks this device holds. Another
+    device may move one of them to another day before this move syncs. Until
+    the server's answer arrives, that task then shows at its traded position
+    on its new day.
+
+The step delta is zero online and offline.
+
+### State, responsive, accessibility, and data contract
+
+- **Offline.** With the kind open, **Move up in List** and **Move down in
+  List** save on the device. The offline notice counts the queued move with
+  other task changes. Drag keeps its online-only state.
+- **Loading.** The device path needs no full-List load. When the view has not
+  loaded every task, the anchors are the moved task's visible neighbours, and
+  the server places the task after the one it follows.
+- **Empty.** Not applicable: a move needs a neighbour, and the menu items stay
+  disabled without one, as today.
+- **Error.** A failed save on the device changes nothing in the view, and
+  uses the existing error line and the unsafe-storage notice.
+- **Read-only.** Unchanged: read-only access disables every reorder control.
+- **Keyboard, touch, focus.** No control, accessible name, or focus target
+  changes. The status message stays "Moved {title} within this List.".
+- **Narrow viewport and reduced motion.** No layout change and no animation.
+- **Rollback.** Closing the switch returns every control to the whole-set
+  request. A move queued while it was open stays queued, and the server holds
+  it until the switch opens again.
+- **Destructive.** None: a move is reversible by moving the task back.
+
+### Verification plan
+
+- Unit, `task-commands/organization.ts`:
+  - the route: on the device while the kind is open and the replica holds the
+    task, and otherwise the online path, which keeps today's offline message;
+  - lane anchors, past and new, with completed tasks between open ones;
+  - the provisional List key;
+  - the Planner slots, traded exactly and only on the moved task's day;
+  - a kind closed before the write takes the online path, and a storage
+    failure writes nothing.
+- Unit, the replica effect: it writes the moved task's List key and each
+  slot's `position_key`. It leaves a task that left the List unchanged. A
+  replay over the server's rows shows the move until the server's answer.
+- Component, Review: both conflicts offer Discard only, with their wording.
+- Component, Tasks: with the kind advertised, offline **Move down in List**
+  saves on the device and sends no `reorder-tasks` request. Without it, the
+  offline message and the online request are unchanged.
+- Worker: the effect ships with the drain, and the command stays out
+  (metafile). The growth stays within +250 bytes gzipped and +700 raw.
+- The B5 turn-on change runs the whole journey in live mode, at desktop and
+  375 px: offline moves, a reload, then reconnect, with Planner showing the
+  day in the List's new order.
+
 ## Amendment 2026-12-14: Create and apply in task details
 
 ### User outcome and frequency
@@ -1839,7 +1990,8 @@ Linear evidence still applies.
   the sidebar does. A queued create is discarded in Review like any label
   create.
 - **Data.** No new kind, schema, migration, or MCP capability. The worker is
-  unchanged: 405,369 raw and 116,318 gzip bytes, with and without this change.
+  unchanged: none of these modules are in its metafile, and at `685ae270` it
+  measured 405,369 raw and 116,318 gzip bytes with and without this change.
 
 ### Verification
 

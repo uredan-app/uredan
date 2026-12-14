@@ -356,6 +356,11 @@ import {
 } from "@/lib/task-commands/catalog";
 import { restoreOnDevice, restoreQueueable, withRestoreProgress } from "@/lib/task-commands/trash";
 import {
+  listLaneMove,
+  moveTaskInListCommand,
+  organizationOrderQueueable
+} from "@/lib/task-commands/organization";
+import {
   savedViewEditsSaveOnDevice,
   tasksSavedViewCommand,
   type CatalogSavedView,
@@ -7825,6 +7830,45 @@ export function TasksClient({
   async function reorderListTask(task: PlannerTask, targetId: string): Promise<boolean> {
     if (!manualListReorderEnabled || !task.listId || taskViewReadOnly || pendingTaskId)
       return false;
+    // ADR 0055, Track B step B5: while `set-organization-order` is advertised, the move saves on
+    // this device, online or offline; otherwise it keeps the whole-set request below.
+    const laneOrder =
+      mode === "live" && organizationOrderQueueable(localReplicaSnapshot.syncFeatures)
+        ? reorderListTaskLane(tasks, task.id, targetId)
+        : null;
+    const laneMove = laneOrder && listLaneMove(tasks, laneOrder, task.id, task.listId);
+    if (laneOrder && laneMove) {
+      setPendingTaskId(task.id);
+      try {
+        const saved = await moveTaskInListCommand(quickAddReplica, laneMove);
+        if (saved.route === "outbox") {
+          const orderById = new Map(laneOrder.map(({ id }, index) => [id, index]));
+          setTasks((current) =>
+            current
+              .map((candidate) =>
+                candidate.id === task.id
+                  ? { ...candidate, organizationSortKey: saved.organizationSortKey }
+                  : candidate
+              )
+              .toSorted(
+                (left, right) =>
+                  (orderById.get(left.id) ?? Number.MAX_SAFE_INTEGER) -
+                  (orderById.get(right.id) ?? Number.MAX_SAFE_INTEGER)
+              )
+          );
+          void offlineQuickAdd.drain();
+          setStatusMessage(`Moved ${task.title} within this List.`);
+          return true;
+        }
+      } catch (moveError) {
+        setError(
+          moveError instanceof Error ? moveError.message : "The task order could not be changed."
+        );
+        return false;
+      } finally {
+        setPendingTaskId(null);
+      }
+    }
     if (mode === "live" && !offlineQuickAdd.online) {
       setError("List reordering is unavailable while offline.");
       return false;

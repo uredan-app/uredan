@@ -1282,6 +1282,32 @@ function restoreReview(
   };
 }
 
+/**
+ * A move inside a List (ADR 0055, Track B step B5; offline catalog UX amendment of 2026-12-14)
+ * offers Discard only: an order in a List the task has left, or in one that is archived or
+ * removed, means nothing to retry. Null for any other change.
+ */
+function organizationOrderReview(
+  conflict: PlannerReplicaConflict
+): { summary: string; retry: false } | null {
+  if (conflict.mutation.kind !== "set-organization-order") return null;
+  if (conflict.reason === "deleted" && conflict.serverTask !== null) {
+    return {
+      summary:
+        "This task's List was archived or removed before its new order synced. Your attempted change is retained below.",
+      retry: false
+    };
+  }
+  if (conflict.reason === "changed-field" && conflict.serverTask !== null) {
+    return {
+      summary:
+        "This task moved to another List before its new order synced. Your attempted change is retained below.",
+      retry: false
+    };
+  }
+  return null;
+}
+
 function conflictSummary(
   conflict: PlannerReplicaConflict,
   catalog: ConflictReferenceCatalog | null,
@@ -1293,6 +1319,7 @@ function conflictSummary(
   const restoring = restoreReview(conflict, writable, catalog)?.summary;
   if (restoring) return restoring;
   const review =
+    organizationOrderReview(conflict) ??
     statusOrListLabelReview(conflict, catalog, statusRetry) ??
     checklistReview(conflict) ??
     listReview(conflict, catalog) ??
@@ -1478,6 +1505,8 @@ function canRetry(
     labelReview(conflict, catalog) ??
     savedViewReview(conflict, catalog);
   if (entity) return entity.retry && (conflict.status !== "rejected" || canRetryReadOnly);
+  // A move inside a List offers Discard only (`organizationOrderReview`).
+  if (conflict.mutation.kind === "set-organization-order") return false;
   // A restore offers Restore as new task only for a task deleted forever (`restoreReview`).
   const restoring = restoreReview(conflict, canRetryReadOnly);
   if (restoring) return restoring.retry;
