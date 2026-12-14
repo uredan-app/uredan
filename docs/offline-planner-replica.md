@@ -2640,3 +2640,77 @@ yet; the device fold and the Tasks call site are B5b.
     order as the server and a device sort the day; a completed
     task between open-lane anchors; a renumber in one revision and two
     concurrent moves under the owner lock; and both conflicts.
+
+## Task order inside a List: the device (Track B, B5b)
+
+The device side of `set-organization-order`. No kind is turned on: until the
+B5 turn-on change, Tasks keeps the whole-set request. The UX amendment is
+"moving a task within its List (B5b)" in
+[offline catalog and Trash UX](./research/offline-catalog-and-trash-ux.md).
+
+- **Command.** `task-commands/organization.ts`:
+  - `listLaneMove` names the moved task's neighbours in its lane (open or
+    completed tasks), before and after.
+  - `moveTaskInListCommand` saves the move while the kind is advertised and
+    the replica holds the task in that List. Otherwise it returns `online`,
+    and so it does when the advertisement closed the kind before the write.
+    A failed write throws.
+- **Call site.** One branch at the top of `reorderListTask` in
+  `tasks-client.tsx`. **Move up in List**, **Move down in List**, and drag all
+  call it. On `online`, the existing whole-set request and its offline message
+  run unchanged. Drag's online-only condition (Track G's) is unchanged.
+- **Place and provisional key.** The replica's List tasks, in the server's
+  order (List key, then creation, then ID), without the moved task.
+  `anchoredIndex` places the task as the server will. `provisionalListSortKey`
+  gives it a key between its new neighbours, so the List view, which sorts by
+  List key, shows it there until the server's key arrives.
+- **Planner mirror.** `listMovePlannerSlots` covers the List's tasks on the
+  moved task's planned day that the replica holds. In the List's new order,
+  they trade the `position_key`s they hold, each whole. The device orders a
+  day by `position_key` alone, so the keys sort as strings. Only changed keys
+  go into `plannerSlots`. If more change than one move may carry (500),
+  `plannerSlots` is empty, and the server's answer brings the keys. An
+  unplanned task carries no slots.
+- **Effect.** `planner-replica/organization-order-effects.ts`, registered in
+  `MULTI_ROW_MUTATION_EFFECTS`, replaces B5a's single-row case:
+  - The moved task takes its provisional List key, and each slot's task its
+    `position_key`.
+  - A row whose task left the List, an unplanned row, and a missing row are
+    left as the pull left them.
+  - A replay over newer server rows keeps their other fields.
+- **Review.** Discard only, with "This task moved to another List before its
+  new order synced." for `changed-field`, and "This task's List was archived
+  or removed before its new order synced." for `deleted`.
+- **Known limits** (B5a's server mirror, and this device mirror):
+  - **Exact duplicate pairs.** A task outside the List that holds exactly the
+    same `sort_key` and `position_key` pair as a List task ties with it. The
+    server and a device then order the two by `created_at` and ID, so a trade
+    can flip that tie. Only legacy equal sort keys make such pairs. This is
+    pre-existing, and it stays a documented limit.
+  - **A missing `position_key` on the server.** A List task on that day with
+    no `position_key` yet gets the one sync reconciliation would give it, and
+    its version bumped, even when its position does not change. Harmless.
+  - **Device coverage.** The device mirror covers only the List tasks this
+    device holds. A task another device moved to another day before this move
+    syncs shows at its traded position on its new day until the server's
+    answer arrives.
+- **Worker size.** The effect ships with the drain. The command and Review do
+  not (metafile assertion in `service-worker.test.ts`). The worker is 406,431
+  bytes raw and 116,529 gzipped, from 406,011 and 116,382 on `main` (+420 and
+  +147, within B5b's cap of +700 and +250).
+- **Tests.**
+  - `task-commands/organization.test.ts`, against the real replica:
+    - lane anchors and the traded keys;
+    - the route while the kind is closed;
+    - one queued move whose day trades exact deep-midpoint keys while tasks
+      outside the List keep theirs;
+    - an unplanned move;
+    - a task the device does not hold in that List;
+    - a kind closed before the write, and a failed save.
+  - `planner-replica/organization-order-effects.test.ts`: the effect's rows,
+    values, replay, and guards.
+  - `planner-sync-conflict-dialog-list-move.test.tsx`: Discard only, and both
+    messages.
+  - `tasks-client-list-move.test.tsx`, the offline Tasks shell:
+    - a move saves on the device and sends no request;
+    - without the kind, today's offline message stays, and nothing is queued.
