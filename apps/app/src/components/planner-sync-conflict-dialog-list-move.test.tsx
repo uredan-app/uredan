@@ -12,7 +12,9 @@ import { PlannerSyncConflictDialog } from "./planner-sync-conflict-dialog";
 
 /**
  * Review for a move inside a List (ADR 0055, Track B step B5; offline catalog UX amendment of
- * 2026-12-14): Discard only, whether the task left the List or the List is gone.
+ * 2026-12-14): Discard only, whether the task left the List or the List is gone. Only a refusal
+ * on `listId` that carries the task reads as a List refusal, and "moved to another List" only
+ * when that task is in another List (B6 hardening).
  */
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -88,6 +90,21 @@ describe("Review for a move inside a List", () => {
       "the List was archived or removed",
       conflictWith("deleted", LIST),
       "This task's List was archived or removed before its new order synced."
+    ],
+    [
+      "the task itself is gone (Trash or deleted forever)",
+      { ...conflictWith("deleted", LIST), fields: [], serverTask: null },
+      "This task was removed on another device. Your attempted change is retained below."
+    ],
+    [
+      "another field conflicted",
+      { ...conflictWith("changed-field", LIST), fields: ["title"] },
+      "The same task field changed elsewhere before this device synchronized."
+    ],
+    [
+      "the move conflicted while the task stayed in its List (a full List)",
+      conflictWith("changed-field", LIST),
+      "The same task field changed elsewhere before this device synchronized."
     ]
   ])("offers Discard only when %s", async (_case, conflict, summary) => {
     const onDiscard = vi.fn(async () => undefined);
@@ -105,6 +122,11 @@ describe("Review for a move inside a List", () => {
     );
     const text = document.body.textContent ?? "";
     expect(text).toContain(summary);
+    // A gone task, a conflict on another field, or a task still in its List never reads as a
+    // List refusal.
+    if (summary.startsWith("The same task field") || summary.startsWith("This task was removed")) {
+      expect(text).not.toContain("before its new order synced");
+    }
     expect(text).toContain("Move within its List");
     const buttons = [...document.querySelectorAll("button")].map(({ textContent }) => textContent);
     expect(buttons).not.toContain("Try my change again");

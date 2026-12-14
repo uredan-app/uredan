@@ -50,8 +50,9 @@ view reads; `restore` with local cancel; `set-organization-order` with the
 Planner mirror; Planner preference reads; and inspector panels reading from the
 projection. It adds `lists.create_v5`, `lists.update_v5`, `lists.move`,
 `labels.apply_v2`, `list_labels.apply_v2`, `saved_views.apply_v2`, and
-`tasks.move_in_list`, each with its MCP tool. Turn kinds on in the order Lists,
-labels, saved views, `restore`, then `set-organization-order`.
+`tasks.move_in_list`, each with its MCP tool. Turn kinds on in the order
+Planner preferences (read only), Lists, labels, saved views, `restore`, then
+`set-organization-order`.
 
 ### Track C: Status and List labels (ADR 0032 and ADR 0026 amendments)
 
