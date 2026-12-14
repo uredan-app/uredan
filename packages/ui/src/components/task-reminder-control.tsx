@@ -22,6 +22,14 @@ export type TaskReminderValue = {
   cancellationReason?: string | null;
 };
 
+/** The reminder fields an offline replica projects: a scheduled or suspended reminder. */
+export type TaskReminderPreview = {
+  localDate: string;
+  localTime: string;
+  timezone: string;
+  status: "scheduled" | "suspended";
+};
+
 export type TaskReminderScheduleInput =
   | { kind: "exact"; localDate: string; localTime: string }
   | { kind: "relative_to_due"; minutesBeforeDue: number }
@@ -54,6 +62,15 @@ export type TaskReminderControlProps = {
   ) => void | Promise<void>;
   onDismiss?: (reminder: TaskReminderValue) => void | Promise<void>;
   onUndo?: () => void | Promise<void>;
+  /**
+   * A reduced, read-only summary for while the reminder has not been read: offline, before the
+   * read returns, or after it fails. `null` says no reminder is scheduled. Every change waits for
+   * the read: Edit is disabled but focusable, described by the reason. Omit it for the full
+   * control.
+   */
+  preview?: TaskReminderPreview | null;
+  /** With `preview`, offers Try again after a failed read. */
+  onRetry?: () => void;
   className?: string;
 };
 
@@ -80,11 +97,17 @@ function TaskReminderControl({
   onSnooze,
   onDismiss,
   onUndo,
+  preview,
+  onRetry,
   className
 }: TaskReminderControlProps) {
   const fieldId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState(false);
+  const previewing = preview !== undefined;
+  const editorOpen = editing && !previewing;
+  const offlineReason = previewing && offline;
+  const retryAvailable = previewing && Boolean(error) && onRetry !== undefined && !offline;
   const [localDate, setLocalDate] = useState(reminder?.localDate ?? defaultDate);
   const [localTime, setLocalTime] = useState(reminder?.localTime ?? defaultTime);
   const disabled = pending || readOnly || offline;
@@ -210,9 +233,10 @@ function TaskReminderControl({
   return (
     <section
       aria-labelledby={`${fieldId}-heading`}
+      aria-busy={previewing && loading ? true : undefined}
       className={cn("space-y-2", className)}
       onKeyDown={(event) => {
-        if (!editing || event.key !== "Escape") return;
+        if (!editorOpen || event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();
         closeEditor();
@@ -224,17 +248,23 @@ function TaskReminderControl({
             Reminder
           </h3>
           <p className="text-xs text-muted-foreground">
-            {loading
-              ? "Loading reminder…"
-              : reminder && (reminder.status !== "cancelled" || expired || dismissed)
-                ? `${reminder.localDate} at ${reminder.localTime} (${reminder.timezone})${
-                    reminder.schedule.kind === "relative_to_due"
-                      ? ` · ${reminder.schedule.minutesBeforeDue} minutes before due`
-                      : reminder.schedule.kind === "relative_to_planned_start"
-                        ? ` · ${reminder.schedule.minutesBeforeStart} minutes before scheduled time`
-                        : ""
-                  }${reminderStatusLabel ? ` · ${reminderStatusLabel}` : ""}`
-                : "No reminder set"}
+            {previewing
+              ? preview
+                ? `${preview.localDate} at ${preview.localTime} (${preview.timezone})${
+                    preview.status === "suspended" ? " · Suspended" : readOnly ? " · Paused" : ""
+                  }`
+                : "No upcoming reminder"
+              : loading
+                ? "Loading reminder…"
+                : reminder && (reminder.status !== "cancelled" || expired || dismissed)
+                  ? `${reminder.localDate} at ${reminder.localTime} (${reminder.timezone})${
+                      reminder.schedule.kind === "relative_to_due"
+                        ? ` · ${reminder.schedule.minutesBeforeDue} minutes before due`
+                        : reminder.schedule.kind === "relative_to_planned_start"
+                          ? ` · ${reminder.schedule.minutesBeforeStart} minutes before scheduled time`
+                          : ""
+                    }${reminderStatusLabel ? ` · ${reminderStatusLabel}` : ""}`
+                  : "No reminder set"}
           </p>
         </div>
         <Button
@@ -242,16 +272,25 @@ function TaskReminderControl({
           type="button"
           variant="ghost"
           size="sm"
-          disabled={loading || readOnly || offline}
-          aria-expanded={editing}
-          onClick={editing ? closeEditor : beginEditing}
+          disabled={loading || readOnly || offline || previewing}
+          focusableWhenDisabled={previewing ? true : undefined}
+          aria-describedby={
+            offlineReason ? `${fieldId}-reason` : retryAvailable ? `${fieldId}-error` : undefined
+          }
+          aria-expanded={editorOpen}
+          onClick={editorOpen ? closeEditor : beginEditing}
         >
           <BellIcon />
-          {activeReminder ? "Edit reminder" : "Add reminder"}
+          {activeReminder || (previewing && preview) ? "Edit reminder" : "Add reminder"}
         </Button>
       </div>
+      {offlineReason ? (
+        <p id={`${fieldId}-reason`} className="text-xs text-muted-foreground">
+          Connect to the internet to create or change a reminder.
+        </p>
+      ) : null}
 
-      {editing ? (
+      {editorOpen ? (
         <div className="space-y-2 rounded-lg border border-border p-3">
           {expired ? (
             <p className="text-xs text-muted-foreground">
@@ -496,7 +535,23 @@ function TaskReminderControl({
           </Button>
         </div>
       ) : null}
-      {error ? <InlineError>{error}</InlineError> : null}
+      {error ? (
+        <InlineError id={previewing ? `${fieldId}-error` : undefined}>{error}</InlineError>
+      ) : null}
+      {retryAvailable ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            onRetry?.();
+            // The read's loading state keeps Edit disabled but focusable: focus waits there.
+            triggerRef.current?.focus();
+          }}
+        >
+          Try again
+        </Button>
+      ) : null}
     </section>
   );
 }

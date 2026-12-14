@@ -91,6 +91,15 @@ export type TaskRecurrenceControlProps = {
   onUndo?: () => void | Promise<void>;
   initiallyEditing?: boolean;
   escapeClosesEditor?: boolean;
+  /**
+   * A reduced, read-only summary for while the series has not been read: offline, before the read
+   * returns, or after it fails. It is the projected series status (`null` when the task does not
+   * repeat). The rule and every action wait for the read: the editor stays closed and Edit is
+   * disabled but focusable, described by the reason. Omit it for the full control.
+   */
+  previewStatus?: "active" | "paused" | null;
+  /** With `previewStatus`, offers Try again after a failed read. */
+  onRetry?: () => void;
   className?: string;
 };
 
@@ -256,12 +265,27 @@ function TaskRecurrenceControl({
   onUndo,
   initiallyEditing = false,
   escapeClosesEditor = true,
+  previewStatus,
+  onRetry,
   className
 }: TaskRecurrenceControlProps) {
   const labelId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState(initiallyEditing);
   const [draft, setDraft] = useState(() => draftFor(recurrence, defaultAnchorKind));
+  const previewing = previewStatus !== undefined;
+  // The editor waits for the read. When the read replaces the summary in place, the draft starts
+  // from the series it read, as a newly mounted control's would.
+  const editorOpen = editing && !previewing;
+  const [draftPreviewing, setDraftPreviewing] = useState(previewing);
+  if (draftPreviewing !== previewing) {
+    setDraftPreviewing(previewing);
+    if (!previewing) setDraft(draftFor(recurrence, defaultAnchorKind));
+  }
+  const reasonId = `${labelId}-reason`;
+  const errorId = `${labelId}-error`;
+  const offlineReason = previewing && offline;
+  const retryAvailable = previewing && Boolean(error) && onRetry !== undefined && !offline;
   const [editScope, setEditScope] = useState<"this" | "future" | "all">("this");
   const disabled = loading || pending || readOnly || offline;
   const invalidWeek = draft.kind === "weekly" && draft.weekdays.length === 0;
@@ -291,9 +315,10 @@ function TaskRecurrenceControl({
   return (
     <section
       aria-labelledby={labelId}
+      aria-busy={previewing && loading ? true : undefined}
       className={cn("space-y-3", className)}
       onKeyDown={(event) => {
-        if (!escapeClosesEditor || !editing || event.key !== "Escape") return;
+        if (!escapeClosesEditor || !editorOpen || event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();
         closeEditor();
@@ -305,11 +330,17 @@ function TaskRecurrenceControl({
             Repeat
           </h3>
           <p className="text-xs text-muted-foreground">
-            {loading
-              ? "Loading recurrence…"
-              : recurrence && recurrence.status !== "stopped"
-                ? `${recurrence.summary} · ${recurrence.status === "paused" ? "Paused" : "One task at a time"}`
-                : "Does not repeat"}
+            {previewing
+              ? previewStatus === "active"
+                ? "Repeats · One task at a time"
+                : previewStatus === "paused"
+                  ? "Repeats · Paused"
+                  : "Does not repeat"
+              : loading
+                ? "Loading recurrence…"
+                : recurrence && recurrence.status !== "stopped"
+                  ? `${recurrence.summary} · ${recurrence.status === "paused" ? "Paused" : "One task at a time"}`
+                  : "Does not repeat"}
           </p>
         </div>
         <Button
@@ -317,20 +348,31 @@ function TaskRecurrenceControl({
           type="button"
           variant="ghost"
           size="sm"
-          disabled={disabled}
-          aria-expanded={editing}
-          onClick={editing ? closeEditor : beginEditing}
+          disabled={disabled || previewing}
+          focusableWhenDisabled={previewing ? true : undefined}
+          aria-describedby={offlineReason ? reasonId : retryAvailable ? errorId : undefined}
+          aria-expanded={editorOpen}
+          onClick={editorOpen ? closeEditor : beginEditing}
         >
           <Repeat2Icon />
-          {editing
+          {editorOpen
             ? "Close repeat settings"
-            : recurrence && recurrence.status !== "stopped"
-              ? "Edit repeat"
-              : "Add repeat"}
+            : previewing
+              ? previewStatus
+                ? "Edit repeat"
+                : "Add repeat"
+              : recurrence && recurrence.status !== "stopped"
+                ? "Edit repeat"
+                : "Add repeat"}
         </Button>
       </div>
+      {offlineReason ? (
+        <p id={reasonId} className="text-xs text-muted-foreground">
+          Connect to the internet to change recurrence.
+        </p>
+      ) : null}
 
-      {editing ? (
+      {editorOpen ? (
         <form className="space-y-3 rounded-lg border border-border p-3" onSubmit={saveRule}>
           <p className="text-xs leading-5 text-muted-foreground">
             Only the current task appears in Planner. The next task is created after this one is
@@ -554,7 +596,7 @@ function TaskRecurrenceControl({
         </form>
       ) : null}
 
-      {recurrence && recurrence.status !== "stopped" && editing ? (
+      {recurrence && recurrence.status !== "stopped" && editorOpen ? (
         <div className="space-y-3">
           {onUpdateDefaults ? (
             <fieldset className="space-y-2 rounded-lg border border-border p-3">
@@ -702,18 +744,32 @@ function TaskRecurrenceControl({
           </Button>
         </div>
       ) : null}
-      {editing && currentRule && !onUpdateDefaults ? (
+      {editorOpen && currentRule && !onUpdateDefaults ? (
         <p className="text-xs leading-5 text-muted-foreground">
           Repeat changes apply to this task and future tasks. Other task changes apply only to this
           task.
         </p>
       ) : null}
-      {editing && offline ? (
+      {editorOpen && offline ? (
         <p className="text-xs text-muted-foreground">
           Connect to the internet to change recurrence.
         </p>
       ) : null}
-      {error ? <InlineError>{error}</InlineError> : null}
+      {error ? <InlineError id={previewing ? errorId : undefined}>{error}</InlineError> : null}
+      {retryAvailable ? (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            onRetry?.();
+            // The read's loading state disables Edit, which stays focusable: focus waits there.
+            triggerRef.current?.focus();
+          }}
+        >
+          Try again
+        </Button>
+      ) : null}
     </section>
   );
 }
