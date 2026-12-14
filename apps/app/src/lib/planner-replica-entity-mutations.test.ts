@@ -814,6 +814,88 @@ describe("set-aside entity creates and their dependents (ADR 0055)", () => {
     replica.close();
   });
 
+  it("keeps changes the server left unsettled behind a create it conflicted, without an error or a resend", async () => {
+    // The server answers the create with a conflict and leaves the changes that reference or
+    // write its label unsettled, without a receipt, in the same request (ADR 0055).
+    const { replica, requests } = await advertisedReplica((request) => {
+      const mutations = request.body.mutations;
+      const create = mutations.find(({ kind }) => kind === "label-create");
+      if (create) {
+        return {
+          body: body({
+            results: [
+              {
+                mutationId: create.mutationId,
+                status: "conflict",
+                reason: "already-exists",
+                fields: [],
+                serverTask: null
+              }
+            ]
+          })
+        };
+      }
+      return {
+        body: body({
+          results: mutations.map(({ mutationId }) => ({
+            mutationId,
+            status: "applied",
+            revision: "5"
+          })),
+          changes: mutations.some(({ kind }) => kind === "create")
+            ? [{ kind: "upsert", revision: "5", task: task({ id: taskId, revision: "5" }) }]
+            : []
+        })
+      };
+    });
+    await replica.create({
+      id: taskId,
+      title: "Call the plumber",
+      plannedDate: "2026-07-28",
+      backlogWeekStart: null
+    });
+    await replica.sync();
+    const { result: create } = await replica.write((write) =>
+      write.appendEntity({
+        schemaVersion: PLANNER_SYNC_SCHEMA_VERSION,
+        entityKind: "label",
+        entityId: labelOne,
+        baseRevision: null,
+        kind: "label-create",
+        name: "Calls"
+      } as never)
+    );
+    await replica.setLabels(taskId, [{ id: labelOne, name: "Calls" }] as never);
+    await replica.patch(taskId, { title: "Plumber" });
+
+    await replica.sync();
+    const uploads = requests.flatMap(({ body }) => body.mutations.map(({ kind }) => kind));
+    expect(uploads.filter((kind) => kind === "set-labels")).toHaveLength(1);
+    expect(uploads.filter((kind) => kind === "patch")).toHaveLength(1);
+    const snapshot = replica.getSnapshot();
+    expect(snapshot.syncError).toBeNull();
+    expect(snapshot.conflicts).toEqual([
+      expect.objectContaining({ mutationId: create.mutationId, reason: "already-exists" })
+    ]);
+    expect(snapshot.queuedChanges).toEqual([
+      expect.objectContaining({
+        mutation: expect.objectContaining({ kind: "set-labels" }),
+        heldBy: create.mutationId
+      }),
+      expect.objectContaining({
+        mutation: expect.objectContaining({ kind: "patch" }),
+        heldBy: create.mutationId
+      })
+    ]);
+
+    // A later sync still holds them until the create is resolved.
+    await replica.sync();
+    expect(
+      requests.flatMap(({ body }) => body.mutations).filter(({ kind }) => kind !== "create")
+    ).toHaveLength(3);
+    replica.close();
+  });
+
   it("maps each held record to every blocking create in conflict order", () => {
     const record = (sequence: string, mutation: Record<string, unknown>, entityKey: string) =>
       ({

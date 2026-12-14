@@ -3,6 +3,11 @@ import {
   syncMutationRecordKeys,
   type SyncMutationGates
 } from "../planner-sync-protocol";
+import {
+  isEntityCreate,
+  referencedEntityKeys,
+  type EntityReferenceMutation
+} from "../planner-sync-protocol/gates";
 import { outboxEntityKey, type PlannerReplicaConflict, type ReplicaOutboxRecord } from "./storage";
 
 /**
@@ -12,79 +17,14 @@ import { outboxEntityKey, type PlannerReplicaConflict, type ReplicaOutboxRecord 
  * the queue sets its dependents aside too.
  */
 
-type MutationShape = {
+// The server holds a request's mutations with the same mapping, so both hold the same records.
+export { isEntityCreate, referencedEntityKeys };
+
+type MutationShape = EntityReferenceMutation & {
   kind: string;
   taskId?: unknown;
-  entityKind?: unknown;
   entityId?: unknown;
-  listId?: unknown;
-  labels?: unknown;
-  label?: unknown;
-  view?: unknown;
-  values?: unknown;
 };
-
-/**
- * The records a mutation references besides the one it addresses: a task's List and labels,
- * a List-scoped label's List, and the Lists and labels a saved-view definition's filters name.
- */
-export function referencedEntityKeys(mutation: MutationShape): string[] {
-  if (mutation.kind === "assign-list" && typeof mutation.listId === "string") {
-    return [`list:${mutation.listId}`];
-  }
-  if (mutation.kind === "set-labels" && Array.isArray(mutation.labels)) {
-    return mutation.labels.flatMap((label: unknown) =>
-      typeof label === "object" &&
-      label !== null &&
-      typeof (label as { id?: unknown }).id === "string"
-        ? [`label:${(label as { id: string }).id}`]
-        : []
-    );
-  }
-  if (mutation.kind === "set-list-labels") return listLabelReferences(mutation);
-  if (mutation.kind === "label-create") return labelScopeReference(mutation);
-  if (mutation.kind === "saved-view-create" || mutation.kind === "saved-view-update") {
-    return definitionReferences(mutation);
-  }
-  return [];
-}
-
-/**
- * Track B: a saved-view create or definition update names the Lists and labels in its `list` and
- * `label` filters (`ids`). A rename carries no definition, so it references nothing.
- */
-function definitionReferences(mutation: MutationShape): string[] {
-  const holder = (mutation.view ?? mutation.values) as { definition?: unknown } | undefined;
-  const filters = (holder?.definition as { filters?: unknown } | undefined)?.filters;
-  if (!Array.isArray(filters)) return [];
-  return filters.flatMap((filter: unknown) => {
-    const { field, ids } = (filter ?? {}) as { field?: unknown; ids?: unknown };
-    if ((field !== "list" && field !== "label") || !Array.isArray(ids)) return [];
-    return ids.filter((id): id is string => typeof id === "string").map((id) => `${field}:${id}`);
-  });
-}
-
-/** Track B: a List-scoped label's create names its List. */
-function labelScopeReference(mutation: MutationShape): string[] {
-  const label = mutation.label;
-  if (typeof label !== "object" || label === null) return [];
-  const listId = (label as { listId?: unknown }).listId;
-  return typeof listId === "string" ? [`list:${listId}`] : [];
-}
-
-/** Track C: a List-label assignment names its List and that List's labels. */
-function listLabelReferences(mutation: MutationShape): string[] {
-  const list = typeof mutation.listId === "string" ? [`list:${mutation.listId}`] : [];
-  const labels = Array.isArray(mutation.labels)
-    ? referencedEntityKeys({ kind: "set-labels", labels: mutation.labels })
-    : [];
-  return [...list, ...labels];
-}
-
-/** An entity-addressed create, such as Track B's `list-create`. */
-export function isEntityCreate(mutation: MutationShape): boolean {
-  return typeof mutation.entityKind === "string" && mutation.kind.endsWith("-create");
-}
 
 function conflictEntityKey(conflict: PlannerReplicaConflict): string {
   const mutation = conflict.mutation as unknown as MutationShape;
