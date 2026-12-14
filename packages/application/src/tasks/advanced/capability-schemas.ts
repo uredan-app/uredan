@@ -620,6 +620,49 @@ const reorderListTasksInputSchema = z
       });
     }
   });
+/**
+ * `tasks.move_in_list` (ADR 0055, `set-organization-order`): one task moves between sibling
+ * anchors inside its List. The server places it at the midpoint of its new neighbours' List keys,
+ * renumbering the List only when none fits, and mirrors the new order into the task's planned
+ * day. `afterId` is the task it follows and `beforeId` the task it precedes; null at an edge.
+ */
+const moveTaskInListInputSchema = z
+  .object({
+    idempotencyKey: idempotencyKeySchema,
+    taskId: taskIdSchema,
+    listId: advancedEntityIdSchema,
+    beforeId: taskIdSchema.nullable(),
+    afterId: taskIdSchema.nullable(),
+    expectedVersion: taskVersionSchema
+  })
+  .strict()
+  .refine(({ taskId, beforeId, afterId }) => beforeId !== taskId && afterId !== taskId, {
+    message: "A task cannot be placed next to itself.",
+    path: ["beforeId"]
+  })
+  .refine(({ beforeId, afterId }) => beforeId === null || beforeId !== afterId, {
+    message: "A task cannot follow and precede the same task.",
+    path: ["afterId"]
+  });
+/** The changed tasks, the moved one first: a renumbered List changes every task in it. */
+const moveTaskInListOutputSchema = z
+  .object({
+    tasks: z
+      .array(
+        z
+          .object({
+            id: taskIdSchema,
+            version: taskVersionSchema,
+            sortKey: z.number().finite(),
+            organizationSortKey: z.number().finite()
+          })
+          .strict()
+      )
+      .min(1)
+      .max(REORDER_IN_LIST_MAX_TASKS)
+  })
+  .strict();
+
 const reorderListTasksOutputSchema = z
   .object({
     tasks: z
@@ -1111,6 +1154,10 @@ export const advancedCapabilitySchemasById = {
     input: reorderListTasksInputSchema,
     output: reorderListTasksOutputSchema
   },
+  "tasks.move_in_list": {
+    input: moveTaskInListInputSchema,
+    output: moveTaskInListOutputSchema
+  },
   "lists.get_custom_icon": {
     input: getCustomListIconInputSchema,
     output: getCustomListIconOutputSchema
@@ -1336,6 +1383,7 @@ export {
   splitTaskDurationV2InputSchema,
   applyChecklistTasksV3InputSchema,
   reorderListTasksInputSchema,
+  moveTaskInListInputSchema,
   setCustomLabelIconInputSchema,
   setCustomListIconInputSchema,
   getReminderInputSchema,

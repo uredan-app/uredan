@@ -58,7 +58,8 @@ describe("task command routing", () => {
       "group-as-checklist",
       "add-attachment",
       "remove-attachment",
-      "restore"
+      "restore",
+      "set-organization-order"
     ]);
     for (const kind of later) {
       const records = [taskRecordKey(taskA)];

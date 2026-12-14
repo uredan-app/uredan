@@ -180,6 +180,10 @@ export type AdvancedTaskApplicationPort = {
     ownerId: string,
     input: SchemaInput<"tasks.reorder_in_list">
   ): Promise<SchemaOutput<"tasks.reorder_in_list">>;
+  moveTaskInList(
+    ownerId: string,
+    input: SchemaInput<"tasks.move_in_list">
+  ): Promise<SchemaOutput<"tasks.move_in_list">>;
   getCustomListIcon(
     ownerId: string,
     input: SchemaInput<"lists.get_custom_icon">
@@ -847,6 +851,16 @@ export function createAdvancedTaskApplication(dependencies: AdvancedTaskApplicat
         input,
         ({ idempotencyKey }) => idempotencyKey,
         (port, ownerId, parsed) => port.reorderListTasks(ownerId, parsed)
+      );
+    },
+
+    moveTaskInList(principal: ApplicationPrincipal, input: unknown) {
+      return mutation(
+        "tasks.move_in_list",
+        principal,
+        input,
+        ({ idempotencyKey }) => idempotencyKey,
+        (port, ownerId, parsed) => port.moveTaskInList(ownerId, parsed)
       );
     },
 

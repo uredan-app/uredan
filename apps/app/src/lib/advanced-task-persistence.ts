@@ -3313,6 +3313,27 @@ export function createAdvancedTaskPersistencePort(
       };
     },
 
+    async moveTaskInList(ownerId, input) {
+      const moved = await repositories().lists.moveTaskInList(
+        ownerId,
+        {
+          taskId: input.taskId,
+          listId: input.listId,
+          beforeId: input.beforeId,
+          afterId: input.afterId
+        },
+        { expectedVersion: input.expectedVersion }
+      );
+      return {
+        tasks: moved.map((task) => ({
+          id: task.id,
+          version: task.version,
+          sortKey: task.sortKey,
+          organizationSortKey: task.organizationSortKey ?? task.sortKey
+        }))
+      };
+    },
+
     async getCustomListIcon(ownerId, input) {
       const [list, icon] = await Promise.all([
         repositories().lists.getById(ownerId, input.listId),
@@ -4485,7 +4506,10 @@ export function advancedMutationResources(
       }
     ];
   }
-  if (operation === "tasks.reorder_in_list" && Array.isArray(output.tasks)) {
+  if (
+    (operation === "tasks.reorder_in_list" || operation === "tasks.move_in_list") &&
+    Array.isArray(output.tasks)
+  ) {
     return output.tasks.map((value) => {
       const task = recordValue(value);
       return {
@@ -4823,6 +4847,22 @@ export async function replayAdvancedTaskMutation(input: {
         createdTaskId,
         createdTaskVersion: created.version,
         createdPlannedMinutes: Number(payload.createdPlannedMinutes)
+      };
+    }
+    // A move names only the moved task; the neighbours it renumbered or re-slotted are not in
+    // the request, so a replay answers with the moved task's stored keys.
+    case "tasks.move_in_list": {
+      const task = await input.repositories.tasks.getById(input.ownerId, String(payload.taskId));
+      if (!task) throw new ApplicationError("NOT_FOUND", "The moved task was not found.");
+      return {
+        tasks: [
+          {
+            id: task.id,
+            version: task.version,
+            sortKey: task.sortKey,
+            organizationSortKey: task.organizationSortKey ?? task.sortKey
+          }
+        ]
       };
     }
     case "tasks.reorder_in_list": {

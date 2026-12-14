@@ -22,6 +22,10 @@ import {
 import { labelMutationSchemas } from "./labels";
 import { listLabelMutationSchemas } from "./list-labels";
 import { organizationMutationSchemas } from "./organization";
+import {
+  organizationOrderMutationSchemas,
+  organizationOrderRecordKeys
+} from "./organization-order";
 import { placementMutationSchemas } from "./placement";
 import { statusMutationSchemas } from "./status";
 import { restoreMutationSchemas, trashMutationSchemas } from "./trash";
@@ -42,7 +46,8 @@ export const SYNC_MUTATION_SCHEMA_FAMILIES = {
   listLabels: listLabelMutationSchemas,
   checklists: checklistMutationSchemas,
   attachments: attachmentMutationSchemas,
-  restore: restoreMutationSchemas
+  restore: restoreMutationSchemas,
+  organizationOrder: organizationOrderMutationSchemas
 } as const;
 
 export const strictSyncMutationSchema = z.discriminatedUnion("kind", [
@@ -56,7 +61,8 @@ export const strictSyncMutationSchema = z.discriminatedUnion("kind", [
   ...listLabelMutationSchemas,
   ...checklistMutationSchemas,
   ...attachmentMutationSchemas,
-  ...restoreMutationSchemas
+  ...restoreMutationSchemas,
+  ...organizationOrderMutationSchemas
 ]);
 
 export const syncMutationSchema = z.preprocess(
@@ -84,7 +90,8 @@ export const SYNC_MUTATION_KINDS = [
   "group-as-checklist",
   "add-attachment",
   "remove-attachment",
-  "restore"
+  "restore",
+  "set-organization-order"
 ] as const satisfies readonly z.infer<typeof strictSyncMutationSchema>["kind"][];
 
 /**
@@ -196,7 +203,10 @@ const TASK_SYNC_MUTATION_GATES = {
   "remove-attachment": ATTACHMENT_SYNC_MUTATION_GATE,
   // Track B step B4 (ADR 0055, "Task restore"): a task kind, open only while `trashed-task` is
   // switched on too, because a client queues it from the task's stored `trashed-task` row.
-  restore: entitySyncMutationGate("trashed-task")
+  restore: entitySyncMutationGate("trashed-task"),
+  // Track B step B5 (ADR 0055, "Ordering keys"): a task kind behind its own switch. It also holds
+  // the tasks its Planner mirror moves on the device.
+  "set-organization-order": switchedSyncMutationGate({ recordKeys: organizationOrderRecordKeys })
 } satisfies Record<(typeof SYNC_MUTATION_KINDS)[number], SyncMutationGate>;
 
 /**

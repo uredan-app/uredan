@@ -120,6 +120,7 @@ const applicationMethodByCapability = {
   "tasks.split_duration": "splitTaskDuration",
   "tasks.split_duration_v2": "splitTaskDurationV2",
   "tasks.reorder_in_list": "reorderListTasks",
+  "tasks.move_in_list": "moveTaskInList",
   "lists.get_custom_icon": "getCustomListIcon",
   "lists.set_custom_icon": "setCustomListIcon",
   "labels.get_custom_icon": "getCustomLabelIcon",

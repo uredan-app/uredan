@@ -42,6 +42,7 @@ import {
   ListHierarchyError,
   type ListHierarchyNode
 } from "../list-hierarchy";
+import { positionKeyFromLegacySortKey } from "../position";
 import { allocateOwnerRevision, recordOwnerEntityWrite } from "../task-sync";
 import { alreadyAtIndex, anchoredIndex, anchoredSortKeys } from "./anchored-order";
 import { bumpOwnedTaskVersion } from "./advanced-task-helpers";
@@ -195,6 +196,47 @@ export function plannerSortKeysForListOrder(
   }
   return sortKeys;
 }
+
+/**
+ * The Planner sort keys after one task moves inside its List (ADR 0055, "The Planner mirror is
+ * preserved"): the List's tasks on the moved task's planned day trade the sort-key slots they
+ * already hold, in the List's new relative order (`listOrder`). Only that day's relative order
+ * changed, so no other day, and no task outside the List, is touched. Returns only the keys that
+ * change. `plannerSortKeysForListOrder` (the whole-set reorder) is left as it is.
+ */
+export function plannerSortKeysForListMove(
+  listOrder: readonly Pick<TaskView, "id" | "plannedDate" | "sortKey">[],
+  movedTaskId: string
+): ReadonlyMap<string, number> {
+  const moved = listOrder.find(({ id }) => id === movedTaskId);
+  if (!moved?.plannedDate) return new Map();
+  const day = listOrder.filter(({ plannedDate }) => plannedDate === moved.plannedDate);
+  const slots = day.map(({ sortKey }) => sortKey).sort((left, right) => left - right);
+  const sortKeys = new Map<string, number>();
+  for (const [index, task] of day.entries()) {
+    const slot = slots[index]!;
+    if (slot !== task.sortKey) sortKeys.set(task.id, slot);
+  }
+  return sortKeys;
+}
+
+/** The most tasks a List may hold for a single-task move, as for a whole-set reorder. */
+const MOVE_IN_LIST_MAX_TASKS = 10_000;
+
+const moveTaskInListInputSchema = z
+  .object({
+    taskId: z.uuid(),
+    listId: z.uuid(),
+    beforeId: z.uuid().nullable(),
+    afterId: z.uuid().nullable()
+  })
+  .strict()
+  .refine(
+    ({ taskId, beforeId, afterId }) => beforeId !== taskId && afterId !== taskId,
+    "A task cannot be placed next to itself."
+  );
+
+export type MoveTaskInListInput = z.infer<typeof moveTaskInListInputSchema>;
 
 const customListIconSchema = z
   .object({
@@ -914,6 +956,106 @@ export function createTaskListRepository<TQueryResult extends PgQueryResultHKT =
       options: TaskVersionsOptions = {}
     ): Promise<TaskView[]> {
       return reorderTasksInScope(ownerId, input, options, true);
+    },
+
+    /**
+     * Moves one task inside its List between sibling anchors (ADR 0055, `set-organization-order`,
+     * `tasks.move_in_list`), under the owner lock. The task takes the midpoint of its new
+     * neighbours' List keys; when none fits, the whole List is renumbered in the same
+     * transaction. The List's tasks on the task's planned day then trade their Planner slots in
+     * the new order, writing `sort_key` and the `position_key` derived from it, all in one
+     * revision. Returns the changed tasks, the moved one first; a move that changes nothing
+     * returns the task as it is.
+     */
+    async moveTaskInList(
+      ownerId: string,
+      input: MoveTaskInListInput,
+      options: { expectedVersion?: number } = {}
+    ): Promise<TaskView[]> {
+      const parsed = moveTaskInListInputSchema.parse(input);
+      const conflict = () => new TaskListConflictError("The List order changed during the move.");
+      return runTaskTransaction(
+        database,
+        async (taskDatabase) => {
+          await lockTaskOwner(taskDatabase, ownerId);
+          await requireList(taskDatabase, ownerId, parsed.listId, {
+            activeOnly: true,
+            forUpdate: true
+          });
+          const current = await getTasksInScope(taskDatabase, ownerId, parsed.listId, true);
+          if (current.length > MOVE_IN_LIST_MAX_TASKS) throw conflict();
+          const moving = current.find(({ id }) => id === parsed.taskId);
+          if (!moving) {
+            throw new TaskListConflictError("The task is no longer in this List.");
+          }
+          if (options.expectedVersion !== undefined && moving.version !== options.expectedVersion) {
+            throw new TaskVersionConflictError(options.expectedVersion, moving);
+          }
+          const siblings = current
+            .filter(({ id }) => id !== parsed.taskId)
+            .map((task) => ({ id: task.id, sortKey: task.organizationSortKey }));
+          const index = anchoredIndex(siblings, {
+            afterId: parsed.afterId,
+            beforeId: parsed.beforeId
+          });
+          if (alreadyAtIndex(siblings, index, moving.organizationSortKey)) return [moving];
+
+          const organizationKeys = anchoredSortKeys(siblings, parsed.taskId, index);
+          const listOrder = current.filter(({ id }) => id !== parsed.taskId);
+          listOrder.splice(index, 0, moving);
+          const plannerKeys = plannerSortKeysForListMove(listOrder, parsed.taskId);
+          const changed = listOrder
+            .map(({ id }) => id)
+            .filter((id) => organizationKeys.has(id) || plannerKeys.has(id))
+            .sort((left, right) => (left === parsed.taskId ? -1 : right === parsed.taskId ? 1 : 0));
+          const updatedAt = new Date();
+          // The move, a renumbered List, and the re-slotted day are one revision group, so a
+          // device never sees half a renumber (ADR 0055, "Ordering keys").
+          const revision = await allocateOwnerRevision(taskDatabase, ownerId);
+          for (const taskId of changed) {
+            const organizationKey = organizationKeys.get(taskId);
+            if (organizationKey !== undefined) {
+              await taskDatabase
+                .insert(taskOrganization)
+                .values({
+                  taskId,
+                  ownerId,
+                  listId: parsed.listId,
+                  sortKey: organizationKey,
+                  createdAt: updatedAt,
+                  updatedAt
+                })
+                .onConflictDoUpdate({
+                  target: taskOrganization.taskId,
+                  set: { ownerId, listId: parsed.listId, sortKey: organizationKey, updatedAt }
+                });
+            }
+            const plannerKey = plannerKeys.get(taskId);
+            if (plannerKey !== undefined) {
+              await taskDatabase
+                .update(tasks)
+                .set({ sortKey: plannerKey, positionKey: positionKeyFromLegacySortKey(plannerKey) })
+                .where(and(eq(tasks.ownerId, ownerId), eq(tasks.id, taskId)));
+            }
+            await bumpTaskVersion(
+              taskDatabase,
+              ownerId,
+              taskId,
+              taskId === parsed.taskId ? options.expectedVersion : undefined,
+              false,
+              revision
+            );
+          }
+          const updated = await getActiveTaskViews(taskDatabase, ownerId, changed);
+          const updatedById = new Map(updated.map((task) => [task.id, task]));
+          return changed.map((taskId) => {
+            const task = updatedById.get(taskId);
+            if (!task) throw new TaskNotFoundError(taskId);
+            return task;
+          });
+        },
+        conflict
+      );
     },
 
     async remove(
