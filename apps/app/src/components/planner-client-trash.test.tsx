@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { notifications } from "@uredan/ui";
 import type { PlannerReplica, PlannerReplicaOptions } from "@/lib/planner-replica";
 import { syncLockName } from "@/lib/planner-replica/storage";
+import { restoredCopyTaskId } from "@/lib/planner-sync-protocol/restore-retry";
 import { TestLockManager } from "@/lib/planner-replica-tab-test-support";
 import {
   entitlement,
@@ -153,6 +154,46 @@ let online: boolean;
 let requests: RecordedRequest[];
 let server: FakeTaskServer;
 let notices: ReturnType<typeof recordNotifications>;
+/**
+ * When set, the server answers an uploaded `restore` as a task deleted forever on another device:
+ * a `deleted` conflict, with the task's Trash row removed in the same answer. `FakeTaskServer`
+ * applies every upload, so this suite rewrites its answer.
+ */
+let deletedForeverOnRestore: boolean;
+
+async function syncAnswer(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const answer = await server.fetch(input, init);
+  const sent = (parseRequestBody(init) as { mutations?: Array<Record<string, unknown>> }).mutations;
+  const restores = (sent ?? []).filter(({ kind }) => kind === "restore");
+  if (!deletedForeverOnRestore || restores.length === 0) return answer;
+  const json = (await answer.json()) as {
+    cursor: string;
+    results: Array<{ mutationId: string }>;
+    changes: unknown[];
+  };
+  const restored = new Map(restores.map(({ mutationId, taskId }) => [mutationId, taskId]));
+  json.results = json.results.map((result) =>
+    restored.has(result.mutationId)
+      ? {
+          mutationId: result.mutationId,
+          status: "conflict",
+          reason: "deleted",
+          fields: [],
+          serverTask: null
+        }
+      : result
+  );
+  json.changes = [
+    ...json.changes,
+    ...[...restored.values()].map((taskId) => ({
+      kind: "entity-delete",
+      revision: json.cursor,
+      entityKind: "trashed-task",
+      entityId: taskId
+    }))
+  ];
+  return new Response(JSON.stringify(json), { status: answer.status, headers: answer.headers });
+}
 
 function replica(): PlannerReplica {
   return injected.replicas[0]!;
@@ -183,11 +224,12 @@ async function mount(seed: SyncTask[], features?: string) {
   injected.replicas = [];
   injected.inspector = null;
   server = new FakeTaskServer(seed, { features });
+  deletedForeverOnRestore = false;
   const owner = `owner-${crypto.randomUUID()}`;
   injected.replicaOptions = options(`planner-trash-${crypto.randomUUID()}`, {
     ownerId: owner,
     initialTasks: seed,
-    fetch: server.fetch,
+    fetch: syncAnswer as typeof fetch,
     online: () => online,
     retryDelaysMs: [0]
   });
@@ -450,5 +492,145 @@ describe("Planner Undo once the Move to Trash synced (ADR 0055, Task restore; B4
     );
     await until(() => expect(queuedMutations(replica())).toEqual([]));
     expect(visibleCards()).toContain(fixtureIds.source);
+  });
+});
+
+describe("Restore as new task (ADR 0055, Task restore; B4b2)", () => {
+  it("re-creates a task deleted forever elsewhere from Review, and uploads the copy", async () => {
+    // As in production, Lists and labels are on before `restore`, so the copy keeps them.
+    await mount(
+      [fixtureSourceTask(), fixtureOtherTask()],
+      "v1, entity:list, entity:label, entity:trashed-task, mutation:restore"
+    );
+    // At revisions below the fake server's cursor, so its later delete of the row applies.
+    server.entitySnapshots = [
+      {
+        entityKind: "trashed-task",
+        revision: "2",
+        entities: [
+          {
+            entityId: fixtureIds.source,
+            revision: "2",
+            entity: { task: fixtureSourceTask(), trashedAt: "2026-07-28T09:00:00.000Z" }
+          }
+        ],
+        next: null
+      },
+      {
+        entityKind: "list",
+        revision: "2",
+        entities: [
+          {
+            entityId: fixtureIds.list,
+            revision: "2",
+            entity: {
+              id: fixtureIds.list,
+              name: "Work",
+              icon: null,
+              colorToken: null,
+              parentListId: null,
+              sortKey: 1024,
+              archivedAt: null,
+              hasCustomIcon: false,
+              version: 1,
+              createdAt: instant,
+              updatedAt: instant
+            }
+          }
+        ],
+        next: null
+      },
+      {
+        entityKind: "label",
+        revision: "2",
+        entities: [
+          {
+            entityId: fixtureIds.globalLabel,
+            revision: "2",
+            entity: {
+              id: fixtureIds.globalLabel,
+              listId: null,
+              name: "Focus",
+              normalizedName: "focus",
+              icon: null,
+              colorToken: "teal",
+              sortKey: null,
+              archivedAt: null,
+              hasCustomIcon: false,
+              version: 1,
+              createdAt: instant,
+              updatedAt: instant
+            }
+          }
+        ],
+        next: null
+      }
+    ];
+    await act(async () => {
+      card(fixtureIds.source).onEdit(card(fixtureIds.source).task);
+    });
+    await until(() => expect(injected.inspector?.task.id).toBe(fixtureIds.source));
+    await act(async () => {
+      await injected.inspector!.onDelete(injected.inspector!.task);
+    });
+    await until(() => expect(server.uploads.map(({ kind }) => kind)).toEqual(["delete"]));
+    await until(() => expect(replica().getSnapshot().entityStoresStale).toBe(false));
+
+    // Undo offline queues the restore; meanwhile the task is deleted forever on another device.
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    await act(async () => notices.press("planner-task-trash-undo"));
+    await until(() => expect(visibleCards()).toContain(fixtureIds.source));
+    deletedForeverOnRestore = true;
+    online = true;
+    await act(async () => {
+      await replica().sync();
+    });
+    await until(() => expect(replica().getSnapshot().conflicts).toHaveLength(1));
+    const [conflict] = replica().getSnapshot().conflicts;
+    expect(conflict).toMatchObject({ taskId: fixtureIds.source, reason: "deleted" });
+    await until(() => expect(visibleCards()).not.toContain(fixtureIds.source));
+
+    // Review offers Restore as new task, which puts a copy on its day and uploads it.
+    await until(() => expect(notices.records.map(({ id }) => id)).toContain("planner-sync-status"));
+    await act(async () => notices.press("planner-sync-status"));
+    const button = () =>
+      [...document.querySelectorAll("button")].find(
+        ({ textContent }) => textContent === "Restore as new task"
+      );
+    await until(() => expect(button()).toBeDefined());
+    expect(document.body.textContent).toContain(
+      "This task was deleted forever on another device, so it can't be restored. Restore as new task makes a copy of it."
+    );
+    await act(async () => button()!.click());
+    const copyId = await restoredCopyTaskId(conflict!.mutationId);
+    await until(() =>
+      expect(document.querySelector('[role="dialog"] [role="status"]')?.textContent).toBe(
+        "Restored “Draft the brief” as a new task."
+      )
+    );
+    expect(replica().getSnapshot().conflicts).toEqual([]);
+    // The copy keeps the task's day, List, and labels.
+    expect(replica().getTask(copyId)).toMatchObject({
+      title: "Draft the brief",
+      plannedDate: fixtureSourceTask().plannedDate,
+      listId: fixtureSourceTask().listId
+    });
+    await until(() =>
+      expect(server.uploads.map(({ kind }) => kind)).toEqual([
+        "delete",
+        "restore",
+        "create",
+        "assign-list",
+        "set-labels"
+      ])
+    );
+    expect(server.uploads.slice(2).every(({ taskId }) => taskId === copyId)).toBe(true);
+    expect(server.uploads[2]).toMatchObject({
+      kind: "create",
+      task: { title: "Draft the brief", plannedDate: fixtureSourceTask().plannedDate }
+    });
   });
 });

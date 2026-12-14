@@ -900,6 +900,9 @@ describe("Background Sync in the worker (ADR 0057 B)", () => {
     expect(modules).not.toContain("src/lib/planner-replica/page-replica.ts");
     expect(modules).not.toContain("src/lib/task-commands/trash.ts");
     expect(modules).not.toContain("src/hooks/use-device-trash.ts");
+    // Restore as new task (B4b2) is a conflict Retry, which only a page runs.
+    expect(modules).not.toContain("src/lib/planner-sync-protocol/restore-retry.ts");
+    expect(backgroundSyncWorkerSource).not.toContain("uredan:restore-as-new-task:");
     // The Trash view's read, and the read of a trashed task inside a write (`readTrashedTask`,
     // which the engine's write no longer carries as `getTrashed`), live in page-replica.ts. The
     // write keeps only a one-row read of the stored Trash row, `readStoredTrashedTask`.
