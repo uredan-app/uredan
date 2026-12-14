@@ -2280,6 +2280,122 @@ until each kind's own turn-on change. The gate rules are in
       counts every held change, the spread included. It stays above zero
       while any device holds a queued label change, so keep the rollback
       short.
+- `trashed-task` and `restore` have their turn-on change, in two steps: first
+  `trashed-task` in `UREDAN_SYNC_ENTITY_KINDS`, then, once it is verified,
+  `restore` in `UREDAN_SYNC_MUTATION_KINDS`. `restore` is gated by
+  `trashed-task`, so it is on only while both are listed. List `restore` only
+  after Restore as new task (Track B step B4b2, #902) has merged and deployed,
+  so Review can re-create a task deleted forever elsewhere, and only after
+  `list` and `label` are on and verified, as the turn-on order above already
+  puts them. Each step's Verify
+  is a signed-in browser check against the deployment, because mock auth never
+  calls `/api/sync` (LF-40).
+- `trashed-task` (step 1). Listing it sends each device the owner's tasks in
+  Trash, as one snapshot and then as changes: each task as sync sends it, with
+  the time it moved to Trash. A Move to Trash, a restore, and a Delete
+  permanently record its change in the same revision as the task's.
+  - **What users see.** The Tasks Trash view lists the device's Trash, offline
+    too: the tasks it stores, plus those whose Move to Trash is queued here,
+    minus those whose restore is queued here, with search and sort as before.
+    Opening Trash, and a refresh after Delete permanently, sync instead of
+    reading the server. Until the first snapshot completes, the view keeps its
+    server read. Restore and Delete permanently are unchanged: offline they
+    keep the note "Restore and Delete permanently need a connection, except
+    Restore for a task moved to Trash on this device that has not synced
+    yet." While `add-attachment` is listed, a file can also be added offline
+    to a task in Trash.
+  - **Known limit.** Files can't be added on this device to a task moved to
+    Trash here until that Move to Trash syncs.
+  - **Verify** with DevTools open. An `/api/sync` response's
+    `x-uredan-sync-features` header lists `entity:trashed-task`, and a later
+    response carries an `entitySnapshots` page with `entityKind`
+    `trashed-task`. Under Application, IndexedDB, `uredan-planner-replica-v1`,
+    the `trashedTasks` store holds one row per task in Trash. Move a task to
+    Trash online: an `/api/sync` response's `changes` then carry its
+    `entity-upsert`, and opening the Trash view lists it with no `GET` of
+    `/api/task-system/tasks?view=trash`. Then go offline in Tasks, at desktop
+    and 375 px: open Trash, search it, and reload: it lists the same tasks.
+    Move a task to Trash: it is listed at once; choose **Undo**: it leaves the
+    list. Reconnect: a reload shows the same Trash from the server.
+  - **Watch** `planner_sync_failed` and `planner_sync_validation_failed`
+    against the days before. A rise in either right after listing it points
+    at this kind.
+  - **Roll back** by removing `trashed-task` from
+    `UREDAN_SYNC_ENTITY_KINDS`. Browsers stop reading the stored Trash: the
+    Trash view reads the server again and, offline, does not load. The stored
+    rows wait for the next snapshot. Removing it also turns off `restore`,
+    with the hold its rollback describes, and Review's **Restore as new task**
+    then keeps its conflict until the kind returns. Otherwise nothing queued
+    is held.
+- `restore` (step 2). List it only after `trashed-task` is on and verified.
+  - **Prerequisite: `list` and `label`.** Both must be listed in
+    `UREDAN_SYNC_ENTITY_KINDS`, and verified, before `restore`. Nothing
+    enforces this order: with either kind unlisted, **Restore as new task**
+    cannot confirm that a List or label is still active, so its copy leaves
+    out the task's List or labels, and Review names them as left out.
+  - **What users see.** **Undo** after Move to Trash, in Planner and Tasks,
+    and **Restore** in the Trash view save on the device, online as offline,
+    for a task the device holds in its Trash: the task is back in its place at
+    once, and `/api/sync` uploads one `restore`. Offline, the Trash view's
+    note reads "Delete permanently needs a connection, and so does Restore for
+    a recurring task.", and its Restore is enabled for every other task.
+  - **Stays online.** **Delete permanently**, Undo and Restore of a recurring
+    task, and Restore of a task this device does not hold in its Trash keep
+    their requests (`PATCH /api/task-system/tasks/{id}` with `restore`), and
+    offline still need a connection.
+  - **Refusals and conflicts.** A restore of a task already restored
+    elsewhere applies with no change. A task deleted forever on another
+    device goes to Review, which says "This task was deleted forever on
+    another device, so it can't be restored." and offers **Restore as new
+    task** beside **Discard local change**. The copy keeps the task's day
+    and completion, and its List and global labels while they are active;
+    Review names what it leaves out (files, checklist items, an archived or
+    removed List or label, a List label, reminder, source link). A List or
+    label is re-applied only while `list` and `label` are listed, as they are
+    before `restore`. Any other restore conflict offers Discard only.
+  - **Check first** that an `/api/sync` response's `x-uredan-sync-features`
+    header lists `entity:list`, `entity:label`, and `entity:trashed-task`. If
+    `entity:list` or `entity:label` is missing, list it first, under its own
+    turn-on note, and do not list `restore` yet.
+  - **Verify** in live mode at desktop and 375 px. The
+    `x-uredan-sync-features` header lists `mutation:restore`. Online, move a
+    task to Trash, let it sync, and choose **Undo**: it is back at once,
+    `/api/sync` uploads one `restore`, and no `PATCH` to
+    `/api/task-system/tasks/{id}` is sent. Then, in Planner, move a task to
+    Trash, let it sync, go offline, and choose **Undo** before its
+    notification closes; in Tasks, restore another from the Trash view; and
+    reload: both stay restored. Reconnect: the two `restore`s upload, and a
+    reload shows both tasks from the server. Last, with a second signed-in browser: trash a task and let both
+    sync; take the first offline and restore it there; Delete permanently on
+    the second; reconnect the first. Review shows the conflict; **Restore as
+    new task** puts a copy on the task's day, and `/api/sync` uploads its
+    `create`.
+  - **Watch** `planner_sync_completed` records whose `mutationKinds` count
+    `restore`. Compare those requests' `resultStatuses` and `resultReasons`
+    with the days before: a `deleted` conflict is expected only after a
+    Delete permanently elsewhere. Also compare `planner_sync_failed` with the
+    days before.
+  - **Roll back** by removing `restore` from `UREDAN_SYNC_MUTATION_KINDS`,
+    and leave `trashed-task` listed. Undo and Restore then use the online
+    request, and offline the Trash view's note and disabled Restore return.
+    - **Queued changes hold.** The server holds a `restore` already queued in
+      a browser (a `deferred` result, `gate-closed`), and every later queued
+      change to the same task.
+    - **Checklist changes spread the hold**, as for `set-status`:
+      `checklist-add`, `checklist-remove`, `checklist-restore`,
+      `split-duration`, and `group-as-checklist` also write other tasks, so a
+      later one of these on, or including, a held task holds those tasks too,
+      and their later changes in turn.
+    - **What users see.** On that device the held task stays restored, with
+      its later local changes, and the sync status counts them as waiting,
+      with no error and nothing in Review's conflicts. Its **Review queued
+      changes** lists them under the task's name. They apply in order once
+      `restore` is listed again. A task can be released sooner with **Remove
+      from queue** for the task. That drops the task's whole queue from the
+      upload and keeps a copy on the device.
+    - **Watch** `gateHeldMutationCount` on `planner_sync_completed`, which
+      counts every held change, the spread included. It stays above zero
+      while any device holds a queued `restore`, so keep the rollback short.
 - `add-attachment` and `remove-attachment` (Track E, ADR 0056) are registered
   behind `UREDAN_SYNC_MUTATION_KINDS` alone, each off until its own turn-on
   change. The `attachment` entity kind does not open them. Listing
