@@ -323,7 +323,16 @@ function TaskLabelPickerContent({
   const [suggestionMessage, setSuggestionMessage] = useState<string | null>(null);
   const [suggestionError, setSuggestionError] = useState<string | null>(null);
   const suggestionRevision = useRef(0);
+  const createButtonRef = useRef<HTMLButtonElement>(null);
+  const listLabelsNoteId = useId();
+  // After a label is created, focus returns to **Create** and the status names the label.
+  const [returnFocusToCreate, setReturnFocusToCreate] = useState(false);
+  const [createdMessage, setCreatedMessage] = useState("");
   const disabled = readOnly || offline;
+  // While only the List's labels need a connection, a new label can still be global: "Only in
+  // {List}" stays in the menu, disabled and described by the same reason as the List's labels.
+  const listScopeOffline = Boolean(list) && listLabelsOffline && !offline;
+  const listScopeUnavailable = listScopeOffline && creationScope === "list";
   const selected = new Set(selectedIds);
   const labelsById = new Map(labels.map((label) => [label.id, label]));
   const applicableSelectedCount = selectedIds.filter((labelId) => {
@@ -349,17 +358,25 @@ function TaskLabelPickerContent({
   async function createLabel(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const nextName = name.trim();
-    if (!nextName || disabled || !onCreate) return;
+    if (!nextName || disabled || listScopeUnavailable || !onCreate) return;
     try {
       await onCreate(nextName, colorToken, creationScope === "list" && list ? list.id : null);
       setName("");
       setColorToken("stone");
       setCreationScope("global");
       setCreating(false);
+      setCreatedMessage(`Created and applied “${nextName}”.`);
+      setReturnFocusToCreate(true);
     } catch {
       // Preserve the attempted name while the controlled error surface explains the failure.
     }
   }
+
+  useEffect(() => {
+    if (!returnFocusToCreate || creating) return;
+    setReturnFocusToCreate(false);
+    createButtonRef.current?.focus();
+  }, [creating, returnFocusToCreate]);
 
   async function suggestLabels() {
     if (!onSuggest || disabled || suggesting) return;
@@ -412,12 +429,16 @@ function TaskLabelPickerContent({
           ) : null}
           {allowCreate ? (
             <Button
+              ref={createButtonRef}
               type="button"
               variant="ghost"
               size="sm"
               disabled={disabled || pending || creationLimitReached}
               aria-expanded={creating}
-              onClick={() => setCreating(true)}
+              onClick={() => {
+                setCreatedMessage("");
+                setCreating(true);
+              }}
             >
               <PlusIcon />
               Create
@@ -587,20 +608,38 @@ function TaskLabelPickerContent({
                   if (value === "global" || value === "list") setCreationScope(value);
                 }}
               >
-                <SelectTrigger className="w-full" aria-label="Label scope">
+                <SelectTrigger
+                  className="w-full"
+                  aria-label="Label scope"
+                  aria-describedby={listScopeOffline ? listLabelsNoteId : undefined}
+                >
                   <SelectValue>
                     {creationScope === "list" ? `Only in ${list.name}` : "Available everywhere"}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent align="start">
                   <SelectItem value="global">Available everywhere</SelectItem>
-                  <SelectItem value="list">Only in {list.name}</SelectItem>
+                  <SelectItem
+                    value="list"
+                    disabled={listScopeOffline}
+                    aria-describedby={listScopeOffline ? listLabelsNoteId : undefined}
+                  >
+                    Only in {list.name}
+                  </SelectItem>
                 </SelectContent>
               </Select>
             </label>
           ) : null}
           <div className="flex items-center justify-end gap-2">
-            <Button type="submit" size="sm" disabled={disabled || pending || !name.trim()}>
+            <Button
+              type="submit"
+              size="sm"
+              // Focus stays on it while the label saves and after a refusal, which the error
+              // below announces.
+              focusableWhenDisabled
+              disabled={disabled || pending || !name.trim() || listScopeUnavailable}
+              aria-describedby={listScopeUnavailable ? listLabelsNoteId : undefined}
+            >
               Create and apply
             </Button>
             <Button
@@ -630,10 +669,19 @@ function TaskLabelPickerContent({
       {!offline && list && listLabelsOffline ? (
         describesPopover ? (
           // The popover's description, so opening it announces why the List's labels are disabled.
-          <PopoverDescription>{listLabelsOfflineReason(list.name)}</PopoverDescription>
+          <PopoverDescription id={listLabelsNoteId}>
+            {listLabelsOfflineReason(list.name)}
+          </PopoverDescription>
         ) : (
-          <p className="text-xs text-muted-foreground">{listLabelsOfflineReason(list.name)}</p>
+          <p id={listLabelsNoteId} className="text-xs text-muted-foreground">
+            {listLabelsOfflineReason(list.name)}
+          </p>
         )
+      ) : null}
+      {allowCreate ? (
+        <p role="status" className="sr-only">
+          {createdMessage}
+        </p>
       ) : null}
       {error ? <InlineError>{error}</InlineError> : null}
     </section>
@@ -666,6 +714,8 @@ function TaskLabelPickerPopover({
   const [open, setOpen] = useState(false);
   const [creationPending, setCreationPending] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  // A failed create shows the caller's `error`, such as why a name is refused, else a general one.
+  const [createFailed, setCreateFailed] = useState(false);
   const labelsById = useMemo(() => new Map(labels.map((label) => [label.id, label])), [labels]);
   const selectedLabels = selectedIds.flatMap((labelId) => {
     const label = labelsById.get(labelId);
@@ -684,6 +734,7 @@ function TaskLabelPickerPopover({
 
   async function toggleLabel(label: TaskLabelOption, selected: boolean) {
     setActionError(null);
+    setCreateFailed(false);
     try {
       await onToggle(label, selected);
     } catch {
@@ -696,10 +747,11 @@ function TaskLabelPickerPopover({
     if (!onCreate) return;
     setCreationPending(true);
     setActionError(null);
+    setCreateFailed(false);
     try {
       await onCreate(name, colorToken, listId);
     } catch {
-      setActionError("The label could not be created and applied. Try again.");
+      setCreateFailed(true);
       throw new Error("Label creation failed");
     } finally {
       setCreationPending(false);
@@ -712,7 +764,10 @@ function TaskLabelPickerPopover({
       onOpenChange={(nextOpen) => {
         if (creationPending) return;
         setOpen(nextOpen);
-        if (!nextOpen) setActionError(null);
+        if (!nextOpen) {
+          setActionError(null);
+          setCreateFailed(false);
+        }
       }}
     >
       {trigger === "field" ? (
@@ -816,7 +871,12 @@ function TaskLabelPickerPopover({
           readOnly={readOnly}
           offline={offline}
           listLabelsOffline={listLabelsOffline}
-          error={actionError ?? error}
+          error={
+            actionError ??
+            (createFailed
+              ? (error ?? "The label could not be created and applied. Try again.")
+              : error)
+          }
           onToggle={toggleLabel}
           onSuggest={onSuggest}
           onCreate={onCreate ? createLabel : undefined}

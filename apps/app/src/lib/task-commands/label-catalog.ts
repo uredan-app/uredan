@@ -20,8 +20,9 @@ import { TaskCommandNeedsConnectionError, type TaskCommandContext } from "./cont
  * Track B; offline catalog UX amendment "label edits in the Tasks sidebar"). Each saves its change
  * on this device while the server advertises all four label kinds and the replica holds the label
  * snapshot; otherwise it returns `online` and the sidebar keeps today's request, or it needs a
- * connection offline. The sidebar keeps its forms, focus, toasts, and Undo; permanent deletion,
- * custom icons, and the task details' inline create stay online.
+ * connection offline. The sidebar keeps its forms, focus, toasts, and Undo; permanent deletion and
+ * custom icons stay online. Task details' **Create and apply** uses `createLabelCommand` under the
+ * same rule (amendment "Create and apply in task details").
  */
 
 /**

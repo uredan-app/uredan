@@ -14,10 +14,22 @@ import {
   type ChecklistCommandResult,
   type ChecklistLocalUndo
 } from "@/lib/task-commands/checklist";
+import { TaskCommandNeedsConnectionError } from "@/lib/task-commands/context";
+import {
+  createLabelCommand,
+  LabelCommandError,
+  labelEditsSaveOnDevice
+} from "@/lib/task-commands/label-catalog";
+import { listLabelsOutbox } from "@/lib/task-commands/labels";
+import { useProjectedLabels } from "@/hooks/use-projected-labels";
 import { checklistItemsAsMarkdown } from "@/lib/task-copy";
 import { taskListIdentityProps } from "@/lib/task-list-presentation";
 import { taskSystemTaskToPlannerTask, type TaskSystemTaskPayload } from "@/lib/task-system-client";
-import { isTaskSystemConflict, taskSystemConflictMessage } from "@/lib/task-system-request";
+import {
+  isTaskSystemConflict,
+  TaskSystemRequestError,
+  taskSystemConflictMessage
+} from "@/lib/task-system-request";
 import {
   Button,
   InlineError,
@@ -428,6 +440,33 @@ function useSummaryKey(summary: boolean, loadedKey: string): string {
   return state.replacedBy === loadedKey ? "summary" : loadedKey;
 }
 
+const LABEL_CREATE_FAILED = "The label could not be created and applied. Try again.";
+
+/**
+ * The reasons a failed **Create and apply** shows: refusals from this device's label command or
+ * from the server, which word them the same. Anything else, such as a dropped connection's
+ * "Failed to fetch" or a server error's text, gets the general message.
+ */
+const LABEL_CREATE_REASONS: ReadonlySet<string> = new Set([
+  "A label with that name already exists.",
+  "At most 500 labels can be active or archived.",
+  "Restore the List before changing its labels.",
+  "The List was not found."
+]);
+
+function labelCreateFailureMessage(error: unknown): string {
+  if (error instanceof TaskCommandNeedsConnectionError) {
+    return "Connect to the internet to create this label.";
+  }
+  const reason =
+    error instanceof LabelCommandError
+      ? error.message
+      : error instanceof TaskSystemRequestError
+        ? error.serverMessage
+        : null;
+  return reason !== null && LABEL_CREATE_REASONS.has(reason) ? reason : LABEL_CREATE_FAILED;
+}
+
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
@@ -505,6 +544,26 @@ function TaskAdvancedProperties({
     () => (checklistSavesLocally ? checklistReplica?.getTask(task.id) : undefined),
     () => undefined
   );
+  // Offline catalog UX amendment "inline label create in task details": while the Tasks
+  // sidebar's label edits save on this device, so does **Create and apply**, online or offline. It
+  // reads the replica's labels as the sidebar does, and only while the label kinds are advertised.
+  const labelReplicaSnapshot = useSyncExternalStore(
+    subscribeToChecklistReplica,
+    () =>
+      checklistCommandContext !== null &&
+      checklistReplica?.getSnapshot().syncFeatures?.entityKinds.includes("label")
+        ? checklistReplica.getSnapshot()
+        : null,
+    () => null
+  );
+  const projectedLabels = useProjectedLabels(
+    labelReplicaSnapshot ? (checklistReplica ?? null) : null,
+    labelReplicaSnapshot
+  );
+  const labelCreateSavesOnDevice =
+    checklistCommandContext !== null &&
+    onSetLabels !== undefined &&
+    labelEditsSaveOnDevice(checklistCommandContext, projectedLabels.labels);
   const [reminder, setReminder] = useState<ReminderPayload | null>(null);
   const [reminderUndo, setReminderUndo] = useState<ReminderPayload | null>(null);
   const [recurrence, setRecurrence] = useState<RecurrenceSeries | null>(null);
@@ -2228,6 +2287,51 @@ function TaskAdvancedProperties({
     return assignTaskLabels([...ids]);
   }
 
+  /**
+   * Saves a new label on this device, as the Tasks sidebar's **Create** does, or returns null where
+   * the create keeps its online request. The label is applied next through `onSetLabels`, which
+   * saves the assignment on the device too; the sync holds it behind the queued create
+   * (`referencedEntityKeys`). A List label is saved here only while its assignment saves on the
+   * device as well, so an online assignment never names a label the server does not have yet.
+   */
+  async function createLabelOnDevice(
+    name: string,
+    colorToken: TaskLabelColorToken,
+    listId: string | null
+  ): Promise<LabelPayload | null> {
+    if (mode !== "live" || !labelCreateSavesOnDevice || !checklistCommandContext) return null;
+    if (
+      listId !== null &&
+      !listLabelsOutbox(checklistCommandContext.replica, online, {
+        taskId: task.id,
+        listId,
+        labelIds: []
+      })
+    ) {
+      return null;
+    }
+    const id = createUuid();
+    const result = await createLabelCommand(checklistCommandContext, {
+      id,
+      listId,
+      name,
+      icon: null,
+      colorToken
+    });
+    if (result.route === "online") return null;
+    projectedLabels.show(result.labels);
+    const saved = result.labels.find((label) => label.id === id);
+    return {
+      id,
+      name: saved?.name ?? name,
+      normalizedName: saved?.normalizedName ?? name.trim().toLocaleLowerCase(),
+      colorToken,
+      listId,
+      archived: false,
+      version: saved?.version ?? 1
+    };
+  }
+
   async function createAndApplyLabel(
     name: string,
     colorToken: TaskLabelColorToken,
@@ -2236,9 +2340,14 @@ function TaskAdvancedProperties({
     if (!beginSectionMutation("labels")) return;
     const previousLabels = taskLabelsRef.current;
     try {
-      if (mode === "live") await ensureTaskPrepared();
+      const savedOnDevice = await createLabelOnDevice(name, colorToken, listId);
+      if (!savedOnDevice && mode === "live" && !online) {
+        throw new TaskCommandNeedsConnectionError("label-create");
+      }
+      if (!savedOnDevice && mode === "live") await ensureTaskPrepared();
       const newLabel: LabelPayload =
-        mode === "mock"
+        savedOnDevice ??
+        (mode === "mock"
           ? {
               id: createUuid(),
               name,
@@ -2271,18 +2380,18 @@ function TaskAdvancedProperties({
                   }
                 )
               )
-            ).label;
+            ).label);
       setLabels((current) => [...current, newLabel]);
       await assignTaskLabels([...previousLabels.map(({ id }) => id), newLabel.id], newLabel);
-      if (mode === "live") {
+      // A label saved on the device reaches the other views through the replica, not a re-read.
+      if (mode === "live" && !savedOnDevice) {
         window.dispatchEvent(new CustomEvent("uredan:task-system-changed"));
       }
     } catch (error) {
-      await handleAdvancedFailure(
-        "labels",
-        error,
-        "The label could not be created and applied. Try again."
-      );
+      // A conflict still reloads the task's labels. The picker shows only a deliberate reason, and
+      // keeps the name to edit; anything else gets the general message.
+      await reconcileAdvancedConflict("labels", error);
+      setSectionError("labels", labelCreateFailureMessage(error));
       throw error;
     } finally {
       finishSectionMutation();
@@ -2474,7 +2583,7 @@ function TaskAdvancedProperties({
           offline={!online && !onSetLabels}
           listLabelsOffline={listLabelsNeedConnection ? listLabelsNeedConnection(task) : !online}
           error={errors.labels}
-          allowCreate={online}
+          allowCreate={online || labelCreateSavesOnDevice}
           onSuggest={onSuggestLabels}
           onToggle={toggleTaskLabel}
           onCreate={createAndApplyLabel}

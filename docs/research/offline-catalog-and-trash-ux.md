@@ -873,14 +873,14 @@ research would not change the decision.
   because some label has no key yet or no integer midpoint fits, the device
   keys the whole scope as the server does (#876). A reorder that moves more
   than one label keeps the online request.
-- **Stays online.** Delete permanently, custom label icons, and **Create**
-  in task details' Labels picker (then **Create and apply**), which shows only
-  online, keep their requests and offline states. That inline create is a
-  follow-up: it creates and assigns in one step, and assignment belongs to
-  Track C's Labels picker.
+- **Stays online.** Delete permanently and custom label icons keep their
+  requests and offline states. **Create** in task details' Labels picker
+  saves on the device under the same rule; see the amendment "Create and
+  apply in task details" below.
 - **Known limit.** The Labels pickers keep listing the labels this device last
   read from the server, so a label created on the device can be assigned once
-  it has synced. Showing it there earlier is the same follow-up.
+  it has synced. Track B's B7 closes it (see "Create and apply in task
+  details").
 - **Before saving on the device.** Before the kinds are advertised, before the
   first label snapshot, and after a server rollback, every control keeps
   today's request and offline state. No control appears to work and then
@@ -1890,3 +1890,132 @@ The step delta is zero online and offline.
 - The B5 turn-on change runs the whole journey in live mode, at desktop and
   375 px: offline moves, a reload, then reconnect, with Planner showing the
   day in the List's new order.
+
+## Amendment 2026-12-14: Create and apply in task details
+
+### User outcome and frequency
+
+Track D. While the Tasks sidebar's label edits save on the device, the task
+details' **Create** in the Labels field saves there too, online or offline.
+The owner names a missing label, and it is created and applied without
+leaving the task. Before this, **Create** was hidden offline. The owner had
+to reconnect, or create the label in the sidebar and come back to apply it.
+Creating a label from task details is occasional and clusters in triage
+sessions. No new kind is turned on: the create is `label-create`, and the
+assignment is `set-labels` or `set-list-labels`, all already gated.
+
+### Existing journey and regression surface
+
+Traced in code on 2026-12-14 at `685ae270`. The authenticated app was not
+run: no label kind is advertised in any environment yet, so the new path is
+reachable only in tests until the label turn-on.
+
+Today, task details' Labels field (`TaskLabelPickerPopover`, `allowCreate`
+only online) runs **Create**, then a name, a colour, and a scope ("Available
+everywhere" or "Only in {List}" when the task is in a List), then **Create and
+apply**. That sends `POST /api/task-system/labels` or `…/lists/{id}/labels`,
+then the page's assignment, `onSetLabels`. Planner and Tasks save a global
+assignment on the device as `set-labels`. A List label's assignment is
+`set-list-labels` while that kind is advertised, otherwise the online `PUT`.
+
+Must not regress: the online create while the label kinds are off; the
+List-scoped create; the card pickers, which never create; the sidebar's label
+edits (B2b); Review for a refused create (B3b); label suggestions; read-only.
+
+### Current pattern evidence
+
+No new pattern. The control, its steps, and its saving rule are the ones this
+brief accepted for label edits in the Tasks sidebar. The 2026-11-08 Todoist and
+Linear evidence still applies.
+
+### Options and rejected alternatives
+
+- **Keep the create online.** Rejected: the owner leaves the task to create
+  a label in the sidebar, and the same create behaves differently in two
+  places.
+- **Save on the device only while offline.** Rejected for the reason B2b
+  saves sidebar edits on the device online too. An online create reaches the
+  server before the replica knows it, and an assignment queued on the device
+  could name a label the server does not have yet.
+- **Save a List label on the device while its assignment uses the online
+  `PUT`.** Rejected: that `PUT` would name a label still queued on the device.
+
+### Decision
+
+- **When it saves on the device.** **Create and apply** saves the label on the
+  device while the sidebar's label edits do: the label kinds are advertised
+  and the replica holds the label snapshot. It uses the sidebar's command,
+  `createLabelCommand`, then applies the label through the page's existing
+  assignment. The upload sends the create first, and the server applies it
+  before the assignment that names it. If the server refuses the name,
+  because another device took it, the assignment waits behind the create. Review
+  then offers **Use existing** or **Rename** (B3b).
+- **When Create shows.** Online, as today, or offline while the create saves
+  on the device. Before the replica's labels load, an online create keeps
+  today's request.
+- **A List label** saves on the device only while its assignment does too:
+  `set-list-labels` is advertised and the replica holds the task. Otherwise it
+  keeps its online request. Offline, "Only in {List}" is then disabled but
+  stays reachable with the arrow keys. It is described by the List's reason
+  ("Connect to the internet to change {List} labels. Global labels remain
+  available offline."), as is the scope field. A new global label still saves.
+- **Refused before saving**, with the sidebar's messages: a name this device
+  already has, 500 labels in the scope, and a missing or archived List. The
+  form keeps the name.
+- **Steps.** Unchanged online. Offline, **Create** → name, colour, scope →
+  **Create and apply**, three steps where there were none.
+- **Known limit.** Other Labels pickers, such as Planner's, list a label
+  created on the device after it syncs. Track B's B7, which has Planner's
+  pickers read the projected catalog, closes it. The details picker shows the
+  new label at once, applied.
+
+### State, responsive, accessibility, and data contract
+
+- **Saving.** **Create and apply** keeps focus while the label saves: it is
+  disabled with `aria-disabled`, not removed from the tab order. The popover
+  cannot close mid-save.
+- **Success.** The form closes, focus returns to **Create**, and a polite
+  status says "Created and applied “{name}”." The label shows checked, and the
+  count updates.
+- **Refusal or failure.** The form stays with its name, focus stays on
+  **Create and apply**, and an alert says why. Before this, the popover
+  replaced every reason with "The label could not be created and applied. Try
+  again.".
+  - The alert gives the reason only for a deliberate refusal, from this device
+    or the server: a taken name, the 500-label limit, an archived or missing
+    List, or "Connect to the internet to create this label."
+  - Every other failure, such as a dropped connection's "Failed to fetch" or a
+    server error's text, keeps the general message. The panel holds the
+    allowed reasons in an explicit list.
+- **Offline without the kinds, read-only, loading.** Unchanged: **Create** is
+  hidden, the picker is disabled, or the picker loads.
+- **Narrow and touch.** The same popover. The disabled scope option keeps its
+  touch-size row.
+- **Rollback.** Before the kinds are advertised, before the first label
+  snapshot, and after a server rollback, the create keeps today's request, as
+  the sidebar does. A queued create is discarded in Review like any label
+  create.
+- **Data.** No new kind, schema, migration, or MCP capability. The worker is
+  unchanged: none of these modules are in its metafile, and at `685ae270` it
+  measured 405,369 raw and 116,318 gzip bytes with and without this change.
+
+### Verification
+
+- Component, against the real replica and a scripted `/api/sync`
+  (`task-advanced-properties-label-create.test.tsx`):
+  - offline, the create queues `label-create` and then `set-labels` naming it,
+    with no request and no server re-read;
+  - online, they upload in that order in one batch;
+  - a name the server refuses leaves the assignment held behind the create;
+  - a name this device has is refused with its reason, saving nothing;
+  - each allowed reason shows, from the server and from this device, while a
+    dropped connection or a server error's text shows the general message;
+  - with the kinds off, the online create stays, and **Create** is hidden
+    offline;
+  - a List label saves on the device only while its assignment does, and
+    otherwise keeps its online request or, offline, needs a connection.
+- Stories with interaction tests (`task-label-picker.stories.tsx`):
+  "Create while List labels offline", "Create returns focus", and "Create
+  refusal keeps focus". Each fails when its behaviour is reverted.
+- The label turn-on's whole-journey check adds an offline **Create and apply**
+  from task details at desktop and 375 px, then a reload and a reconnect.
