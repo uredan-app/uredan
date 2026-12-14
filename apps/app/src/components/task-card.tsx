@@ -1,7 +1,8 @@
 "use client";
 
 import { useLocalAttachmentPreviews } from "@/hooks/use-local-attachment-previews";
-import type { PlannerReplica, PlannerReplicaSnapshot } from "@/lib/planner-replica";
+import type { PlannerReplica } from "@/lib/planner-replica";
+import { unsyncedFileIds } from "@/lib/task-commands/attachments";
 import { TaskCard as SharedTaskCard, type TaskCardProps, type TaskCardTask } from "@uredan/ui";
 import {
   createContext,
@@ -20,20 +21,14 @@ type TaskThumbnailCacheContextValue = {
   offline: boolean;
   replica: PlannerReplica;
   /**
-   * Files whose `add-attachment` is queued on this device (ADR 0056). The server does not have
-   * them yet, so a card whose preview is one shows the device's copy and requests no thumbnail.
+   * Files the server does not have yet (ADR 0056): adds queued on this device, and refused adds
+   * in Review (`unsyncedFileIds`). A card whose preview is one shows the device's copy and
+   * requests no thumbnail.
    */
-  queuedAttachmentIds: ReadonlySet<string>;
+  unsyncedAttachmentIds: ReadonlySet<string>;
 };
 
 const NO_ATTACHMENT_IDS: readonly string[] = [];
-
-/** The queued adds' attachment IDs, as one string so an unrelated change keeps the same value. */
-function queuedAttachmentKey(snapshot: Pick<PlannerReplicaSnapshot, "queuedChanges">): string {
-  return snapshot.queuedChanges
-    .flatMap(({ mutation }) => (mutation.kind === "add-attachment" ? [mutation.attachmentId] : []))
-    .join(",");
-}
 
 const TaskThumbnailCacheContext = createContext<TaskThumbnailCacheContextValue | null>(null);
 
@@ -49,9 +44,10 @@ export function TaskThumbnailCacheProvider({
   replica: PlannerReplica;
 }) {
   const subscribe = useCallback((listener: () => void) => replica.subscribe(listener), [replica]);
-  const queuedKey = useSyncExternalStore(
+  // One string, so a snapshot that changes something else keeps the same value.
+  const unsyncedKey = useSyncExternalStore(
     subscribe,
-    () => queuedAttachmentKey(replica.getSnapshot()),
+    () => unsyncedFileIds(replica.getSnapshot()).join(","),
     () => ""
   );
   const value = useMemo(
@@ -59,9 +55,9 @@ export function TaskThumbnailCacheProvider({
       enabled,
       offline,
       replica,
-      queuedAttachmentIds: new Set(queuedKey ? queuedKey.split(",") : NO_ATTACHMENT_IDS)
+      unsyncedAttachmentIds: new Set(unsyncedKey ? unsyncedKey.split(",") : NO_ATTACHMENT_IDS)
     }),
-    [enabled, offline, replica, queuedKey]
+    [enabled, offline, replica, unsyncedKey]
   );
   return (
     <TaskThumbnailCacheContext.Provider value={value}>
@@ -115,15 +111,16 @@ export function TaskCard(props: TaskCardProps) {
     [attachmentId, cache, props.onAttachmentThumbnailGenerated]
   );
 
-  // A preview queued on this device shows the device's copy until the server acknowledges its
-  // add, and only that copy: the server has no thumbnail for it yet. The object URL is revoked
-  // once the add leaves the queue, and on unmount.
-  const queued = attachmentId !== null && cache?.queuedAttachmentIds.has(attachmentId) === true;
+  // A preview the server does not have yet (its add queued, or refused into Review) shows the
+  // device's copy, and only that copy: the server has no thumbnail for it. The object URL is
+  // revoked once the server acknowledges the add or the file leaves this device, and on unmount.
+  // A refused add's row stops naming it as the preview when the transfer's run ends.
+  const unsynced = attachmentId !== null && cache?.unsyncedAttachmentIds.has(attachmentId) === true;
   const devicePreviews = useLocalAttachmentPreviews(
-    queued ? cache.replica : null,
-    queued ? [attachmentId] : NO_ATTACHMENT_IDS
+    unsynced ? cache.replica : null,
+    unsynced ? [attachmentId] : NO_ATTACHMENT_IDS
   );
-  const deviceUrl = queued ? (devicePreviews.get(attachmentId) ?? null) : null;
+  const deviceUrl = unsynced ? (devicePreviews.get(attachmentId) ?? null) : null;
 
   const cachedDataUrl =
     loadedThumbnail?.attachmentId === attachmentId ? loadedThumbnail.dataUrl : null;
@@ -142,7 +139,7 @@ export function TaskCard(props: TaskCardProps) {
     <SharedTaskCard
       {...props}
       task={task}
-      offline={props.offline || cache?.offline === true || queued}
+      offline={props.offline || cache?.offline === true || unsynced}
       onAttachmentThumbnailGenerated={handleThumbnailGenerated}
     />
   );

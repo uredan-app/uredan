@@ -534,6 +534,20 @@ export function unsyncedFileCounts(
   return { pending, unsynced: pending + refused };
 }
 
+/**
+ * The IDs of the files `unsyncedFileCounts` counts as unsynced: queued adds and refused adds in
+ * Review, in that order. The server has no thumbnail for any of them. A refused add moves from the
+ * queue to Review in one transaction, and a snapshot reads both together, so a file never drops
+ * out of this list while its task's row may still show it as the card's preview.
+ */
+export function unsyncedFileIds(
+  snapshot: Pick<PlannerReplicaSnapshot, "queuedChanges" | "conflicts">
+): string[] {
+  return [...snapshot.queuedChanges, ...snapshot.conflicts].flatMap(({ mutation }) =>
+    mutation.kind === "add-attachment" ? [mutation.attachmentId] : []
+  );
+}
+
 /** This device's copy of a file whose add is in Review (ADR 0056, "Conflicts and recovery"). */
 export type DeviceAttachmentFile = { blob: Blob; filename: string };
 

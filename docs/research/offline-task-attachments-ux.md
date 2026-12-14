@@ -793,7 +793,8 @@ change it.
   - Removing the preview clears it. The card shows no preview until the server's row names the
     next image.
   - A file cancelled before it was sent, an undone removal, or a refused upload leaves the
-    server's preview.
+    server's preview. A refused file's preview can stay until the upload run ends, up to two
+    minutes while other files upload. Until then it still shows from the device, with no request.
   - Once the add is acknowledged, the card loads the server's thumbnail and caches it, as before.
 - **Step delta.** None.
 - **States.**
@@ -803,12 +804,12 @@ change it.
   - **Read-only:** unchanged. Nothing is queued.
 - **Accessibility, responsive, and motion.** Unchanged. The preview stays decorative (an empty
   `alt`, or a hidden tile) at the existing size, and no animation is added.
-- **Privacy.** The object URL is revoked once the add leaves the queue and on unmount, as for
-  details' chips ("Privacy and the session fence").
+- **Privacy.** The object URL is revoked once the server acknowledges the add or the file leaves
+  Review, and on unmount, as for details' chips ("Privacy and the session fence").
 - **Rollback.** Reverting the code restores the earlier card. The preview is derived from the
   queue, so nothing is stored differently.
 - **Verification.**
   - Replica tests cover the projection's rules and each way a change leaves the queue unsent,
-    including in two tabs that share a channel.
-  - Card tests cover the device's copy with no request, revocation, a missing file, and a removed
-    preview.
+    including in two tabs that share a channel and a refusal while another upload is running.
+  - Card tests cover the device's copy with no request (queued, or refused into Review),
+    revocation, a missing file, and a removed preview.

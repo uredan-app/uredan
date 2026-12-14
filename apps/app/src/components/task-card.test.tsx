@@ -35,8 +35,12 @@ function card(attachmentPreview: TaskCardTask["attachmentPreview"]): TaskCardTas
 
 const preview = { id: imageId, filename: "site.png", contentType: "image/png" };
 
-/** A replica whose queue the test swaps, with the files saved on its device. */
-function fakeReplica(queuedAttachmentIds: string[], files: string[] = queuedAttachmentIds) {
+/** A replica whose queue the test swaps, with Review's refused adds and the device's files. */
+function fakeReplica(
+  queuedAttachmentIds: string[],
+  files: string[] = queuedAttachmentIds,
+  refusedAttachmentIds: string[] = []
+) {
   let queued = queuedAttachmentIds;
   const listeners = new Set<() => void>();
   const read = vi.fn(
@@ -61,6 +65,9 @@ function fakeReplica(queuedAttachmentIds: string[], files: string[] = queuedAtta
     getSnapshot: () =>
       ({
         queuedChanges: queued.map((attachmentId) => ({
+          mutation: { kind: "add-attachment", attachmentId }
+        })),
+        conflicts: refusedAttachmentIds.map((attachmentId) => ({
           mutation: { kind: "add-attachment", attachmentId }
         }))
       }) as unknown as PlannerReplicaSnapshot,
@@ -144,6 +151,16 @@ describe("a task card's preview queued on this device", () => {
 
     expect(thumbnail()?.getAttribute("src")).toBe(serverThumbnail);
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:device-image");
+  });
+
+  it("keeps showing the device's copy of a refused add in Review, with no request", async () => {
+    // The add left the queue for Review; the row names it until the transfer's run ends.
+    const { replica } = fakeReplica([], [imageId], [imageId]);
+
+    await render(replica, card(preview));
+
+    await vi.waitFor(() => expect(thumbnail()?.getAttribute("src")).toBe("blob:device-image"));
+    expect(sources.some((source) => source.includes("/api/task-attachments/"))).toBe(false);
   });
 
   it("revokes the device's copy on unmount", async () => {

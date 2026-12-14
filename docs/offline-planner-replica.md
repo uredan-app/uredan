@@ -2070,16 +2070,25 @@ the task's oldest image.
   - **A refused upload moved to Review.** `moveRefusedAttachmentAdd` rebuilds the row in the
     transfer's own write. A page wraps its transfer (`rereadRowsAfter`): when a run changes the
     task-rows key, the tab rereads every row and tells other tabs to. Refusals are rare.
+
+    Until the run ends, which can be up to two minutes while other files upload, a tab's row can
+    still name the refused file as the preview after a command has reread the queue without it.
+    The card covers that window (below), so it never asks the server for that file.
+
   - **A server refusal of a sent change** rebuilds the row as for any kind.
 - **The card.**
-  - **Which previews are queued.** The app's `TaskCard` wrapper (`components/task-card.tsx`)
-    reads the queued adds' IDs from the replica: `TaskThumbnailCacheProvider` holds one
-    subscription for every card.
-  - **The device's copy.** A preview whose add is queued shows the file through an object URL
+  - **Which previews the server does not have.** The app's `TaskCard` wrapper
+    (`components/task-card.tsx`) reads `unsyncedFileIds` from the replica:
+    `TaskThumbnailCacheProvider` holds one subscription for every card. These are the queued adds
+    and the refused adds in Review, the same files `unsyncedFileCounts` counts. A refused add
+    moves from the queue to Review in one transaction, and a snapshot reads both together, so a
+    file never drops out of the list while a row may still name it.
+  - **The device's copy.** Such a preview shows the file through an object URL
     (`useLocalAttachmentPreviews`). The card is told to show only cached thumbnails, so it
-    requests none: the server has no thumbnail until it acknowledges the add.
-  - **After acknowledgement.** The URL is revoked once the add leaves the queue, and on unmount.
-    The card then loads the server's thumbnail and caches it, as before.
+    requests none.
+  - **After acknowledgement.** The URL is revoked once the server acknowledges the add or the
+    file leaves Review, and on unmount. After an acknowledgement the card loads the server's
+    thumbnail and caches it, as before.
   - **No file on the device.** The card shows its image tile, with no request.
 - **Worker size:** the projection adds 252 bytes raw and 89 gzip, to 403,596 and 115,790 of
   409,600 and 117,760. The row rebuild, the transfer wrapper, and the card are page code.
@@ -2089,9 +2098,12 @@ the task's oldest image.
     - a file queued in details;
     - cancel, Undo, and a refusal into Review, each leaving the server's preview;
     - with a channel between two tabs: cancel, Undo, and the upload route's refusal through the
-      leader's sync, each reread in both tabs.
+      leader's sync, each reread in both tabs;
+    - a refusal while another file's upload is still running: the other tab's row still names the
+      refused file after a queue reread, and `unsyncedFileIds` still holds it.
   - `task-card.test.tsx` covers:
-    - the device's copy, with no thumbnail request until the add is acknowledged;
+    - the device's copy, with no thumbnail request until the add is acknowledged, or while the
+      refused add is in Review;
     - revocation then, and on unmount;
     - a file missing from the device, a stored preview, and a removed one.
 

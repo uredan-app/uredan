@@ -28,7 +28,8 @@ import {
 import {
   addTaskFiles,
   removeTaskAttachmentOnDevice,
-  undoTaskAttachmentRemoval
+  undoTaskAttachmentRemoval,
+  unsyncedFileIds
 } from "./task-commands/attachments";
 
 /**
@@ -333,6 +334,63 @@ describe("a card's preview in tabs that share a channel (ADR 0056)", () => {
     await leader.sync();
 
     await vi.waitFor(() => expect(leader.getSnapshot().conflicts).toHaveLength(1));
+    expect(preview(leader, taskId)).toBeNull();
+    await vi.waitFor(() => expect(preview(other, taskId)).toBeNull());
+  });
+
+  it("keeps a refused preview unsynced while the transfer's run goes on", async () => {
+    installTabCoordination(new TestLockManager());
+    const refused = imageDraft();
+    const held = imageDraft();
+    let releaseHeld: (response: Response) => void = () => undefined;
+    const refusal = () =>
+      Response.json({ error: "Refused.", code: "unsafe_request" }, { status: 403 });
+    // The first file is refused at once; the second's upload is still running.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_input: unknown, init?: RequestInit) => {
+        const { payload } = JSON.parse(String(init?.body)) as {
+          payload: { clientPayload: string };
+        };
+        const { attachmentId } = JSON.parse(payload.clientPayload) as { attachmentId: string };
+        if (attachmentId !== held.id) return refusal();
+        return new Promise<Response>((resolve) => (releaseHeld = resolve));
+      })
+    );
+    const databaseName = `replica-attachment-preview-window-${crypto.randomUUID()}`;
+    databases.push(databaseName);
+    const connection = { online: true };
+    const leader = await openTab(databaseName, { online: () => connection.online, leader: true });
+    await leader.sync();
+    connection.online = false;
+    const other = await openTab(databaseName, { online: () => false });
+    await addTaskFiles(leader, taskId, [refused], 0, noEstimate);
+    await addTaskFiles(leader, previewedTaskId, [held], 0, noEstimate);
+    await vi.waitFor(() => expect(preview(other, taskId)).toMatchObject({ id: refused.id }));
+
+    connection.online = true;
+    const syncing = leader.sync();
+    // Any command in the other tab rereads the queue, and Review with it, but not the rows.
+    const rereadQueue = (replica: PlannerReplica) =>
+      (replica as unknown as { refresh(): Promise<unknown> }).refresh();
+    await vi.waitFor(async () => {
+      await rereadQueue(other);
+      expect(other.getSnapshot().conflicts).toHaveLength(1);
+    });
+    const snapshot = other.getSnapshot();
+    expect(
+      snapshot.queuedChanges.some(
+        ({ mutation }) => mutation.kind === "add-attachment" && mutation.attachmentId === refused.id
+      )
+    ).toBe(false);
+    // The row still names the refused file as the preview, so the card must keep treating it as
+    // a file the server does not have: the device's copy, and no thumbnail request.
+    expect(preview(other, taskId)).toMatchObject({ id: refused.id });
+    expect(unsyncedFileIds(snapshot)).toContain(refused.id);
+
+    releaseHeld(refusal());
+    await syncing;
+    expect(leader.getSnapshot().conflicts).toHaveLength(2);
     expect(preview(leader, taskId)).toBeNull();
     await vi.waitFor(() => expect(preview(other, taskId)).toBeNull());
   });
