@@ -34,6 +34,7 @@ import { useCachedStatusWorkflows } from "@/hooks/use-cached-status-workflows";
 import { useLabelCacheServed } from "@/hooks/use-label-cache-served";
 import { useProjectedLabels } from "@/hooks/use-projected-labels";
 import { useProjectedSavedViews } from "@/hooks/use-projected-saved-views";
+import { useProjectedPlannerPreferences } from "@/hooks/use-projected-planner-preferences";
 import { useDeviceTrash } from "@/hooks/use-device-trash";
 import { useProjectedLists } from "@/hooks/use-projected-lists";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
@@ -1486,8 +1487,21 @@ export function TasksClient({
   const tomorrowPreferencesRef = useRef<TomorrowInsertionPreferences>(
     DEFAULT_TOMORROW_INSERTION_PREFERENCES
   );
+  // ADR 0055, Track B step B6: while the replica holds the planning preferences, a move to
+  // tomorrow uses them and the server is not asked; nor is it while the replica may still answer,
+  // for at most a second.
+  const projectedPlannerPreferences = useProjectedPlannerPreferences(
+    offlineCaptureEnabled ? quickAddReplica : null,
+    offlineCaptureEnabled ? localReplicaSnapshot : null,
+    offlineQuickAdd.initialized ||
+      offlineQuickAdd.storageError !== null ||
+      offlineQuickAdd.lastError !== null
+  );
+  const replicaPlannerPreferences = projectedPlannerPreferences.preferences;
+  const holdPlannerPreferenceRequest =
+    replicaPlannerPreferences !== null || projectedPlannerPreferences.waiting;
   useEffect(() => {
-    if (mode !== "live" || quickAddOffline) return;
+    if (mode !== "live" || quickAddOffline || holdPlannerPreferenceRequest) return;
     const controller = new AbortController();
     void loadTomorrowInsertionPreferences(controller.signal)
       .then((preferences) => {
@@ -1495,7 +1509,7 @@ export function TasksClient({
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [mode, quickAddOffline]);
+  }, [holdPlannerPreferenceRequest, mode, quickAddOffline]);
   /**
    * A new card may promise an automatic duration only when the same server
    * rollout, owner preference, and online transport that produce one are
@@ -4716,7 +4730,12 @@ export function TasksClient({
       today,
       destinationTasks,
       movingTasks,
-      tomorrowOrder: tomorrowPreferencesRef.current
+      tomorrowOrder: replicaPlannerPreferences
+        ? {
+            workdayStartMinutes: replicaPlannerPreferences.workingHours.startMinutes,
+            planningIncrementMinutes: replicaPlannerPreferences.planningIncrementMinutes
+          }
+        : tomorrowPreferencesRef.current
     });
   }
 
