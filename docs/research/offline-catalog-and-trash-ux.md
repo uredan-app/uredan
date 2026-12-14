@@ -1651,7 +1651,8 @@ a separate editor or merges silently.
     cannot be created again." Lists keep Discard only.
 - **Use existing.** Saved on the device, in one step under the sync lock:
   - every waiting change that names the new label points at the existing one
-    instead (task labels, List labels, a saved view's label filter), with its
+    instead (task labels, List labels, a saved view's label filter, and the
+    labels a waiting Split duration gives its copy on this device), with its
     name, without duplicates, and keeps its place in the queue, so the
     changes sync in their original order;
   - the new label's or view's own later edits (rename, color, move, archive)
@@ -1717,14 +1718,18 @@ and redoing the waiting changes.
 ### Verification plan
 
 - Unit: the match rule (usable, archived, other scope, no match, the same ID,
-  a queued-only create); the re-pointing of task labels, List labels, and a
-  view's label filter, deduplicated; the queue position for a Rename, with and
-  without waiting changes and with occupied positions.
+  a queued-only create); the re-pointing of task labels, List labels, a
+  view's label filter, and a split copy's labels, deduplicated; the queue
+  position for a Rename, with and without waiting changes and with occupied
+  positions.
 - Replica: Use existing re-points the waiting changes in place, sets aside the
   new label's own edits, releases the rest in their original order, and
   refuses a stale match; Rename queues the create ahead of the first waiting
-  change, also when another tab queued more after it, refuses a taken or
-  empty name, and rebases a queued rename of the new label.
+  change, also when another tab queued more after it, and before a position
+  a set-aside change holds, so Restore to queue keeps the order; refuses a
+  taken or empty name, and rebases a queued rename of the new label. Use
+  existing also re-points a waiting split's copy, which shows the existing
+  label before the next pull.
 - PostgreSQL through `/api/sync`: after Use existing, the re-pointed changes
   apply with the existing label, and a saved view's label filter names it;
   after Rename, the create applies under the new name and the old mutation's
