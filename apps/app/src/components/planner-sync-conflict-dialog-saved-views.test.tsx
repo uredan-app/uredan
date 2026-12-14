@@ -274,11 +274,23 @@ describe("PlannerSyncConflictDialog saved-view changes (ADR 0055, Track B step B
       viewConflict(create, { reason: "already-exists", taskTitle: "Work focus" }),
       catalog
     );
+    // No view this device shows has the name, so the view's identity is taken (B3b).
     expect(taken.text).toContain(
-      `This saved view's name is already in use, or its identity is, so it cannot be created again. ${retained}`
+      `This saved view's identity is already in use, so it cannot be created again. ${retained}`
     );
     expect(taken.text).toContain("Save view “Work focus”");
     expect(taken).toMatchObject({ retry: false, discard: true });
+    // Without the views this device shows, Review cannot tell which.
+    expect(
+      (
+        await review(
+          viewConflict(create, { reason: "already-exists", taskTitle: "Work focus" }),
+          conflictReferenceCatalog(savedCatalog)
+        )
+      ).text
+    ).toContain(
+      `This saved view's name is already in use, or its identity is, so it cannot be created again. ${retained}`
+    );
 
     const refused = await review(
       viewConflict(create, { status: "rejected", reason: "invalid" }),

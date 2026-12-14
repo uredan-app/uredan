@@ -287,10 +287,22 @@ describe("PlannerSyncConflictDialog label changes (ADR 0055, Track B step B2)", 
       labelConflict(create(null), { reason: "already-exists", taskTitle: "Errands" }),
       catalog
     );
+    // No label this device shows has the name, so the label's identity is taken (B3b).
     expect(taken.text).toContain(
-      `This label's name is already in use, or its identity is, so it cannot be created again. ${retained}`
+      `This label's identity is already in use, so it cannot be created again. ${retained}`
     );
     expect(taken.text).toContain("Create label “Errands”");
+    // Without the labels this device shows, Review cannot tell which.
+    expect(
+      (
+        await review(
+          labelConflict(create(null), { reason: "already-exists", taskTitle: "Errands" }),
+          conflictReferenceCatalog(savedCatalog)
+        )
+      ).text
+    ).toContain(
+      `This label's name is already in use, or its identity is, so it cannot be created again. ${retained}`
+    );
     expect(taken).toMatchObject({ retry: false, discard: true });
 
     const full = await review(
