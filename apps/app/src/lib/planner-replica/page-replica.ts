@@ -1,4 +1,6 @@
 import { parseCalendarEventsResponse } from "../calendar-events-client";
+import type { PlannerTask } from "../planner";
+import type { SyncTask } from "../planner-sync-protocol";
 import { syncEntityMutationSchema } from "../planner-sync-protocol/entity-schemas";
 
 import { followAttachmentUploads } from "./attachment-transfer";
@@ -9,7 +11,11 @@ import {
   reconcileCalendarProjectionEpochMeta
 } from "./calendar-cache";
 import { retryRegisteredConflict } from "./conflict-retry";
+import { entityKindServed } from "./entity-projection";
+import { applyQueuedToRow, queuedRowIds } from "./queued-mutations";
 import { PlannerReplica, type PlannerReplicaSyncOptions } from "./replica";
+import type { PlannerReplicaWrite } from "./task-operations";
+import { committedTaskRowsStep, type ReplicaCommittedWrite } from "./replica-base";
 import {
   ACTIVE_REPLICA_META_KEY,
   CALENDAR_EVENT_RETENTION_MILLISECONDS,
@@ -18,9 +24,12 @@ import {
   transactionTables,
   type PlannerReplicaCalendarEventRange,
   type PlannerReplicaCalendarEventRangeInput,
-  type ReplicaCalendarEventRangeRecord
+  type ReplicaCalendarEventRangeRecord,
+  type ReplicaOutboxRecord,
+  type ReplicaTaskRecord,
+  withTaskRowsStamp
 } from "./storage";
-import { taskKey } from "./task-materialization";
+import { plannerTaskFromSyncTask, syncTasksToPlannerTasks, taskKey } from "./task-materialization";
 
 /**
  * A page replica's options: Review's Retry is always the registered rebuilders, and entity
@@ -30,6 +39,14 @@ export type PlannerPageReplicaOptions = Omit<
   PlannerReplicaSyncOptions,
   "retryConflict" | "parseEntityMutation"
 >;
+
+/**
+ * How long Undo's local cancel waits for a sync in flight before it restores through the server
+ * instead: the Background Sync drain's per-request timeout, so a sync that uploads one batch
+ * lets go in time. A page sync has no deadline of its own, and a drain holds the lock for up to
+ * 30 seconds, longer than Undo should wait.
+ */
+export const UNSENT_DELETE_LOCK_WAIT_MS = 10_000;
 
 /** An attachment change task details can cancel while it has not left this device. */
 export type UnsentAttachmentChangeKind = "add-attachment" | "remove-attachment";
@@ -183,6 +200,169 @@ class PlannerPageReplica extends PlannerReplica {
   }
 
   /**
+   * ADR 0055, "Task restore", local cancel: Undo of a Move to Trash that never left this device.
+   * When the task's latest queued change is a `delete` with no delivery attempt, the `delete` is
+   * removed and the row is rebuilt from its server row and the rest of the queue, in one
+   * transaction. Nothing is uploaded.
+   *
+   * It runs under the sync lock, a Web Lock every tab and the Background Sync drain (ADR 0057)
+   * sync under. While a sync holds it, the cancel waits, up to `lockWaitMs`, so it never races an
+   * upload: it decides once that sync has finished, from whether that sync sent the `delete`.
+   *
+   * Returns null when the `delete` may have reached the server, or when no sync let go of the lock
+   * in time; the caller then restores through the server instead.
+   *
+   * Pages are its only callers, so it lives here, outside the engine the worker bundles.
+   */
+  async cancelUnsentDelete(
+    taskId: string,
+    { lockWaitMs = UNSENT_DELETE_LOCK_WAIT_MS }: { lockWaitMs?: number } = {}
+  ): Promise<PlannerTask | null> {
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized) return null;
+    if (!this.projection.loaded) await this.reloadAll();
+    let step: ReturnType<typeof committedTaskRowsStep> | undefined;
+    const cancel = () =>
+      this.enqueueProjection(async () => {
+        const ownerId = this.options.ownerId;
+        let applied: ReplicaCommittedWrite | null = null;
+        let restored: SyncTask | null = null;
+        try {
+          await this.db.transaction(
+            "rw",
+            this.db.tasks,
+            this.db.outbox,
+            this.db.meta,
+            async (transaction) => {
+              const tables = transactionTables(transaction);
+              const meta = await tables.meta.get(ownerId);
+              if (!meta) throw new Error("Planner replica has not been initialized.");
+              this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+              // A task the server has never returned to this device, such as one created here,
+              // has no stored row once it is in Trash. Its queue still rebuilds it.
+              const record = (await tables.tasks.get(taskKey(ownerId, taskId))) ?? {
+                ownerId,
+                id: taskId,
+                serverTask: null,
+                task: null
+              };
+              const trashed = beforeQueuedDelete(
+                taskId,
+                record.serverTask,
+                await tables.outbox.where("ownerId").equals(ownerId).toArray()
+              );
+              if (!trashed || (trashed.delete.attempts ?? 0) > 0) return;
+              const { task, delete: latest } = trashed;
+              if (!task) return;
+              const next: ReplicaTaskRecord = { ...record, task };
+              await tables.outbox.delete(taskKey(ownerId, latest.mutationId));
+              await tables.tasks.put(next);
+              const nextMeta = withTaskRowsStamp(meta);
+              await tables.meta.put(nextMeta);
+              restored = task;
+              applied = {
+                rows: new Map([[taskId, next]]),
+                outboxDeleted: [latest.mutationId],
+                meta: nextMeta,
+                metaBefore: meta
+              };
+            }
+          );
+        } catch (error) {
+          throw this.recordStorageWriteFailure(error);
+        }
+        this.recordStorageWriteSuccess();
+        const committed = applied as ReplicaCommittedWrite | null;
+        if (!committed) return null;
+        this.applyCommittedWriteNow(committed);
+        step = committedTaskRowsStep(committed);
+        return restored as SyncTask | null;
+      });
+    const lockManager =
+      typeof navigator !== "undefined" && "locks" in navigator ? navigator.locks : null;
+    let restored: SyncTask | null;
+    if (lockManager) {
+      // Every tab syncs under this lock, and so does the Background Sync worker's drain. Waiting
+      // for it orders the cancel after any sync in flight.
+      const waited = new AbortController();
+      const timer = setTimeout(() => waited.abort(), lockWaitMs);
+      try {
+        restored = await lockManager.request(
+          syncLockName(this.coordinationKey),
+          { signal: waited.signal },
+          async () => {
+            clearTimeout(timer);
+            return await cancel();
+          }
+        );
+      } catch (error) {
+        // The lock was still held when the wait ran out; the `delete` stays.
+        if (waited.signal.aborted && error instanceof DOMException && error.name === "AbortError") {
+          return null;
+        }
+        throw error;
+      } finally {
+        clearTimeout(timer);
+      }
+    } else {
+      // Without locks, only an offline tab with no sync running can rule out an upload.
+      if (this.isOnline() || this.syncActive() || this.syncPromise) return null;
+      restored = await cancel();
+    }
+    if (!restored) return null;
+    this.notifyChanged([taskId], false, step);
+    return this.projection.task(taskId) ?? syncTaskToPlannerTask(restored);
+  }
+
+  /**
+   * The tasks in Trash as this device shows them (ADR 0055, Track B step B4): the stored
+   * `trashed-task` rows, and each task whose Move to Trash is queued here, as it was before that
+   * move. Newest first, as the server orders Trash: by when each was moved there, then by ID.
+   * Null while the replica cannot answer for the kind, because the server does not advertise
+   * it, the stores are stale after a rollback, or its first snapshot has not completed; the Trash
+   * view then keeps its server read.
+   */
+  async readTrash(): Promise<SyncTask[] | null> {
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized || this.purged) return null;
+    const ownerId = this.options.ownerId;
+    return await this.db.transaction(
+      "r",
+      [this.db.meta, this.db.tasks, this.db.outbox, this.db.trashedTasks],
+      async (transaction) => {
+        const tables = transactionTables(transaction);
+        const meta = await this.boundMeta(tables);
+        this.assertSessionFence(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+        if (!entityKindServed(meta, "trashed-task")) return null;
+        const [stored, outbox] = await Promise.all([
+          tables.trashedTasks.where("ownerId").equals(ownerId).toArray(),
+          tables.outbox.where("ownerId").equals(ownerId).toArray()
+        ]);
+        const trash = new Map(
+          stored.map(({ entity }) => [entity.task.id, { task: entity.task, at: entity.trashedAt }])
+        );
+        const deleted = new Set(
+          outbox.flatMap(({ taskId, mutation }) => (mutation.kind === "delete" ? [taskId] : []))
+        );
+        for (const taskId of deleted) {
+          const record = await tables.tasks.get(taskKey(ownerId, taskId));
+          const trashed = beforeQueuedDelete(taskId, record?.serverTask ?? null, outbox);
+          if (trashed?.task) {
+            trash.set(taskId, { task: trashed.task, at: trashed.delete.createdAt });
+          }
+        }
+        return [...trash.values()]
+          .sort(
+            (left, right) =>
+              Date.parse(right.at) - Date.parse(left.at) ||
+              left.task.id.localeCompare(right.task.id)
+          )
+          .map(({ task }) => task);
+      }
+    );
+  }
+
+  /**
    * ADR 0056, "Removal": cancels an attachment change that never left this device, under the same
    * lock and fallback as `cancelUnsentDelete`.
    * - `add-attachment` cancels a file never sent: its queued records and its file go in one
@@ -287,4 +467,76 @@ export function cancelUnsentAttachmentChange(
   return replica instanceof PlannerPageReplica
     ? replica.cancelUnsentAttachmentChange(taskId, attachmentId, kind)
     : Promise.resolve(false);
+}
+
+/**
+ * {@link PlannerPageReplica.cancelUnsentDelete} for a page's replica; null for any other replica,
+ * which never queues a Move to Trash.
+ */
+export function cancelUnsentDelete(
+  replica: object,
+  taskId: string,
+  options?: { lockWaitMs?: number }
+): Promise<PlannerTask | null> {
+  return replica instanceof PlannerPageReplica
+    ? replica.cancelUnsentDelete(taskId, options)
+    : Promise.resolve(null);
+}
+
+function syncTaskToPlannerTask(task: SyncTask): PlannerTask {
+  return syncTasksToPlannerTasks([task])[0] ?? plannerTaskFromSyncTask(task, 0);
+}
+
+/**
+ * A task whose latest queued change is its Move to Trash, as it was before that move: its last
+ * synced task with the rest of its queue, and the queued `delete`. Undefined when its latest
+ * queued change is not its own `delete`.
+ */
+function beforeQueuedDelete(
+  taskId: string,
+  serverTask: SyncTask | null,
+  outbox: readonly ReplicaOutboxRecord[]
+): { task: SyncTask | null; delete: ReplicaOutboxRecord } | undefined {
+  const touching = outbox
+    .filter(({ mutation }) => queuedRowIds(mutation).includes(taskId))
+    .sort((left, right) => left.sequenceKey.localeCompare(right.sequenceKey));
+  const latest = touching.at(-1);
+  if (!latest || latest.taskId !== taskId || latest.mutation.kind !== "delete") return undefined;
+  let task = serverTask;
+  for (const pending of touching.slice(0, -1)) {
+    task = applyQueuedToRow(task, pending.mutation, pending.createdAt, taskId);
+  }
+  return { task, delete: latest };
+}
+
+/**
+ * {@link PlannerPageReplica.readTrash} for a page's replica, as Planner tasks; null for any other
+ * replica, whose surfaces keep their server read.
+ */
+export async function readTrashOnDevice(replica: object): Promise<PlannerTask[] | null> {
+  if (!(replica instanceof PlannerPageReplica)) return null;
+  const trash = await replica.readTrash();
+  if (!trash) return null;
+  // The conversion orders tasks by placement; Trash keeps the read's order.
+  const converted = new Map(syncTasksToPlannerTasks(trash).map((task) => [task.id, task]));
+  return trash.flatMap(({ id }) => converted.get(id) ?? []);
+}
+
+/**
+ * Inside a replica write, a task in Trash as the server last sent it (ADR 0055, Track B step B4):
+ * its stored `trashed-task` row and that row's revision. B4b's queued `restore` and a file added to
+ * a task in Trash (ADR 0056) read it; only pages do, so it lives here, outside the worker.
+ *
+ * Null for a task not in Trash on the server, and while the replica cannot answer for the kind (it
+ * is not advertised, the stores are stale, or its first snapshot has not completed). A task
+ * trashed only by a `delete` queued here is not in it: `write.get` returns null for that task, as
+ * for any task in Trash.
+ */
+export async function readTrashedTask(
+  write: PlannerReplicaWrite,
+  taskId: string
+): Promise<{ task: SyncTask; revision: string } | null> {
+  if (!entityKindServed(write.meta, "trashed-task")) return null;
+  const stored = await write.readStoredTrashedTask(taskId);
+  return stored ? { task: stored.entity.task, revision: stored.revision } : null;
 }

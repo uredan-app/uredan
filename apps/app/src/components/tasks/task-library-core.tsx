@@ -495,7 +495,8 @@ export const TASKS_NOTIFICATION_IDS = [
   "tasks-label-undo",
   "tasks-saved-view-undo",
   "tasks-unavailable-filters",
-  "tasks-sign-out"
+  "tasks-sign-out",
+  "tasks-task-trash-restoring"
 ] as const;
 
 export function parseHiddenSmartViews(value: string | null): Set<PredefinedSmartViewId> {

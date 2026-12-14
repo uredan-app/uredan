@@ -44,15 +44,14 @@ import {
 import {
   PlannerReplicaClosedKindError,
   ReplicaDatabase,
-  syncLockName,
   type PlannerReplicaConflict,
   type ReplicaOutboxRecord
 } from "./planner-replica/storage";
 
 /**
  * ADR 0055 B0 in the browser replica: entity-addressed mutations queued by entity key, settled
- * and conflicted by the rebase, the local cancel of an unsent `delete`, discarding a set-aside
- * entity create with its dependents, and the projected entity read. No entity kind is
+ * and conflicted by the rebase, discarding a set-aside entity create with its dependents, and the
+ * projected entity read (the local cancel of an unsent `delete` is in `planner-replica-trash`). No entity kind is
  * registered yet, so these register test kinds (`planner-sync-entity-test-registry`) and a server
  * that advertises them.
  */
@@ -613,96 +612,6 @@ describe("applied entity mutations in the entity stores (review #806, 2)", () =>
     expect(await database.lists.get([ownerId, listA])).toBeUndefined();
     // A kind without a fold was never overlaid, so nothing is written.
     expect(await fold(record("5", listMutation("list-move")), "10")).toBe(false);
-  });
-});
-
-describe("local cancel of an unsent delete (ADR 0055, Task restore)", () => {
-  async function trashedTask(overrides: Record<string, unknown> = {}) {
-    const harness = await replicaWith(
-      (_request, call) => ({
-        body: body(
-          call === 1
-            ? {
-                changes: [
-                  {
-                    kind: "upsert",
-                    revision: "2",
-                    task: task({ id: taskId, title: "Server title", revision: "2" })
-                  }
-                ]
-              }
-            : {}
-        )
-      }),
-      overrides
-    );
-    await harness.replica.sync();
-    await harness.replica.patch(taskId, { title: "Edited offline" });
-    await harness.replica.delete(taskId);
-    expect(harness.replica.getSnapshot().tasks.some(({ id }) => id === taskId)).toBe(false);
-    return harness;
-  }
-
-  it("removes the delete and restores the row with the rest of the queue, uploading nothing", async () => {
-    vi.stubGlobal("navigator", { locks: new TestLockManager(), onLine: true });
-    const { replica, requests, database } = await trashedTask();
-    const before = requests.length;
-    const restored = await replica.cancelUnsentDelete(taskId);
-    expect(restored).toMatchObject({ id: taskId, title: "Edited offline" });
-    expect(replica.getSnapshot().tasks.find(({ id }) => id === taskId)?.title).toBe(
-      "Edited offline"
-    );
-    const queued = await database.outbox.toArray();
-    expect(queued.map(({ mutation }) => mutation.kind)).toEqual(["patch"]);
-    expect(requests.length).toBe(before);
-    replica.close();
-  });
-
-  it("leaves a delete that may have reached the server", async () => {
-    vi.stubGlobal("navigator", { locks: new TestLockManager(), onLine: true });
-    const { replica, database } = await trashedTask();
-    const queued = (await database.outbox.toArray()) as ReplicaOutboxRecord[];
-    const sent = queued.find(({ mutation }) => mutation.kind === "delete")!;
-    await database.outbox.put({ ...sent, attempts: 1 });
-    expect(await replica.cancelUnsentDelete(taskId)).toBeNull();
-    expect((await database.outbox.toArray()).map(({ mutation }) => mutation.kind)).toEqual([
-      "patch",
-      "delete"
-    ]);
-    replica.close();
-  });
-
-  it("does not cancel while a sync holds the sync lock in any tab", async () => {
-    const locks = new TestLockManager();
-    vi.stubGlobal("navigator", { locks, onLine: true });
-    const { replica, database, databaseName } = await trashedTask();
-    let release!: () => void;
-    const held = locks.request(
-      syncLockName(`${databaseName}:${ownerId}`),
-      () => new Promise<void>((resolve) => (release = resolve))
-    );
-    expect(await replica.cancelUnsentDelete(taskId)).toBeNull();
-    release();
-    await held;
-    expect(await database.outbox.count()).toBe(2);
-    replica.close();
-  });
-
-  it("without Web Locks, cancels only while offline", async () => {
-    vi.stubGlobal("navigator", { onLine: true });
-    let online = true;
-    const { replica } = await trashedTask({ online: () => online });
-    expect(await replica.cancelUnsentDelete(taskId)).toBeNull();
-    online = false;
-    expect(await replica.cancelUnsentDelete(taskId)).toMatchObject({ id: taskId });
-    replica.close();
-  });
-
-  it("returns null for a task with no queued delete", async () => {
-    vi.stubGlobal("navigator", { locks: new TestLockManager(), onLine: true });
-    const { replica } = await replicaWith();
-    expect(await replica.cancelUnsentDelete(taskId)).toBeNull();
-    replica.close();
   });
 });
 

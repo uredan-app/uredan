@@ -33,6 +33,7 @@ import { useDesktopFinePointer } from "@/hooks/use-desktop-fine-pointer";
 import { useCachedStatusWorkflows } from "@/hooks/use-cached-status-workflows";
 import { useLabelCacheServed } from "@/hooks/use-label-cache-served";
 import { useProjectedLabels } from "@/hooks/use-projected-labels";
+import { useDeviceTrash } from "@/hooks/use-device-trash";
 import { useProjectedLists } from "@/hooks/use-projected-lists";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { usePlannerTabReplica } from "@/hooks/use-planner-tab-replica";
@@ -352,6 +353,7 @@ import {
   type CatalogList,
   type ListCommandResult
 } from "@/lib/task-commands/catalog";
+import { restoreUnsentTrash, withRestoreProgress } from "@/lib/task-commands/trash";
 import {
   labelEditsSaveOnDevice,
   moveLabelCommand,
@@ -603,6 +605,7 @@ const LIST_CHANGES_OFFLINE_MESSAGE = "Connect to the internet to change Lists.";
 /** The visible reasons that describe deletions while they need a connection. */
 const DELETE_LIST_OFFLINE_NOTE_ID = "task-library-delete-list-offline-note";
 const ARCHIVED_LABELS_OFFLINE_NOTE_ID = "archived-labels-offline-note";
+const TRASH_OFFLINE_NOTE_ID = "trash-offline-note";
 
 /** Resolves the global at call time, so a stable reference still follows a replaced `fetch`. */
 const networkFetch: typeof fetch = (input, init) => fetch(input, init);
@@ -1608,6 +1611,54 @@ export function TasksClient({
   }, [shownListScopedLabels]);
   const serverOnlyTaskChangesDisabled =
     destructiveChangesDisabled || (mode === "live" && !offlineQuickAdd.online);
+  // ADR 0055, Track B step B4: while the replica serves `trashed-task`, the Trash view lists the
+  // device's Trash, which sync keeps current, and skips its server read.
+  const deviceTrash = useDeviceTrash(
+    offlineCaptureEnabled ? quickAddReplica : null,
+    offlineCaptureEnabled ? localReplicaSnapshot : null
+  );
+  const deviceTrashRef = useRef(deviceTrash);
+  deviceTrashRef.current = deviceTrash;
+  const drainOfflineChanges = offlineQuickAdd.drain;
+  // The drain records a failure in the offline status; nothing here waits on it.
+  const syncDeviceTrash = useCallback(
+    () => void drainOfflineChanges().catch(() => undefined),
+    [drainOfflineChanges]
+  );
+  const deviceTrashShown = deviceTrash !== null;
+  // Opening Trash syncs instead of reading, so the device's Trash receives what changed elsewhere.
+  // A refresh after a Trash change made through the server (Delete permanently) syncs too; see
+  // `loadTasks`.
+  useEffect(() => {
+    if (selectedView === "trash" && deviceTrashShown) syncDeviceTrash();
+  }, [deviceTrashShown, selectedView, syncDeviceTrash]);
+  // Offline, Restore and Delete permanently need the server, except Restore for a task whose Move
+  // to Trash is still queued here: Undo's local cancel restores it without the server, unless the
+  // delete may already have reached it. A read-only or saving page disables both for its own
+  // reason, so this is only the connection.
+  const trashChangesOffline =
+    selectedView === "trash" &&
+    !destructiveChangesDisabled &&
+    mode === "live" &&
+    !offlineQuickAdd.online;
+  const trashQueuedHere = useMemo(
+    () =>
+      new Set(
+        localReplicaSnapshot.queuedChanges.flatMap(({ taskId, mutation }) =>
+          mutation.kind === "delete" ? [taskId] : []
+        )
+      ),
+    [localReplicaSnapshot.queuedChanges]
+  );
+  const deviceTrashShownRef = useRef(deviceTrashShown);
+  useEffect(() => {
+    const wasShown = deviceTrashShownRef.current;
+    deviceTrashShownRef.current = deviceTrashShown;
+    // The device stopped answering for Trash, as after a server rollback: read it again.
+    if (wasShown && !deviceTrashShown && selectedView === "trash") {
+      setRefreshRevision((current) => current + 1);
+    }
+  }, [deviceTrashShown, selectedView]);
 
   // Re-project only when replica task data changes. The replica keeps `tasks` and
   // `pendingTaskIds` identity across status-only publishes (phase, lastSyncedAt, diagnostics),
@@ -1628,14 +1679,30 @@ export function TasksClient({
       tasks: localTasks,
       pendingTaskIds: localReplicaSnapshot.pendingTaskIds
     };
-    if (selectedView === "trash" || selectedView === "files") return;
-    const localView = filterMockTasks(localTasks, selectedView, query, today, filters);
+    if (selectedView === "files" || (selectedView === "trash" && !deviceTrash)) return;
+    if (selectedView === "trash") {
+      // The device's Trash replaces a server read still under way, and has no further pages.
+      taskLoadRef.current?.controller.abort();
+      setNextCursor(null);
+    }
+    const localView =
+      selectedView === "trash" && deviceTrash
+        ? filterMockTasks(
+            deviceTrash,
+            "trash",
+            query,
+            today,
+            filters,
+            new Set(deviceTrash.map(({ id }) => id))
+          )
+        : filterMockTasks(localTasks, selectedView, query, today, filters);
     const sameQuery = replicaTaskQueryRef.current === taskQueryIdentity;
     replicaTaskQueryRef.current = taskQueryIdentity;
     setTasks((current) => (sameQuery ? applyLocalTaskProjection(current, localView) : localView));
     setTotal(localView.length);
     setLoading(false);
   }, [
+    deviceTrash,
     filters,
     localReplicaSnapshot.initialized,
     localReplicaSnapshot.pendingTaskIds,
@@ -1643,6 +1710,7 @@ export function TasksClient({
     mode,
     query,
     selectedView,
+    setNextCursor,
     taskQueryIdentity,
     today
   ]);
@@ -2072,6 +2140,16 @@ export function TasksClient({
         setTaskViewLoadResolved(true);
         return;
       }
+      if (selectedView === "trash" && deviceTrashRef.current && !options.append) {
+        // ADR 0055, B4: the device's Trash is shown (see `useDeviceTrash`), so nothing is read. A
+        // refresh syncs instead, so the device's Trash receives the change that asked for it.
+        taskLoadRef.current?.controller.abort();
+        taskLoadRef.current = null;
+        if (options.background) syncDeviceTrash();
+        setViewError(null);
+        setTaskViewLoadResolved(true);
+        return;
+      }
 
       const parameters = taskLibraryQueryParameters(selectedView, {
         query,
@@ -2245,6 +2323,7 @@ export function TasksClient({
       selectedView,
       serverFetch,
       sort,
+      syncDeviceTrash,
       today
     ]
   );
@@ -7104,12 +7183,22 @@ export function TasksClient({
   ): Promise<boolean> {
     if (viewScoped ? taskViewReadOnly : readOnly) return false;
     if (pendingTaskId === task.id) return false;
+    const changeBlockedReason = taskChangeBlockedReason(task);
+    // ADR 0055, "Task restore", local cancel: a task whose Move to Trash never left this device is
+    // restored here, offline too, and nothing is sent. It may wait for a sync in flight, so the
+    // task shows its progress meanwhile.
+    const tryLocalCancel = !changeBlockedReason && action === "restore" && mode === "live";
+    if (tryLocalCancel) setPendingTaskId(task.id);
+    const restoredOnDevice = tryLocalCancel
+      ? await restoreUnsentTrash(quickAddReplica, task.id)
+      : null;
     const blockedReason =
-      taskChangeBlockedReason(task) ??
-      (action === "restore" && mode === "live" && !offlineQuickAdd.online
+      changeBlockedReason ??
+      (action === "restore" && mode === "live" && !restoredOnDevice && !offlineQuickAdd.online
         ? "Restoring from Trash needs a connection. Try again when you’re online."
         : null);
     if (blockedReason) {
+      if (tryLocalCancel) setPendingTaskId(null);
       setStatusMessage(blockedReason);
       if (surfaceFailure) {
         showTasksNotification(() => {
@@ -7125,7 +7214,9 @@ export function TasksClient({
     if (showAuthoritativeProgress) setPendingTaskId(task.id);
     try {
       let savedTask: PlannerTask | null = null;
-      if (mode === "mock") {
+      if (restoredOnDevice) {
+        savedTask = restoredOnDevice;
+      } else if (mode === "mock") {
         mockTasksRef.current = mockTasksRef.current.map((candidate) =>
           candidate.id === task.id
             ? {
@@ -7298,7 +7389,21 @@ export function TasksClient({
     const task = trashedTask;
     if (!task) return;
     restoredTaskFocusRef.current = task.id;
-    if (await mutateTask(task, "restore")) {
+    // A slow Undo, such as one waiting for a sync, shows and announces its progress: the task is
+    // not on screen while it is in Trash, and the Undo notification has closed.
+    const restored = await withRestoreProgress(() => mutateTask(task, "restore"), {
+      onSlow: () => {
+        setStatusMessage(`Restoring ${task.title}…`);
+        showTasksNotification(() => {
+          notifications.message(`Restoring “${task.title}”…`, {
+            id: "tasks-task-trash-restoring",
+            duration: Number.POSITIVE_INFINITY
+          });
+        });
+      },
+      onSettled: () => notifications.dismiss("tasks-task-trash-restoring")
+    });
+    if (restored) {
       setTrashUndo(null);
       notifications.dismiss("tasks-task-trash-undo");
       setStatusMessage(`Restored ${task.title}.`);
@@ -10961,6 +11066,12 @@ export function TasksClient({
                   headingLevel={2}
                 />
               ) : null}
+              {trashChangesOffline && tasks.length > 0 ? (
+                <p id={TRASH_OFFLINE_NOTE_ID} className="text-xs text-muted-foreground">
+                  Restore and Delete permanently need a connection, except Restore for a task moved
+                  to Trash on this device that has not synced yet.
+                </p>
+              ) : null}
               <div className="grid gap-5">
                 {taskLibraryGroups(tasks, selectedView, today).map((group) => {
                   const completedListGroup =
@@ -11281,7 +11392,20 @@ export function TasksClient({
                                       type="button"
                                       variant="outline"
                                       size="sm"
-                                      disabled={serverOnlyTaskChangesDisabled || taskPending}
+                                      disabled={
+                                        destructiveChangesDisabled ||
+                                        (trashChangesOffline && !trashQueuedHere.has(task.id)) ||
+                                        taskPending
+                                      }
+                                      // Offline, it stays reachable and is described by the note.
+                                      {...(trashChangesOffline &&
+                                      !trashQueuedHere.has(task.id) &&
+                                      !taskPending
+                                        ? {
+                                            focusableWhenDisabled: true,
+                                            "aria-describedby": TRASH_OFFLINE_NOTE_ID
+                                          }
+                                        : null)}
                                       onClick={() => void mutateTask(task, "restore")}
                                     >
                                       Restore
@@ -11291,6 +11415,12 @@ export function TasksClient({
                                       variant="destructive"
                                       size="sm"
                                       disabled={serverOnlyTaskChangesDisabled || taskPending}
+                                      {...(trashChangesOffline && !taskPending
+                                        ? {
+                                            focusableWhenDisabled: true,
+                                            "aria-describedby": TRASH_OFFLINE_NOTE_ID
+                                          }
+                                        : null)}
                                       onClick={() => {
                                         setPermanentDeleteTask(task);
                                         setPermanentDeleteConfirmation("");
