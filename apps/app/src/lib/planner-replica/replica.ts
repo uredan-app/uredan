@@ -2182,36 +2182,28 @@ export class PlannerReplica extends PlannerReplicaTaskOperations {
     if (action === "discard") {
       const ownerId = this.options.ownerId;
       const { kind, attachmentId } = conflict.mutation as { kind: string; attachmentId?: string };
-      const discarding = this.enqueueProjection(() =>
-        this.db.transaction(
-          "rw",
-          [this.db.conflicts, this.db.outbox, this.db.attachmentBlobs],
-          async () => {
-            // ADR 0056: a discarded add takes its file on this device with it, unless a Retry in
-            // another tab has queued the add again. One transaction checks and deletes, so the two
-            // never leave a queued add without its file.
-            const queued = await this.db.outbox
-              .where("[ownerId+taskId]")
-              .equals([ownerId, conflict.taskId])
-              .toArray();
-            if (
-              kind === "add-attachment" &&
-              !queued.some(
-                ({ mutation }) =>
-                  "attachmentId" in mutation && mutation.attachmentId === attachmentId
-              )
-            ) {
-              await this.db.attachmentBlobs.delete([ownerId, attachmentId!]);
-            }
-            await this.db.conflicts.delete(taskKey(ownerId, mutationId));
+      await this.db.transaction(
+        "rw",
+        [this.db.conflicts, this.db.outbox, this.db.attachmentBlobs],
+        async () => {
+          // ADR 0056: a discarded add takes its file on this device with it, unless a Retry in
+          // another tab has queued the add again. One transaction checks and deletes, so the two
+          // never leave a queued add without its file.
+          const queued = await this.db.outbox
+            .where("[ownerId+taskId]")
+            .equals([ownerId, conflict.taskId])
+            .toArray();
+          if (
+            kind === "add-attachment" &&
+            !queued.some(
+              ({ mutation }) => "attachmentId" in mutation && mutation.attachmentId === attachmentId
+            )
+          ) {
+            await this.db.attachmentBlobs.delete([ownerId, attachmentId!]);
           }
-        )
+          await this.db.conflicts.delete(taskKey(ownerId, mutationId));
+        }
       );
-      // The task's row is reread right behind the discard, with the queue and Review, so no
-      // reread of the queue alone shows the change gone while this tab's row still reflects it.
-      // ADR 0056: a refused file stays the card's preview in each tab's row until its upload run
-      // ends, and the card asks the server for no file still in Review (`unsyncedFileIds`).
-      await Promise.all([discarding, this.reloadRows([conflict.taskId])]);
       await this.refresh();
       this.notifyChanged([conflict.taskId]);
       return true;

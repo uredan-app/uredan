@@ -468,6 +468,54 @@ class PlannerPageReplica extends PlannerReplica {
   }
 
   /**
+   * ADR 0056: Review's Discard of a refused file. It is the base's discard, but the write runs in
+   * the projection queue with the task's row reread right behind it, with the queue and Review.
+   * During the upload run that refused the file, a tab's row can still name it as the card's
+   * preview (`rereadRowsAfter`). Once the file has left Review the card would ask the server for
+   * it, so no reread of the queue alone may be published in between. Other discards, and every
+   * Retry, are the base's. Pages are the only callers, so this stays out of the worker.
+   */
+  override async resolveConflict(
+    mutationId: string,
+    action: "discard" | "retry"
+  ): Promise<boolean> {
+    const ownerId = this.options.ownerId;
+    const conflict =
+      action === "discard" ? await this.db.conflicts.get(taskKey(ownerId, mutationId)) : undefined;
+    if (!conflict || conflict.mutation.kind !== "add-attachment" || conflict.status === "paused") {
+      return super.resolveConflict(mutationId, action);
+    }
+    const { attachmentId } = conflict.mutation;
+    const discarding = this.enqueueProjection(() =>
+      this.db.transaction(
+        "rw",
+        [this.db.conflicts, this.db.outbox, this.db.attachmentBlobs],
+        async () => {
+          // As the base: the file goes with the add unless a Retry in another tab has queued the
+          // add again, checked and deleted in one transaction.
+          const queued = await this.db.outbox
+            .where("[ownerId+taskId]")
+            .equals([ownerId, conflict.taskId])
+            .toArray();
+          if (
+            !queued.some(
+              ({ mutation }) => "attachmentId" in mutation && mutation.attachmentId === attachmentId
+            )
+          ) {
+            await this.db.attachmentBlobs.delete([ownerId, attachmentId]);
+          }
+          await this.db.conflicts.delete(taskKey(ownerId, mutationId));
+        }
+      )
+    );
+    await Promise.all([discarding, this.reloadRows([conflict.taskId])]);
+    // As the base, which rereads every row when no channel names other tabs' changes.
+    await this.refresh();
+    this.notifyChanged([conflict.taskId]);
+    return true;
+  }
+
+  /**
    * The upload transfer, followed by a reread of every row when its run wrote task rows (ADR
    * 0056). A refused upload's add leaves the queue in the transfer's own write, which rebuilds the
    * task's row without that file as the card's preview (`moveRefusedAttachmentAdd`), and the

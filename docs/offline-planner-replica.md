@@ -2077,10 +2077,12 @@ the task's oldest image.
     still name the refused file as the preview after a command has reread the queue without it.
     The file is in Review then, so the card (below) does not ask the server for it.
 
-  - **Discard from Review.** `resolveConflict` runs the discard in the projection queue with the
-    task's row reread right behind it, then names the row to other tabs. A refused file discarded
-    during the run is then in neither the queue nor Review, so this tab's row must not still name
-    it as the preview.
+  - **Discard from Review.** A page's replica overrides `resolveConflict` for an
+    `add-attachment` discard (`PlannerPageReplica`). It is the base's discard, but the write runs
+    in the projection queue with the task's row reread right behind it, then names the row to
+    other tabs. A refused file discarded during the run is then in neither the queue nor Review,
+    so this tab's row must not still name it as the preview. The override is page code: the
+    worker never resolves conflicts, and its bundle is unchanged.
   - **Other tabs.** Each rereads a named row when the change notice arrives. A tab can reread the
     queue between another tab's write and that notice: for its own command, or for a notice
     naming other tasks. If a cancelled or discarded image was the preview, that tab's card can
@@ -2104,8 +2106,9 @@ the task's oldest image.
     file leaves Review, and on unmount. After an acknowledgement the card loads the server's
     thumbnail and caches it, as before.
   - **No file on the device.** The card shows its image tile, with no request.
-- **Worker size:** the projection adds 252 bytes raw and 89 gzip, to 403,596 and 115,790 of
-  409,600 and 117,760. The row rebuild, the transfer wrapper, and the card are page code.
+- **Worker size:** the projection adds 252 bytes raw and 58 gzip, to 404,788 and 116,071 of
+  409,600 and 117,760 (measured with saved views on main). The row rebuilds and rereads, the
+  transfer wrapper, Discard's override, and the card are page code.
 - **Tests.**
   - `planner-replica-attachment-preview.test.ts` covers:
     - the projection's rules;
