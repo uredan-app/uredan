@@ -569,6 +569,22 @@ describe("Create and apply's failure reasons", () => {
     expect(error).toBe(GENERAL);
   });
 
+  // The reasons match exactly: a server message that only contains one may carry anything else.
+  it.each([
+    [
+      "extra text after it",
+      'A label with that name already exists. (constraint "labels_owner_name")'
+    ],
+    ["extra text before it", "Error: At most 500 labels can be active or archived."]
+  ])("shows the general message for an allowed reason with %s", async (_case, message) => {
+    const error = await createOnline(
+      () => Response.json({ error: message, code: "DUPLICATE" }, { status: 409 }),
+      null
+    );
+
+    expect(error).toBe(GENERAL);
+  });
+
   it.each([
     ["a refused name", "A label with that name already exists.", 409, "DUPLICATE", null],
     [
