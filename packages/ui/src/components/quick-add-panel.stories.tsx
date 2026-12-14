@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 import { useState } from "react";
 
 import {
@@ -716,20 +716,31 @@ export const DeviceStorageRefusalAfterNextTaskStarted: Story = {
     const title = canvas.getByRole("textbox", { name: "Task title" });
     const clipboard = new DataTransfer();
     clipboard.items.add(new File(["video"], "walkthrough.mov", { type: "video/quicktime" }));
+    clipboard.items.add(new File(["image-data"], "venue-photo.png", { type: "image/png" }));
     await userEvent.click(title);
     await userEvent.paste(clipboard);
+    const preview = canvasElement.querySelector("img")?.getAttribute("src");
+    await expect(preview).toMatch(/^blob:/);
     await userEvent.type(title, "Share the walkthrough{Enter}");
     await expect(title).toHaveValue("");
     await userEvent.type(title, "Book the venue");
 
-    settleHeldSubmit("refuse-file");
-    const alert = await canvas.findByRole("alert");
-    await expect(alert).toHaveTextContent(
-      `“Share the walkthrough” was not added. ${TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE}.`
-    );
+    const revoke = spyOn(URL, "revokeObjectURL");
+    try {
+      settleHeldSubmit("refuse-file");
+      await expect(await canvas.findByRole("alert")).toHaveTextContent(
+        `“Share the walkthrough” was not added. ${TASK_ATTACHMENT_DEVICE_STORAGE_MESSAGE}.`
+      );
+      // The refused task's files are not shown again, so their previews are released.
+      await expect(revoke).toHaveBeenCalledWith(preview);
+    } finally {
+      revoke.mockRestore();
+    }
+    const alert = canvas.getByRole("alert");
     await expect(title).toHaveValue("Book the venue");
     await expect(title).toHaveFocus();
     await expect(canvas.queryByText("walkthrough.mov")).not.toBeInTheDocument();
+    await expect(canvas.queryByText("venue-photo.png")).not.toBeInTheDocument();
 
     await userEvent.type(title, " for Friday");
     await expect(alert).toBeInTheDocument();
