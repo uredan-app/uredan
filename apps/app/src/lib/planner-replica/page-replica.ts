@@ -3,7 +3,8 @@ import type { PlannerTask } from "../planner";
 import type { SyncTask } from "../planner-sync-protocol";
 import { syncEntityMutationSchema } from "../planner-sync-protocol/entity-schemas";
 
-import { followAttachmentUploads } from "./attachment-transfer";
+import { rebuildRowAfterAttachmentChange } from "./attachment-blobs";
+import { createAttachmentTransfer, followAttachmentUploads } from "./attachment-transfer";
 import {
   assertCalendarEventRange,
   calendarEventRangeKey,
@@ -13,14 +14,23 @@ import {
 import { retryRegisteredConflict } from "./conflict-retry";
 import { entityKindServed } from "./entity-projection";
 import { applyQueuedToRow, queuedRowIds } from "./queued-mutations";
-import { PlannerReplica, type PlannerReplicaSyncOptions } from "./replica";
+import {
+  PlannerReplica,
+  type PlannerReplicaAttachmentTransfer,
+  type PlannerReplicaSyncOptions
+} from "./replica";
 import type { PlannerReplicaWrite } from "./task-operations";
-import { committedTaskRowsStep, type ReplicaCommittedWrite } from "./replica-base";
+import {
+  committedTaskRowsStep,
+  type ReplicaCommittedWrite,
+  type ReplicaTaskRowsStep
+} from "./replica-base";
 import {
   ACTIVE_REPLICA_META_KEY,
   CALENDAR_EVENT_RETENTION_MILLISECONDS,
   PLANNER_REPLICA_CALENDAR_EVENT_RANGE_LIMIT,
   syncLockName,
+  taskRowsKey,
   transactionTables,
   type PlannerReplicaCalendarEventRange,
   type PlannerReplicaCalendarEventRangeInput,
@@ -393,11 +403,13 @@ class PlannerPageReplica extends PlannerReplica {
     if (!this.initialized) await this.initialize();
     if (!this.initialized) return false;
     const ownerId = this.options.ownerId;
+    // The rebuilt row's step, for this tab's reread and for peers.
+    let rows: ReplicaTaskRowsStep | null = null;
     const cancel = () =>
       this.enqueueProjection(() =>
         this.db.transaction(
           "rw",
-          [this.db.outbox, this.db.attachmentBlobs, this.db.meta],
+          [this.db.outbox, this.db.attachmentBlobs, this.db.tasks, this.db.meta],
           async (transaction) => {
             const tables = transactionTables(transaction);
             this.assertActiveSession(
@@ -422,6 +434,8 @@ class PlannerPageReplica extends PlannerReplica {
             if (kind === "add-attachment") {
               await tables.attachmentBlobs.delete([ownerId, attachmentId]);
             }
+            // The change projected the card's preview, which now follows what is left.
+            rows = await rebuildRowAfterAttachmentChange(tables, ownerId, taskId);
             return true;
           }
         )
@@ -442,9 +456,39 @@ class PlannerPageReplica extends PlannerReplica {
       cancelled = await cancel();
     }
     if (!cancelled) return false;
-    await this.refresh();
-    this.notifyChanged([taskId]);
+    const step = rows as ReplicaTaskRowsStep | null;
+    // With a peer channel, a refresh rereads only the queue: the rebuilt row is read here.
+    if (step) await this.reloadRows([taskId], [step]);
+    else await this.refresh();
+    this.notifyChanged([taskId], false, step ?? undefined);
     return true;
+  }
+
+  /**
+   * The upload transfer, followed by a reread of every row when its run wrote task rows (ADR
+   * 0056). A refused upload's add leaves the queue in the transfer's own write, which rebuilds the
+   * task's row without that file as the card's preview (`moveRefusedAttachmentAdd`), and the
+   * sync's closing refresh rereads only the queue. Other tabs are told to reread too. A refusal is
+   * rare, so the whole reread costs little.
+   */
+  rereadRowsAfter(transfer: PlannerReplicaAttachmentTransfer): PlannerReplicaAttachmentTransfer {
+    return async (context) => {
+      const rowsKey = () =>
+        context.read([], async (tables) => {
+          const meta = await tables.meta.get(context.ownerId);
+          return meta ? taskRowsKey(meta) : null;
+        });
+      const before = await rowsKey();
+      try {
+        await transfer(context);
+      } finally {
+        const after = await rowsKey().catch(() => before);
+        if (after !== before) {
+          await this.reloadAll().catch(() => undefined);
+          this.notifyChanged(null);
+        }
+      }
+    };
   }
 }
 
@@ -463,7 +507,7 @@ export function createPlannerPageReplica(options: PlannerPageReplicaOptions): Pl
     retryConflict: retryRegisteredConflict,
     parseEntityMutation: (input) => syncEntityMutationSchema.parse(input)
   });
-  followAttachmentUploads(replica);
+  followAttachmentUploads(replica, replica.rereadRowsAfter(createAttachmentTransfer()));
   return replica;
 }
 

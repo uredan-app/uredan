@@ -1638,10 +1638,9 @@ replica refuses to queue `add-attachment` until the server advertises it.
     Trash's while `trashed-task` is served. If the server's rows show the file gone, Retry
     resolves without queueing. If they show it on another task, or the task is gone from this
     device, the removal stays in Review.
-- **Not projected.** A task's preview fields: `applyMutation` leaves both kinds' task rows as they
-  are, so a queued file or removal changes a card's preview image only when the server's row
-  arrives. The commands, the readers' fold, the "N files" wording, Review's Save file, and the
-  transfer's registration in pages have shipped; the sections below describe them.
+- **The card's preview.** Both kinds now project a task's preview fields: see "The card's preview
+  from this device's queue". The commands, the readers' fold, the "N files" wording, Review's Save
+  file, and the transfer's registration in pages have shipped; the sections below describe them.
 
 - **Tests.** `planner-replica-attachment-queue.test.ts` covers:
   - the two steps;
@@ -1699,8 +1698,7 @@ the online one it was before, and no file is written.
   `docs/deployment.md` gives. A file the token route refuses for good moves its add to Review.
 - **Later steps.** Task details (adding, removing, cancelling a file never uploaded, Undo, and the
   20-file check on the device), the readers' fold, and the "N files" wording follow in the
-  sections below. A task's preview fields are still not projected (see "Files queued on the
-  device").
+  sections below, and the card's preview in "The card's preview from this device's queue".
 - **Tests.**
   - `planner-replica-attachment-capture.test.ts`:
     - saving at submit and its refusal;
@@ -1779,7 +1777,8 @@ it was before. Both inspectors receive the tab's replica as `attachmentReplica`.
     cancel answers, online or offline. A successful cancel shows at once without a reload. A
     refused one loads the list again, because the change may have synced while the cancel waited
     for the sync lock.
-- **Not here.** The card's preview image still changes only when the server's rows arrive.
+- **The card's preview** follows these changes too: see "The card's preview from this device's
+  queue".
 - **Later step.** The Files view, the stored descriptors read offline in details and in the
   Files view, and the "N files" wording: see "Files on the device" below.
 - **Worker size:** unchanged by this change: 407,123 raw and 116,650 gzip, with the entity
@@ -2051,6 +2050,50 @@ advertised.
   - `task-attachments.integration.test.ts` covers listing removed prefixes, directly and with
     the task, and `recheck` over PostgreSQL.
   - `use-capture-files.test.tsx` covers the count after the advertisement is withdrawn.
+
+## The card's preview from this device's queue (ADR 0056)
+
+A card's preview image follows this device's queued attachment changes, as the server picks it:
+the task's oldest image.
+
+- **Projection.** `applyMutation` in `task-materialization.ts`:
+  - An `add-attachment` of an `image/` type becomes the task's `attachmentPreview` when the task
+    has none. A queued file is newer than every stored one, so an existing preview stays.
+  - A `remove-attachment` of the preview clears it. Which image comes next is the server's to
+    say, so the card shows none until the server's row arrives.
+- **A change that leaves the queue without reaching the server.** The task's row is rebuilt from
+  its server row and what is left in the queue (`rebuildRowAfterAttachmentChange`). The rebuild
+  replaces the task-rows stamp, as every row write does. This covers:
+  - **Cancel and Undo in details.** `cancelUnsentAttachmentChange` cancels a file never sent, or
+    undoes a queued removal. It then rereads the row with `reloadRows`, because with a channel
+    between tabs a refresh rereads only the queue. It names the row to other tabs, with its step.
+  - **A refused upload moved to Review.** `moveRefusedAttachmentAdd` rebuilds the row in the
+    transfer's own write. A page wraps its transfer (`rereadRowsAfter`): when a run changes the
+    task-rows key, the tab rereads every row and tells other tabs to. Refusals are rare.
+  - **A server refusal of a sent change** rebuilds the row as for any kind.
+- **The card.**
+  - **Which previews are queued.** The app's `TaskCard` wrapper (`components/task-card.tsx`)
+    reads the queued adds' IDs from the replica: `TaskThumbnailCacheProvider` holds one
+    subscription for every card.
+  - **The device's copy.** A preview whose add is queued shows the file through an object URL
+    (`useLocalAttachmentPreviews`). The card is told to show only cached thumbnails, so it
+    requests none: the server has no thumbnail until it acknowledges the add.
+  - **After acknowledgement.** The URL is revoked once the add leaves the queue, and on unmount.
+    The card then loads the server's thumbnail and caches it, as before.
+  - **No file on the device.** The card shows its image tile, with no request.
+- **Worker size:** the projection adds 252 bytes raw and 89 gzip, to 403,596 and 115,790 of
+  409,600 and 117,760. The row rebuild, the transfer wrapper, and the card are page code.
+- **Tests.**
+  - `planner-replica-attachment-preview.test.ts` covers:
+    - the projection's rules;
+    - a file queued in details;
+    - cancel, Undo, and a refusal into Review, each leaving the server's preview;
+    - with a channel between two tabs: cancel, Undo, and the upload route's refusal through the
+      leader's sync, each reread in both tabs.
+  - `task-card.test.tsx` covers:
+    - the device's copy, with no thumbnail request until the add is acknowledged;
+    - revocation then, and on unmount;
+    - a file missing from the device, a stored preview, and a removed one.
 
 ## Label Retry and label moves that renumber their scope (Track B, B2c)
 
