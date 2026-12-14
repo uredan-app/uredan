@@ -37,6 +37,18 @@ export async function restoredCopyTaskId(restoreMutationId: string): Promise<str
   ].join("-");
 }
 
+/**
+ * The Lists and labels this device shows, the server's with its queued changes folded in
+ * (`listRetryLists`, `labelRetryLabels`), so the copy re-applies only what is still active. Null
+ * for a kind the replica does not serve: the copy cannot confirm it, so it leaves it out.
+ */
+export type RestoredCopyReferences = {
+  lists: ReadonlyMap<string, { name: string; archived: boolean }> | null;
+  labels: ReadonlyMap<string, { name: string; archived: boolean; listId: string | null }> | null;
+  /** The names of the Lists this device last read, to name one it no longer shows. */
+  listNames?: ReadonlyMap<string, string>;
+};
+
 /** What the copy keeps of the task as this device last saw it in Trash. */
 export type RestoredCopy = {
   /** The fields a create carries, on the day or backlog week the task had. */
@@ -51,13 +63,32 @@ export type RestoredCopy = {
     dueDate: string | null;
     dueTime: string | null;
   };
-  /** Assigned after the create, in the same write; the server checks the List is still there. */
+  /** Assigned after the create, in the same write: the task's List while it is still active. */
   listId: string | null;
+  /** The task's global labels that are still active; `set-labels` carries no List label. */
   labels: readonly { id: string; name: string }[];
   completed: boolean;
 };
 
-export function restoredCopy(task: SyncTask): RestoredCopy {
+/**
+ * The task's List when this device shows it active. ADR 0055 offers no archived or removed List
+ * in pickers, and sending one would come back as a conflict on the copy.
+ */
+function keptListId(task: SyncTask, references: RestoredCopyReferences): string | null {
+  if (task.listId === null) return null;
+  return references.lists?.get(task.listId)?.archived === false ? task.listId : null;
+}
+
+/**
+ * Whether the copy keeps one of the task's labels: a global label this device shows active. A
+ * List label never travels in `set-labels`, and an archived or removed one would conflict.
+ */
+function keepsLabel(id: string, references: RestoredCopyReferences): boolean {
+  const label = references.labels?.get(id);
+  return label !== undefined && !label.archived && label.listId === null;
+}
+
+export function restoredCopy(task: SyncTask, references: RestoredCopyReferences): RestoredCopy {
   return {
     create: {
       title: task.title,
@@ -71,31 +102,76 @@ export function restoredCopy(task: SyncTask): RestoredCopy {
       dueDate: task.dueDate,
       dueTime: task.dueTime
     },
-    listId: task.listId,
-    labels: task.labels.map(({ id, name }) => ({ id, name })),
+    listId: keptListId(task, references),
+    labels: task.labels
+      .filter(({ id }) => keepsLabel(id, references))
+      .map(({ id, name }) => ({ id, name })),
     completed: task.completedAt !== null
   };
 }
 
+/** “A”, “A” and “B”, or “A”, “B” and “C”. */
+function quotedNames(names: readonly string[]): string {
+  const quoted = names.map((name) => `“${name}”`);
+  return quoted.length === 1
+    ? quoted[0]!
+    : `${quoted.slice(0, -1).join(", ")} and ${quoted.at(-1)}`;
+}
+
+/**
+ * The List and labels the copy leaves out, named, with why when it is known: an archived List or
+ * label, a List label, or one this device does not show (removed, or its kind not served).
+ */
+function referenceOmissions(task: SyncTask, references: RestoredCopyReferences): string[] {
+  const omissions: string[] = [];
+  if (task.listId !== null && keptListId(task, references) === null) {
+    const list = references.lists?.get(task.listId);
+    const name = list?.name ?? references.listNames?.get(task.listId);
+    omissions.push(`${list?.archived ? "archived " : ""}List${name ? ` “${name}”` : ""}`);
+  }
+  const groups = new Map<string, string[]>([
+    ["archived ", []],
+    ["List ", []],
+    ["", []]
+  ]);
+  for (const { id, name } of task.labels) {
+    if (keepsLabel(id, references)) continue;
+    const label = references.labels?.get(id);
+    const group = label?.listId ? "List " : label?.archived ? "archived " : "";
+    groups.get(group)!.push(name);
+  }
+  for (const [kind, names] of groups) {
+    if (names.length === 0) continue;
+    omissions.push(`${kind}${names.length === 1 ? "label" : "labels"} ${quotedNames(names)}`);
+  }
+  return omissions;
+}
+
 /**
  * What the task had that its copy cannot: files and checklist items went with the task when it
- * was deleted forever; a reminder has no change that queues on this device; and a source link
- * stays with the task it was captured into, so the same source is never linked twice.
+ * was deleted forever; a List or label that is archived, removed, or from a List
+ * (`restoredCopy`); a reminder has no change that queues on this device; and a source link stays
+ * with the task it was captured into, so the same source is never linked twice. Without
+ * `references` (Review before it has read them), the List and labels are not named.
  */
-export function restoredCopyOmissions(task: SyncTask): string[] {
+export function restoredCopyOmissions(
+  task: SyncTask,
+  references?: RestoredCopyReferences
+): string[] {
   return [
     task.attachmentPreview ? "files" : null,
     (task.checklistItems?.length ?? 0) > 0 || task.checklistProgress !== null
       ? "checklist items"
       : null,
+    ...(references ? referenceOmissions(task, references) : []),
     task.reminder ? "reminder" : null,
     task.origin ? "source link" : null
   ].filter((omission): omission is string => omission !== null);
 }
 
 /** Review's sentence for the button, naming what the copy leaves out. */
-export function restoreAsNewTaskCopy(task: SyncTask): string {
-  const omissions = restoredCopyOmissions(task);
+export function restoreAsNewTaskCopy(task: SyncTask, references?: RestoredCopyReferences): string {
+  const omissions = restoredCopyOmissions(task, references);
   if (omissions.length === 0) return "Restore as new task makes a copy of it.";
   const named =
     omissions.length === 1

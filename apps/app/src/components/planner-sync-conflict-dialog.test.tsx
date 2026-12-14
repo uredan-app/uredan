@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlannerReplicaConflict, PlannerReplicaQueuedChange } from "@/lib/planner-replica";
 import { syncEntityMutationSchema } from "@/lib/planner-sync-protocol/entity-schemas";
 import { syncMutationSchema } from "@/lib/planner-sync-protocol/registry";
+import type { GroupSourcePlacement } from "@/lib/planner-sync-protocol/checklists";
 import type { StatusCatalogRecord } from "@/lib/planner-sync-protocol/status";
 import { task as syncTask } from "@/lib/planner-replica-test-support";
 
@@ -2373,7 +2374,19 @@ describe("PlannerSyncConflictDialog Restore from Trash (ADR 0055, Track B step B
 
   async function review(
     item: PlannerReplicaConflict,
-    { writable = true, onRetry = vi.fn(), onOpenChange = vi.fn() } = {}
+    {
+      writable = true,
+      onRetry = vi.fn(),
+      onOpenChange = vi.fn(),
+      referenceCatalog = null,
+      currentTask
+    }: {
+      writable?: boolean;
+      onRetry?: (conflict: PlannerReplicaConflict) => Promise<void>;
+      onOpenChange?: (open: boolean) => void;
+      referenceCatalog?: ConflictReferenceCatalog | null;
+      currentTask?: (taskId: string) => GroupSourcePlacement | undefined;
+    } = {}
   ) {
     await act(async () =>
       root.render(
@@ -2384,6 +2397,8 @@ describe("PlannerSyncConflictDialog Restore from Trash (ADR 0055, Track B step B
           onDiscard={vi.fn()}
           onRetry={onRetry}
           canRetryReadOnly={writable}
+          referenceCatalog={referenceCatalog}
+          currentTask={currentTask}
         />
       )
     );
@@ -2429,6 +2444,101 @@ describe("PlannerSyncConflictDialog Restore from Trash (ADR 0055, Track B step B
     });
     expect(shown.text).toContain(
       `${deletedForever} Restore as new task makes a copy without its files, checklist items or source link. ${retained}`
+    );
+  });
+
+  it("names the archived List and the one archived label among several it leaves out", async () => {
+    const listId = "00000000-0000-4000-8000-0000000000b1";
+    const labelIds = ["c1", "c2", "c3"].map((end) => `00000000-0000-4000-8000-0000000000${end}`);
+    const detailed = syncTask({
+      id: conflict.taskId,
+      title: "Retired plan",
+      revision: "4",
+      listId,
+      labels: [
+        { id: labelIds[0]!, name: "Focus" },
+        { id: labelIds[1]!, name: "Someday" },
+        { id: labelIds[2]!, name: "Errands" }
+      ]
+    });
+    const record = <Entity,>(id: string, entity: Entity) => ({
+      id,
+      entity,
+      revision: "2",
+      pending: false
+    });
+    const label = (id: string, name: string, archivedAt: string | null = null) =>
+      record(id, {
+        id,
+        listId: null,
+        name,
+        normalizedName: name.toLowerCase(),
+        icon: null,
+        colorToken: "teal" as const,
+        sortKey: null,
+        archivedAt,
+        hasCustomIcon: false,
+        version: 1,
+        createdAt: "2026-07-01T00:00:00.000Z",
+        updatedAt: "2026-07-01T00:00:00.000Z"
+      });
+    const catalog = conflictReferenceCatalog(
+      {
+        schemaVersion: 1,
+        savedAt: "2026-07-01T00:00:00.000Z",
+        lists: [],
+        globalLabels: [],
+        listLabels: []
+      },
+      [
+        record(listId, {
+          id: listId,
+          name: "Work",
+          icon: null,
+          colorToken: null,
+          parentListId: null,
+          sortKey: 1024,
+          archivedAt: "2026-07-01T00:00:00.000Z",
+          hasCustomIcon: false,
+          version: 1,
+          createdAt: "2026-07-01T00:00:00.000Z",
+          updatedAt: "2026-07-01T00:00:00.000Z"
+        })
+      ],
+      [
+        label(labelIds[0]!, "Focus"),
+        label(labelIds[1]!, "Someday", "2026-07-01T00:00:00.000Z"),
+        label(labelIds[2]!, "Errands")
+      ]
+    );
+    const shown = await review(
+      {
+        ...restoreConflict("conflict", "deleted"),
+        mutation: mutationFixture({ ...mutationBase, kind: "restore", task: detailed }),
+        localTask: detailed
+      },
+      { referenceCatalog: catalog }
+    );
+    expect(shown.text).toContain(
+      `${deletedForever} Restore as new task makes a copy without its archived List “Work” or archived label “Someday”. ${retained}`
+    );
+  });
+
+  it("says the task is back when it was restored elsewhere before the copy", async () => {
+    const item = restoreConflict("conflict", "deleted");
+    await review(item, {
+      onRetry: vi.fn(async () => {}),
+      currentTask: (taskId) =>
+        taskId === conflict.taskId
+          ? { listId: null, plannedDate: "2026-07-28", backlogWeekStart: null }
+          : undefined
+    });
+    const restore = [...document.querySelectorAll("button")].find(
+      ({ textContent }) => textContent === "Restore as new task"
+    )!;
+    await act(async () => restore.click());
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(
+      "“Retired plan” is already back in your tasks."
     );
   });
 

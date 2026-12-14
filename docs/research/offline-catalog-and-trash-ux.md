@@ -1291,13 +1291,26 @@ cannot come back, but the user's intent to keep it can, as a new task.
   restored. Restore as new task makes a copy of it. Your attempted change is
   retained below." When the task had any, the second sentence names what the
   copy leaves out instead, in this order: "…makes a copy without its files,
-  checklist items, reminder or source link."
+  checklist items, reminder or source link." A List or label the copy leaves
+  out is named after the checklist items, with why when it is known:
+  "…without its archived List “Work”, archived label “Someday”, List label
+  “Sprint” or label “Gone”." (the last is one this device no longer shows).
+  Review names them once it has read the Lists and labels this device shows,
+  as it does for List and label conflicts; until then it names neither.
 - **What the copy keeps:** title, notes, duration, timeline start, priority,
-  day or backlog week, due date and time, List, labels, and completion.
-  Files and checklist items were deleted forever with the task. A reminder
+  day or backlog week, due date and time, its List and global labels that
+  this device shows active, and completion. Files and checklist items were
+  deleted forever with the task. A reminder
   has no change that queues on this device. A source link stays with the
   task it was captured into, so exact-source deduplication never links the
-  same source twice. Status, order, and the completion time are not kept
+  same source twice. An archived or removed List or label is left out, as
+  ADR 0055 leaves them out of pickers: sending one would come back as a new
+  conflict on the copy right after it is made, and one archived label would
+  block the whole label set. A List label is left out too, because
+  `set-labels` carries global labels only and `set-list-labels` has its own
+  switch. While this device does not serve `list` or `label`, it cannot
+  confirm them, so it leaves them out as well; production turns both on
+  before `restore`. Status, order, and the completion time are not kept
   either: the copy takes the default status, goes to the top of its group,
   and, when completed, is completed at the time it is restored.
 - **One copy only:** the copy's ID is derived from the restore (a version 8
@@ -1311,8 +1324,8 @@ cannot come back, but the user's intent to keep it can, as a new task.
   (`trashed-task` rolled back) or still holds the task in Trash, it cannot
   tell the task is gone; the conflict stays, with Review's existing "This
   sync decision could not be saved. Try again." If the task is active here
-  again (restored elsewhere before the delete), no copy is made and the
-  conflict closes.
+  again (restored elsewhere before the delete), no copy is made, the
+  conflict closes, and Review says "“Title” is already back in your tasks."
 - **After it:** Review stays open and announces "Restored “Title” as a new
   task." in its status line, which takes focus, so the outcome is read before
   the dialog closes. The copy is on its day at once.
@@ -1336,26 +1349,36 @@ cannot come back, but the user's intent to keep it can, as a new task.
   is made.
 - **Data:** the copy is an ordinary `create`, then `assign-list`,
   `set-labels`, and `set-completion` as needed, all core kinds with no switch.
-  The server checks the List and labels as for any task.
+  The rebuild and Review read the same projected Lists and labels
+  (`listRetryLists`, `labelRetryLabels`), so what Review names is what the
+  copy leaves out. The server still checks the List and labels as for any
+  task, so one archived between the copy and its upload conflicts as usual.
 
 ### Verification
 
 - **Unit** (`restore-retry.test.ts`): the same mutation ID gives the same ID;
   64 different ones give 64 different IDs; each has version 8 and the RFC 9562
-  variant and passes `z.uuid()`; the mapping, including a backlog week; each
-  omission and the sentence's variants.
+  variant and passes `z.uuid()`; the mapping, including a backlog week; an
+  archived, removed, or unserved List; archived, List, removed, and unserved
+  labels among active ones; each omission and the sentence's variants,
+  including the named List and labels.
 - **Replica** (`planner-replica-trash.test.ts`): a deleted-forever conflict
   queues the copy with its List, labels, and completion under the derived ID,
-  closes the conflict, and uploads; a second Retry finds the copy; a plain
-  task queues only the create; the conflict stays when the Trash is not
+  closes the conflict, and uploads; a second Retry finds the copy; an
+  archived List and an archived and a List label among active ones are left
+  out; neither is re-applied while unserved; a plain task queues only the
+  create; the conflict stays when the Trash is not
   served and while the task is still in Trash here; no copy for a task active
   here again.
 - **Review** (`planner-sync-conflict-dialog.test.tsx`): the button and copy,
-  the omissions sentence, read-only, Discard-only for other reasons, and the
-  dialog staying open with its focused announcement.
-- **Planner** (`planner-client-trash.test.tsx`): Undo offline queues the
-  restore, the server answers it deleted forever, Review's Restore as new task
-  puts the copy back, and the copy uploads.
+  the omissions sentence, the archived List and archived label named from
+  the projected catalog, read-only, Discard-only for other reasons, the
+  dialog staying open with its focused announcement, and "already back" when
+  the original is active again.
+- **Planner** (`planner-client-trash.test.tsx`): with Lists and labels
+  served, Undo offline queues the restore, the server answers it deleted
+  forever, Review's Restore as new task puts the copy back with its List and
+  label, and the copy uploads.
 - **Mutation checks:** each guard above was broken by hand, and a test failed
   every time.
 - **Worker:** no change (403,344 bytes raw, 115,701 gzip): the rebuild runs

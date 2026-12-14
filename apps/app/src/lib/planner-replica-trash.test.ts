@@ -686,7 +686,65 @@ describe("Restore as new task (ADR 0055, Task restore; B4b2)", () => {
   const features = "v1, entity:trashed-task, mutation:restore";
   const listId = "00000000-0000-4000-8000-0000000000b1";
   const label = { id: "00000000-0000-4000-8000-0000000000c1", name: "Focus" };
-  type Script = { after?: (call: number) => Record<string, unknown>; features?: string };
+  const errands = { id: "00000000-0000-4000-8000-0000000000c2", name: "Errands" };
+  const someday = { id: "00000000-0000-4000-8000-0000000000c3", name: "Someday" };
+  const sprint = { id: "00000000-0000-4000-8000-0000000000c4", name: "Sprint" };
+  type Script = {
+    after?: (call: number) => Record<string, unknown>;
+    features?: string;
+    /** The owner's Lists and labels, served with their kinds when given. */
+    lists?: Record<string, unknown>[];
+    labels?: Record<string, unknown>[];
+  };
+
+  function listEntity(archived = false) {
+    return {
+      id: listId,
+      name: "Work",
+      icon: null,
+      colorToken: null,
+      parentListId: null,
+      sortKey: 1024,
+      archivedAt: archived ? instant : null,
+      hasCustomIcon: false,
+      version: 1,
+      createdAt: instant,
+      updatedAt: instant
+    };
+  }
+
+  function labelEntity(
+    { id, name }: { id: string; name: string },
+    { archived = false, list = null }: { archived?: boolean; list?: string | null } = {}
+  ) {
+    return {
+      id,
+      listId: list,
+      name,
+      normalizedName: name.toLowerCase(),
+      icon: null,
+      colorToken: "teal",
+      sortKey: null,
+      archivedAt: archived ? instant : null,
+      hasCustomIcon: false,
+      version: 1,
+      createdAt: instant,
+      updatedAt: instant
+    };
+  }
+
+  function entitySnapshot(entityKind: string, entities: Record<string, unknown>[]) {
+    return {
+      entityKind,
+      revision: "5",
+      entities: entities.map((entity) => ({
+        entityId: entity.id,
+        revision: "2",
+        entity
+      })),
+      next: null
+    };
+  }
 
   /**
    * The server's Trash holds `trashed`; once this device sends its restore, the task is deleted
@@ -695,12 +753,20 @@ describe("Restore as new task (ADR 0055, Task restore; B4b2)", () => {
    */
   async function deletedForever(
     trashed = task({ id: newerTrash, title: "Newer plan" }),
-    { after = () => ({}), features: later }: Script = {}
+    { after = () => ({}), features: later, lists, labels }: Script = {}
   ) {
+    const served = [
+      features,
+      ...(lists ? ["entity:list"] : []),
+      ...(labels ? ["entity:label"] : [])
+    ].join(", ");
     const harness = await replicaWith((request, call) => {
-      const snapshot = (request.headers["x-uredan-sync-entity-snapshot"] ?? "").includes(
-        "trashed-task"
+      const requested = new Set(
+        (request.headers["x-uredan-sync-entity-snapshot"] ?? "")
+          .split(",")
+          .map((item) => item.trim().split("@")[0])
       );
+      const snapshot = requested.has("trashed-task");
       return {
         body: body({
           results: request.body.mutations.map(({ mutationId, kind }) =>
@@ -732,13 +798,15 @@ describe("Restore as new task (ADR 0055, Task restore; B4b2)", () => {
                       { ...serverTrash[1], entity: { ...serverTrash[1]!.entity, task: trashed } }
                     ],
                     next: null
-                  }
+                  },
+                  ...(lists && requested.has("list") ? [entitySnapshot("list", lists)] : []),
+                  ...(labels && requested.has("label") ? [entitySnapshot("label", labels)] : [])
                 ]
               }
             : {}),
           ...after(call)
         }),
-        features: later && call >= 4 ? later : features
+        features: later && call >= 4 ? later : served
       };
     });
     await harness.replica.sync();
@@ -764,7 +832,8 @@ describe("Restore as new task (ADR 0055, Task restore; B4b2)", () => {
         listId,
         labels: [label],
         completedAt: "2026-06-02T08:00:00.000Z"
-      })
+      }),
+      { lists: [listEntity()], labels: [labelEntity(label)] }
     );
     const copyId = await restoredCopyTaskId(conflict.mutationId);
     expect(await replica.resolveConflict(conflict.mutationId, "retry")).toBe(true);
@@ -799,6 +868,49 @@ describe("Restore as new task (ADR 0055, Task restore; B4b2)", () => {
       "set-completion"
     ]);
     expect(sent.every((mutation) => "taskId" in mutation && mutation.taskId === copyId)).toBe(true);
+    replica.close();
+  });
+
+  it("leaves out an archived List, and an archived or List label among active ones", async () => {
+    const { replica, database, conflict } = await deletedForever(
+      task({
+        id: newerTrash,
+        title: "Newer plan",
+        listId,
+        labels: [label, someday, errands, sprint]
+      }),
+      {
+        lists: [listEntity(true)],
+        labels: [
+          labelEntity(label),
+          labelEntity(someday, { archived: true }),
+          labelEntity(errands),
+          labelEntity(sprint, { list: listId })
+        ]
+      }
+    );
+    expect(await replica.resolveConflict(conflict.mutationId, "retry")).toBe(true);
+    const copyId = await restoredCopyTaskId(conflict.mutationId);
+    // No assign-list: the List is archived. Only the active global labels travel.
+    expect(await queuedKinds(database)).toEqual(["create", "set-labels"]);
+    expect((await database.outbox.toArray())[1]?.mutation).toMatchObject({
+      kind: "set-labels",
+      taskId: copyId,
+      labels: [label, errands]
+    });
+    expect(replica.getSnapshot().tasks.find(({ id }) => id === copyId)).toMatchObject({
+      listId: null,
+      labels: ["Focus", "Errands"]
+    });
+    replica.close();
+  });
+
+  it("leaves out the List and labels while this device serves neither", async () => {
+    const { replica, database, conflict } = await deletedForever(
+      task({ id: newerTrash, title: "Newer plan", listId, labels: [label] })
+    );
+    expect(await replica.resolveConflict(conflict.mutationId, "retry")).toBe(true);
+    expect(await queuedKinds(database)).toEqual(["create"]);
     replica.close();
   });
 

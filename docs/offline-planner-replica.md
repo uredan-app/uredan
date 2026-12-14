@@ -2236,18 +2236,27 @@ ADR 0055, "Task restore". The UX brief is the B4b2 amendment in
   or its copy is already here, and else queues a `create` of the copy, then
   `assign-list`, `set-labels`, and `set-completion` as the snapshot needs.
   These are core kinds, so the copy queues with no switch.
+- **The List and labels.** The rebuild reads the projected Lists and labels
+  (`listRetryLists`, `labelRetryLabels`, as Review does) and re-applies only
+  the task's List while it is active, and its global labels that are active
+  (`restoredCopy`). An archived or removed one would conflict on the copy, a
+  List label never travels in `set-labels`, and an unserved kind cannot be
+  confirmed, so all of these are left out.
 - **The copy** (`planner-sync-protocol/restore-retry.ts`): its fields come
   from the conflict's snapshot (`restoredCopy`). Its ID is a version 8 UUID
   from SHA-256 of the restore's mutation ID (`restoredCopyTaskId`). Retry
   deletes the conflict after the rebuild's write, not inside it, so a page
   that stops between them, or a second tab, retries the same conflict; the
   derived ID makes that retry `unchanged` instead of a second copy.
-- **Left out:** files, checklist items, reminder, and source link
-  (`restoredCopyOmissions`), which Review's sentence names; also status,
-  order, and the completion time.
+- **Left out:** files, checklist items, the List and labels above, reminder,
+  and source link (`restoredCopyOmissions`), which Review's sentence names,
+  the List and labels by name once Review has read them; also status, order,
+  and the completion time.
 - **Review** shows the Retry as **Restore as new task** for a `deleted`
   restore conflict with write access, and stays open after it with a focused
-  status line. Every other restore conflict stays Discard-only.
+  status line: "Restored “Title” as a new task.", or "“Title” is already back
+  in your tasks." when `currentTask` shows the original active again. Every
+  other restore conflict stays Discard-only.
 - **Known limit (B4c, deferred).** Files can't be added on this device to a
   task moved to Trash here until that Move to Trash syncs.
 - **Worker size.** None: the rebuild runs only in a page; a metafile

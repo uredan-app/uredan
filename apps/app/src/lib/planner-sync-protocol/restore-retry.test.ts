@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { task } from "../planner-replica-test-support";
 import {
+  type RestoredCopyReferences,
   restoreAsNewTaskCopy,
   restoredCopy,
   restoredCopyOmissions,
@@ -36,6 +37,32 @@ describe("restoredCopyTaskId (Track B step B4b2)", () => {
   });
 });
 
+const listId = "00000000-0000-4000-8000-0000000000b1";
+const focus = { id: "00000000-0000-4000-8000-0000000000c1", name: "Focus" };
+const errands = { id: "00000000-0000-4000-8000-0000000000c2", name: "Errands" };
+const someday = { id: "00000000-0000-4000-8000-0000000000c3", name: "Someday" };
+const sprint = { id: "00000000-0000-4000-8000-0000000000c4", name: "Sprint" };
+const gone = { id: "00000000-0000-4000-8000-0000000000c5", name: "Gone" };
+
+/** What this device shows: the List active, Focus and Errands active, Someday archived. */
+function shown({
+  listArchived = false,
+  listed = true,
+  labelled = true
+}: { listArchived?: boolean; listed?: boolean; labelled?: boolean } = {}): RestoredCopyReferences {
+  return {
+    lists: listed ? new Map([[listId, { name: "Work", archived: listArchived }]]) : null,
+    labels: labelled
+      ? new Map([
+          [focus.id, { name: "Focus", archived: false, listId: null }],
+          [errands.id, { name: "Errands", archived: false, listId: null }],
+          [someday.id, { name: "Someday", archived: true, listId: null }],
+          [sprint.id, { name: "Sprint", archived: false, listId }]
+        ])
+      : null
+  };
+}
+
 describe("restoredCopy", () => {
   it("keeps the create fields, its List, labels, and completion", () => {
     const trashed = task({
@@ -47,11 +74,11 @@ describe("restoredCopy", () => {
       plannedDate: "2026-07-27",
       dueDate: "2026-07-30",
       dueTime: "17:00",
-      listId: "00000000-0000-4000-8000-0000000000b1",
-      labels: [{ id: "00000000-0000-4000-8000-0000000000c1", name: "Focus" }],
+      listId,
+      labels: [focus],
       completedAt: "2026-07-27T10:00:00.000Z"
     });
-    expect(restoredCopy(trashed)).toEqual({
+    expect(restoredCopy(trashed, shown())).toEqual({
       create: {
         title: "Retired plan",
         notes: "Keep the outline",
@@ -63,15 +90,38 @@ describe("restoredCopy", () => {
         dueDate: "2026-07-30",
         dueTime: "17:00"
       },
-      listId: "00000000-0000-4000-8000-0000000000b1",
-      labels: [{ id: "00000000-0000-4000-8000-0000000000c1", name: "Focus" }],
+      listId,
+      labels: [focus],
       completed: true
     });
   });
 
+  it("leaves out an archived List, and keeps only active global labels", () => {
+    const trashed = task({ listId, labels: [focus, someday, errands, sprint, gone] });
+    const copy = restoredCopy(trashed, shown({ listArchived: true }));
+    expect(copy.listId).toBeNull();
+    // Someday is archived, Sprint is a List label, and Gone is no longer shown here.
+    expect(copy.labels).toEqual([focus, errands]);
+  });
+
+  it("leaves out a List or labels this device does not serve", () => {
+    const copy = restoredCopy(
+      task({ listId, labels: [focus] }),
+      shown({ listed: false, labelled: false })
+    );
+    expect(copy.listId).toBeNull();
+    expect(copy.labels).toEqual([]);
+  });
+
+  it("leaves out a List that is no longer shown", () => {
+    const copy = restoredCopy(task({ listId: "00000000-0000-4000-8000-0000000000b9" }), shown());
+    expect(copy.listId).toBeNull();
+  });
+
   it("keeps a backlog week, with no timeline start", () => {
     const copy = restoredCopy(
-      task({ plannedDate: null, backlogWeekStart: "2026-07-27", plannedStartMinutes: 540 })
+      task({ plannedDate: null, backlogWeekStart: "2026-07-27", plannedStartMinutes: 540 }),
+      shown()
     );
     expect(copy.create).toMatchObject({
       plannedDate: null,
@@ -137,5 +187,66 @@ describe("what Restore as new task leaves out", () => {
   ])("names %s", (_case, trashed, omissions, copy) => {
     expect(restoredCopyOmissions(trashed)).toEqual(omissions);
     expect(restoreAsNewTaskCopy(trashed)).toBe(copy);
+  });
+});
+
+describe("the List and labels Restore as new task leaves out", () => {
+  it.each([
+    ["an active List and labels", task({ listId, labels: [focus, errands] }), shown(), "of it"],
+    [
+      "an archived List",
+      task({ listId, labels: [focus] }),
+      shown({ listArchived: true }),
+      "without its archived List “Work”"
+    ],
+    [
+      "one archived label among several",
+      task({ labels: [focus, someday, errands] }),
+      shown(),
+      "without its archived label “Someday”"
+    ],
+    [
+      "a List label",
+      task({ listId, labels: [sprint] }),
+      shown(),
+      "without its List label “Sprint”"
+    ],
+    ["a removed label", task({ labels: [gone] }), shown(), "without its label “Gone”"],
+    [
+      "every kind at once, with files",
+      task({
+        listId,
+        labels: [someday, sprint, gone, focus],
+        attachmentPreview: {
+          id: "00000000-0000-4000-8000-0000000000e1",
+          filename: "brief.pdf",
+          contentType: "application/pdf"
+        }
+      }),
+      shown({ listArchived: true }),
+      "without its files, archived List “Work”, archived label “Someday”, List label “Sprint” or label “Gone”"
+    ],
+    [
+      "kinds this device does not serve, named from the Lists it last read",
+      task({ listId, labels: [focus, errands] }),
+      { ...shown({ listed: false, labelled: false }), listNames: new Map([[listId, "Work"]]) },
+      "without its List “Work” or labels “Focus” and “Errands”"
+    ],
+    [
+      "a List whose name this device never read",
+      task({ listId: "00000000-0000-4000-8000-0000000000b9" }),
+      shown(),
+      "without its List"
+    ]
+  ])("names %s", (_case, trashed, references, copy) => {
+    expect(restoreAsNewTaskCopy(trashed, references)).toBe(
+      `Restore as new task makes a copy ${copy}.`
+    );
+  });
+
+  it("names neither before Review has read them", () => {
+    expect(restoreAsNewTaskCopy(task({ listId, labels: [someday] }))).toBe(
+      "Restore as new task makes a copy of it."
+    );
   });
 });

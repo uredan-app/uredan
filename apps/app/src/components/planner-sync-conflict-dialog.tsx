@@ -964,13 +964,23 @@ function attachmentConflictReview(
  */
 function restoreReview(
   conflict: PlannerReplicaConflict,
-  writable: boolean
+  writable: boolean,
+  catalog: ConflictReferenceCatalog | null = null
 ): { summary: string | null; retry: boolean } | null {
   if (conflict.mutation.kind !== "restore") return null;
   if (conflict.status !== "conflict" || conflict.reason !== "deleted") {
     return { summary: null, retry: false };
   }
-  const restore = writable ? ` ${restoreAsNewTaskCopy(conflict.mutation.task)}` : "";
+  // The copy keeps only a List and labels this device shows active (`restoredCopy`), so the
+  // sentence names the rest once Review has read them.
+  const references = catalog
+    ? {
+        lists: catalog.lists ?? null,
+        labels: catalog.labels ?? null,
+        ...(catalog.listNames ? { listNames: catalog.listNames } : {})
+      }
+    : undefined;
+  const restore = writable ? ` ${restoreAsNewTaskCopy(conflict.mutation.task, references)}` : "";
   return {
     summary: `This task was deleted forever on another device, so it can't be restored.${restore} Your attempted change is retained below.`,
     retry: writable
@@ -985,7 +995,7 @@ function conflictSummary(
   attachmentReview: AttachmentReviewState | null = null,
   writable = false
 ): string {
-  const restoring = restoreReview(conflict, writable)?.summary;
+  const restoring = restoreReview(conflict, writable, catalog)?.summary;
   if (restoring) return restoring;
   const review =
     statusOrListLabelReview(conflict, catalog, statusRetry) ??
@@ -1310,7 +1320,13 @@ export function PlannerSyncConflictDialog({
       // Restore as new task stays open to say where the task went: the copy is new, so nothing
       // on the page says so where focus returns.
       if (action === "retry" && conflict.mutation.kind === "restore") {
-        setAnnouncement(`Restored “${conflict.mutation.task.title}” as a new task.`);
+        const title = conflict.mutation.task.title;
+        // A task restored elsewhere before this Retry is back as itself, and no copy was made.
+        setAnnouncement(
+          currentTask?.(conflict.taskId)
+            ? `“${title}” is already back in your tasks.`
+            : `Restored “${title}” as a new task.`
+        );
         return;
       }
       if (conflicts.length === 1 && queuedChanges.length === 0) onOpenChange(false);

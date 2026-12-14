@@ -497,9 +497,10 @@ describe("Planner Undo once the Move to Trash synced (ADR 0055, Task restore; B4
 
 describe("Restore as new task (ADR 0055, Task restore; B4b2)", () => {
   it("re-creates a task deleted forever elsewhere from Review, and uploads the copy", async () => {
+    // As in production, Lists and labels are on before `restore`, so the copy keeps them.
     await mount(
       [fixtureSourceTask(), fixtureOtherTask()],
-      "v1, entity:trashed-task, mutation:restore"
+      "v1, entity:list, entity:label, entity:trashed-task, mutation:restore"
     );
     // At revisions below the fake server's cursor, so its later delete of the row applies.
     server.entitySnapshots = [
@@ -511,6 +512,55 @@ describe("Restore as new task (ADR 0055, Task restore; B4b2)", () => {
             entityId: fixtureIds.source,
             revision: "2",
             entity: { task: fixtureSourceTask(), trashedAt: "2026-07-28T09:00:00.000Z" }
+          }
+        ],
+        next: null
+      },
+      {
+        entityKind: "list",
+        revision: "2",
+        entities: [
+          {
+            entityId: fixtureIds.list,
+            revision: "2",
+            entity: {
+              id: fixtureIds.list,
+              name: "Work",
+              icon: null,
+              colorToken: null,
+              parentListId: null,
+              sortKey: 1024,
+              archivedAt: null,
+              hasCustomIcon: false,
+              version: 1,
+              createdAt: instant,
+              updatedAt: instant
+            }
+          }
+        ],
+        next: null
+      },
+      {
+        entityKind: "label",
+        revision: "2",
+        entities: [
+          {
+            entityId: fixtureIds.globalLabel,
+            revision: "2",
+            entity: {
+              id: fixtureIds.globalLabel,
+              listId: null,
+              name: "Focus",
+              normalizedName: "focus",
+              icon: null,
+              colorToken: "teal",
+              sortKey: null,
+              archivedAt: null,
+              hasCustomIcon: false,
+              version: 1,
+              createdAt: instant,
+              updatedAt: instant
+            }
           }
         ],
         next: null

@@ -371,8 +371,16 @@ async function retryRestoreAsNewTask(
 ): Promise<ConflictRetryOutcome> {
   const trash = await replica.readProjectedEntities("trashed-task");
   if (!trash || trash.some(({ id }) => id === mutation.taskId)) return "unavailable";
+  // The copy re-applies only a List and labels this device shows active, as Review names them.
+  const [lists, labels] = await Promise.all([
+    replica.readProjectedEntities("list"),
+    replica.readProjectedEntities("label")
+  ]);
   const copyId = await restoredCopyTaskId(mutation.mutationId);
-  const copy = restoredCopy(mutation.task);
+  const copy = restoredCopy(mutation.task, {
+    lists: lists && listRetryLists(lists),
+    labels: labels && labelRetryLabels(labels)
+  });
   const { result } = await replica.write(async (write): Promise<ConflictRetryOutcome> => {
     if ((await write.get(mutation.taskId)) || (await write.get(copyId))) return "unchanged";
     await write.create({ id: copyId, ...copy.create });
