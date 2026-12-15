@@ -397,6 +397,28 @@ describe("calendar synchronization and watch orchestration", () => {
     expect(google.stopWatch).toHaveBeenCalledOnce();
     expect(google.events).not.toHaveBeenCalled();
     expect(repo.markCalendarDue).toHaveBeenCalledWith(ownerId, connectionId, newHash, now);
+    expect(signalDueWork).toHaveBeenCalledWith("sync-calendar-integrations", now);
+  });
+
+  it("signals restored access even when replacement already persisted the first sync", async () => {
+    const restored = calendar({ status: "syncing", statusReason: "access_restored" });
+    const repo = repository({
+      claimConnectionsForDiscovery: vi.fn(async () => [connection()]),
+      listCalendars: vi.fn(async () => [
+        calendar({ selected: false, accessRole: "freeBusyReader", nextSyncAt: null })
+      ]),
+      replaceCalendars: vi.fn(async () => ({ calendars: [restored], removed: [] })),
+      markCalendarDue: vi.fn(async () => false)
+    });
+    const service = createCalendarIntegrationService({
+      repository: repo,
+      environment,
+      now: () => now,
+      provider: provider(),
+      ownerAccess: async () => ({ canWrite: true, timeZone: "Europe/Zagreb" })
+    });
+    await expect(service.rediscoverConnections()).resolves.toMatchObject({ discovered: 1 });
+    expect(signalDueWork).toHaveBeenCalledWith("sync-calendar-integrations", now);
   });
 
   it("stops and removes a selected source that loses event-read access", async () => {
@@ -897,8 +919,8 @@ describe("calendar synchronization and watch orchestration", () => {
       failed: 0
     });
     expect(repo.markCalendarDue).not.toHaveBeenCalled();
+    expect(signalDueWork).not.toHaveBeenCalled();
     expect(repo.claimConnectionsForDiscovery).toHaveBeenCalledWith({
-      dueBefore: new Date(now.getTime() - 15 * 60_000),
       limit: 1,
       now
     });
@@ -930,7 +952,6 @@ describe("calendar synchronization and watch orchestration", () => {
       expect.objectContaining({ status: "stale", reason: "discovery_failed" })
     );
     expect(repo.claimConnectionsForDiscovery).toHaveBeenCalledWith({
-      dueBefore: new Date(now.getTime() - 15 * 60_000),
       limit: 1,
       now
     });

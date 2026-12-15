@@ -21,6 +21,7 @@ import {
 } from "drizzle-orm";
 import { z } from "zod";
 
+import { calendarDiscoveryDeadline, nextRoutineCalendarCheck } from "../../calendar-schedule";
 import type { Database } from "../../client";
 import { getDb } from "../../client";
 import { addCalendarDays } from "../../date";
@@ -1079,15 +1080,10 @@ export function createCalendarIntegrationCoreRepository(
     },
 
     async claimConnectionsForDiscovery(input: {
-      dueBefore: Date;
       limit?: number;
       now?: Date;
     }): Promise<CalendarConnection[]> {
-      const dueBefore = z.date().parse(input.dueBefore);
       const now = z.date().parse(input.now ?? new Date());
-      if (dueBefore > now) {
-        throw new RangeError("The calendar discovery boundary cannot be in the future.");
-      }
       const limit = z
         .number()
         .int()
@@ -1113,10 +1109,7 @@ export function createCalendarIntegrationCoreRepository(
                    and quarantine.provider_subject_key_version = ${calendarConnections.providerSubjectKeyVersion}
                    and quarantine.expires_at > ${now}
               )`,
-              or(
-                isNull(calendarConnections.lastDiscoveredAt),
-                lte(calendarConnections.lastDiscoveredAt, dueBefore)
-              )
+              lte(calendarDiscoveryDeadline, now)
             )
           )
           .orderBy(
@@ -3010,7 +3003,8 @@ export function createCalendarIntegrationCoreRepository(
             syncClaimToken: null,
             syncClaimExpiresAt: null,
             retryCount: 0,
-            nextSyncAt: input.nextSyncAt ?? new Date(confirmedAt.getTime() + 15 * 60_000),
+            nextSyncAt:
+              input.nextSyncAt ?? nextRoutineCalendarCheck(sql`${confirmedAt}::timestamptz`),
             lastConfirmedAt: confirmedAt,
             status: "healthy",
             statusReason: null,
