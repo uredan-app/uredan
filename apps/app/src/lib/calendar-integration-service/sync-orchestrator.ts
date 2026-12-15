@@ -5,10 +5,8 @@ import { z } from "zod";
 import { createCalendarProviderAccess } from "./provider-access";
 import {
   CIRCUIT_RETRY_MILLISECONDS,
-  DISCOVERY_INTERVAL_MILLISECONDS,
   MAX_SYNC_EVENTS,
   MAX_SYNC_PAGES,
-  SYNC_INTERVAL_MILLISECONDS,
   WATCH_LIFETIME_MILLISECONDS,
   WATCH_RENEWAL_MILLISECONDS,
   CalendarIntegrationConflictError,
@@ -51,10 +49,10 @@ export function createCalendarSyncOrchestrator(context: CalendarIntegrationConte
       return new Set(previous.map((calendar) => calendar.externalCalendarHash));
     }
     const discoveredIds = new Set(discovered.map((calendar) => calendar.externalId));
-    const previouslySelected = new Set(
+    const previouslySelected = new Map(
       previous
         .filter((calendar) => calendar.selected)
-        .map((calendar) => calendar.externalCalendarHash)
+        .map((calendar) => [calendar.externalCalendarHash, calendar.nextSyncAt?.getTime()])
     );
     const removedHashes = new Set(
       previous
@@ -112,10 +110,15 @@ export function createCalendarSyncOrchestrator(context: CalendarIntegrationConte
           )
         )
     );
+    // Discovery and event sync run concurrently. Re-signalling an unchanged
+    // deadline would invalidate the sweep's checkpoint even after sync succeeds.
     if (
       replacement.calendars.some(
         (calendar) =>
-          calendar.selected && calendar.nextSyncAt !== null && calendar.nextSyncAt <= clock()
+          calendar.selected &&
+          calendar.nextSyncAt !== null &&
+          calendar.nextSyncAt <= clock() &&
+          calendar.nextSyncAt.getTime() !== previouslySelected.get(calendar.externalCalendarHash)
       )
     ) {
       await signalDueWork("sync-calendar-integrations", clock());
@@ -133,7 +136,6 @@ export function createCalendarSyncOrchestrator(context: CalendarIntegrationConte
     }
     const current = clock();
     const connections = await repository.claimConnectionsForDiscovery({
-      dueBefore: new Date(current.getTime() - DISCOVERY_INTERVAL_MILLISECONDS),
       limit,
       now: current
     });
@@ -289,7 +291,6 @@ export function createCalendarSyncOrchestrator(context: CalendarIntegrationConte
           syncToken: finalSyncToken,
           claimToken: claim.claimToken,
           lastConfirmedAt: confirmedAt,
-          nextSyncAt: new Date(confirmedAt.getTime() + SYNC_INTERVAL_MILLISECONDS),
           now: confirmedAt
         }
       );

@@ -6,10 +6,7 @@ import { dueWorkWakeup, signalDueWork } from "@/lib/due-work-wakeup";
 import { resolveCalendarIntegrationRolloutState } from "@/lib/calendar-integration-config";
 import { createCalendarIntegrationService } from "@/lib/calendar-integration-service";
 import { calendarRouteError, noStoreCalendarResponse } from "@/lib/calendar-integration-route";
-import {
-  DISCOVERY_INTERVAL_MILLISECONDS,
-  WATCH_RENEWAL_MILLISECONDS
-} from "@/lib/calendar-integration-service/shared";
+import { WATCH_RENEWAL_MILLISECONDS } from "@/lib/calendar-integration-service/shared";
 import { annotateRouteTelemetry, withRouteTelemetry } from "@/lib/route-telemetry";
 import { enforceRateLimit, rateLimitPolicies } from "@/lib/rate-limit";
 
@@ -189,9 +186,7 @@ async function handleRequest(request: Request): Promise<Response> {
       watches.due < 2 &&
       !maintenanceNeedsAnotherPass(maintenance)
     ) {
-      await wakeup.checkpoint?.(() =>
-        nextCalendarWakeup(DISCOVERY_INTERVAL_MILLISECONDS, WATCH_RENEWAL_MILLISECONDS)
-      );
+      await wakeup.checkpoint?.(() => nextCalendarWakeup(WATCH_RENEWAL_MILLISECONDS));
     }
     const log = {
       event: "calendar_integration_cron_health",

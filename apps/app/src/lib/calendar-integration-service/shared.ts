@@ -53,8 +53,6 @@ import type {
 } from "./provider-contracts";
 
 export const OAUTH_TTL_MILLISECONDS = 10 * 60_000;
-export const SYNC_INTERVAL_MILLISECONDS = 15 * 60_000;
-export const DISCOVERY_INTERVAL_MILLISECONDS = 15 * 60_000;
 export const WATCH_LIFETIME_MILLISECONDS = 6 * 24 * 60 * 60_000;
 export const WATCH_RENEWAL_MILLISECONDS = 24 * 60 * 60_000;
 export const CIRCUIT_RETRY_MILLISECONDS = 60 * 60_000;
