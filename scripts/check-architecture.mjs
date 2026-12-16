@@ -439,7 +439,7 @@ try {
       "      - name: Set up Node.js",
       "        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4",
       "        with:",
-      "          node-version: 22",
+      "          node-version: 26",
       "          cache: pnpm"
     ].join("\n"),
     [
@@ -489,7 +489,7 @@ try {
     "cancel-in-progress: false",
     "if: github.ref == 'refs/heads/main'",
     "environment: production-database",
-    "node-version: 22",
+    "node-version: 26",
     "git rev-parse origin/main",
     "DATABASE_URL_UNPOOLED: ${{ secrets.PRODUCTION_DATABASE_URL_UNPOOLED }}",
     "db:audit-source-link-transition"
