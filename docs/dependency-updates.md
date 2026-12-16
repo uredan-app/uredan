@@ -13,7 +13,7 @@ the UIER and Gredice setup with one consolidated update PR:
   never auto-merges. Actions remain pinned to commit digests.
 - Major updates and pre-1.0 minor updates stay on the dashboard until explicitly
   approved, then use grouped review PRs under the same one-open-PR limit.
-- Node.js and `@types/node` stay on 22.x until an intentional runtime upgrade.
+- Node.js and `@types/node` stay on 26.x until an intentional runtime upgrade.
 - The MCP transport SDK and handler stay on the accepted 1.29.x and 1.1.x lines
   from [ADR 0012](./adr/0012-mcp-first-application-access.md); later transport
   versions require their separate protocol conformance review.

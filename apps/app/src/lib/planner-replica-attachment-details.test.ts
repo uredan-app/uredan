@@ -300,6 +300,8 @@ describe("removing an attachment in task details (ADR 0056, Removal)", () => {
   });
 
   it("queues a removal while online without Web Locks, where an upload cannot be ruled out", async () => {
+    // Node 26 exposes locks on the prototype. Shadow it for this no-lock browser case.
+    Object.defineProperty(navigator, "locks", { configurable: true, value: undefined });
     const { replica } = await detailsReplica();
     const draft = fileDraft();
     await addTaskFiles(replica, taskId, [draft], 0, noEstimate);

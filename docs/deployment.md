@@ -31,7 +31,7 @@ Verify this contract before a paid launch and at least once per billing cycle:
 
 1. Run `pnpm exec vercel project ls --scope uredan` and inspect both projects;
    their account must be the `uredan` team, their roots must remain
-   `apps/app` and `apps/web`, and their runtime must remain Node 22.
+   `apps/app` and `apps/web`, and their runtime must remain Node 26.
 2. Check every personal Vercel scope available to the owner and confirm that no
    public Uredan or Nunc deployment remains there.
 3. In the team Billing settings, confirm the plan is active, the billing owner
@@ -63,8 +63,8 @@ Create two Next.js projects from the same repository.
 
 | Project      | Root directory | Runtime |
 | ------------ | -------------- | ------- |
-| `uredan-app` | `apps/app`     | Node 22 |
-| `uredan-web` | `apps/web`     | Node 22 |
+| `uredan-app` | `apps/app`     | Node 26 |
+| `uredan-web` | `apps/web`     | Node 26 |
 
 Keep source files outside each root directory available because both
 applications consume workspace packages. Enable Corepack so the

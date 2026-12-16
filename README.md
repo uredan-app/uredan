@@ -48,7 +48,7 @@ Sign in with Google. Uredan is free while in alpha.
 
 ## Run it locally
 
-You need Node.js 22 and pnpm 10 (via Corepack).
+You need Node.js 26 and pnpm 11 (install Corepack separately if needed).
 
 ```sh
 pnpm install
