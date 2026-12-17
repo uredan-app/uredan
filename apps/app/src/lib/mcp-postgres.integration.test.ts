@@ -38,6 +38,7 @@ import {
   GET as listBrowserSourcesV2,
   DELETE as detachBrowserSourceV2
 } from "../app/api/task-system/tasks/[taskId]/external-source/v2/route";
+import { PUT as reorderBrowserListTasks } from "../app/api/task-system/lists/[listId]/reorder-tasks/route";
 import { DELETE, GET, OPTIONS, POST } from "../app/mcp/route";
 
 const describePostgres =
@@ -1055,6 +1056,184 @@ describePostgres("MCP and browser conformance with disposable PostgreSQL", () =>
       expectedVersion: (await tasks.getById(ownerA, c))!.version
     });
     expect(errorCode(foreign)).toBe("NOT_FOUND");
+  });
+
+  it("answers NOT_FOUND and CONFLICT, not INTERNAL, for the advanced tools' expected repository errors", async () => {
+    const lists = createTaskListRepository();
+    const tasks = createTaskRepository();
+    const list = await lists.create(ownerA, { name: "Errands" });
+    // A day after any real clock, so the MCP request's overdue rollover leaves these tasks alone.
+    const plannedDate = "2099-06-01";
+    const ids: string[] = [];
+    for (const [title, sortKey] of [
+      ["A", 100],
+      ["B", 200]
+    ] as const) {
+      const task = await tasks.create(ownerA, {
+        title,
+        plannedDate,
+        backlogWeekStart: null,
+        sortKey
+      });
+      await lists.assignTasks(ownerA, { taskIds: [task.id], listId: list.id });
+      ids.push(task.id);
+    }
+    const [a, b] = ids as [string, string];
+    const versions = async () =>
+      Object.fromEntries(
+        await Promise.all(
+          [a, b].map(async (id) => [id, (await tasks.getById(ownerA, id))!.version] as const)
+        )
+      );
+    const current = await versions();
+    const reorder = (listId: string, expectedVersions: Record<string, number>) => ({
+      idempotencyKey: randomUUID(),
+      listId,
+      taskIds: [b, a],
+      expectedVersions
+    });
+    const safe = (result: ToolResult) => JSON.parse(result.content[0]!.text).error.message;
+
+    // A stale version is a conflict that reorders nothing.
+    const stale = await call(
+      "tasks_reorder_in_list",
+      reorder(list.id, { ...current, [a]: current[a]! + 5 })
+    );
+    expect(errorCode(stale)).toBe("CONFLICT");
+    expect(safe(stale)).toBe("The requested item changed while the request was being applied.");
+    expect((await lists.getTasks(ownerA, list.id)).map(({ id }) => id)).toEqual([a, b]);
+
+    // A List the owner does not have, missing or another owner's, is not found.
+    const missing = await call("tasks_reorder_in_list", reorder(missingId, current));
+    expect(errorCode(missing)).toBe("NOT_FOUND");
+    expect(safe(missing)).toBe("The requested item was not found.");
+    expect(missing.content[0]!.text).not.toContain(missingId);
+    const theirs = await lists.create(ownerB, { name: "Theirs" });
+    expect(errorCode(await call("tasks_reorder_in_list", reorder(theirs.id, current)))).toBe(
+      "NOT_FOUND"
+    );
+
+    // The same holds for other advanced ports: a missing task or work session is not found.
+    const status = await call("statuses_assign", {
+      idempotencyKey: randomUUID(),
+      taskId: missingId,
+      expectedTaskVersion: 1,
+      statusId: missingId
+    });
+    expect(errorCode(status)).toBe("NOT_FOUND");
+    const session = await call("work_sessions_update", {
+      idempotencyKey: randomUUID(),
+      sessionId: missingId,
+      taskId: a,
+      expectedVersion: 1,
+      status: "completed"
+    });
+    expect(errorCode(session)).toBe("NOT_FOUND");
+
+    // The audit records the domain outcome, not an internal failure.
+    const audits = await harness.queryRows<{ tool: string; reason: string }>(
+      "select tool, reason from mcp_audit_events where outcome = 'failed'"
+    );
+    expect(audits.map(({ tool, reason }) => `${tool} ${reason}`).sort()).toEqual([
+      "statuses_assign not_found",
+      "tasks_reorder_in_list conflict",
+      "tasks_reorder_in_list not_found",
+      "tasks_reorder_in_list not_found",
+      "work_sessions_update not_found"
+    ]);
+
+    // A valid reorder still succeeds.
+    const reordered: ToolResult = await rpc("tools/call", {
+      name: "tasks_reorder_in_list",
+      arguments: reorder(list.id, await versions())
+    });
+    expect(reordered.isError).not.toBe(true);
+    expect((await lists.getTasks(ownerA, list.id)).map(({ id }) => id)).toEqual([b, a]);
+  });
+
+  it("keeps the browser's List reorder answers exactly as before", async () => {
+    const lists = createTaskListRepository();
+    const tasks = createTaskRepository();
+    const list = await lists.create(ownerA, { name: "Errands" });
+    const task = await tasks.create(ownerA, {
+      title: "A",
+      plannedDate: "2099-06-01",
+      backlogWeekStart: null,
+      sortKey: 100
+    });
+    await lists.assignTasks(ownerA, { taskIds: [task.id], listId: list.id });
+    const version = (await tasks.getById(ownerA, task.id))!.version;
+    const put = (listId: string, expectedVersion: number) =>
+      reorderBrowserListTasks(
+        browserRequest(`/api/task-system/lists/${listId}/reorder-tasks`, "PUT", {
+          idempotencyKey: randomUUID(),
+          taskIds: [task.id],
+          expectedVersions: { [task.id]: expectedVersion }
+        }),
+        { params: Promise.resolve({ listId }) }
+      );
+
+    const stale = await put(list.id, version + 5);
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({
+      code: "version_conflict",
+      expectedVersion: version + 5
+    });
+    const missing = await put(missingId, version);
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({
+      error: "The List was not found.",
+      code: "list_not_found"
+    });
+  });
+
+  it("keeps an unexpected repository failure INTERNAL over MCP, with none of its text", async () => {
+    const lists = createTaskListRepository();
+    const tasks = createTaskRepository();
+    const list = await lists.create(ownerA, { name: "Errands" });
+    const ids: string[] = [];
+    for (const sortKey of [100, 200]) {
+      const task = await tasks.create(ownerA, {
+        title: `Task ${sortKey}`,
+        plannedDate: "2099-06-01",
+        backlogWeekStart: null,
+        sortKey
+      });
+      await lists.assignTasks(ownerA, { taskIds: [task.id], listId: list.id });
+      ids.push(task.id);
+    }
+    const [a, b] = ids as [string, string];
+    const expectedVersions = Object.fromEntries(
+      await Promise.all(
+        ids.map(async (id) => [id, (await tasks.getById(ownerA, id))!.version] as const)
+      )
+    );
+    await harness.queryRows(
+      "create function mcp_test_reject_reorder() returns trigger language plpgsql as $$ begin raise exception 'private reorder outage in tasks.organization_sort_key'; end $$"
+    );
+    try {
+      await harness.queryRows(
+        "create trigger mcp_test_reorder_outage before update on tasks for each row execute function mcp_test_reject_reorder()"
+      );
+      const failed = await call("tasks_reorder_in_list", {
+        idempotencyKey: randomUUID(),
+        listId: list.id,
+        taskIds: [b, a],
+        expectedVersions
+      });
+      expect(errorCode(failed)).toBe("INTERNAL");
+      expect(JSON.parse(failed.content[0]!.text)).toEqual({
+        error: { code: "INTERNAL", message: "The operation could not be completed." }
+      });
+      expect(failed.content[0]!.text).not.toMatch(/private|outage|organization_sort_key|trigger/);
+      const [audit] = await harness.queryRows<{ outcome: string; reason: string }>(
+        "select outcome, reason from mcp_audit_events where tool = 'tasks_reorder_in_list'"
+      );
+      expect(audit).toEqual({ outcome: "failed", reason: "internal" });
+    } finally {
+      await harness.queryRows("drop trigger if exists mcp_test_reorder_outage on tasks");
+      await harness.queryRows("drop function mcp_test_reject_reorder()");
+    }
   });
 
   it("rejects unknown tools and experimental task execution before any mutation", async () => {

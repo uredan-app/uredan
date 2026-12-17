@@ -660,9 +660,13 @@ describe("MCP server adapter", () => {
       await application.startWorkSession(principal(), start);
       const otherClient = principal("client-2");
       const otherApplication = await applicationFor(otherClient);
-      await expect(otherApplication.startWorkSession(otherClient, start)).rejects.toThrow(
-        "idempotency key was already used"
-      );
+      // The replay conflict reaches MCP as CONFLICT, carrying the repository's error as its cause.
+      await expect(otherApplication.startWorkSession(otherClient, start)).rejects.toMatchObject({
+        code: "CONFLICT",
+        cause: expect.objectContaining({
+          message: expect.stringContaining("idempotency key was already used")
+        })
+      });
       expect(base.workSessions.getById).not.toHaveBeenCalled();
       expect(transactional.workSessions.start).toHaveBeenCalledTimes(1);
     });
