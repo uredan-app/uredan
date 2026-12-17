@@ -470,3 +470,10 @@ the pattern from the offline status and List label assignment brief.
 - **Revert checks.** Reverting each fix fails at least one test: the in-place
   key, either summary, Try again, the draft reset, marking a read, gating the
   editor, keeping Edit focusable, and moving focus after Try again.
+
+### Known gap
+
+A read that fails for good, such as a 403 or 404, keeps **Edit** and **Add**
+disabled with **Try again** offered, and each try fails the same way. Before
+this change, a failed read left **Add** enabled. Review accepted this as a low
+gap on 2026-12-14. Reopening the details or reconnecting still reads again.
