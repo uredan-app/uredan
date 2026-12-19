@@ -2176,3 +2176,113 @@ Linear evidence still applies.
   refusal keeps focus". Each fails when its behaviour is reverted.
 - The label turn-on's whole-journey check adds an offline **Create and apply**
   from task details at desktop and 375 px, then a reload and a reconnect.
+
+## Amendment 2026-12-19: dragging within a List offline (B5c)
+
+### User outcome and frequency
+
+On a desktop with a fine pointer, an owner drags a card within a List's task
+view offline, as they already can online and as **Move up in List** and **Move
+down in List** already do offline. The drag saves one move on the device and
+syncs later. Owners who plan from Lists reorder daily, and a drag is the
+quickest way to move a card several places at once. No kind is turned on here.
+Until the B5 turn-on change, every control behaves exactly as today.
+
+### Existing journey and regression surface
+
+Traced in code on 2026-12-19 at `800188f5`. The authenticated app was not
+run, because `set-organization-order` is not advertised in any environment
+yet. The whole-journey check belongs to the B5 turn-on change (see
+Verification).
+
+Today, after B5:
+
+- **Online.** A drag calls `reorderListTask`, the same callback as the menu
+  items. While the kind is advertised and the replica holds the task, that
+  callback saves one move on the device.
+- **Offline.** The menu items do the same. Drag, however, is off, because its
+  enabling condition needs a connection. The B5b amendment kept that rule and
+  left drag offline as a follow-up. So offline the card cannot be picked up,
+  and the owner has to step one place at a time through the menu.
+
+Must not regress:
+
+- drag online, with the kind on or off;
+- All's same-day reorder, which stays online-only (Track G);
+- drag's other conditions: a fine pointer, every task in the List loaded, not
+  read-only, not selecting, no change pending, an unfiltered default view;
+- touch, which has no card drag;
+- the menu items;
+- drag's announcements and its keyboard path.
+
+### Current pattern evidence
+
+This is the B5b design, unchanged except for when drag is available. Drag
+calls the same move as the menu items, which already save offline. Todoist and
+Linear, revalidated on 2026-11-08 for that design, reorder items in place
+offline and sync the order later. No control, step, or wording changes, so
+further research would not change the decision.
+
+### Options and rejected alternatives
+
+- **Drag on offline in a List while the kind is advertised (chosen).** Drag
+  then has exactly the menu items' availability, and it saves through the
+  same callback.
+- **Drag on offline for All's same-day reorder too.** Rejected for this step.
+  That reorder has no command that saves on the device, so offline it could
+  only fail. Its enabling condition is Track G's.
+- **Keep drag online-only.** Rejected. Offline, a card that can be moved from
+  its menu but not dragged is an unexplained gap, and stepping a card one
+  place at a time through a menu is slow.
+
+### Decision
+
+- **When drag is on offline.** In a List's task view, drag stays on offline
+  while `set-organization-order` is advertised with its gate open. Its other
+  conditions are unchanged.
+- **What a drop does.** A drop saves one move on the device, placing the task
+  between its new neighbours in its lane, and the view shows the new order at
+  once. The menu items do the same.
+- **Unchanged.** Online, drag is unchanged. With the kind off, drag is off
+  offline, as today. All's same-day reorder stays online-only.
+
+The step delta is zero. Offline, a drag replaces a series of menu steps, and
+no step is added.
+
+### State, responsive, accessibility, and data contract
+
+- **Offline.** With the kind open, a drop queues one `set-organization-order`.
+  The offline notice counts it with other task changes. With the kind closed,
+  drag stays off, as today.
+- **Loading.** Drag waits until every task in the view has loaded, as today.
+  Offline, that is the replica's view of the List.
+- **Error.** If a move cannot be saved on the device, the card keeps its
+  place, the error shows as for the menu items, and the drag announces "Could
+  not move" with the task's title. A conflict at sync offers Discard, with
+  B5b's messages.
+- **Empty, read-only, selection mode, pending change.** Unchanged: drag is off
+  or has nothing to move.
+- **Keyboard, touch, focus, narrow viewport, reduced motion.** Unchanged. A
+  coarse pointer and the 375 px view have no card drag and keep the named menu
+  items. The drag's pickup, position, drop, and cancel announcements are
+  unchanged.
+- **Rollback.** Closing the kind turns drag off offline again. A held move
+  follows B5's rollback.
+- **Destructive.** None.
+
+### Verification plan
+
+- Component, in the offline Tasks shell on a fine pointer
+  (`tasks-client-list-move.test.tsx`):
+  - with the kind advertised, drag is on in the List, and a drop queues one
+    move between its new neighbours and sends no request;
+  - without the kind, drag is off offline;
+  - in All, with the kind advertised, the same-day reorder's drag stays off
+    offline.
+- Mutation checks, each failing a test:
+  - drag kept online-only;
+  - All included offline;
+  - no advertisement check.
+- The B5 turn-on's whole-journey check adds a desktop drag offline: drag a
+  card two places down in a List, reload and see the order kept, then
+  reconnect and see one `set-organization-order` upload.

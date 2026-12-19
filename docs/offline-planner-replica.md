@@ -2829,3 +2829,28 @@ online.
   - `planner-sync-conflict-dialog-list-move.test.tsx`: a gone task, a
     conflict on another field, and a conflict that leaves the task in its
     List keep the general messages.
+
+## Dragging within a List offline (Track B, B5c)
+
+A drag in a List's task view now stays on offline while
+`set-organization-order` is advertised. The UX amendment is "dragging within a
+List offline (B5c)" in
+[offline catalog and Trash UX](./research/offline-catalog-and-trash-ux.md).
+
+- **Change.** `tasks-client.tsx` adds `listMovesSaveOnDevice` to drag's
+  enabling condition, `directListCardReorderEnabled`. It holds when the view
+  is a List, the page is live, and `organizationOrderQueueable` is true. Drag
+  already called `reorderListTask`, which saves one move on the device in
+  that case (B5), so a drop offline saves one move, as the menu items do.
+- **Unchanged.** Online, drag behaves as before. With the kind off, drag
+  stays off offline. All's same-day reorder keeps its online-only condition,
+  which Track G owns. Drag's other conditions are as before: a desktop fine
+  pointer, every task in the view loaded, not read-only, not selecting, and
+  no change pending. Offline, "every task loaded" means the replica's view of
+  the List.
+- **Worker size.** None of this is in the worker.
+- **Tests.** In `tasks-client-list-move.test.tsx`, on a fine pointer in the
+  offline shell:
+  - with the kind, drag is on and a drop queues one move with no request;
+  - without it, drag is off;
+  - in All, with the kind, drag stays off.

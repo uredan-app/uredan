@@ -7836,6 +7836,12 @@ export function TasksClient({
     filters.sort === "default";
   const manualListReorderEnabled = selectedView.startsWith("list:") && unfilteredDefaultTaskView;
   const manualSameDayReorderEnabled = selectedView === "all" && unfilteredDefaultTaskView;
+  // ADR 0055, Track B step B5c: while `set-organization-order` is advertised, a drag in a List
+  // saves one move on this device, so it stays on offline. All's same-day reorder stays online.
+  const listMovesSaveOnDevice =
+    manualListReorderEnabled &&
+    mode === "live" &&
+    organizationOrderQueueable(localReplicaSnapshot.syncFeatures);
   const directListCardReorderEnabled =
     (manualListReorderEnabled || manualSameDayReorderEnabled) &&
     desktopFinePointer &&
@@ -7844,7 +7850,7 @@ export function TasksClient({
     !taskViewReadOnly &&
     !taskSelectionMode &&
     !pendingTaskId &&
-    (mode === "mock" || offlineQuickAdd.online);
+    (mode === "mock" || offlineQuickAdd.online || listMovesSaveOnDevice);
 
   async function reorderListTask(task: PlannerTask, targetId: string): Promise<boolean> {
     if (!manualListReorderEnabled || !task.listId || taskViewReadOnly || pendingTaskId)

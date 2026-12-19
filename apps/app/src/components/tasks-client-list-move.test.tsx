@@ -21,13 +21,17 @@ import type { SyncEntityPayloads } from "@/lib/planner-sync-protocol";
  * Moving a task inside its List in the offline Tasks shell (ADR 0055, Track B step B5; offline
  * catalog UX amendment of 2026-12-14): with `set-organization-order` advertised, Move up or down
  * in List and drag save one move on this device and send no whole-set request. Without it, the
- * move keeps today's offline message and queues nothing.
+ * move keeps today's offline message and queues nothing. Drag itself stays on offline in a List
+ * while the kind is advertised (step B5c), and All's same-day reorder keeps it online-only.
  */
 
 const injected = vi.hoisted(() => ({
   replicaOptions: {} as Partial<PlannerReplicaOptions>,
   replicas: [] as PlannerReplica[],
-  moves: new Map<string, (sourceId: string, targetId: string) => Promise<boolean>>()
+  moves: new Map<string, (sourceId: string, targetId: string) => Promise<boolean>>(),
+  /** Each lane's drag state, as the sortable list receives it. */
+  dragDisabled: new Map<string, boolean>(),
+  finePointer: false
 }));
 
 vi.mock("@/lib/planner-replica", async (importOriginal) => {
@@ -57,7 +61,9 @@ vi.mock("@/components/authenticated-product-shell", () => ({
     setMobileNavigationHidden: vi.fn()
   })
 }));
-vi.mock("@/hooks/use-desktop-fine-pointer", () => ({ useDesktopFinePointer: () => false }));
+vi.mock("@/hooks/use-desktop-fine-pointer", () => ({
+  useDesktopFinePointer: () => injected.finePointer
+}));
 vi.mock("@/lib/task-completion-sound", () => ({
   playTaskCompletionSound: vi.fn(),
   prepareTaskCompletionSound: vi.fn()
@@ -68,15 +74,18 @@ vi.mock("./tasks/task-view-sortable-list", () => ({
   TaskViewSortableList: ({
     tasks,
     group,
+    disabled,
     onMove,
     renderTask
   }: {
     tasks: PlannerTask[];
     group: string;
+    disabled?: boolean;
     onMove: (sourceId: string, targetId: string) => Promise<boolean>;
     renderTask: (task: PlannerTask) => ReactNode;
   }) => {
     injected.moves.set(group, onMove);
+    injected.dragDisabled.set(group, disabled === true);
     return tasks.map((task) => <div key={task.id}>{renderTask(task)}</div>);
   }
 }));
@@ -123,6 +132,8 @@ beforeEach(() => {
   window.history.replaceState({}, "", `/tasks/list:${WORK}`);
   injected.replicas = [];
   injected.moves.clear();
+  injected.dragDisabled.clear();
+  injected.finePointer = false;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -176,8 +187,8 @@ function advertisingSync(advertised: string[]) {
   }) as typeof fetch;
 }
 
-/** The seeded replica, opened by the offline Tasks shell on Work's List view. */
-async function openOfflineList(advertised: string[]) {
+/** The seeded replica, opened by the offline Tasks shell on Work's List view, or on All. */
+async function openOfflineList(advertised: string[], view: "list" | "all" = "list") {
   const databaseName = `task-library-list-move-${crypto.randomUUID()}`;
   const { createPlannerReplica } =
     await vi.importActual<typeof import("@/lib/planner-replica")>("@/lib/planner-replica");
@@ -202,11 +213,13 @@ async function openOfflineList(advertised: string[]) {
       throw new TypeError("Failed to fetch");
     })
   );
+  const initialView = view === "all" ? "all" : `list:${WORK}`;
+  window.history.replaceState({}, "", `/tasks/${initialView}`);
   await act(async () => {
     root.render(
       <TasksClient
         initialTasks={[]}
-        initialView={`list:${WORK}`}
+        initialView={initialView}
         initialCompletion="any"
         today="2026-07-28"
         timeZone="Europe/Zagreb"
@@ -220,7 +233,7 @@ async function openOfflineList(advertised: string[]) {
   });
   const replica = injected.replicas[0]!;
   await until(() => expect(replica.getSnapshot().initialized).toBe(true));
-  await until(() => expect(cardTitles()).toEqual(["First", "Second", "Third"]));
+  await until(() => expect(cardTitles().toSorted()).toEqual(["First", "Second", "Third"]));
   // The List view is read-only until it knows Work, from the saved catalog.
   await until(() => {
     const navigation = container.querySelector('[data-slot="task-library-navigation"]');
@@ -292,5 +305,42 @@ describe("moving a task inside its List in the offline Tasks shell", () => {
     expect(cardTitles()).toEqual(["First", "Second", "Third"]);
     expect(queuedKinds(replica)).toEqual([]);
     expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  describe("dragging a card on a desktop (step B5c)", () => {
+    beforeEach(() => {
+      injected.finePointer = true;
+    });
+
+    it("keeps drag on offline in a List while the kind is advertised", async () => {
+      const replica = await openOfflineList(["mutation:set-organization-order"]);
+
+      await until(() => expect([...injected.dragDisabled.values()]).toContain(false));
+      expect(await move(SECOND, THIRD)).toBe(true);
+
+      await until(() => expect(cardTitles()).toEqual(["First", "Third", "Second"]));
+      expect(queuedKinds(replica)).toEqual(["set-organization-order"]);
+      expect(replica.getSnapshot().queuedChanges[0]!.mutation).toMatchObject({
+        taskId: SECOND,
+        listId: WORK,
+        afterId: THIRD,
+        beforeId: null
+      });
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+    });
+
+    it("keeps drag off offline until the kind is advertised", async () => {
+      await openOfflineList([]);
+
+      await until(() => expect(injected.dragDisabled.size).toBeGreaterThan(0));
+      expect([...injected.dragDisabled.values()].every(Boolean)).toBe(true);
+    });
+
+    it("keeps All's same-day reorder online-only, with the kind advertised", async () => {
+      await openOfflineList(["mutation:set-organization-order"], "all");
+
+      await until(() => expect(injected.dragDisabled.size).toBeGreaterThan(0));
+      expect([...injected.dragDisabled.values()].every(Boolean)).toBe(true);
+    });
   });
 });
