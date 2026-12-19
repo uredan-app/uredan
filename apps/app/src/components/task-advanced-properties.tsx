@@ -9,10 +9,10 @@ import {
   checklistItemsSaveLocally,
   removeChecklistItemCommand,
   reorderChecklistItemCommand,
-  restoreChecklistItemCommand,
   type ChecklistCommandReplica,
   type ChecklistCommandResult,
-  type ChecklistLocalUndo
+  type ChecklistLocalUndo,
+  undoChecklistRemoveCommand
 } from "@/lib/task-commands/checklist";
 import { TaskCommandNeedsConnectionError } from "@/lib/task-commands/context";
 import {
@@ -1254,7 +1254,8 @@ function TaskAdvancedProperties({
       if (removal.route === "outbox") undo = removal.undo;
       result = removal;
     } else if (command.kind === "restore" && localChecklistUndo) {
-      result = await restoreChecklistItemCommand(context, {
+      // Cancelled on this device while the removal is unsent; otherwise a queued restore.
+      result = await undoChecklistRemoveCommand(context, {
         parentId: task.id,
         undo: localChecklistUndo
       });

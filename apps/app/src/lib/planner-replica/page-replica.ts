@@ -42,7 +42,7 @@ import {
   queuedRowIds,
   storedEntityMutationTitle
 } from "./queued-mutations";
-import { rebuildRowsFromQueue, writtenRowIds } from "./queued-row-rebuild";
+import { rebuildRowsFromQueue, usesAnyRow, writtenRowIds } from "./queued-row-rebuild";
 import {
   PlannerReplica,
   type PlannerReplicaAttachmentTransfer,
@@ -101,6 +101,9 @@ export const UNSENT_DELETE_LOCK_WAIT_MS = 10_000;
 
 /** An attachment change task details can cancel while it has not left this device. */
 export type UnsentAttachmentChangeKind = "add-attachment" | "remove-attachment";
+
+/** A checklist item's queued removal, which task details' Undo cancels while it is unsent. */
+export type UnsentChecklistRemove = { parentId: string; childTaskId: string; mutationId: string };
 
 /**
  * A page's replica. Pages are the only callers of the commands below, so they live here, outside
@@ -763,6 +766,89 @@ class PlannerPageReplica extends PlannerReplica {
   }
 
   /**
+   * ADR 0034, 2026-11-08 amendment, "Remove a child (to Trash) and its Undo": Undo of a checklist
+   * item's removal that never left this device. The `checklist-remove` is dropped, and the parent
+   * and child rows are rebuilt from their server rows and the rest of the queue, in one
+   * transaction: the item is back in its place and the child out of Trash. Nothing is uploaded.
+   *
+   * It cancels only the removal `mutationId` names, and only while that removal has no delivery
+   * attempt and is the newest queued change of the parent and the child, with no later change
+   * naming the child. Like `cancelUnsentDelete`, it runs under the sync lock and waits up to
+   * `lockWaitMs` for a sync in flight, then decides from what that sync left.
+   *
+   * Returns the parent, or null when the removal may have reached the server, is no longer
+   * queued, has a later change that depends on it, or no sync let go of the lock in time. The
+   * caller then queues `checklist-restore`, as before. Pages are its only callers, so it lives
+   * here, outside the engine the worker bundles.
+   */
+  async cancelUnsentChecklistRemove(
+    removal: UnsentChecklistRemove,
+    { lockWaitMs = UNSENT_DELETE_LOCK_WAIT_MS }: { lockWaitMs?: number } = {}
+  ): Promise<PlannerTask | null> {
+    if (!this.initialized) await this.initialize();
+    if (!this.initialized) return null;
+    if (!this.projection.loaded) await this.reloadAll();
+    let committed: ReplicaCommittedWrite | null = null;
+    const cancel = () =>
+      this.enqueueProjection(async () => {
+        const ownerId = this.options.ownerId;
+        let applied: ReplicaCommittedWrite | null = null;
+        try {
+          await this.db.transaction(
+            "rw",
+            this.db.tasks,
+            this.db.outbox,
+            this.db.meta,
+            async (transaction) => {
+              const tables = transactionTables(transaction);
+              const meta = await tables.meta.get(ownerId);
+              if (!meta) throw new Error("Planner replica has not been initialized.");
+              this.assertActiveSession(meta, await tables.meta.get(ACTIVE_REPLICA_META_KEY));
+              const outbox = await tables.outbox.where("ownerId").equals(ownerId).toArray();
+              const cancellable = cancellableChecklistRemove(removal, outbox);
+              if (!cancellable) return;
+              await tables.outbox.delete(taskKey(ownerId, removal.mutationId));
+              const rows = await rebuildRowsWithoutRecord(
+                tables,
+                ownerId,
+                cancellable.rowIds,
+                cancellable.remaining
+              );
+              const nextMeta = withTaskRowsStamp(meta);
+              await tables.meta.put(nextMeta);
+              applied = {
+                rows,
+                outboxDeleted: [removal.mutationId],
+                meta: nextMeta,
+                metaBefore: meta
+              };
+            }
+          );
+        } catch (error) {
+          throw this.recordStorageWriteFailure(error);
+        }
+        this.recordStorageWriteSuccess();
+        const write = applied as ReplicaCommittedWrite | null;
+        if (write) this.applyCommittedWriteNow(write);
+        committed = write;
+      });
+    const ran = await this.underSyncLock(
+      cancel,
+      lockWaitMs,
+      // Without locks, only an offline tab with no sync running can rule out an upload.
+      () => !this.isOnline() && !this.syncActive() && !this.syncPromise
+    );
+    const write = committed as ReplicaCommittedWrite | null;
+    if (ran === null || !write) return null;
+    // Peers reread the rebuilt rows through the usual channel.
+    this.notifyChanged(write.rows.keys(), false, committedTaskRowsStep(write));
+    const parent = write.rows.get(removal.parentId)?.task;
+    return (
+      this.projection.task(removal.parentId) ?? (parent ? syncTaskToPlannerTask(parent) : null)
+    );
+  }
+
+  /**
    * ADR 0056: Review's Discard of a refused file. It is the base's discard, but the write runs in
    * the projection queue with the task's row reread right behind it, with the queue and Review.
    * During the upload run that refused the file, a tab's row can still name it as the card's
@@ -887,6 +973,20 @@ export function cancelUnsentDelete(
 }
 
 /**
+ * {@link PlannerPageReplica.cancelUnsentChecklistRemove} for a page's replica; null for any other
+ * replica, which never queues a checklist change.
+ */
+export function cancelUnsentChecklistRemove(
+  replica: object,
+  removal: UnsentChecklistRemove,
+  options?: { lockWaitMs?: number }
+): Promise<PlannerTask | null> {
+  return replica instanceof PlannerPageReplica
+    ? replica.cancelUnsentChecklistRemove(removal, options)
+    : Promise.resolve(null);
+}
+
+/**
  * {@link PlannerPageReplica.useExistingEntity} for a page's replica. Any other replica never
  * reaches Review, so it refuses.
  */
@@ -960,6 +1060,78 @@ function beforeQueuedDelete(
     task = applyQueuedToRow(task, pending.mutation, pending.createdAt, taskId);
   }
   return { task, delete: latest };
+}
+
+/**
+ * The removal {@link PlannerPageReplica.cancelUnsentChecklistRemove} may cancel, with the rows it
+ * wrote and the queue without it: queued, never sent, the newest change of every row it wrote, and
+ * named by no later change. A later change of the parent or the child was made over the removal,
+ * and a later change naming the child, such as its restore from Trash, depends on it.
+ */
+function cancellableChecklistRemove(
+  removal: UnsentChecklistRemove,
+  outbox: readonly ReplicaOutboxRecord[]
+): { rowIds: Set<string>; remaining: ReplicaOutboxRecord[] } | null {
+  const record = outbox.find(({ mutationId }) => mutationId === removal.mutationId);
+  // A delivery attempt may have reached the server.
+  if (!record || (record.attempts ?? 0) > 0) return null;
+  const { mutation } = record;
+  if (
+    mutation.kind !== "checklist-remove" ||
+    record.taskId !== removal.parentId ||
+    mutation.childTaskId !== removal.childTaskId
+  ) {
+    return null;
+  }
+  const rowIds = writtenRowIds([record]);
+  rowIds.add(removal.parentId);
+  rowIds.add(removal.childTaskId);
+  const dependent = outbox.some(
+    (pending) =>
+      pending.sequenceKey.localeCompare(record.sequenceKey) > 0 &&
+      (usesAnyRow(pending, rowIds) ||
+        JSON.stringify(pending.mutation).includes(mutation.childTaskId))
+  );
+  if (dependent) return null;
+  return { rowIds, remaining: outbox.filter((pending) => pending !== record) };
+}
+
+/**
+ * Rebuilds rows from their server rows and the queued records that still write them, in queue
+ * order, as `rebuildRowsFromQueue` does, and also a row with no stored record: a child created on
+ * this device and then removed exists only through its queue. A row left with neither a server
+ * nor a local task is deleted. Returns every row it wrote, null for a deleted one.
+ */
+async function rebuildRowsWithoutRecord(
+  tables: ReplicaTransactionTables,
+  ownerId: string,
+  rowIds: ReadonlySet<string>,
+  outbox: readonly ReplicaOutboxRecord[]
+): Promise<Map<string, ReplicaTaskRecord | null>> {
+  const ids = [...rowIds];
+  const stored = await tables.tasks.bulkGet(ids.map((id) => taskKey(ownerId, id)));
+  const queued = [...outbox].sort((left, right) =>
+    left.sequenceKey.localeCompare(right.sequenceKey)
+  );
+  const rows = new Map<string, ReplicaTaskRecord | null>();
+  for (const [index, id] of ids.entries()) {
+    const record = stored[index] ?? { ownerId, id, serverTask: null, task: null };
+    let task = record.serverTask;
+    for (const pending of queued) {
+      if (queuedRowIds(pending.mutation).includes(id)) {
+        task = applyQueuedToRow(task, pending.mutation, pending.createdAt, id);
+      }
+    }
+    const next: ReplicaTaskRecord = { ...record, task };
+    if (next.task || next.serverTask) {
+      await tables.tasks.put(next);
+      rows.set(id, next);
+    } else if (stored[index]) {
+      await tables.tasks.delete(taskKey(ownerId, id));
+      rows.set(id, null);
+    }
+  }
+  return rows;
 }
 
 /**

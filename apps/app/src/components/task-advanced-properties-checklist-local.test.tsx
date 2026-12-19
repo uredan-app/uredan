@@ -17,7 +17,8 @@ const commands = vi.hoisted(() => ({
   add: vi.fn(),
   reorder: vi.fn(),
   remove: vi.fn(),
-  restore: vi.fn()
+  restore: vi.fn(),
+  undo: vi.fn()
 }));
 
 // The checklist primitive has its own stories; these tests read its props and drive its callbacks.
@@ -40,7 +41,8 @@ vi.mock("@/lib/task-commands/checklist", async (importOriginal) => {
     addChecklistItemsCommand: commands.add,
     reorderChecklistItemCommand: commands.reorder,
     removeChecklistItemCommand: commands.remove,
-    restoreChecklistItemCommand: commands.restore
+    restoreChecklistItemCommand: commands.restore,
+    undoChecklistRemoveCommand: commands.undo
   };
 });
 
@@ -288,11 +290,20 @@ describe("the details checklist with the replica", () => {
     expect(controls.checklist?.items).toEqual([book]);
   });
 
-  it("deletes and undoes through the replica", async () => {
+  // Undo cancels the unsent removal on this device, or queues a restore once it may have been
+  // sent (`undoChecklistRemoveCommand`); either way the panel shows the same result.
+  it.each([
+    ["cancelled on this device", parent()],
+    ["restored through the queue", parent([{ ...pack, version: 2 }, book])]
+  ])("deletes and undoes through the replica: %s", async (_route, undone) => {
     const { replica } = stubReplica(ALL_KINDS, parent());
-    const undo = { item: pack, anchor: { afterItemId: null, beforeItemId: book.id } };
+    const undo = {
+      item: pack,
+      anchor: { afterItemId: null, beforeItemId: book.id },
+      removalMutationId: id(90)
+    };
     commands.remove.mockResolvedValue({ route: "outbox", parent: parent([book]), undo });
-    commands.restore.mockResolvedValue({ route: "outbox", parent: parent() });
+    commands.undo.mockResolvedValue({ route: "outbox", parent: undone });
     await render({ replica });
     await settle(() => expect(controls.checklist?.items).toEqual([pack, book]));
 
@@ -310,8 +321,43 @@ describe("the details checklist with the replica", () => {
     await act(async () => {
       await controls.checklist?.onUndo?.();
     });
-    expect(commands.restore).toHaveBeenCalledWith(expect.anything(), { parentId, undo });
-    expect(controls.checklist?.items).toEqual([pack, book]);
+    expect(commands.undo).toHaveBeenCalledWith(expect.anything(), { parentId, undo });
+    expect(commands.restore).not.toHaveBeenCalled();
+    expect(controls.checklist?.items).toEqual(undone.checklistItems);
+    expect(controls.checklist?.undoLabel).toBeUndefined();
+    expect(controls.checklist?.error).toBeFalsy();
+    expect(checklistRequests().filter(([, init]) => init?.method === "PATCH")).toEqual([]);
+  });
+
+  it("without a replica, deletes and undoes through the server, as before", async () => {
+    const bodies: Array<{ command: { kind: string; undo?: unknown } }> = [];
+    fetcher.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname !== `/api/task-system/tasks/${parentId}/checklist-tasks`) {
+        return json({}, 404);
+      }
+      if (init?.method !== "PATCH")
+        return json({ items: [pack, book], taskVersion: 4, undo: null });
+      const body = JSON.parse(String(init.body)) as (typeof bodies)[number];
+      bodies.push(body);
+      return body.command.kind === "delete"
+        ? json({ items: [book], taskVersion: 5, undo: { item: pack, index: 0 } })
+        : json({ items: [{ ...pack, version: 2 }, book], taskVersion: 6, undo: null });
+    });
+    await render({});
+    await settle(() => expect(controls.checklist?.items).toEqual([pack, book]));
+
+    await act(async () => {
+      await controls.checklist?.onDelete(pack);
+    });
+    expect(controls.checklist?.undoLabel).toBe("Pack");
+    await act(async () => {
+      await controls.checklist?.onUndo?.();
+    });
+    expect(bodies.map(({ command }) => command.kind)).toEqual(["delete", "restore"]);
+    expect(bodies[1]?.command.undo).toEqual({ item: pack, index: 0 });
+    expect(commands.undo).not.toHaveBeenCalled();
+    expect(controls.checklist?.items).toEqual([{ ...pack, version: 2 }, book]);
     expect(controls.checklist?.undoLabel).toBeUndefined();
   });
 

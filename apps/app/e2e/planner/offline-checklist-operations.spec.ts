@@ -31,7 +31,8 @@ test.use({ serviceWorkers: "block" });
 /**
  * Track D's whole journey offline (ADR 0034, 2026-11-08 amendment; ADR 0055): checklist add,
  * reorder, remove and Undo, split, and group are saved on this device, survive a reload, and
- * upload in order once the connection returns. The server is a fake that advertises the six
+ * upload in order once the connection returns. Undo cancels the unsent removal on this device, so
+ * neither reaches the server. The server is a fake that advertises the six
  * kinds only in its own responses, validates every upload with the server's protocol schemas, and
  * answers with increasing revisions, so the replica settles as in production. How the real server
  * applies these mutations is covered by `checklist-capabilities.integration.test.ts`.
@@ -424,8 +425,6 @@ test("keeps offline checklist, split, and group changes through a reload and upl
       "checklist-add",
       "checklist-add",
       "checklist-reorder",
-      "checklist-remove",
-      "checklist-restore",
       "split-duration",
       ...(compact ? [] : ["group-as-checklist", "create", "group-as-checklist"])
     ]);
@@ -462,7 +461,7 @@ async function expectDeviceChanges(page: Page, compact: boolean) {
 
 /** The upload log: the server's view of this device's changes. */
 function expectUploadedChanges(uploaded: SyncMutation[], compact: boolean) {
-  const [flights, rooms, invites, reorder, remove, restore, split, ...groups] = uploaded;
+  const [flights, rooms, invites, reorder, split, ...groups] = uploaded;
   const added = [flights, rooms, invites].map((mutation) => {
     if (mutation?.kind !== "checklist-add") throw new Error("Expected a checklist add.");
     expect(mutation.taskId).toBe(offsite.id);
@@ -482,17 +481,10 @@ function expectUploadedChanges(uploaded: SyncMutation[], compact: boolean) {
     afterId: flightsItem!.itemId,
     beforeId: roomsItem!.itemId
   });
-  expect(remove).toMatchObject({
-    kind: "checklist-remove",
-    taskId: offsite.id,
-    childTaskId: roomsItem!.taskId
-  });
-  expect(restore).toMatchObject({
-    kind: "checklist-restore",
-    taskId: offsite.id,
-    childTaskId: roomsItem!.taskId,
-    title: "Reserve rooms"
-  });
+  // Undo cancelled the unsent removal on this device: neither it nor a restore was sent.
+  expect(
+    uploaded.filter(({ kind }) => kind === "checklist-remove" || kind === "checklist-restore")
+  ).toEqual([]);
   expect(split).toMatchObject({
     kind: "split-duration",
     taskId: report.id,

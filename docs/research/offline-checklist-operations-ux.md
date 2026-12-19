@@ -470,3 +470,65 @@ the pattern from the offline status and List label assignment brief.
 - **Revert checks.** Reverting each fix fails at least one test: the in-place
   key, either summary, Try again, the draft reset, marking a read, gating the
   editor, keeping Edit focusable, and moving focus after Try again.
+
+## Amendment 2026-12-19: Undo cancels an unsent removal on this device
+
+### User outcome and journey
+
+Track D. ADR 0034's amendment says Undo of a removed checklist item "cancels
+it locally while it is unsent", and this brief's unit plan lists a local Undo
+cancel. Until now, Undo of a removal saved on this device always queued
+`checklist-restore`. Remove plus Undo before a sync uploaded both changes: the
+child went to the server's Trash and came back, and if the restore then
+conflicted, it stayed there.
+
+The journey is unchanged: **task details → item's More actions → Delete →
+Undo** in the Undo row. Traced in code on 2026-12-19 at `800188f5`.
+
+### Decision
+
+- **Cancel while unsent.** Undo first asks the replica to cancel the removal it
+  queued. The cancel drops the `checklist-remove` and rebuilds the parent and
+  child rows from their server rows and the rest of the queue, in one
+  IndexedDB transaction. Nothing is uploaded, and the item comes back with its
+  version unchanged. Other tabs reread both rows through the replica channel.
+- **When it applies.** Only while the removal has no delivery attempt and is
+  the newest queued change of the parent and the child, with no later change
+  naming the child. The cancel runs under the sync lock and waits up to 10
+  seconds for a sync in flight, as Trash's Undo does, then decides from what
+  that sync left.
+- **Otherwise.** Undo queues `checklist-restore`, exactly as before. That
+  covers a removal that may have reached the server, a later change, a sync
+  that held the lock too long, and a failed cancel.
+- **Same for the user.** Both routes show the same Undo row, copy, focus, and
+  result, and neither adds a step. Without a replica, Undo keeps the online
+  route unchanged.
+- **Data.** No new kind, schema, migration, or MCP capability. The cancel is a
+  page's (`page-replica.ts`), so the Background Sync worker is unchanged: at
+  `800188f5` it measured 406,437 raw and 116,529 gzip bytes with and without
+  this change.
+
+### Verification
+
+- **Command tests** (`task-commands/checklist.test.ts`, the real replica):
+  - an unsent removal is cancelled, with nothing queued or uploaded, also for
+    an item added on this device;
+  - each refusal restores through the queue instead: a delivery attempt, a later
+    change of the parent, a later change of the child, a later change naming
+    the child, and a failed cancel;
+  - Undo waits for another tab's sync that did not send the removal, then
+    cancels;
+  - a sync that starts before Undo takes the lock and uploads the removal
+    leaves Undo to restore after it;
+  - another tab shows the rebuilt rows.
+- **Panel tests:** Undo goes through the cancel-or-restore command, and both
+  results show the same; without a replica, Undo uses the server route.
+- **Worker:** the metafile check keeps `page-replica.ts` and the checklist
+  commands out of the worker.
+- **Playwright:** the offline journey's remove and Undo now upload neither
+  change, on Chromium and WebKit at 1280 and 375 px.
+- **Revert checks.** Reverting each part fails at least one test: trying the
+  cancel at all (five command tests and the journey), the delivery-attempt
+  check, the later-change checks for the rows and for naming the child, the
+  sync lock, rebuilding a row only the queue holds, the peer notice, and the
+  panel's use of the command.
