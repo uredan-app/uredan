@@ -2,8 +2,11 @@
   "name": "@uredan/app",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": "26.x"
+  },
   "scripts": {
-    "build": "node ../../scripts/vercel-build-app.mjs",
+    "build": "node -v && node ../../scripts/vercel-build-app.mjs",
     "clean": "rm -rf .next coverage playwright-report test-results public/sw.js",
     "dev": "node scripts/dev.mjs",
     "lint": "biome lint scripts src e2e e2e-linear test-fixtures/linear-drag playwright.config.ts playwright.public.config.ts playwright.linear-drag.config.ts vitest.config.mts",

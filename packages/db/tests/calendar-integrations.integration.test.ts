@@ -2351,15 +2351,13 @@ describePostgres("calendar integration persistence", () => {
       status: "healthy",
       lastDiscoveredAt: discoveredAt
     });
-    const claimAt = new Date(now.getTime() + 3_000);
+    const claimAt = new Date(now.getTime() + 15 * 60_000);
     const [left, right] = await Promise.all([
       repository.claimConnectionsForDiscovery({
-        dueBefore: new Date(now.getTime() + 2_000),
         limit: 1,
         now: claimAt
       }),
       repository.claimConnectionsForDiscovery({
-        dueBefore: new Date(now.getTime() + 2_000),
         limit: 1,
         now: claimAt
       })
@@ -3006,7 +3004,6 @@ describePostgres("calendar integration persistence", () => {
     ).resolves.toEqual([]);
     await expect(
       repository.claimConnectionsForDiscovery({
-        dueBefore: now,
         limit: 1,
         now: new Date(now.getTime() + 1)
       })
@@ -3049,7 +3046,6 @@ describePostgres("calendar integration persistence", () => {
     );
     await expect(
       repository.claimConnectionsForDiscovery({
-        dueBefore: reconnectAt,
         limit: 1,
         now: reconnectAt
       })

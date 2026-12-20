@@ -13,11 +13,11 @@ const azure = { path: "/api/cron/sync-azure-devops-work-sources", schedule: "*/2
 const defaultCrons = [
   { path: "/api/cron/deliver-reminders", schedule: "* * * * *" },
   { path: "/api/cron/purge-import-previews", schedule: "0 4 * * *" },
-  { path: "/api/cron/purge-external-draft-commands", schedule: "35 * * * *" },
-  { path: "/api/cron/purge-gmail-oauth-transactions", schedule: "45 * * * *" },
+  { path: "/api/cron/purge-external-draft-commands", schedule: "30 * * * *" },
+  { path: "/api/cron/purge-gmail-oauth-transactions", schedule: "40 * * * *" },
   { path: "/api/cron/purge-slack-oauth-transactions", schedule: "50 * * * *" },
   { path: "/api/cron/purge-task-attachments", schedule: "20 4 * * *" },
-  { path: "/api/cron/purge-sync-history", schedule: "25 * * * *" },
+  { path: "/api/cron/purge-sync-history", schedule: "20 * * * *" },
   { path: "/api/cron/sync-calendar-integrations", schedule: "* * * * *" },
   { path: "/api/cron/sync-github-work-sources", schedule: "*/5 * * * *" },
   { path: "/api/cron/purge-linear-retention", schedule: "*/5 * * * *" }

@@ -665,7 +665,7 @@ deploy, made only with the owner's approval. Collect this evidence first:
 
 1. **Automated, with the switch on.** On a branch that sets
    `PLANNER_BACKGROUND_SYNC_ENABLED = true` in
-   `apps/app/src/lib/background-sync-config.ts`, run the root gates on Node 22.
+   `apps/app/src/lib/background-sync-config.ts`, run the root gates on Node 26.
    This is ADR 0057's gate (rollout step 3): the fence, owner-switch, and lock
    tests pass against the worker build. Check these in particular:
    - `service-worker.test.ts` and `service-worker-build.test.ts`: the built

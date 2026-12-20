@@ -11,6 +11,59 @@ Issues: [#194](https://github.com/uredan-app/uredan/issues/194),
 [#196](https://github.com/uredan-app/uredan/issues/196), and
 [#199](https://github.com/uredan-app/uredan/issues/199)
 
+## Routine Calendar scheduling (2026-12-15)
+
+### User outcome and frequency
+
+Owners who enable Calendar should keep seeing current events without waiting
+for background refresh or taking another action. Group routine checks within
+the existing fifteen-minute healthy freshness target.
+
+### Existing journey and regression surface
+
+Owners select calendars in Settings and return to Planner, Plan or Timeline.
+The minute worker reconciles provider changes even after a missed push.
+Selection, initial sync, event actions, revocation, retries and watch renewal
+all depend on deadlines that may precede the next routine check.
+
+### Current pattern evidence
+
+The [quiet refresh study](#quiet-background-calendar-refresh-addendum) and
+[ADR 0027](../adr/0027-read-only-calendar-integrations.md) cover this exact
+journey. Rechecked the UI and brand guides, `usePlannerCalendar` and its
+30-second refresh, the disabled Last confirmed story, browser recovery tests
+and the worker's parallel discovery, sync and renewal paths. No new workflow,
+component or visual treatment is needed.
+
+### Options and rejected alternatives
+
+Restricting the cron to quarter hours would delay urgent work. Keeping separate
+timers from completion scatters routine polls across minutes. Align only
+healthy routine deadlines and keep the existing minute worker and repair bound.
+
+### Recommended integration and before/after steps
+
+Before and after, enter Planner and continue planning with zero extra steps.
+Background completion requires no dismissal, cancellation or focus change.
+Settings retains its own retry, cancellation and focus return.
+
+### State, responsive, accessibility, and data contract
+
+Desktop and 375 px touch views retain the same keyboard focus, motion, loading,
+empty and offline behavior. Keep the actual confirmation timestamp, stale
+indicator and disabled actions on error. Read-only access, checkbox rollback,
+disconnect and deletion fences, owner isolation, browser and MCP projections
+and reminder delivery remain unchanged.
+
+### Verification plan
+
+Exercise simultaneous accounts, exact and late boundaries, an earlier
+deadline, a missed push, watch renewal, failure recovery and capacity overflow
+against synthetic fixtures. Check Planner refocus and stale recovery on desktop
+and mobile, plus selection and event actions. Compare freshness, backlog,
+provider failures and reminder handoffs after release. Revert the scheduling
+change through the normal release if any regress.
+
 ## Quiet background calendar refresh addendum
 
 Reviewed: 2026-10-03

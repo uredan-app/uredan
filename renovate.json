@@ -30,9 +30,9 @@
       "rangeStrategy": "auto"
     },
     {
-      "description": "Keep Node.js and its declarations on the Node.js 22 runtime used by CI and production; upgrade the runtime together by hand",
+      "description": "Keep Node.js and its declarations on the Node.js 26 runtime used by CI and production; upgrade the runtime together by hand",
       "matchDepNames": ["node", "@types/node"],
-      "allowedVersions": "22.x"
+      "allowedVersions": "26.x"
     },
     {
       "description": "ADR 0012 keeps the transport SDK on the qualified 1.29 line until a separate protocol conformance review",

@@ -2,8 +2,8 @@
 
 ## Prerequisites
 
-- Node.js 22
-- pnpm 10 through Corepack
+- Node.js 26
+- pnpm 11 (install Corepack separately if needed)
 - Docker or another local PostgreSQL 17 instance for database checks
 
 Copy `.env.example` to `.env.local` only for local development. Never commit
