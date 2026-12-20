@@ -2952,3 +2952,33 @@ List offline (B5c)" in
   - with the kind, drag is on and a drop queues one move with no request;
   - without it, drag is off;
   - in All, with the kind, drag stays off.
+
+## Labels of a List whose create is queued (Track B, B2 follow-up)
+
+Tasks reads no labels of a List whose create is still queued on the device,
+as Planner does since B7. The UX amendment is "labels of a List whose create
+is queued (B2 follow-up)" in
+[offline catalog and Trash UX](./research/offline-catalog-and-trash-ux.md).
+
+- **Why.** The server answers 404 for such a List's labels until its
+  `list-create` syncs. Tasks' read of the active Lists' labels fails as a
+  whole when one request fails, so right after a create online it said "List
+  labels could not be refreshed" and refreshed no List's labels.
+- **Change.** `useQueuedListIds` in `hooks/use-projected-lists.ts` names the
+  replica's Lists whose `revision` is null, and keeps its identity while the
+  same Lists stay queued. Planner's catalog hook now uses it too.
+  - **The page's read** in `tasks-client.tsx` leaves those Lists out, and the
+    set of Lists it covers, for the B2b2 merge and replace rules, is the Lists
+    it read. Once a List syncs, the read runs again and includes it.
+  - **The List-label manager** does not read a queued List's labels from the
+    server while label edits save on the device; it shows the replica's.
+    While label edits use the server, it keeps its read, and with it the
+    server's 404 and **Retry** until the List syncs.
+- **Worker size.** None of this is in the worker.
+- **Tests.** `tasks-client-list-label-manager.test.tsx`'s server now answers
+  404 for the labels of a List it does not hold, as the server does. Online:
+  - with the List kinds, a List created on the device is not read before it
+    syncs, and is read once the device holds the server's copy;
+  - with the label kinds too, its manager opens with no server read, and a
+    label created there queues in that List;
+  - with the label kinds off, its manager keeps the server read.
