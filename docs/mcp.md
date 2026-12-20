@@ -236,6 +236,19 @@ Status assignment, and integration work sessions. Work-session receipt
 fingerprints and replay reads retain the verified MCP client identity;
 display names and provider slugs never authorize a session update.
 
+An expected repository error reaches each versioned task tool as a typed
+result:
+
+- a task, List, or other owned item that is missing, or belongs to another
+  owner, is `NOT_FOUND`;
+- a stale version, or any other repository conflict, is `CONFLICT`.
+
+Some advanced ports pass these errors through by class, and the browser routes
+map that class to their own status and body. MCP's task runtime maps them in
+`apps/app/src/lib/mcp-repository-errors.ts`, so browser answers and sync
+outcomes are unchanged. Any other failure stays `INTERNAL`. An error's message
+is always its code's fixed message, never the underlying exception text.
+
 Reminder configuration and state are portable capabilities. Web Push delivery
 is a browser channel rather than an MCP transport: Production uses the
 scheduled delivery mode, while Preview exposes an isolated authorized manual
@@ -486,6 +499,8 @@ The suite negotiates stateless JSON, discovers original registry mappings and
 annotations, validates successful structured outputs and text fallbacks,
 exercises all eight original task tools alongside browser routes, checks opaque
 pagination and saved-local rollover, rejects foreign/missing IDs equivalently,
+maps the advanced tools' expected repository errors to `NOT_FOUND` and
+`CONFLICT` while an unexpected failure stays a content-free `INTERNAL`,
 and verifies read-only writes, deletion permission, immediate local grant
 revocation, owner/client/category limits, content-free audit storage, storage
 outages, and the kill switch. Browser and MCP changes must be visible to each
