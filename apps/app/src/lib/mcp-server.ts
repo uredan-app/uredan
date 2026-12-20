@@ -36,6 +36,7 @@ import {
 } from "./account-export-server";
 import { createApplicationServerRuntime } from "./application-server";
 import { createAdvancedTaskApplicationPorts } from "./advanced-task-system-server";
+import { withExpectedRepositoryErrors } from "./mcp-repository-errors";
 import { createCalendarApplicationRuntime } from "./calendar-application-server";
 import { resolveCalendarIntegrationRolloutState } from "./calendar-integration-config";
 import { createExternalIssueApplicationRuntime } from "./external-issue-application-server";
@@ -261,7 +262,8 @@ async function createMcpTaskApplication(
     today: dateInTimeZone(now, access.timezone),
     now
   });
-  return createBrowserTaskApplication(context, {
+  // Expected repository errors reach MCP as NOT_FOUND or CONFLICT, not INTERNAL.
+  const application = createBrowserTaskApplication(context, {
     ...createAdvancedTaskApplicationPorts(
       {
         ownerId: principal.subject,
@@ -350,6 +352,7 @@ async function createMcpTaskApplication(
       }
     }
   }).application;
+  return withExpectedRepositoryErrors(application);
 }
 
 async function createMcpExternalDraftApplication(
