@@ -305,6 +305,11 @@ async function openOnlineShell(
     pendingSync?: { changes: unknown[] };
     /** Labels another device deleted permanently: reads leave them out, and changes get 404. */
     deletedElsewhere?: Set<string>;
+    /**
+     * The Lists the server holds besides Work, which have no labels. It answers 404 for the
+     * labels of any other List, such as one whose create is still queued on this device.
+     */
+    serverLists?: Set<string>;
   } = {}
 ) {
   const databaseName = await seedReplica(advertised);
@@ -314,6 +319,7 @@ async function openOnlineShell(
   });
   const serverListLabels = hold.serverLabels ?? LABELS.map(serverLabel);
   const deletedElsewhere = hold.deletedElsewhere ?? new Set<string>();
+  const serverLists = hold.serverLists ?? new Set<string>();
   const notFound = () =>
     new Response(
       JSON.stringify({ error: "The requested item was not found.", code: "not_found" }),
@@ -350,6 +356,12 @@ async function openOnlineShell(
           return jsonResponse({ labels: listLabels.filter(({ archived }) => !archived) });
         }
         return jsonResponse({ labels: listLabels });
+      }
+      const otherListLabels = /^\/api\/task-system\/lists\/([^/]+)\/labels$/.exec(path);
+      if (otherListLabels) {
+        return serverLists.has(decodeURIComponent(otherListLabels[1]!))
+          ? jsonResponse({ labels: [] })
+          : notFound();
       }
       if (path === "/api/task-system/labels") return jsonResponse({ labels: [] });
       if (path === "/api/task-system/lists") {
@@ -426,24 +438,70 @@ async function openMenu(trigger: HTMLElement) {
     );
 }
 
-/** Opens Work, then its List-label manager from the List menu. */
-async function openWorkLabels() {
-  await until(() => expect(navigationButton("Work")).toBeDefined());
-  await act(async () => navigationButton("Work")!.click());
+/** Opens the List `name`, then its List-label manager from the List menu. */
+async function openListLabels(name: string) {
+  await until(() => expect(navigationButton(name)).toBeDefined());
+  await act(async () => navigationButton(name)!.click());
   const item = await openMenu(
     container.querySelector<HTMLElement>('[aria-label="More task view actions"]')!
   );
   await until(() => expect(item("Labels")).toBeDefined());
   await act(async () => item("Labels")!.click());
-  await until(() => expect(manager()).not.toBeNull());
+  await until(() => expect(manager(name)).not.toBeNull());
 }
 
-function manager() {
+/** Opens Work, then its List-label manager from the List menu. */
+async function openWorkLabels() {
+  await openListLabels("Work");
+}
+
+function manager(name = "Work") {
   return (
     [...container.querySelectorAll<HTMLElement>("section, [role='dialog']")].find(
-      (element) => element.querySelector("h2")?.textContent === "Work labels"
+      (element) => element.querySelector("h2")?.textContent === `${name} labels`
     ) ?? null
   );
+}
+
+/** Creates a top-level List from the sidebar's Create a List form. */
+async function createList(name: string) {
+  const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Create a List"]');
+  await until(() => expect(trigger?.disabled).toBe(false));
+  await act(async () => trigger!.click());
+  const form = [...document.querySelectorAll<HTMLFormElement>("form")].find((element) =>
+    element.textContent?.includes("New List")
+  );
+  expect(form, "New List form").toBeDefined();
+  const input = form!.querySelector<HTMLInputElement>("input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, name);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+}
+
+/** The ID of the List whose create this device has queued. */
+async function queuedListCreate(replica: PlannerReplica) {
+  let listId = "";
+  await until(() => {
+    const create = replica
+      .getSnapshot()
+      .queuedChanges.map(({ mutation }) => mutation as { kind: string; entityId: string })
+      .find(({ kind }) => kind === "list-create");
+    expect(create).toBeDefined();
+    listId = create!.entityId;
+  });
+  return listId;
+}
+
+/** The page's requests for the labels of the List `listId`. */
+function labelReadsOf(listId: string) {
+  return vi
+    .mocked(globalThis.fetch)
+    .mock.calls.map(([input]) => String(input))
+    .filter((url) => url.startsWith(`/api/task-system/lists/${listId}/labels`));
 }
 
 function managerButton(name: string) {
@@ -500,8 +558,8 @@ function restoreFor(name: string) {
   );
 }
 
-async function createListLabel(value: string) {
-  const form = [...manager()!.querySelectorAll<HTMLFormElement>("form")].find((element) =>
+async function createListLabel(value: string, list = "Work") {
+  const form = [...manager(list)!.querySelectorAll<HTMLFormElement>("form")].find((element) =>
     element.textContent?.includes("New label")
   )!;
   // The name field, not the colour and icon Selects' hidden inputs.
@@ -810,5 +868,94 @@ describe("the List-label manager online", () => {
     for (const name of ["Deep work", "Waiting", "Someday", "Errands"]) {
       expect(manager()!.textContent).toContain(name);
     }
+  });
+});
+
+describe("a List created on this device online, before its create syncs", () => {
+  it("reads no labels for it, and reads them once it syncs", async () => {
+    // With the List kinds on and the label kinds off, the order the turn-ons follow. The server
+    // answers 404 for the new List's labels until its create syncs; a read that asked would fail
+    // the other Lists' read too, and say the List labels could not be refreshed.
+    const activeReads = { landed: 0 };
+    const pendingSync = { changes: [] as unknown[] };
+    const serverLists = new Set<string>();
+    const replica = await openOnlineShell([...LIST_KINDS], {
+      activeReads,
+      pendingSync,
+      serverLists
+    });
+    await until(() => expect(activeReads.landed).toBeGreaterThan(0));
+    const landed = activeReads.landed;
+
+    await createList("Garden");
+    const garden = await queuedListCreate(replica);
+    await until(() => expect(navigationButton("Garden")).toBeDefined());
+    // The new List changes the page's Lists, so it reads their labels again: Work's only.
+    await until(() => expect(activeReads.landed).toBeGreaterThan(landed));
+    for (let flush = 0; flush < 5; flush += 1) {
+      await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
+    }
+    expect(labelReadsOf(garden)).toEqual([]);
+    expect(container.textContent).not.toContain("could not be refreshed");
+
+    // The server now holds Garden, and this device syncs its copy: the next read covers it.
+    serverLists.add(garden);
+    pendingSync.changes.push({
+      kind: "entity-upsert",
+      revision: "6",
+      entityKind: "list",
+      entityId: garden,
+      entity: { ...WORK_LIST, id: garden, name: "Garden", sortKey: 2048 }
+    });
+    for (let attempt = 0; pendingSync.changes.length > 0 && attempt < 40; attempt += 1) {
+      await act(async () => {
+        await replica.sync({ explicit: true });
+      });
+      if (pendingSync.changes.length > 0) {
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+      }
+    }
+    expect(pendingSync.changes).toEqual([]);
+    await until(() =>
+      expect(labelReadsOf(garden)).toContain(
+        `/api/task-system/lists/${garden}/labels?archived=false`
+      )
+    );
+    expect(container.textContent).not.toContain("could not be refreshed");
+  });
+
+  it("opens its List-label manager from the device while label edits save there", async () => {
+    const replica = await openOnlineShell([...LIST_KINDS, ...LABEL_KINDS]);
+    await createList("Garden");
+    const garden = await queuedListCreate(replica);
+
+    await openListLabels("Garden");
+    await createListLabel("Seeds", "Garden");
+
+    await until(() => {
+      expect(queuedLabelChanges(replica)).toEqual([
+        expect.objectContaining({
+          kind: "label-create",
+          label: expect.objectContaining({ listId: garden })
+        })
+      ]);
+      expect(manager("Garden")!.textContent).toContain("Seeds");
+    });
+    expect(labelReadsOf(garden)).toEqual([]);
+    expect(manager("Garden")!.textContent).not.toContain("not found");
+  });
+
+  it("keeps the manager's server read while label edits still use the server", async () => {
+    // Until every label kind is advertised the manager changes labels through the server, which
+    // has no labels for the new List yet; it keeps today's read, and its Retry, until it syncs.
+    const replica = await openOnlineShell([...LIST_KINDS]);
+    await createList("Garden");
+    const garden = await queuedListCreate(replica);
+
+    await openListLabels("Garden");
+
+    await until(() =>
+      expect(labelReadsOf(garden)).toContain(`/api/task-system/lists/${garden}/labels?archived=all`)
+    );
   });
 });

@@ -14,7 +14,7 @@ import {
   type CatalogOverlay
 } from "@/components/tasks/task-library-catalog-overlay";
 import { useProjectedLabels } from "@/hooks/use-projected-labels";
-import { useProjectedLists } from "@/hooks/use-projected-lists";
+import { useProjectedLists, useQueuedListIds } from "@/hooks/use-projected-lists";
 import type { PlannerReplicaSnapshot } from "@/lib/planner-replica";
 import { listEditsSaveOnDevice, type CatalogList } from "@/lib/task-commands/catalog";
 import type { TaskCommandReplica } from "@/lib/task-commands/context";
@@ -149,14 +149,7 @@ export function usePlannerCatalog({
     setListLabels
   ]);
 
-  const queuedListKey = (projectedLists.lists ?? [])
-    .filter(({ revision }) => revision === null)
-    .map(({ id }) => id)
-    .join(" ");
-  const queuedListIds = useMemo(
-    () => new Set(queuedListKey === "" ? [] : queuedListKey.split(" ")),
-    [queuedListKey]
-  );
+  const queuedListIds = useQueuedListIds(projectedLists.lists);
 
   return { listsShown, labelsShown, queuedListIds };
 }

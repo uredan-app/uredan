@@ -2160,26 +2160,34 @@ until each kind's own turn-on change. The gate rules are in
     fails. Planner reads no labels of a List whose create is still queued,
     because the server answers 404 for it until it syncs. Before B7, such a
     List appeared in Planner's pickers once it synced.
+  - **Labels of a new List.** Tasks, too, reads no labels of a List whose
+    create is still queued, and reads them once it syncs. Before this, its
+    read of every List's labels failed right after a create online, and the
+    page said "List labels could not be refreshed. Showing the list labels
+    saved on this device.". While the label kinds are unlisted, opening that
+    List's **Labels** before it syncs still shows the server's error with
+    **Retry**, which works once the List has synced.
   - **Refusals and conflicts.** A change the server would refuse is refused on
     the device before anything is saved, in the server's words: an empty or
     over-long name, a destination List that is missing or archived, a move
     under the List itself or one of its sublists, or one that nests Lists more
     than four levels deep. A conflict with another device goes to Review,
     which offers Retry.
-  - **Verify** in a signed-in browser with DevTools open, after each step.
-    After `list`, an `/api/sync` response's `x-uredan-sync-features` header
-    lists `entity:list`, and a later response carries an `entitySnapshots`
-    page with `entityKind` `list`. Under Application, IndexedDB,
+  - **Verify** in a signed-in browser with DevTools open, after each step. After
+    `list`, an `/api/sync` response's `x-uredan-sync-features` header lists
+    `entity:list`, and a later response carries an `entitySnapshots` page with
+    `entityKind` `list`. Under Application, IndexedDB,
     `uredan-planner-replica-v1`, the `lists` store holds one row per List,
     archived ones included. Rename a List online: the next pull's `changes`
     carry its `entity-upsert`. After the four kinds, run the whole journey in
     live mode, at desktop and 375 px. Online, create a List: it shows at once,
     `/api/sync` uploads one `list-create`, and no `POST` to
-    `/api/task-system/lists` is sent. Then go offline: create, edit, nest,
-    reorder, archive, and Undo, and reload: the changes stay. In Planner, open
-    Quick Add: its List picker offers the List created offline, and not the
-    archived one. Reconnect: they upload in order, and a reload shows the same
-    Lists from the server.
+    `/api/task-system/lists` is sent. No request reads its labels before that
+    upload is answered, and no "List labels could not be refreshed" message
+    shows. Then go offline: create, edit, nest, reorder, archive, and Undo, and
+    reload: the changes stay. In Planner, open Quick Add: its List picker offers
+    the List created offline, and not the archived one. Reconnect: they upload
+    in order, and a reload shows the same Lists from the server.
   - **Watch** `planner_sync_completed` records whose `mutationKinds` count the
     `list-` kinds. Compare those requests' `resultStatuses` and
     `resultReasons` with the days before, and look in Review for the reasons.
@@ -2306,14 +2314,15 @@ until each kind's own turn-on change. The gate rules are in
     label with that name already exists." or "At most 500 labels can be
     active or archived.". A conflict with another device goes to Review, which
     offers Retry.
-  - **Verify** once listed, in live mode at desktop and 375 px. Online, create
-    a label in the Labels section: it shows at once, `/api/sync` uploads one
-    `label-create`, and no `POST` to `/api/task-system/labels` is sent. Then
-    go offline: rename, recolour, reorder, archive, and Undo; open a List's
-    labels and create one there; and reload: the changes stay. In Planner,
-    open a task's Labels picker: it offers both new labels, the List one on a
-    task in that List. Reconnect: they upload in order, and a reload shows the
-    same labels from the server.
+  - **Verify** once listed, in live mode at desktop and 375 px. Online, create a
+    label in the Labels section: it shows at once, `/api/sync` uploads one
+    `label-create`, and no `POST` to `/api/task-system/labels` is sent. Create a
+    List and open its **Labels** at once: it shows no error, and a label created
+    there uploads after the `list-create`. Then go offline: rename, recolour,
+    reorder, archive, and Undo; open a List's labels and create one there; and
+    reload: the changes stay. In Planner, open a task's Labels picker: it offers
+    both new labels, the List one on a task in that List. Reconnect: they upload
+    in order, and a reload shows the same labels from the server.
     Then, offline, create a label "Calls test" and add it to a task; in a
     second browser or through MCP, create a label with the same name; and
     reconnect the first. Review shows the create with the task's change
