@@ -1864,7 +1864,8 @@ until each kind's own turn-on change. The gate rules are in
   their kinds: the entity kind in `UREDAN_SYNC_ENTITY_KINDS`, and the write
   kind in `UREDAN_SYNC_MUTATION_KINDS`.
 - Kinds registered behind `UREDAN_SYNC_MUTATION_KINDS` alone, all off:
-  `set-status` and `set-list-labels` (Track C). `SYNC_MUTATION_SWITCH_KINDS`
+  `set-status` and `set-list-labels` (Track C), and `set-organization-order`
+  (Track B step B5). `SYNC_MUTATION_SWITCH_KINDS`
   in `scripts/check-environment-contract.mjs` lists every switchable kind.
 - `set-status` has its turn-on change. List it only after `status-catalog`
   (below) is on and verified, because the Status controls read the cached
@@ -2595,6 +2596,123 @@ until each kind's own turn-on change. The gate rules are in
     defaults and the notices, as before. The stored row waits for the next
     snapshot. Nothing
     queued is held, because the kind has no write.
+- `set-organization-order` has its turn-on change (Track B step B5). It is
+  registered behind `UREDAN_SYNC_MUTATION_KINDS` alone. Its Verify is a
+  signed-in browser check against the deployment, because mock auth never
+  calls `/api/sync` (LF-40). The UX brief is "moving a task within its List
+  (B5b)" in
+  [offline catalog and Trash UX](./research/offline-catalog-and-trash-ux.md).
+  - **Order.** It is last in Track B's turn-on order: Planner preferences,
+    Lists, labels, saved views, `restore`, then this kind. Nothing enforces
+    that order, because a move needs only the moved task, in its List, on the
+    device.
+  - **What users see.** In a List's task view, these controls save on the
+    device at once, online as offline, for a task the device holds in that
+    List:
+    - **Move up in List** and **Move down in List**, in the card's context
+      menu, the task menu, and the 375 px **More actions** menu;
+    - a desktop drag, which stays online-only (see below).
+
+    The task lands between its new neighbours in its lane (open or
+    completed), and the view loads nothing first. `/api/sync` uploads one
+    `set-organization-order` instead of
+    `PUT /api/task-system/lists/{id}/reorder-tasks` with every task in the
+    List. The versions that change are the moved task's and those of the
+    List's tasks on its planned day whose Planner position changes. Every
+    task in the List changes only when no key fits between the neighbours and
+    the server renumbers the List. Planner shows that day with the List's
+    tasks in their new order: from the device's copy at once, and from the
+    server after the sync, with no later repair of their positions. Offline,
+    the menu items no longer show "List reordering is unavailable while
+    offline.".
+
+  - **Stays the same.**
+    - Drag stays online-only until Track B step B5c.
+    - A move of a task the device does not hold in that List keeps the
+      whole-set request, and so does every move while the kind is unlisted.
+      Offline, both keep today's message.
+    - The same-day reorder in All is unchanged.
+    - MCP's `tasks_move_in_list` and `tasks_reorder_in_list` are not switched
+      and are unchanged.
+  - **Conflicts.** Review offers **Discard local change** only:
+    - The task moved to another List before the move synced: "This task moved
+      to another List before its new order synced."
+    - Its List was archived or removed: "This task's List was archived or
+      removed before its new order synced."
+    - Any other conflict on the move keeps the general field message.
+
+    Neighbours that are gone by the time the move syncs are not a conflict.
+    The server places the task after the one it followed while that is still
+    in the List, else before the one it preceded. With neither in the List,
+    it goes to the end, or to the start when the device moved it to the
+    start.
+
+  - **Known limits.**
+    - A task outside the List that holds exactly the same `sort_key` and
+      `position_key` pair as a List task ties with it, so creation time and
+      ID decide which comes first, and a move can flip that tie. Only legacy
+      equal sort keys make such pairs.
+    - On the server, a List task on that day with no `position_key` yet gets
+      the one sync reconciliation would give it, and its version is bumped,
+      even when its position does not change.
+    - The device's Planner mirror covers only the List tasks it holds. If
+      another device moved one of them to another day before this move syncs,
+      that task shows at its traded position on its new day until the
+      server's answer arrives.
+  - **Check first** that an `/api/sync` response's `x-uredan-sync-features`
+    header lists `entity:list`. If it doesn't, turn Lists on first, under
+    their own turn-on note.
+  - **Verify** in live mode at desktop and 375 px. Use a List with at least
+    three open tasks planned on the same day, and a task outside the List
+    planned on that day between two of them.
+    1. The `x-uredan-sync-features` header lists
+       `mutation:set-organization-order`.
+    2. Online, choose **Move down in List** on the List's first task. It moves
+       at once, and `/api/sync` uploads one `set-organization-order`. No
+       `PUT` to `/api/task-system/lists/{id}/reorder-tasks` is sent. In
+       Planner, that day shows the List's tasks in the new order, and the
+       task outside the List keeps its place. Drag a card on the desktop: it
+       moves the same way, with one upload.
+    3. Go offline. At 375 px, use **More actions** to move one task up and
+       another down. Each moves at once, with no offline message. Reload: the
+       order stays, in the List and in Planner's day. Reconnect: the moves
+       upload, and a reload shows the server's order, the same as the
+       device's.
+    4. With a second signed-in browser, let both sync. Take the first offline
+       and move a task within its List. On the second, move that task to
+       another List. Reconnect the first: Review shows "This task moved to
+       another List before its new order synced." with **Discard local
+       change** only. Discard it, and the task shows in its new List.
+  - **Watch** `planner_sync_completed` records whose `mutationKinds` count
+    `set-organization-order`. Their `resultStatuses` and `resultReasons`
+    count every change in the request, so compare those requests' conflicts
+    with the days before. A `changed-field` or `deleted` conflict is expected
+    only after a List change on another device. Also compare
+    `planner_sync_failed` and `planner_sync_validation_failed` with the days
+    before.
+  - **Roll back** by removing `set-organization-order` from
+    `UREDAN_SYNC_MUTATION_KINDS`. Moves then use the whole-set request
+    online, and offline the menu items show "List reordering is unavailable
+    while offline." again.
+    - **Queued moves hold their tasks.** The server holds a move already
+      queued in a browser (a `deferred` result, `gate-closed`). With it, it
+      holds every task whose Planner position the move trades (its
+      `plannerSlots`), and every later queued change to any of those tasks.
+    - **Checklist changes spread the hold**, as for `set-status`:
+      `checklist-add`, `checklist-remove`, `checklist-restore`,
+      `split-duration`, and `group-as-checklist` also write other tasks. So
+      a later one of these on, or including, a held task holds those tasks
+      too, and their later changes in turn.
+    - **What users see.** On that device the held tasks keep their local
+      order and later changes, and the sync status counts them as waiting,
+      with no error and nothing in Review's conflicts. Other devices don't
+      see those changes. They apply in order once the kind is listed again.
+      **Review queued changes** lists them under each task's name. **Remove
+      from queue** for a task releases it sooner: that drops the task's whole
+      queue from the upload, and keeps a copy on the device.
+    - **Watch** `gateHeldMutationCount` on `planner_sync_completed`, which
+      counts every held change, the spread included. It stays above zero
+      while any device holds a queued move, so keep the rollback short.
 - `add-attachment` and `remove-attachment` (Track E, ADR 0056) are registered
   behind `UREDAN_SYNC_MUTATION_KINDS` alone, each off until its own turn-on
   change. The `attachment` entity kind does not open them. Listing
