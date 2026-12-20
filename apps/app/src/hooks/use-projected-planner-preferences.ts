@@ -36,6 +36,12 @@ export type ProjectedPlannerPreferences = {
    * still prefers the replica's values if they arrive later.
    */
   waiting: boolean;
+  /**
+   * The replica's start has settled. Until then it has not read its stored copy, so its first
+   * values may come from that copy's last sync, older than a server answer. After it, values it
+   * newly shows come from a sync.
+   */
+  started: boolean;
 };
 
 /**
@@ -93,5 +99,9 @@ export function useProjectedPlannerPreferences(
     const timer = setTimeout(() => setWaitRanOut(true), waitLimitMs);
     return () => clearTimeout(timer);
   }, [mayAnswer, waitLimitMs, waitRanOut]);
-  return { preferences, waiting: mayAnswer && !waitRanOut };
+  return {
+    preferences,
+    waiting: mayAnswer && !waitRanOut,
+    started: replica !== null && startupSettled
+  };
 }

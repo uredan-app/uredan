@@ -1,4 +1,4 @@
-/** An item the Tasks sidebar shows: a List or a label. */
+/** An item the Tasks sidebar or Planner's pickers show: a List or a label. */
 export type ShownCatalogItem = { id: string; version: number };
 
 /** An item as the replica shows it: the server's row with this device's queued changes. */
@@ -11,24 +11,36 @@ export type ProjectedCatalogItem = {
   pending: boolean;
 };
 
+export type CatalogOverlayOptions<Item> = {
+  offlineShell: boolean;
+  /**
+   * Items the replica holds that are not to show, such as archived ones where only active items
+   * show (Planner's pickers). The replica still holds them, so the page's copy of one does not
+   * stay; an older or unchanged copy is dropped. A newer version on the page wins and shows, as
+   * for any item.
+   */
+  hidden?: (item: Item) => boolean;
+};
+
 export type CatalogOverlay<Shown extends ShownCatalogItem, Item extends ProjectedCatalogItem> = {
   /**
-   * The Tasks sidebar's items with the replica's `catalog` over `current`, in the catalog's
-   * order. Returns `current` itself when nothing changes, so it is safe in a state updater that
-   * runs on every change of either side.
+   * The page's items with the replica's `catalog` over `current`, in the catalog's order.
+   * Returns `current` itself when nothing changes, so it is safe in a state updater that runs on
+   * every change of either side.
    */
   apply(
     current: readonly Shown[],
     catalog: readonly Item[],
-    options: { offlineShell: boolean }
+    options: CatalogOverlayOptions<Item>
   ): Shown[];
   /** Whether the replica's catalog, as `apply` last saw it, holds the item. */
   holds(id: string): boolean;
 };
 
 /**
- * Shows the replica's catalog in the Tasks sidebar while its edits save on the device (ADR 0055,
- * Track B; offline catalog UX amendments of 2026-12-13). The replica's items replace the shown
+ * Shows the replica's catalog in the Tasks sidebar, and in Planner's pickers, while its edits save
+ * on the device (ADR 0055, Track B; offline catalog UX amendments of 2026-12-13 and 2026-12-19).
+ * The replica's items replace the shown
  * ones, and an item with a change queued on this device always shows that change. Otherwise the
  * page's own changes, which an online request or a server read makes, hold until the replica
  * catches up:
@@ -37,7 +49,8 @@ export type CatalogOverlay<Shown extends ShownCatalogItem, Item extends Projecte
  * - an item the page removed, such as by an online Delete, stays removed until the replica's
  *   record for it changes;
  * - an item the page shows that the replica does not hold stays, unless the replica held it and
- *   dropped it, as a discarded create or a delete another device made.
+ *   dropped it, as a discarded create or a delete another device made;
+ * - an item `hidden` names is held but not shown, unless the page shows a newer version.
  *
  * It tells the page's changes from its own output by identity, so `apply` must see every change
  * the page makes to the items, as an effect on them does. `fromCatalog` gives an item as the
@@ -90,11 +103,12 @@ export function createCatalogOverlay<
           removed.delete(item.id);
         }
         const previous = shown.get(item.id);
-        next.push(
-          previous && !item.pending && previous.version > item.version
-            ? previous
-            : fromCatalog(item, previous, options)
-        );
+        if (previous && !item.pending && previous.version > item.version) {
+          next.push(previous);
+          continue;
+        }
+        if (options.hidden?.(item)) continue;
+        next.push(fromCatalog(item, previous, options));
       }
       for (const item of current) {
         if (!held.has(item.id) && !known.has(item.id)) next.push(item);
