@@ -2136,9 +2136,9 @@ until each kind's own turn-on change. The gate rules are in
   sends each device the owner's Lists, archived ones included, as one snapshot
   and then as changes: name, icon, colour, parent, order, archive time, whether
   it has a custom icon, and version. Browsers change nothing visible while the
-  four `list-` kinds are not all listed: the Tasks sidebar reads the cached
-  Lists only while List edits save on the device, and Review only to retry a
-  List conflict, which only those kinds create.
+  four `list-` kinds are not all listed: the Tasks sidebar and Planner's List
+  pickers read the cached Lists only while List edits save on the device, and
+  Review only to retry a List conflict, which only those kinds create.
   - **What users see** once all five are listed. In the Tasks sidebar,
     **Create a List**, **Edit List** (name, icon, colour, parent), **Archive
     List**, **Restore**, the archive toast's **Undo**, and a **Move up**,
@@ -2146,13 +2146,20 @@ until each kind's own turn-on change. The gate rules are in
     one List save on the device at once and upload as one `list-` change each,
     online as offline. Offline they stay enabled, where they said "Connect to
     the internet to change Lists.", and the sidebar shows the device's Lists,
-    with its queued changes.
+    with its queued changes. Planner's List pickers (Quick Add, task details,
+    the day and Braindump composers, and the quick links) offer the same
+    Lists (Track B step B7).
   - **Stays online.** **Delete List**, its Undo, custom List icons, and a
     reorder that moves more than one List keep their requests, and offline
     still need a connection.
-  - **Known limit.** Planner reads its Lists from the server, and offline from
-    the copy it saved, so a List created on the device appears in Planner's
-    List pickers once it syncs.
+  - **Planner (B7).** Planner reads the cached Lists over its own server read,
+    as the sidebar does. A List created on the device shows in its pickers at
+    once, offline too, and each List shows at the newer of the two versions.
+    A List archived on the device leaves the pickers, with its labels, from
+    the moment Planner opens, even while the archive is still queued and sync
+    fails. Planner reads no labels of a List whose create is still queued,
+    because the server answers 404 for it until it syncs. Before B7, such a
+    List appeared in Planner's pickers once it synced.
   - **Refusals and conflicts.** A change the server would refuse is refused on
     the device before anything is saved, in the server's words: an empty or
     over-long name, a destination List that is missing or archived, a move
@@ -2169,8 +2176,10 @@ until each kind's own turn-on change. The gate rules are in
     live mode, at desktop and 375 px. Online, create a List: it shows at once,
     `/api/sync` uploads one `list-create`, and no `POST` to
     `/api/task-system/lists` is sent. Then go offline: create, edit, nest,
-    reorder, archive, and Undo, and reload: the changes stay. Reconnect: they
-    upload in order, and a reload shows the same Lists from the server.
+    reorder, archive, and Undo, and reload: the changes stay. In Planner, open
+    Quick Add: its List picker offers the List created offline, and not the
+    archived one. Reconnect: they upload in order, and a reload shows the same
+    Lists from the server.
   - **Watch** `planner_sync_completed` records whose `mutationKinds` count the
     `list-` kinds. Compare those requests' `resultStatuses` and
     `resultReasons` with the days before, and look in Review for the reasons.
@@ -2192,9 +2201,10 @@ until each kind's own turn-on change. The gate rules are in
       `split-duration`, and `group-as-checklist` also write other tasks, so a
       later one of these on, or including, a held task holds those tasks too,
       and their later changes in turn.
-    - **What users see.** The sidebar shows the server's Lists again, so a
-      List created or changed on the device and still held shows as the server
-      has it, or not at all, until the kinds return. On that device the held
+    - **What users see.** The sidebar and Planner's List pickers show the
+      server's Lists again, so a List created or changed on the device and
+      still held shows as the server has it, or not at all, until the kinds
+      return. On that device the held
       Lists and tasks keep their local changes, and the sync status counts
       them as waiting, with no error and nothing in Review's conflicts. Its
       **Review queued changes** lists each held List change under the List's
@@ -2245,7 +2255,8 @@ until each kind's own turn-on change. The gate rules are in
     the same. Offline these stay enabled, where the Labels section said
     "Labels are unavailable for editing" and the manager "Connect to the
     internet to change List labels.", and both show the device's labels, with
-    its queued changes.
+    its queued changes. Planner's Labels pickers offer the same labels (Track
+    B step B7).
   - **Stays online.** **Delete permanently**, custom label icons, a reorder
     that moves more than one label, and **Create** in task details' Labels
     picker, which shows only online, keep their requests. Offline, **Delete
@@ -2253,9 +2264,13 @@ until each kind's own turn-on change. The gate rules are in
     a connection.", in the Labels section and the manager, and the manager's
     custom icon field says "Connect to the internet to change a custom label
     icon.".
-  - **Known limit.** The Labels pickers list the labels this device last read
-    from the server, so a label created on the device can be assigned once it
-    syncs.
+  - **Planner (B7).** Planner's Labels pickers read the cached labels over
+    Planner's own server reads, as the sidebar does, so a label created on the
+    device can be assigned there at once, offline too. Each label shows at the
+    newer of the two versions, and a label archived on the device leaves the
+    pickers from the moment Planner opens. Before B7, Planner listed the
+    labels it last read from the server, so such a label could be assigned
+    there once it synced.
   - **A create whose name was taken elsewhere** (needs #911, B3b). The device
     refuses a name it already shows, so this needs another device or an MCP
     client to create a label with the same name while this device is
@@ -2295,8 +2310,10 @@ until each kind's own turn-on change. The gate rules are in
     a label in the Labels section: it shows at once, `/api/sync` uploads one
     `label-create`, and no `POST` to `/api/task-system/labels` is sent. Then
     go offline: rename, recolour, reorder, archive, and Undo; open a List's
-    labels and create one there; and reload: the changes stay. Reconnect: they
-    upload in order, and a reload shows the same labels from the server.
+    labels and create one there; and reload: the changes stay. In Planner,
+    open a task's Labels picker: it offers both new labels, the List one on a
+    task in that List. Reconnect: they upload in order, and a reload shows the
+    same labels from the server.
     Then, offline, create a label "Calls test" and add it to a task; in a
     second browser or through MCP, create a label with the same name; and
     reconnect the first. Review shows the create with the task's change
@@ -2321,10 +2338,10 @@ until each kind's own turn-on change. The gate rules are in
       `split-duration`, and `group-as-checklist` also write other tasks, so a
       later one of these on, or including, a held task holds those tasks too,
       and their later changes in turn.
-    - **What users see.** The Labels section and the manager show the
-      server's labels again, so a label created or changed on the device and
-      still held shows as the server has it, or not at all, until the kinds
-      return. On that device the held labels and tasks keep their local
+    - **What users see.** The Labels section, the manager, and Planner's
+      Labels pickers show the server's labels again, so a label created or
+      changed on the device and still held shows as the server has it, or not
+      at all, until the kinds return. On that device the held labels and tasks keep their local
       changes, and the sync status counts them as waiting, with no error and
       nothing in Review's conflicts. Its **Review queued changes** lists each
       held label change under the label's name, and each task the hold
@@ -2556,8 +2573,11 @@ until each kind's own turn-on change. The gate rules are in
     while the device's copy is still loading, Planner and Tasks send no `GET`
     to `/api/preferences/daily-capacity`, `working-hours`, or
     `planning-increment`. They wait for it at most one second; a start that
-    takes longer sends the requests as before, and the stored values still
-    replace the server's when they arrive. Offline, the notices "Daily
+    takes longer sends the requests as before. When those answer before the
+    device's start settles, Planner keeps the server's values until a sync
+    changes the stored ones, which may be older (B7); stored values that
+    arrive after a failed request replace its defaults, and its notice is
+    withdrawn. Offline, the notices "Daily
     capacity could not be loaded…" and "Planning preferences could not be
     loaded…" no longer appear once the stored values have loaded. Moving a task to tomorrow, in Planner and in Tasks, places it from
     the owner's working-hours start and increment instead of 09:00 and 5

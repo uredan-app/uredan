@@ -2829,3 +2829,101 @@ online.
   - `planner-sync-conflict-dialog-list-move.test.tsx`: a gone task, a
     conflict on another field, and a conflict that leaves the task in its
     List keep the general messages.
+
+## Planner's List and label pickers (Track B, B7)
+
+Planner's pickers read the replica's Lists and labels as the Tasks sidebar
+does. The UX amendment is "Planner's List and label pickers (B7)" in
+[offline catalog and Trash UX](./research/offline-catalog-and-trash-ux.md).
+
+- **Hook.** `components/planner/use-planner-catalog.ts`, called once in
+  `planner-client.tsx`, reads `useProjectedLists` and `useProjectedLabels`:
+  - **Gate.** The gate is the sidebar's: `listEditsSaveOnDevice` and
+    `labelEditsSaveOnDevice`. These need the entity kind and its four edit
+    kinds advertised, and the replica holding the snapshot. Until then
+    Planner shows its server reads and saved catalog, as before.
+  - **Overlay.** While a gate is open, the hook applies `createCatalogOverlay`
+    over Planner's state with the same rules as the sidebar:
+    - a change queued on the device always shows;
+    - otherwise the newer version wins, from the replica or Planner's server
+      read;
+    - an item that only the server read holds stays until the replica holds
+      it.
+  - **What it covers.** The pickers offer active items only: Lists (in Quick
+    Add, task details, the composers, and the quick links), global labels,
+    and the List labels of the Lists Planner shows.
+  - **Archived items.** Every List and label of each scope goes through the
+    overlay. The overlay's `hidden` option then hides archived ones, and
+    List labels whose List Planner does not show. A hidden item still
+    counts as one the replica holds, so Planner's copy of it does not stay
+    as a server-only item. A newer version in Planner's read still wins.
+    - This matters at open. Filtering archived items out first would hide a
+      List archived on the device (the change still queued) from an overlay
+      that had not seen it yet. Planner would then keep offering it from
+      its server read or saved catalog, and picking it would queue a change
+      that conflicts later.
+    - So a change queued on the device shows from the moment Planner opens,
+      also offline and while sync fails.
+    - The Tasks sidebar passes no `hidden` and is unchanged.
+  - **Settling.** The overlay returns Planner's own array when nothing
+    changes, so its effects settle.
+  - **Saved catalog.** Planner's server reads and their writes to the saved
+    catalog are unchanged.
+- **Queued Lists.** The server answers `GET /api/task-system/lists/{id}/labels`
+  with 404 for a List whose create is still queued (`revision` null). So
+  Planner's per-List label read skips those Lists, and the replica holds any
+  labels created in them. Without the skip, a List created on the device
+  online would fail the whole read, and Planner would show the catalog
+  notice.
+- **Order and loading.** Showing the replica's Lists marks the List order
+  available (`listSortAvailable`). Showing its labels ends Quick Add's label
+  loading, also in the offline shell without a saved catalog.
+- **Planner preferences, a late answer (from the B6 review).** This amends
+  B6's "If the replica answers after that, its values win":
+  - **Rule.** A value the server answered before the replica's start settled
+    is held (`useServerAnswerHold`). The replica first shows its stored copy,
+    whose last sync may predate that answer. So the server's value stays
+    while the replica shows what it first showed after it.
+  - **Release.** A different value means a later sync brought it. From then
+    on the replica's value shows, even one equal to the first.
+  - **Not held.** A server answer after the start settled is not held: the
+    replica can then show only what a sync brings, which is newer.
+  - **Unchanged.** Failed reads behave as before: the replica's values replace
+    the defaults, and the notice is withdrawn.
+  - **Limit.** A value saved in Settings between the server's answer and the
+    replica's first sync is shown once it changes again or the page reloads.
+  - **Tasks** still uses the replica's values whenever it holds them, because
+    it uses them only to place a task moved to tomorrow and shows none of
+    them.
+  - **Pinned wait.** The composed test now pins the one-second wait with
+    literal times, so changing the constant fails it.
+- **Worker size.** None of this is in the worker: Planner's components and
+  hooks are not in its bundle.
+- **Tests.**
+  - `components/planner/use-planner-catalog.test.ts`:
+    - the List and label mappings, including custom icons online and their
+      absence in the offline shell;
+    - Planner's own array kept when the replica agrees;
+    - the newer version, a queued create, and a server-only List;
+    - a List archived in the replica, queued or synced, hidden from a fresh
+      overlay, unless Planner's copy is newer.
+  - `planner-client-catalog.test.tsx`, the whole Planner, with the day
+    column's composer as the seam:
+    - with only the entity kinds advertised, the server reads, even where
+      the replica is newer;
+    - with the edit kinds too, the newer of each, and no catalog notice;
+    - offline, a List, a global label, and a label in the new List created
+      on the device show, and an archived List leaves with its labels;
+    - no label read for the queued List;
+    - never the server-archived List Old, its active label, or Work's
+      archived label;
+    - opened online with sync failing, and opened offline from the saved
+      catalog, a List and a global label archived on the device (both still
+      queued) are not offered, nor is the archived List's label.
+  - `components/planner/use-planner-preferences.test.tsx`:
+    - a server answer given before the start settled is held, per value,
+      until a sync changes the replica's, and the replica's value shows from
+      then on;
+    - an answer after the start settled is not held.
+    - Composed: the wait is pinned at 1,000 ms, and a late start's stored
+      value never shows over the server's, while its next sync's value does.
