@@ -18,6 +18,7 @@ import {
 } from "../checklist-rules";
 import type { PlannerTask } from "../planner";
 import type { PlannerReplica } from "../planner-replica";
+import { cancelUnsentChecklistRemove } from "../planner-replica/page-replica";
 import {
   entityRecordKey,
   SYNC_MUTATION_GATES,
@@ -72,6 +73,8 @@ export type ChecklistCommandContext = {
 export type ChecklistLocalUndo = {
   item: ChecklistRuleItem & { taskId: string };
   anchor: ChecklistAnchor;
+  /** The removal's queued change, which Undo cancels while it has not left this device. */
+  removalMutationId?: string;
 };
 
 export type ChecklistCommandResult =
@@ -144,7 +147,9 @@ async function run<Extra extends object>(
   kind: ChecklistItemKind,
   input: { parentId: string; records: readonly string[] },
   plan: (parent: SyncTask) => Planned & Extra
-): Promise<{ route: "online" } | ({ route: "outbox"; parent: PlannerTask } & Extra)> {
+): Promise<
+  { route: "online" } | ({ route: "outbox"; parent: PlannerTask; mutationId: string } & Extra)
+> {
   const records = [taskRecordKey(input.parentId), ...input.records];
   if (!itemKindsQueueable(context)) {
     if (context.online) return { route: "online" };
@@ -155,20 +160,20 @@ async function run<Extra extends object>(
     const parent = await write.get(input.parentId);
     if (!parent) return null;
     const { mutation, ...extra } = plan(parent);
-    await write.append({
+    const { mutationId } = await write.append({
       schemaVersion: 1,
       taskId: input.parentId,
       baseRevision: parent.revision,
       ...mutation
     } as Parameters<typeof write.append>[0]);
-    return extra as Extra;
+    return { extra: extra as Extra, mutationId };
   });
   const parent = tasks.get(input.parentId);
   if (result === null || !parent) {
     if (context.online) return { route: "online" };
     throw new TaskCommandNeedsConnectionError(kind);
   }
-  return { route: "outbox", parent, ...result };
+  return { route: "outbox", parent, mutationId: result.mutationId, ...result.extra };
 }
 
 function itemsOf(parent: SyncTask): ChecklistRuleItem[] {
@@ -249,7 +254,7 @@ export async function removeChecklistItemCommand(
 ): Promise<
   { route: "online" } | { route: "outbox"; parent: PlannerTask; undo: ChecklistLocalUndo }
 > {
-  return run(
+  const removal = await run(
     context,
     "checklist-remove",
     {
@@ -275,6 +280,31 @@ export async function removeChecklistItemCommand(
       };
     }
   );
+  if (removal.route !== "outbox") return removal;
+  const { mutationId, undo, parent } = removal;
+  return { route: "outbox", parent, undo: { ...undo, removalMutationId: mutationId } };
+}
+
+/**
+ * Undo of a removal saved on this device (ADR 0034 amendment): while the removal has not left the
+ * device, it is cancelled there and nothing is uploaded (`cancelUnsentChecklistRemove`). Otherwise,
+ * including when the cancel fails, the item comes back through a queued `checklist-restore`, as
+ * before.
+ */
+export async function undoChecklistRemoveCommand(
+  context: ChecklistCommandContext,
+  input: { parentId: string; undo: ChecklistLocalUndo }
+): Promise<ChecklistCommandResult> {
+  const mutationId = input.undo.removalMutationId;
+  if (mutationId) {
+    const parent = await cancelUnsentChecklistRemove(context.replica, {
+      parentId: input.parentId,
+      childTaskId: input.undo.item.taskId,
+      mutationId
+    }).catch(() => null);
+    if (parent) return { route: "outbox", parent };
+  }
+  return restoreChecklistItemCommand(context, input);
 }
 
 /** Puts a removed item back between its former neighbours and returns its child from Trash. */

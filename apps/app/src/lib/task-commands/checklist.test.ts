@@ -8,10 +8,12 @@ import {
   IDBKeyRange,
   it,
   options,
+  ownerId,
   positionKeyFromLegacySortKey,
   response,
   task,
   type PlannerSyncRequest,
+  type PlannerSyncResponse,
   type SyncTask
 } from "../planner-replica-test-support";
 import {
@@ -24,6 +26,11 @@ import {
   CONFLICT_DISCARD_ONLY_KINDS,
   CONFLICT_RETRY_REBUILDERS
 } from "../planner-replica/conflict-retry";
+import {
+  ReplicaDatabase,
+  syncLockName,
+  type ReplicaOutboxRecord
+} from "../planner-replica/storage";
 import { MULTI_ROW_MUTATION_EFFECTS } from "../planner-replica/task-materialization";
 import { CHECKLIST_MUTATION_KINDS } from "../planner-sync-protocol/checklists";
 import {
@@ -38,6 +45,7 @@ import {
   reorderChecklistItemCommand,
   restoreChecklistItemCommand,
   splitTaskDurationCommand,
+  undoChecklistRemoveCommand,
   type ChecklistCommandContext
 } from "./checklist";
 import { TaskCommandNeedsConnectionError } from "./context";
@@ -89,18 +97,32 @@ function rows(): SyncTask[] {
   ];
 }
 
-async function harness(features: string | null, online = true, initialTasks = rows()) {
-  installTabCoordination(new TestLockManager());
+/** How the scripted server answers an upload; the default applies nothing and moves the cursor. */
+type ScriptedReply = (
+  mutations: PlannerSyncRequest["mutations"]
+) => PlannerSyncResponse | Promise<PlannerSyncResponse>;
+
+async function harness(
+  features: string | null,
+  online = true,
+  initialTasks = rows(),
+  script: { reply?: ScriptedReply } = {}
+) {
+  const locks = installTabCoordination(new TestLockManager());
   const uploads: PlannerSyncRequest["mutations"][] = [];
+  const databaseName = `checklist-commands-${crypto.randomUUID()}`;
+  const factory = new IDBFactory();
   const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
-    uploads.push((JSON.parse(String(init?.body)) as PlannerSyncRequest).mutations);
+    const { mutations } = JSON.parse(String(init?.body)) as PlannerSyncRequest;
+    uploads.push(mutations);
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (features !== null) headers["x-uredan-sync-features"] = features;
-    return new Response(JSON.stringify(response({ cursor: "10" })), { status: 200, headers });
+    const body = script.reply ? await script.reply(mutations) : response({ cursor: "10" });
+    return new Response(JSON.stringify(body), { status: 200, headers });
   });
   const replica = createPlannerReplica({
-    ...options(`checklist-commands-${crypto.randomUUID()}`, {
-      indexedDB: new IDBFactory(),
+    ...options(databaseName, {
+      indexedDB: factory,
       IDBKeyRange,
       initialTasks,
       cursor: "10",
@@ -113,7 +135,16 @@ async function harness(features: string | null, online = true, initialTasks = ro
   await replica.sync();
   let next = 100;
   const context: ChecklistCommandContext = { replica, online };
-  return { replica, context, uploads, createId: () => id(next++) };
+  return {
+    replica,
+    context,
+    uploads,
+    createId: () => id(next++),
+    databaseName,
+    factory,
+    locks,
+    fetcher
+  };
 }
 
 /** One valid input per kind's command, against `rows()`. */
@@ -286,7 +317,8 @@ describe("checklist item commands", () => {
       expect(replica.getTask(id(30))).toBeUndefined();
       expect(removed.undo).toEqual({
         item: { id: id(20), taskId: id(30), title: "Pack", completed: false, version: 1 },
-        anchor: { afterItemId: null, beforeItemId: id(21) }
+        anchor: { afterItemId: null, beforeItemId: id(21) },
+        removalMutationId: replica.getSnapshot().queuedChanges[0]?.mutationId
       });
 
       const restored = await restoreChecklistItemCommand(context, {
@@ -444,6 +476,269 @@ describe("checklist item commands", () => {
       expect(offline.replica.getSnapshot().pendingCount).toBe(0);
     } finally {
       offline.replica.close();
+    }
+  });
+});
+
+describe("Undo of a removal that never left this device", () => {
+  const pack = { id: id(20), taskId: id(30), title: "Pack", completed: false, version: 1 };
+  const book = { id: id(21), taskId: id(31), title: "Book", completed: true, version: 1 };
+
+  async function removed(setup: Awaited<ReturnType<typeof harness>>) {
+    const removal = await removeChecklistItemCommand(setup.context, {
+      parentId,
+      childTaskId: id(30)
+    });
+    if (removal.route !== "outbox") throw new Error("Expected a local removal.");
+    return removal.undo;
+  }
+
+  function queuedKinds(setup: Awaited<ReturnType<typeof harness>>) {
+    return setup.replica.getSnapshot().queuedChanges.map(({ mutation }) => mutation.kind);
+  }
+
+  /** Rewrites a queued record, as another tab's write or a sync would, behind this tab's back. */
+  async function rewrite(
+    setup: Awaited<ReturnType<typeof harness>>,
+    mutationId: string,
+    change: (record: ReplicaOutboxRecord) => ReplicaOutboxRecord
+  ) {
+    const database = new ReplicaDatabase(setup.databaseName, setup.factory, IDBKeyRange);
+    const record = (await database.outbox.get([ownerId, mutationId])) as ReplicaOutboxRecord;
+    await database.outbox.put(change(record));
+    database.close();
+  }
+
+  it("cancels it there: the item is back as it was, and nothing is queued or uploaded", async () => {
+    const setup = await harness(ALL_KINDS);
+    try {
+      const uploads = setup.uploads.length;
+      const undo = await removed(setup);
+      const result = await undoChecklistRemoveCommand(setup.context, { parentId, undo });
+      // The item keeps its version: the server never saw the removal.
+      expect(result.route === "outbox" && result.parent.checklistItems).toEqual([pack, book]);
+      expect(setup.replica.getTask(id(30))).toMatchObject({
+        title: "Pack",
+        parentTaskId: parentId
+      });
+      expect(queuedKinds(setup)).toEqual([]);
+      expect(setup.uploads.length).toBe(uploads);
+    } finally {
+      setup.replica.close();
+    }
+  });
+
+  it("cancels the removal of an item added on this device, which its add brings back", async () => {
+    const setup = await harness(ALL_KINDS);
+    try {
+      const added = await addChecklistItemsCommand(setup.context, {
+        parentId,
+        titles: ["Charge"],
+        createId: setup.createId
+      });
+      if (added.route !== "outbox") throw new Error("Expected a local add.");
+      const charge = added.parent.checklistItems!.at(-1)!;
+      const removal = await removeChecklistItemCommand(setup.context, {
+        parentId,
+        childTaskId: charge.taskId!
+      });
+      if (removal.route !== "outbox") throw new Error("Expected a local removal.");
+      expect(setup.replica.getTask(charge.taskId!)).toBeUndefined();
+      const result = await undoChecklistRemoveCommand(setup.context, {
+        parentId,
+        undo: removal.undo
+      });
+      expect(result.route === "outbox" && result.parent.checklistItems).toEqual([
+        pack,
+        book,
+        charge
+      ]);
+      expect(setup.replica.getTask(charge.taskId!)).toMatchObject({ title: "Charge" });
+      expect(queuedKinds(setup)).toEqual(["checklist-add"]);
+    } finally {
+      setup.replica.close();
+    }
+  });
+
+  it("restores through the queue, as before, when the removal has a delivery attempt", async () => {
+    const setup = await harness(ALL_KINDS);
+    try {
+      const undo = await removed(setup);
+      await rewrite(setup, undo.removalMutationId!, (record) => ({ ...record, attempts: 1 }));
+      const result = await undoChecklistRemoveCommand(setup.context, { parentId, undo });
+      expect(
+        result.route === "outbox" && result.parent.checklistItems?.map(({ id }) => id)
+      ).toEqual([pack.id, book.id]);
+      expect(queuedKinds(setup)).toEqual(["checklist-remove", "checklist-restore"]);
+    } finally {
+      setup.replica.close();
+    }
+  });
+
+  it("restores through the queue when a later change edits the parent", async () => {
+    const setup = await harness(ALL_KINDS);
+    try {
+      const undo = await removed(setup);
+      await addChecklistItemsCommand(setup.context, {
+        parentId,
+        titles: ["Charge"],
+        createId: setup.createId
+      });
+      await undoChecklistRemoveCommand(setup.context, { parentId, undo });
+      expect(queuedKinds(setup)).toEqual([
+        "checklist-remove",
+        "checklist-add",
+        "checklist-restore"
+      ]);
+    } finally {
+      setup.replica.close();
+    }
+  });
+
+  it("restores through the queue when a later change edits the child", async () => {
+    const setup = await harness(ALL_KINDS);
+    try {
+      const undo = await removed(setup);
+      // A later edit of another row, which this test points at the removed child.
+      await setup.replica.patch(id(31), { title: "Book flights" });
+      const later = setup.replica.getSnapshot().queuedChanges.at(-1)!;
+      await rewrite(setup, later.mutationId, (record) => ({
+        ...record,
+        taskId: id(30),
+        mutation: { ...record.mutation, taskId: id(30) } as ReplicaOutboxRecord["mutation"]
+      }));
+      await undoChecklistRemoveCommand(setup.context, { parentId, undo });
+      expect(queuedKinds(setup)).toEqual(["checklist-remove", "patch", "checklist-restore"]);
+    } finally {
+      setup.replica.close();
+    }
+  });
+
+  it("restores through the queue when a later change names the child", async () => {
+    const setup = await harness(ALL_KINDS);
+    try {
+      const undo = await removed(setup);
+      // A later change of another task that names the child without writing its row.
+      await setup.replica.patch(id(11), { notes: `Moved from ${id(30)}` });
+      await undoChecklistRemoveCommand(setup.context, { parentId, undo });
+      expect(queuedKinds(setup)).toEqual(["checklist-remove", "patch", "checklist-restore"]);
+    } finally {
+      setup.replica.close();
+    }
+  });
+
+  it("restores through the queue when the cancel fails, leaving the removal queued", async () => {
+    const setup = await harness(ALL_KINDS);
+    try {
+      const undo = await removed(setup);
+      vi.spyOn(
+        setup.replica as never as { cancelUnsentChecklistRemove: () => Promise<unknown> },
+        "cancelUnsentChecklistRemove"
+      ).mockRejectedValueOnce(new Error("The device's storage is full."));
+      await undoChecklistRemoveCommand(setup.context, { parentId, undo });
+      expect(queuedKinds(setup)).toEqual(["checklist-remove", "checklist-restore"]);
+    } finally {
+      setup.replica.close();
+    }
+  });
+
+  it("waits for a sync in another tab that did not send the removal, then cancels it", async () => {
+    const setup = await harness(ALL_KINDS);
+    try {
+      const undo = await removed(setup);
+      let release!: () => void;
+      const held = setup.locks.request(
+        syncLockName(`${setup.databaseName}:${ownerId}`),
+        () => new Promise<void>((resolve) => (release = resolve))
+      );
+      let settled = false;
+      const undoing = undoChecklistRemoveCommand(setup.context, { parentId, undo }).finally(() => {
+        settled = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(settled, "Undo waits for the sync").toBe(false);
+      release();
+      await held;
+      await undoing;
+      expect(queuedKinds(setup)).toEqual([]);
+    } finally {
+      setup.replica.close();
+    }
+  });
+
+  it("restores after a sync that starts before Undo takes the lock and uploads the removal", async () => {
+    const script: { reply?: ScriptedReply } = {};
+    const setup = await harness(ALL_KINDS, true, rows(), script);
+    try {
+      const undo = await removed(setup);
+      let uploading!: () => void;
+      const reached = new Promise<void>((resolve) => (uploading = resolve));
+      let answer!: () => void;
+      const answered = new Promise<void>((resolve) => (answer = resolve));
+      script.reply = async (mutations) => {
+        uploading();
+        await answered;
+        return response({
+          cursor: "11",
+          results: mutations.map(({ mutationId }) => ({
+            mutationId,
+            status: "applied",
+            revision: "11"
+          }))
+        });
+      };
+      const syncing = setup.replica.sync();
+      await reached;
+      let settled = false;
+      const undoing = undoChecklistRemoveCommand(setup.context, { parentId, undo }).finally(() => {
+        settled = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(settled, "Undo waits for the upload").toBe(false);
+      answer();
+      await syncing;
+      const result = await undoing;
+      // The removal reached the server, so Undo restores after it, as before.
+      expect(setup.uploads.flat().map(({ kind }) => kind)).toEqual(["checklist-remove"]);
+      expect(queuedKinds(setup)).toEqual(["checklist-restore"]);
+      expect(
+        result.route === "outbox" && result.parent.checklistItems?.map(({ id }) => id)
+      ).toEqual([pack.id, book.id]);
+    } finally {
+      setup.replica.close();
+    }
+  });
+
+  it("shows another tab the rebuilt rows through the replica channel", async () => {
+    const setup = await harness(ALL_KINDS);
+    // Offline, so the removal's change notice does not make it sync and send the removal.
+    const peer = createPlannerReplica({
+      ...options(setup.databaseName, {
+        indexedDB: setup.factory,
+        IDBKeyRange,
+        online: () => false,
+        cursor: "10",
+        fetch: setup.fetcher as typeof fetch,
+        sessionVerificationFetch: networkSessionVerification("owner-one")
+      }),
+      syncLeadership: false
+    });
+    try {
+      await peer.initialize();
+      const uploads = setup.uploads.length;
+      const undo = await removed(setup);
+      await expect.poll(() => peer.getTask(id(30))).toBeUndefined();
+      await expect
+        .poll(() => peer.getTask(parentId)?.checklistItems?.map(({ id }) => id))
+        .toEqual([book.id]);
+      await undoChecklistRemoveCommand(setup.context, { parentId, undo });
+      await expect.poll(() => peer.getTask(id(30))?.parentTaskId).toBe(parentId);
+      await expect.poll(() => peer.getTask(parentId)?.checklistItems).toEqual([pack, book]);
+      expect(peer.getSnapshot().queuedChanges).toEqual([]);
+      expect(setup.uploads.length).toBe(uploads);
+    } finally {
+      peer.close();
+      setup.replica.close();
     }
   });
 });
