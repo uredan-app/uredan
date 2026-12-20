@@ -1,4 +1,6 @@
 import { expect, type Page, type Route, test } from "@playwright/test";
+import { parseCalendarEventsListResponse } from "../../src/lib/calendar-events-client";
+import { linearClientAccountsSchema } from "../../src/lib/linear-integrations-client";
 import { positionKeyFromLegacySortKey } from "../../src/lib/planner-position";
 import {
   formatSyncFeaturesHeader,
@@ -14,6 +16,7 @@ import {
   syncMutationSchema,
   syncTaskSchema
 } from "../../src/lib/planner-sync-protocol";
+import { taskIntegrationSourcesV2ClientSchema } from "../../src/lib/task-integration-sources-client";
 import { WEEKLY_REVIEW_MOCK_COOKIE_NAME } from "../../src/lib/weekly-review";
 import {
   APP_URL,
@@ -83,6 +86,11 @@ type FakeSyncServer = {
   /** Uploads answered 503 while held. */
   refusedUploads: () => number;
   holdUploads: (held: boolean) => void;
+  /**
+   * The app server's 5xx answers, as "status METHOD path", once every API request sent so far has
+   * its answer.
+   */
+  serverErrors: () => Promise<string[]>;
 };
 
 /**
@@ -124,12 +132,85 @@ function flipToLiveReplica(syncScopeToken: string) {
   });
 }
 
+/**
+ * Sends every API request no later route answers to the app server, and records its 5xx answers.
+ * It fetches the answer itself, so it also sees answers to requests the page has already
+ * cancelled, as task details do when they open twice. Install it first: later routes win.
+ */
+async function recordServerErrors(page: Page): Promise<() => Promise<string[]>> {
+  const errors: string[] = [];
+  const pending = new Set<Promise<void>>();
+  await page.route("**/api/**", (route) => {
+    const request = route.request();
+    const answered = (async () => {
+      const response = await route.fetch().catch(() => null);
+      if (!response) return route.abort().catch(() => undefined);
+      if (response.status() >= 500) {
+        errors.push(`${response.status()} ${request.method()} ${new URL(request.url()).pathname}`);
+      }
+      // The page may have cancelled the request meanwhile.
+      await route.fulfill({ response }).catch(() => undefined);
+    })();
+    pending.add(answered);
+    return answered.finally(() => pending.delete(answered));
+  });
+  return async () => {
+    while (pending.size > 0) await Promise.all(pending);
+    return [...errors];
+  };
+}
+
+/**
+ * The live client also reads the calendar's events, Gmail and Linear accounts, and an open task's
+ * Linear sources, which the mock server answers with 500s. They answer as an owner with nothing
+ * connected.
+ */
+async function answerLiveOnlyReads(page: Page): Promise<void> {
+  await page.route("**/api/integrations/gmail/accounts", (route) =>
+    route.fulfill({
+      json: {
+        enabled: false,
+        available: false,
+        readOnly: false,
+        captureEnabled: false,
+        draftRolloutEnabled: false,
+        accounts: []
+      }
+    })
+  );
+  const noEvents = parseCalendarEventsListResponse({
+    events: [],
+    projectionEpoch: "0:00000000-0000-4000-8000-000000000000"
+  });
+  await page.route(/\/api\/calendar\/events\/v3(?:\?|$)/, (route) =>
+    route.fulfill({ json: noEvents })
+  );
+  await page.route("**/api/task-system/tasks/*/external-source/v2", (route) => {
+    const taskId = decodeURIComponent(new URL(route.request().url()).pathname.split("/")[4] ?? "");
+    return route.fulfill({
+      json: taskIntegrationSourcesV2ClientSchema.parse({ taskId, sources: [] })
+    });
+  });
+  const noLinearAccounts = linearClientAccountsSchema.parse({
+    enabled: false,
+    available: false,
+    issueCreateAvailable: false,
+    readOnly: false,
+    accounts: []
+  });
+  await page.route("**/api/integrations/linear/accounts", (route) =>
+    route.fulfill({ json: noLinearAccounts })
+  );
+}
+
 /** Answers `/api/sync` like the release that serves Track D's kinds. */
 async function installFakeSyncServer(page: Page): Promise<FakeSyncServer> {
   await page.addInitScript(flipToLiveReplica, "a".repeat(64));
+  const serverErrors = await recordServerErrors(page);
   await page.route("**/api/sync/session", (route) =>
     route.fulfill({ json: { ownerId: "uredan-local-user" } })
   );
+  await answerLiveOnlyReads(page);
 
   const uploaded: SyncMutation[] = [];
   let revision = seeds.length;
@@ -194,7 +275,8 @@ async function installFakeSyncServer(page: Page): Promise<FakeSyncServer> {
     refusedUploads: () => refusedUploads,
     holdUploads: (value) => {
       held = value;
-    }
+    },
+    serverErrors
   };
 }
 
@@ -435,6 +517,8 @@ test("keeps offline checklist, split, and group changes through a reload and upl
   // Settled: with nothing queued, a reload shows the rows the replica settled at each revision.
   await page.reload();
   await expectDeviceChanges(page, compact);
+  // Nothing the live client read failed on the server, so the run logs no errors.
+  expect(await server.serverErrors()).toEqual([]);
 });
 
 /** What this device shows after the reload, queued or settled. */
