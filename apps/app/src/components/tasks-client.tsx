@@ -36,7 +36,7 @@ import { useProjectedLabels } from "@/hooks/use-projected-labels";
 import { useProjectedSavedViews } from "@/hooks/use-projected-saved-views";
 import { useProjectedPlannerPreferences } from "@/hooks/use-projected-planner-preferences";
 import { useDeviceTrash } from "@/hooks/use-device-trash";
-import { useProjectedLists } from "@/hooks/use-projected-lists";
+import { useProjectedLists, useQueuedListIds } from "@/hooks/use-projected-lists";
 import { useOfflineQuickAdd } from "@/hooks/use-offline-quick-add";
 import { usePlannerTabReplica } from "@/hooks/use-planner-tab-replica";
 import { useTaskCreationDrafts } from "@/hooks/use-task-creation-drafts";
@@ -1576,6 +1576,9 @@ export function TasksClient({
   const listEditsOffline = listChangesOffline && !listEditsSaveLocally;
   const listChangesDisabled = readOnly || listSaving || listEditsOffline;
   const shownCatalogLists = listEditsSaveLocally ? projectedLists.lists : null;
+  // A List created on this device is not on the server until its create syncs, so the page reads
+  // no labels for it until then, as Planner does (B7).
+  const queuedListIds = useQueuedListIds(projectedLists.lists);
   const [catalogListOverlay] = useState(createCatalogListOverlay);
   useEffect(() => {
     // Every change to the shown Lists runs it, so the overlay sees the page's own changes.
@@ -2605,13 +2608,14 @@ export function TasksClient({
   useEffect(() => {
     void refreshRevision;
     if (mode === "mock") return;
-    if (activeLists.length === 0) {
+    const readLists = activeLists.filter(({ id }) => !queuedListIds.has(id));
+    if (readLists.length === 0) {
       if (!listLabelReadsMergeRef.current) setListLabels([]);
       return;
     }
     const controller = new AbortController();
     void Promise.all(
-      activeLists.map((list) =>
+      readLists.map((list) =>
         serverFetch(`/api/task-system/lists/${encodeURIComponent(list.id)}/labels?archived=false`, {
           cache: "no-store",
           signal: controller.signal
@@ -2623,10 +2627,10 @@ export function TasksClient({
           const scopedLabels = payloads
             .flatMap(({ labels }) => labels)
             .map((label) => withLabelCustomIconUrl(label));
-          const readListIds = new Set(activeLists.map(({ id }) => id));
+          const readListIds = new Set(readLists.map(({ id }) => id));
           setListLabels((current) =>
             listLabelReadsMergeRef.current
-              ? // The read covers the active labels of the active Lists. One of those it leaves
+              ? // The read covers the active labels of the Lists it read. One of those it leaves
                 // out that the replica does not hold either has left the server, such as one
                 // another device created and deleted before this device synced it.
                 mergeLabelsById(
@@ -2659,6 +2663,7 @@ export function TasksClient({
     activeLists,
     catalogListLabelOverlay,
     mode,
+    queuedListIds,
     quickAddReplica,
     refreshRevision,
     reportCatalogRefreshFailure,
@@ -5188,7 +5193,10 @@ export function TasksClient({
 
   async function loadListLabelCatalog(list: TaskLibraryList) {
     setListLabelManagerError(null);
-    if (mode === "mock" || !offlineQuickAdd.online) {
+    // While label edits save on this device, the manager shows a List's labels from the replica,
+    // and a List whose create is still queued has none on the server yet: its read would get 404.
+    const listQueued = labelEditsSaveLocally && queuedListIds.has(list.id);
+    if (mode === "mock" || !offlineQuickAdd.online || listQueued) {
       setListLabelManagerLoading(false);
       return;
     }
