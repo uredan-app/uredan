@@ -911,6 +911,23 @@ describe("Background Sync in the worker (ADR 0057 B)", () => {
     expect(backgroundSyncWorkerSource).not.toContain("getTrashed");
   });
 
+  // A checklist item's Undo (ADR 0034, 2026-11-08 amendment; Track D) cancels a removal that never
+  // left the device. The cancel is a page's (`page-replica.ts`), and the drain never undoes, so
+  // only the checklist effects the drain replays ship. Measured on 2026-12-19: the worker is the
+  // same size with the cancel (406,437 bytes minified, 116,529 gzipped).
+  it("leaves the checklist Undo's local cancel out of the worker with the drain", async () => {
+    const { metafile } = await buildServiceWorker({
+      write: false,
+      metafile: true,
+      define: { "globalThis.__UREDAN_BACKGROUND_SYNC_ENABLED__": "true" }
+    });
+    const modules = Object.keys(metafile!.inputs);
+    expect(modules).toContain("src/lib/planner-replica/checklist-effects.ts");
+    expect(modules).not.toContain("src/lib/planner-replica/page-replica.ts");
+    expect(modules).not.toContain("src/lib/task-commands/checklist.ts");
+    expect(backgroundSyncWorkerSource).not.toContain("cancelUnsentChecklistRemove");
+  });
+
   // Saved views (ADR 0055, Track B step B3): the drain folds queued saved-view changes into its
   // projection, so the folds ship in the worker, but their Retry plan, Review, the Tasks commands,
   // and the mutation schemas are a page's. Measured on 2026-12-14: the folds, kinds, and
