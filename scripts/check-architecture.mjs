@@ -260,7 +260,7 @@ for (const name of [appVercelConfigPath, "apps/web/vercel.json"]) {
       app &&
       !schedules.some(
         ({ path, schedule }) =>
-          path === "/api/cron/purge-external-draft-commands" && schedule === "35 * * * *"
+          path === "/api/cron/purge-external-draft-commands" && schedule === "30 * * * *"
       )
     ) {
       violations.push(
@@ -271,7 +271,7 @@ for (const name of [appVercelConfigPath, "apps/web/vercel.json"]) {
       app &&
       !schedules.some(
         ({ path, schedule }) =>
-          path === "/api/cron/purge-gmail-oauth-transactions" && schedule === "45 * * * *"
+          path === "/api/cron/purge-gmail-oauth-transactions" && schedule === "40 * * * *"
       )
     ) {
       violations.push(
@@ -292,7 +292,7 @@ for (const name of [appVercelConfigPath, "apps/web/vercel.json"]) {
     if (
       app &&
       !schedules.some(
-        ({ path, schedule }) => path === "/api/cron/purge-sync-history" && schedule === "25 * * * *"
+        ({ path, schedule }) => path === "/api/cron/purge-sync-history" && schedule === "20 * * * *"
       )
     ) {
       violations.push(
@@ -439,7 +439,7 @@ try {
       "      - name: Set up Node.js",
       "        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4",
       "        with:",
-      "          node-version: 22",
+      "          node-version: 26",
       "          cache: pnpm"
     ].join("\n"),
     [
@@ -489,7 +489,7 @@ try {
     "cancel-in-progress: false",
     "if: github.ref == 'refs/heads/main'",
     "environment: production-database",
-    "node-version: 22",
+    "node-version: 26",
     "git rev-parse origin/main",
     "DATABASE_URL_UNPOOLED: ${{ secrets.PRODUCTION_DATABASE_URL_UNPOOLED }}",
     "db:audit-source-link-transition"

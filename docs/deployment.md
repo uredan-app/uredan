@@ -31,7 +31,7 @@ Verify this contract before a paid launch and at least once per billing cycle:
 
 1. Run `pnpm exec vercel project ls --scope uredan` and inspect both projects;
    their account must be the `uredan` team, their roots must remain
-   `apps/app` and `apps/web`, and their runtime must remain Node 22.
+   `apps/app` and `apps/web`, and their runtime must remain Node 26.
 2. Check every personal Vercel scope available to the owner and confirm that no
    public Uredan or Nunc deployment remains there.
 3. In the team Billing settings, confirm the plan is active, the billing owner
@@ -63,8 +63,8 @@ Create two Next.js projects from the same repository.
 
 | Project      | Root directory | Runtime |
 | ------------ | -------------- | ------- |
-| `uredan-app` | `apps/app`     | Node 22 |
-| `uredan-web` | `apps/web`     | Node 22 |
+| `uredan-app` | `apps/app`     | Node 26 |
+| `uredan-web` | `apps/web`     | Node 26 |
 
 Keep source files outside each root directory available because both
 applications consume workspace packages. Enable Corepack so the
@@ -604,6 +604,16 @@ open circuits, and repeated discovery/sync/renewal failures are alerted and
 scaling is ready; never log provider response bodies, calendar labels, event
 titles, or credentials.
 
+After successful event sync, schedule the next routine check on the following
+UTC quarter hour. Healthy CalendarList discovery uses the same boundary from
+the actual claim time. Both allow at least one full worker minute before
+repeating, so a late worker cannot immediately rediscover its own batch.
+The deadline is never more than 15 minutes after the recorded time.
+First discovery is due immediately. Unhealthy connections keep the rolling
+15-minute discovery interval, and reconnect-required accounts stay excluded.
+Existing event deadlines, validated pushes, manual sync, retries, lease
+recovery and watch renewal keep their own timing.
+
 Each available-provider database sweep records one content-free
 `calendar_integration_cron_health` event and returns the same aggregate health
 snapshot. The snapshot contains counts and ages only: selected/due/unconfirmed
@@ -830,7 +840,7 @@ local nonproduction process may omit the allowlist. The exact callback is
 `NEXT_PUBLIC_APP_URL`.
 
 OAuth handshakes expire after 15 minutes. Physical deletion is asynchronous:
-`GET /api/cron/purge-gmail-oauth-transactions` runs hourly at minute 45 under
+`GET /api/cron/purge-gmail-oauth-transactions` runs hourly at minute 40 under
 `Authorization: Bearer $CRON_SECRET` and deletes a bounded batch of 100 expired
 Gmail transactions. New authorizations also remove expired Gmail transactions
 for that owner. The route returns one aggregate count and must never log the
@@ -869,7 +879,7 @@ Reviewed fields are held only in an owner-bound AES-GCM command envelope. The
 current replay window is 24 hours and the application rejects any configuration
 above seven days. Expiry ends replay eligibility; physical deletion is
 asynchronous. Each creation opportunistically purges expired owner commands,
-and `GET /api/cron/purge-external-draft-commands` runs hourly at minute 35 under
+and `GET /api/cron/purge-external-draft-commands` runs hourly at minute 30 under
 `Authorization: Bearer $CRON_SECRET`. Each invocation drains oldest-first
 100-row batches across dormant owners, stopping after 5,000 rows or 45 seconds
 so accepted protected-cohort ingress has owner-independent cleanup capacity
@@ -1775,6 +1785,14 @@ the management API without opening a SQL connection. An idle cron gap can
 permit suspension. Live Calendar work, reminders, other maintenance and
 authenticated traffic can still wake the database.
 
+After changing schedules, check the first hourly cleanup for each route.
+Switching between its new and old minute can skip a run in the transition
+hour. Compare Calendar due age, p95 freshness, claim counts, provider errors
+and reminder handoff latency against matched traffic. A full batch keeps the
+next minute active to drain overflow. Compare Neon compute usage over the same
+period. If freshness, backlog or delivery regresses, restore the previous
+schedule through the normal protected release. No data rewrite is needed.
+
 For rollback set `UREDAN_DUE_WORK_WAKEUPS_DISABLED=true` on Production and
 deploy through the protected exact-SHA flow. Cron registrations keep their
 existing schedules. Confirm runtime database attempts and the existing job
@@ -1805,7 +1823,7 @@ content from application code.
 
 `GET /api/cron/purge-sync-history` is a direct internal operation protected by
 `Authorization: Bearer $CRON_SECRET`. `apps/app/vercel.mjs` registers it
-hourly at minute 25, and `pnpm check:architecture` requires that schedule. It
+hourly at minute 20, and `pnpm check:architecture` requires that schedule. It
 implements the retention rules of the
 [2026-11-08 amendment to ADR 0010](./adr/0010-offline-first-task-sync.md#2026-11-08-sync-server-cost-and-retention-amendment):
 

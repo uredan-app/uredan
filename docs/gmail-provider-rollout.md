@@ -198,7 +198,7 @@ result parity.
 ## 1. Freeze and prove the repository candidate
 
 Start an evidence record with the immutable Git SHA and a link to the pull
-request. Do not reuse evidence from a different SHA. On the required Node 22
+request. Do not reuse evidence from a different SHA. On the required Node 26
 runtime, record separate results for:
 
 ```sh

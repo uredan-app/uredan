@@ -166,6 +166,31 @@ describe("calendar synchronization cron", () => {
     });
   });
 
+  it.each([
+    { discoveries: 4, syncs: 3, renewals: 0 },
+    { discoveries: 3, syncs: 8, renewals: 0 },
+    { discoveries: 3, syncs: 3, renewals: 2 }
+  ])(
+    "keeps the next minute active after a full batch ($discoveries/$syncs/$renewals)",
+    async ({ discoveries, syncs, renewals }) => {
+      const checkpoint = vi.fn();
+      cronMocks.dueWorkWakeup.mockResolvedValue({ kind: "scheduled", checkpoint });
+      cronMocks.rediscoverConnections.mockResolvedValueOnce({ claimed: discoveries, failed: 0 });
+      cronMocks.syncDue.mockResolvedValueOnce({
+        claimed: syncs,
+        failed: 0,
+        watchSetup: { failed: 0 }
+      });
+      cronMocks.renewWatches.mockResolvedValueOnce({ due: renewals, failed: 0 });
+      expect((await GET(request())).status).toBe(200);
+      expect(checkpoint).not.toHaveBeenCalled();
+
+      // The following tick can checkpoint once all three queues are below their caps.
+      expect((await GET(request())).status).toBe(200);
+      expect(checkpoint).toHaveBeenCalledOnce();
+    }
+  );
+
   it("returns content-free unhealthy status for alertable failures and backlog", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     cronMocks.syncDue.mockResolvedValueOnce({

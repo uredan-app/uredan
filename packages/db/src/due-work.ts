@@ -1,5 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 
+import { calendarDiscoveryDeadline } from "./calendar-schedule";
 import { getDb } from "./client";
 
 const reminderScheduleLock = sql`hashtextextended('uredan-reminder-schedule', 0)`;
@@ -36,19 +37,17 @@ export async function nextReminderWakeup(through: Date, database = getDb()): Pro
 
 /** Earliest possible event sync, CalendarList refresh, or watch renewal. */
 export async function nextCalendarWakeup(
-  discoveryIntervalMs: number,
   watchRenewalMs: number,
   database = getDb()
 ): Promise<Date | null> {
   const result = await database.execute<{ wakeup_ms: number | null }>(sql`
     with connections as (
-      select owner_id, id, last_discovered_at
+      select owner_id, id, ${calendarDiscoveryDeadline} as discovery_due_at
       from calendar_connections
       where status <> 'needs_reconnect'
     ),
     schedule as (
-      select min(coalesce(last_discovered_at + ${discoveryIntervalMs}::double precision * interval '1 millisecond',
-        'epoch'::timestamptz)) as due_at
+      select min(discovery_due_at) as due_at
       from connections
       union all
       select min(source.next_sync_at)
