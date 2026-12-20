@@ -2849,10 +2849,24 @@ does. The UX amendment is "Planner's List and label pickers (B7)" in
       read;
     - an item that only the server read holds stays until the replica holds
       it.
-  - **What it covers.** The overlay runs over the active Lists (Quick Add,
-    task details, the composers, and the quick links), the active global
-    labels, and the active List labels of those Lists. It returns Planner's
-    own array when nothing changes, so its effects settle.
+  - **What it covers.** The pickers offer active items only: Lists (in Quick
+    Add, task details, the composers, and the quick links), global labels,
+    and the List labels of the Lists Planner shows.
+  - **Archived items.** Every List and label of each scope goes through the
+    overlay. The overlay's `hidden` option then hides archived ones, and
+    List labels whose List Planner does not show. A hidden item still
+    counts as one the replica holds, so Planner's copy of it does not stay
+    as a server-only item. A newer version in Planner's read still wins.
+    - This matters at open. Filtering archived items out first would hide a
+      List archived on the device (the change still queued) from an overlay
+      that had not seen it yet. Planner would then keep offering it from
+      its server read or saved catalog, and picking it would queue a change
+      that conflicts later.
+    - So a change queued on the device shows from the moment Planner opens,
+      also offline and while sync fails.
+    - The Tasks sidebar passes no `hidden` and is unchanged.
+  - **Settling.** The overlay returns Planner's own array when nothing
+    changes, so its effects settle.
   - **Saved catalog.** Planner's server reads and their writes to the saved
     catalog are unchanged.
 - **Queued Lists.** The server answers `GET /api/task-system/lists/{id}/labels`
@@ -2890,7 +2904,9 @@ does. The UX amendment is "Planner's List and label pickers (B7)" in
     - the List and label mappings, including custom icons online and their
       absence in the offline shell;
     - Planner's own array kept when the replica agrees;
-    - the newer version, a queued create, and a server-only List.
+    - the newer version, a queued create, and a server-only List;
+    - a List archived in the replica, queued or synced, hidden from a fresh
+      overlay, unless Planner's copy is newer.
   - `planner-client-catalog.test.tsx`, the whole Planner, with the day
     column's composer as the seam:
     - with only the entity kinds advertised, the server reads, even where
@@ -2898,7 +2914,12 @@ does. The UX amendment is "Planner's List and label pickers (B7)" in
     - with the edit kinds too, the newer of each, and no catalog notice;
     - offline, a List, a global label, and a label in the new List created
       on the device show, and an archived List leaves with its labels;
-    - no label read for the queued List.
+    - no label read for the queued List;
+    - never the server-archived List Old, its active label, or Work's
+      archived label;
+    - opened online with sync failing, and opened offline from the saved
+      catalog, a List and a global label archived on the device (both still
+      queued) are not offered, nor is the archived List's label.
   - `components/planner/use-planner-preferences.test.tsx`:
     - a server answer given before the start settled is held, per value,
       until a sync changes the replica's, and the replica's value shows from

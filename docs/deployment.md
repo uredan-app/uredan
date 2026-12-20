@@ -2154,9 +2154,11 @@ until each kind's own turn-on change. The gate rules are in
   - **Planner (B7).** Planner reads the cached Lists over its own server read,
     as the sidebar does. A List created on the device shows in its pickers at
     once, offline too, and each List shows at the newer of the two versions.
-    Planner reads no labels of a List whose create is still queued, because
-    the server answers 404 for it until it syncs. Before B7, such a List
-    appeared in Planner's pickers once it synced.
+    A List archived on the device leaves the pickers, with its labels, from
+    the moment Planner opens, even while the archive is still queued and sync
+    fails. Planner reads no labels of a List whose create is still queued,
+    because the server answers 404 for it until it syncs. Before B7, such a
+    List appeared in Planner's pickers once it synced.
   - **Refusals and conflicts.** A change the server would refuse is refused on
     the device before anything is saved, in the server's words: an empty or
     over-long name, a destination List that is missing or archived, a move
@@ -2264,9 +2266,10 @@ until each kind's own turn-on change. The gate rules are in
   - **Planner (B7).** Planner's Labels pickers read the cached labels over
     Planner's own server reads, as the sidebar does, so a label created on the
     device can be assigned there at once, offline too. Each label shows at the
-    newer of the two versions. Before B7, Planner listed the labels it last
-    read from the server, so such a label could be assigned there once it
-    synced.
+    newer of the two versions, and a label archived on the device leaves the
+    pickers from the moment Planner opens. Before B7, Planner listed the
+    labels it last read from the server, so such a label could be assigned
+    there once it synced.
   - **A create whose name was taken elsewhere** (needs #911, B3b). The device
     refuses a name it already shows, so this needs another device or an MCP
     client to create a label with the same name while this device is

@@ -6,15 +6,20 @@
  * device, as the Tasks sidebar's do, Planner's pickers show the replica's Lists and labels over
  * its server reads, offline too: a List or label created on the device at once, the newer
  * version of each, and no label read for a List the server does not hold yet. Until then they
- * show the server reads as before. The day column's composer is the seam: it receives the Lists
- * and labels every Planner picker offers.
+ * show the server reads as before. A List or label archived on the device leaves the pickers,
+ * also when Planner opens with the archive still queued. The day column's composer is the seam: it
+ * receives the Lists and labels every Planner picker offers.
  */
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { notifications } from "@uredan/ui";
-import type { PlannerReplica, PlannerReplicaOptions } from "@/lib/planner-replica";
+import type {
+  PlannerReplica,
+  PlannerReplicaOptions,
+  PlannerReplicaTaskMetadataCatalogUpdate
+} from "@/lib/planner-replica";
 import {
   entitlement,
   IDBKeyRange,
@@ -24,11 +29,14 @@ import {
   syncTasksToPlannerTasks
 } from "@/lib/planner-replica-test-support";
 import { createListCommand, setListArchivedCommand } from "@/lib/task-commands/catalog";
-import { createLabelCommand } from "@/lib/task-commands/label-catalog";
+import { createLabelCommand, setLabelArchivedCommand } from "@/lib/task-commands/label-catalog";
 import {
   catalogResponse,
   FakeTaskServer,
+  fixtureGlobalLabels,
   fixtureIds,
+  fixtureListLabels,
+  fixtureLists,
   fixtureOtherTask,
   fixtureSourceTask,
   parseRequestBody,
@@ -148,6 +156,8 @@ let online: boolean;
 let requests: RecordedRequest[];
 let server: FakeTaskServer;
 let notices: ReturnType<typeof recordNotifications>;
+/** `/api/sync` answers 503, as when the server is unavailable. */
+let syncFails: boolean;
 
 function replica(): PlannerReplica {
   return injected.replicas[0]!;
@@ -165,7 +175,29 @@ const LIST_AND_LABEL_EDITS = [
 ].join(", ");
 const seed = () => [fixtureSourceTask(), fixtureOtherTask()];
 
-function listEntity(id: string, name: string, version: number, sortKey: number) {
+/** A List the server archived, with an active label of its own. */
+const OLD_LIST = "00000000-0000-4000-8000-0000000000b9";
+const OLD_LIST_LABEL = "00000000-0000-4000-8000-0000000000d8";
+/** A label of Work's that the server archived. */
+const RETIRED_LABEL = "00000000-0000-4000-8000-0000000000d7";
+/** Home's own label, which Planner's server read of Home's labels returns too. */
+const HOME_LABEL = "00000000-0000-4000-8000-0000000000d9";
+const homeChoresRead = {
+  id: HOME_LABEL,
+  name: "Home chores",
+  version: 1,
+  listId: fixtureIds.otherList,
+  colorToken: "teal" as const,
+  archived: false
+};
+
+function listEntity(
+  id: string,
+  name: string,
+  version: number,
+  sortKey: number,
+  archivedAt: string | null = null
+) {
   return {
     entityId: id,
     revision: "2",
@@ -176,7 +208,7 @@ function listEntity(id: string, name: string, version: number, sortKey: number) 
       colorToken: null,
       parentListId: null,
       sortKey,
-      archivedAt: null,
+      archivedAt,
       hasCustomIcon: false,
       version,
       createdAt: instant,
@@ -185,7 +217,13 @@ function listEntity(id: string, name: string, version: number, sortKey: number) 
   };
 }
 
-function labelEntity(id: string, listId: string | null, name: string, version: number) {
+function labelEntity(
+  id: string,
+  listId: string | null,
+  name: string,
+  version: number,
+  archivedAt: string | null = null
+) {
   return {
     entityId: id,
     revision: "2",
@@ -197,7 +235,7 @@ function labelEntity(id: string, listId: string | null, name: string, version: n
       icon: null,
       colorToken: "teal",
       sortKey: null,
-      archivedAt: null,
+      archivedAt,
       hasCustomIcon: false,
       version,
       createdAt: instant,
@@ -209,7 +247,8 @@ function labelEntity(id: string, listId: string | null, name: string, version: n
 /**
  * The server's Lists and labels as the replica's snapshot holds them. Planner's server reads
  * (`catalogResponse`) show Work at version 3 and Home at version 5; here Work is newer, at
- * version 9 and renamed, and Home older, at version 1.
+ * version 9 and renamed, and Home older, at version 1. Old is archived, so neither it nor its
+ * active label is offered, and nor is Work's archived label, Retired.
  */
 function catalogSnapshots(): unknown[] {
   return [
@@ -218,7 +257,8 @@ function catalogSnapshots(): unknown[] {
       revision: "2",
       entities: [
         listEntity(fixtureIds.list, "Work (renamed)", 9, 1024),
-        listEntity(fixtureIds.otherList, "Home (older)", 1, 2048)
+        listEntity(fixtureIds.otherList, "Home (older)", 1, 2048),
+        listEntity(OLD_LIST, "Old", 1, 3072, instant)
       ],
       next: null
     },
@@ -228,7 +268,10 @@ function catalogSnapshots(): unknown[] {
       entities: [
         labelEntity(fixtureIds.globalLabel, null, "Focus", 1),
         labelEntity(fixtureIds.otherGlobalLabel, null, "Errand", 1),
-        labelEntity(fixtureIds.listLabel, fixtureIds.list, "Client (renamed)", 4)
+        labelEntity(fixtureIds.listLabel, fixtureIds.list, "Client (renamed)", 4),
+        labelEntity(HOME_LABEL, fixtureIds.otherList, "Home chores", 1),
+        labelEntity(OLD_LIST_LABEL, OLD_LIST, "Old project", 1),
+        labelEntity(RETIRED_LABEL, fixtureIds.list, "Retired", 1, instant)
       ],
       next: null
     }
@@ -305,7 +348,10 @@ async function renderPlanner(features?: string, device?: Device) {
   injected.replicaOptions = options(databaseName, {
     ownerId: owner,
     initialTasks: seed(),
-    fetch: server.fetch,
+    fetch: (input: RequestInfo | URL, init?: RequestInit) =>
+      syncFails
+        ? Promise.resolve(new Response("Unavailable", { status: 503 }))
+        : server.fetch(input, init),
     online: () => online,
     retryDelaysMs: [0]
   });
@@ -337,6 +383,7 @@ beforeEach(() => {
   vi.stubGlobal("indexedDB", new IDBFactory());
   vi.stubGlobal("IDBKeyRange", IDBKeyRange);
   online = true;
+  syncFails = false;
   vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
   vi.spyOn(window, "matchMedia").mockImplementation((media) => ({
@@ -370,6 +417,10 @@ beforeEach(() => {
             headers: { "content-type": "application/json" }
           });
         }
+      }
+      if (path === `/api/task-system/lists/${fixtureIds.otherList}/labels`) {
+        const archived = url.searchParams.get("archived") === "true";
+        return jsonResponse({ labels: archived ? [] : [homeChoresRead] });
       }
       const catalog = catalogResponse(url);
       if (catalog) return catalog;
@@ -415,20 +466,24 @@ describe("Planner's List and label pickers from the replica (ADR 0055, B7)", () 
   it("keep today's server reads while List and label edits do not save on this device", async () => {
     await mount(LIST_AND_LABEL_ENTITIES);
     await syncCatalog();
-    expect(await replica().readProjectedEntities("list")).toHaveLength(2);
-    expect(await replica().readProjectedEntities("label")).toHaveLength(3);
+    expect(await replica().readProjectedEntities("list")).toHaveLength(3);
+    expect(await replica().readProjectedEntities("label")).toHaveLength(6);
     await settle();
-    expect(shown()).toEqual({ lists: ["Work", "Home"], labels: ["Focus", "Errand", "Client"] });
+    expect(shown()).toEqual({
+      lists: ["Work", "Home"],
+      labels: ["Focus", "Errand", "Client", "Home chores"]
+    });
   });
 
   it("show the replica's Lists and labels where they are newer than the server reads", async () => {
     await mount(LIST_AND_LABEL_EDITS);
     await syncCatalog();
-    // Work and Client are newer in the replica; Home is newer in Planner's server read.
+    // Work and Client are newer in the replica; Home is newer in Planner's server read. Old is
+    // archived, and its active label is not offered either.
     await until(() =>
       expect(shown()).toEqual({
         lists: ["Work (renamed)", "Home"],
-        labels: ["Errand", "Focus", "Client (renamed)"]
+        labels: ["Errand", "Focus", "Client (renamed)", "Home chores"]
       })
     );
     // No catalog notice. (The harness answers no quick-links save, so that notice always shows.)
@@ -474,7 +529,7 @@ describe("Planner's List and label pickers from the replica (ADR 0055, B7)", () 
       ];
       expect(results.map(({ route }) => route)).toEqual(["outbox", "outbox", "outbox", "outbox"]);
     });
-    // The new List shows, the archived one leaves, and so do labels of a List that left.
+    // The new List shows, the archived one leaves, and so does its label, Home chores.
     await until(() => expect(shown().lists).toEqual(["Work (renamed)", "Errands"]));
     await until(() =>
       expect(shown().labels.toSorted()).toEqual(
@@ -484,5 +539,98 @@ describe("Planner's List and label pickers from the replica (ADR 0055, B7)", () 
     // Planner read Work's labels again for its new Lists, and never the queued List's.
     expect(listLabelReads()).toContain(fixtureIds.list);
     expect(listLabelReads()).not.toContain(errandsId);
+  });
+
+  describe("a List and a label archived on this device before Planner opens", () => {
+    /**
+     * A device whose earlier visit synced the catalog and saved Planner's server reads, then
+     * archived Home and Errand offline: both changes are still queued, and its replica is closed.
+     */
+    async function archivedOnDevice(): Promise<Device> {
+      const device = {
+        databaseName: `planner-catalog-${crypto.randomUUID()}`,
+        owner: `owner-${crypto.randomUUID()}`
+      };
+      server = new FakeTaskServer(seed(), { features: LIST_AND_LABEL_EDITS });
+      let earlierOnline = true;
+      const { createPlannerReplica } =
+        await vi.importActual<typeof import("@/lib/planner-replica")>("@/lib/planner-replica");
+      const earlier = createPlannerReplica(
+        options(device.databaseName, {
+          ownerId: device.owner,
+          initialTasks: seed(),
+          fetch: server.fetch,
+          online: () => earlierOnline
+        })
+      );
+      await earlier.initialize();
+      await earlier.sync();
+      server.entitySnapshots = catalogSnapshots();
+      await earlier.sync();
+      // The catalog Planner's online reads saved in that visit.
+      await earlier.updateTaskMetadataCatalog({
+        lists: fixtureLists,
+        globalLabels: fixtureGlobalLabels,
+        listLabels: [...fixtureListLabels, homeChoresRead]
+      } as PlannerReplicaTaskMetadataCatalogUpdate);
+      earlierOnline = false;
+      const context = { replica: earlier, online: false };
+      const results = [
+        await setListArchivedCommand(context, fixtureIds.otherList, true),
+        await setLabelArchivedCommand(context, fixtureIds.otherGlobalLabel, true)
+      ];
+      expect(results.map(({ route }) => route)).toEqual(["outbox", "outbox"]);
+      earlier.close();
+      return device;
+    }
+
+    /** Opens Planner on `device` and lets its reads and the replica's start settle. */
+    async function reopen(device: Device) {
+      await renderPlanner(undefined, device);
+      await act(async () => {
+        await replicaReaches(
+          replica(),
+          (snapshot) => snapshot.initialized || !!snapshot.storageError
+        );
+      });
+      expect(queuedKinds()).toEqual(["list-set-archived", "label-set-archived"]);
+      await until(() =>
+        expect(requests.some(({ path }) => path === "/api/task-system/lists")).toBe(true)
+      );
+      await settle();
+    }
+
+    function queuedKinds(): string[] {
+      return replica()
+        .getSnapshot()
+        .queuedChanges.map(({ mutation }) => (mutation as { kind: string }).kind);
+    }
+
+    const stillOffered = {
+      lists: ["Work (renamed)"],
+      labels: ["Focus", "Client (renamed)"]
+    };
+
+    it("are not offered when Planner opens online with sync failing", async () => {
+      const device = await archivedOnDevice();
+      syncFails = true;
+
+      await reopen(device);
+
+      // Planner's server reads still list Home, Errand, and Home's label; the queued archives
+      // hide them.
+      expect(listLabelReads()).toContain(fixtureIds.list);
+      expect(shown()).toEqual(stillOffered);
+    });
+
+    it("are not offered when Planner opens offline from its saved catalog", async () => {
+      const device = await archivedOnDevice();
+      online = false;
+
+      await reopen(device);
+
+      expect(replica().getSnapshot().phase).toBe("offline");
+      expect(shown()).toEqual(stillOffered);
+    });
   });
 });

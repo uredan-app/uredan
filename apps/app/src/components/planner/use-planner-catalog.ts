@@ -67,6 +67,11 @@ export type PlannerCatalog = {
  * shows, a server read showing a newer version wins, and an item only the server read holds stays
  * until the replica holds it too. Planner keeps its server reads and saved catalog; while the
  * kinds are closed, or before the replica holds the snapshot, they are all it shows, as before.
+ *
+ * The pickers offer active items only, so every List and label goes through the overlay and an
+ * archived one is hidden there, as are the labels of a List Planner does not show. Filtering them
+ * out first would hide the replica's archive from the overlay: at open, before the overlay has
+ * seen an item, a List archived on this device would stay as an item only the server read holds.
  */
 export function usePlannerCatalog({
   replica,
@@ -87,55 +92,62 @@ export function usePlannerCatalog({
   const labelsShown =
     replica !== null && labelEditsSaveOnDevice({ replica, online }, projectedLabels.labels);
 
-  const shownLists = useMemo(
-    () =>
-      listsShown && projectedLists.lists
-        ? projectedLists.lists.filter(({ archivedAt }) => archivedAt === null)
-        : null,
-    [listsShown, projectedLists.lists]
-  );
+  const catalogLists = listsShown ? projectedLists.lists : null;
   const [listOverlay] = useState(createPlannerListOverlay);
   useEffect(() => {
     // Every change to Planner's Lists runs it, so the overlay sees the page's own changes.
     void lists;
-    if (!shownLists) return;
-    setLists((current) => listOverlay.apply(current, shownLists, { offlineShell }));
-  }, [listOverlay, lists, offlineShell, setLists, shownLists]);
+    if (!catalogLists) return;
+    setLists((current) =>
+      listOverlay.apply(current, catalogLists, { offlineShell, hidden: isArchived })
+    );
+  }, [catalogLists, listOverlay, lists, offlineShell, setLists]);
 
-  const shownGlobalLabels = useMemo(
+  const catalogGlobalLabels = useMemo(
     () =>
       labelsShown && projectedLabels.labels
-        ? projectedLabels.labels.filter(
-            ({ listId, archivedAt }) => listId === null && archivedAt === null
-          )
+        ? projectedLabels.labels.filter(({ listId }) => listId === null)
         : null,
     [labelsShown, projectedLabels.labels]
   );
   const [globalLabelOverlay] = useState(createPlannerLabelOverlay);
   useEffect(() => {
     void globalLabels;
-    if (!shownGlobalLabels) return;
+    if (!catalogGlobalLabels) return;
     setGlobalLabels((current) =>
-      globalLabelOverlay.apply(current, shownGlobalLabels, { offlineShell })
+      globalLabelOverlay.apply(current, catalogGlobalLabels, { offlineShell, hidden: isArchived })
     );
-  }, [globalLabelOverlay, globalLabels, offlineShell, setGlobalLabels, shownGlobalLabels]);
+  }, [catalogGlobalLabels, globalLabelOverlay, globalLabels, offlineShell, setGlobalLabels]);
 
-  // List labels of Planner's active Lists only, as Planner reads them from the server.
-  const activeListKey = lists.map(({ id }) => id).join(" ");
-  const shownListLabels = useMemo(() => {
-    if (!labelsShown || !projectedLabels.labels) return null;
-    const activeListIds = new Set(activeListKey.split(" "));
-    return projectedLabels.labels.filter(
-      ({ listId, archivedAt }) =>
-        listId !== null && archivedAt === null && activeListIds.has(listId)
-    );
-  }, [activeListKey, labelsShown, projectedLabels.labels]);
+  // List labels show for the Lists Planner shows, as Planner reads them from the server.
+  const catalogListLabels = useMemo(
+    () =>
+      labelsShown && projectedLabels.labels
+        ? projectedLabels.labels.filter(({ listId }) => listId !== null)
+        : null,
+    [labelsShown, projectedLabels.labels]
+  );
+  const shownListKey = lists.map(({ id }) => id).join(" ");
+  const hiddenListLabel = useMemo(() => {
+    const shownListIds = new Set(shownListKey.split(" "));
+    return (label: CatalogLabel) =>
+      label.archivedAt !== null || label.listId === null || !shownListIds.has(label.listId);
+  }, [shownListKey]);
   const [listLabelOverlay] = useState(createPlannerLabelOverlay);
   useEffect(() => {
     void listLabels;
-    if (!shownListLabels) return;
-    setListLabels((current) => listLabelOverlay.apply(current, shownListLabels, { offlineShell }));
-  }, [listLabelOverlay, listLabels, offlineShell, setListLabels, shownListLabels]);
+    if (!catalogListLabels) return;
+    setListLabels((current) =>
+      listLabelOverlay.apply(current, catalogListLabels, { offlineShell, hidden: hiddenListLabel })
+    );
+  }, [
+    catalogListLabels,
+    hiddenListLabel,
+    listLabelOverlay,
+    listLabels,
+    offlineShell,
+    setListLabels
+  ]);
 
   const queuedListKey = (projectedLists.lists ?? [])
     .filter(({ revision }) => revision === null)
@@ -149,12 +161,17 @@ export function usePlannerCatalog({
   return { listsShown, labelsShown, queuedListIds };
 }
 
-/** The overlay of the replica's active Lists over Planner's. */
+/** An archived List or label, which Planner's pickers do not offer. */
+function isArchived({ archivedAt }: { archivedAt: string | null }): boolean {
+  return archivedAt !== null;
+}
+
+/** The overlay of the replica's Lists over Planner's active ones. */
 export function createPlannerListOverlay(): CatalogOverlay<TaskOrganizationList, CatalogList> {
   return createCatalogOverlay(plannerListFromCatalog, samePlannerList);
 }
 
-/** The overlay of the replica's active labels, of one scope, over Planner's. */
+/** The overlay of the replica's labels, of one scope, over Planner's active ones. */
 export function createPlannerLabelOverlay(): CatalogOverlay<TaskLabelOption, CatalogLabel> {
   return createCatalogOverlay(plannerLabelFromCatalog, samePlannerLabel);
 }

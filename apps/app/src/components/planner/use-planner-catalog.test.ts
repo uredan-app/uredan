@@ -166,4 +166,47 @@ describe("Planner's catalog overlays", () => {
       "From another device"
     ]);
   });
+
+  it("hides an item the replica holds archived, even at open, unless the page's copy is newer", () => {
+    const archived = {
+      offlineShell: false,
+      hidden: (item: CatalogList) => item.archivedAt !== null
+    };
+    // At open: Planner shows its saved or server copy of Home, which this device archived.
+    const queued = createPlannerListOverlay().apply(
+      [readList(), readList({ id: "list-home", name: "Home", version: 5 })],
+      [
+        catalogList(),
+        catalogList({
+          id: "list-home",
+          name: "Home",
+          version: 6,
+          archivedAt: instant,
+          pending: true
+        })
+      ],
+      archived
+    );
+    expect(queued.map(({ name }) => name)).toEqual(["Work"]);
+    // Archived and synced, at the page's version or newer: hidden too.
+    const synced = createPlannerListOverlay().apply(
+      [readList(), readList({ id: "list-home", name: "Home", version: 5 })],
+      [
+        catalogList(),
+        catalogList({ id: "list-home", name: "Home", version: 5, archivedAt: instant })
+      ],
+      archived
+    );
+    expect(synced.map(({ name }) => name)).toEqual(["Work"]);
+    // The page's copy is newer, as when another device restored it: it shows.
+    const restored = createPlannerListOverlay().apply(
+      [readList(), readList({ id: "list-home", name: "Home", version: 7 })],
+      [
+        catalogList(),
+        catalogList({ id: "list-home", name: "Home", version: 6, archivedAt: instant })
+      ],
+      archived
+    );
+    expect(restored.map(({ name }) => name)).toEqual(["Work", "Home"]);
+  });
 });

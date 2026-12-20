@@ -2266,7 +2266,10 @@ research would not change the decision.
   - an item only the server read holds stays until the replica holds it.
 
   An archived List or label leaves the pickers, and so do the labels of an
-  archived List.
+  archived List. This holds from the moment Planner opens, also offline and
+  while sync fails: a List archived on the device, with the change still
+  queued, is never offered from Planner's server read or saved catalog.
+  Picking it would queue a change that conflicts once the archive syncs.
 
 - **Queued Lists.** Planner reads no labels of a List whose create is still
   queued. The server does not hold it yet and would answer 404, failing the
@@ -2301,9 +2304,9 @@ pinned by a test.
 
 ### State, responsive, accessibility, and data contract
 
-- **Offline.** With the kinds open, the pickers offer the device's catalog.
-  Custom icons show the built-in icon in the offline shell, as the saved
-  catalog does.
+- **Offline.** With the kinds open, the pickers offer the device's catalog,
+  with its queued changes, from the moment Planner opens. Custom icons show
+  the built-in icon in the offline shell, as the saved catalog does.
 - **Loading.** Before the replica holds the snapshot, the pickers show what
   they show today. Quick Add's label loading ends once the replica's labels
   show, also in the offline shell without a saved catalog.
@@ -2325,19 +2328,31 @@ pinned by a test.
   - the List and label mappings, with custom icons online and their absence
     in the shell;
   - Planner's own array is kept when nothing changes;
-  - the newer version, a queued create, and a server-only List.
+  - the newer version, a queued create, and a server-only List;
+  - an item the replica holds archived, hidden from a fresh overlay, unless
+    the page's copy is newer.
 - Component, the whole Planner (`planner-client-catalog.test.tsx`):
   - with only the entity kinds, the server reads;
   - with the edit kinds, the newer of each, and no catalog notice;
   - offline, a List and labels created on the device show, an archived List
-    leaves with its labels, and the queued List's labels are not read.
+    leaves with its labels, and the queued List's labels are not read;
+  - never a List the server archived, its active label, or an archived
+    label;
+  - opened online with sync failing, and opened offline from the saved
+    catalog, a List and a global label archived on the device (still
+    queued) are not offered, nor is that List's label.
 - Preferences: the hold, per value, until a sync changes the replica's; no
   hold after the start settled; and the wait pinned at 1,000 ms.
 - Mutation checks, each failing a test:
   - the entity-kind-only gate;
   - no queued-List skip;
   - no overlay;
-  - archived Lists kept;
+  - archived items filtered out before the overlay (the first review's
+    finding);
+  - archived Lists, global labels, or List labels kept;
+  - List labels of every List, not only the shown ones;
+  - the overlay ignoring `hidden`, or applying it before the newer-version
+    rule;
   - no hold, a hold after the start settled, and a hold never released;
   - a three-second wait.
 - The List and label turn-ons run the whole journey in live mode, at desktop
