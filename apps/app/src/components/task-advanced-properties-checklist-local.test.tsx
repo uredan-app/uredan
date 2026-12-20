@@ -12,7 +12,11 @@ import { TaskCommandNeedsConnectionError } from "@/lib/task-commands/context";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-const controls = vi.hoisted(() => ({ checklist: null as TaskChecklistProps | null }));
+const controls = vi.hoisted(() => ({
+  checklist: null as TaskChecklistProps | null,
+  /** Renders the real checklist, for its focus and announcements. */
+  real: false
+}));
 const commands = vi.hoisted(() => ({
   add: vi.fn(),
   reorder: vi.fn(),
@@ -21,14 +25,15 @@ const commands = vi.hoisted(() => ({
   undo: vi.fn()
 }));
 
-// The checklist primitive has its own stories; these tests read its props and drive its callbacks.
+// The checklist primitive has its own stories; most tests read its props and drive its callbacks.
 vi.mock("@uredan/ui", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@uredan/ui")>();
+  const { createElement } = await import("react");
   return {
     ...actual,
     TaskChecklist: (props: TaskChecklistProps) => {
       controls.checklist = props;
-      return null;
+      return controls.real ? createElement(actual.TaskChecklist, props) : null;
     }
   };
 });
@@ -133,6 +138,7 @@ let fetcher: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   controls.checklist = null;
+  controls.real = false;
   for (const command of Object.values(commands)) command.mockReset();
   container = document.createElement("div");
   document.body.append(container);
@@ -359,6 +365,87 @@ describe("the details checklist with the replica", () => {
     expect(commands.undo).not.toHaveBeenCalled();
     expect(controls.checklist?.items).toEqual([{ ...pack, version: 2 }, book]);
     expect(controls.checklist?.undoLabel).toBeUndefined();
+  });
+
+  // The real checklist, on each Undo route: the cancel, the queued restore it falls back to, and the
+  // server route without a replica. Undo announces nothing of its own and moves no focus, so the
+  // polite region keeps the delete's message and focus leaves with the Undo button, as before the
+  // cancel; the three routes must stay alike.
+  it.each([
+    ["cancelled on this device", "replica", parent()],
+    ["restored through the queue", "replica", parent([{ ...pack, version: 2 }, book])],
+    ["restored through the server", "server", parent([{ ...pack, version: 2 }, book])]
+  ] as const)("keeps Undo's focus and announcement: %s", async (_route, source, undone) => {
+    controls.real = true;
+    let replica: ChecklistCommandReplica | undefined;
+    if (source === "replica") {
+      replica = stubReplica(ALL_KINDS, parent()).replica;
+      const undo = {
+        item: pack,
+        anchor: { afterItemId: null, beforeItemId: book.id },
+        removalMutationId: id(90)
+      };
+      commands.remove.mockResolvedValue({ route: "outbox", parent: parent([book]), undo });
+      commands.undo.mockResolvedValue({ route: "outbox", parent: undone });
+    } else {
+      fetcher.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), "http://localhost");
+        if (url.pathname !== `/api/task-system/tasks/${parentId}/checklist-tasks`) {
+          return json({}, 404);
+        }
+        if (init?.method !== "PATCH")
+          return json({ items: [pack, book], taskVersion: 4, undo: null });
+        const { command } = JSON.parse(String(init.body)) as { command: { kind: string } };
+        return command.kind === "delete"
+          ? json({ items: [book], taskVersion: 5, undo: { item: pack, index: 0 } })
+          : json({ items: undone.checklistItems, taskVersion: 6, undo: null });
+      });
+    }
+    await render({ replica });
+    const menuTrigger = () =>
+      container.querySelector<HTMLElement>('[title="More actions for Pack"]');
+    await settle(() => expect(menuTrigger()).not.toBeNull());
+    const politeStatus = () =>
+      container.querySelector('[role="status"][aria-live="polite"]')?.textContent;
+    const undoButton = () =>
+      [...container.querySelectorAll<HTMLElement>("button")].find(
+        (button) => button.textContent === "Undo"
+      );
+
+    await act(async () => {
+      const trigger = menuTrigger()!;
+      trigger.focus();
+      trigger.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      trigger.click();
+    });
+    await settle(() => expect(document.querySelector('[role="menuitem"]')).not.toBeNull());
+    await act(async () => {
+      [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+        .find((item) => item.textContent?.includes("Delete"))!
+        .click();
+    });
+    await settle(() => expect(undoButton()).toBeDefined());
+    // Delete announces itself and moves focus to the row that took the item's place.
+    await settle(() => expect(document.activeElement?.getAttribute("title")).toBe("Reopen: Book"));
+    expect(politeStatus()).toBe("Deleted Pack.");
+
+    await act(async () => {
+      const button = undoButton()!;
+      button.focus();
+      button.click();
+    });
+    await settle(() => expect(undoButton()).toBeUndefined());
+    await settle(() => expect(menuTrigger()).not.toBeNull());
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    expect(politeStatus()).toBe("Deleted Pack.");
+    expect(container.querySelector('[role="status"][aria-live="assertive"]')?.textContent).toBe("");
+    expect(document.activeElement).toBe(document.body);
+    expect(controls.checklist?.items).toEqual(undone.checklistItems);
+    expect(controls.checklist?.error).toBeFalsy();
+    if (source === "replica") expect(commands.restore).not.toHaveBeenCalled();
   });
 
   it("moves a linked item by the index the control reports", async () => {

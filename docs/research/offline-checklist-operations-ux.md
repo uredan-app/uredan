@@ -529,7 +529,10 @@ Undo** in the Undo row. Traced in code on 2026-12-19 at `800188f5`.
     leaves Undo to restore after it;
   - another tab shows the rebuilt rows.
 - **Panel tests:** Undo goes through the cancel-or-restore command, and both
-  results show the same; without a replica, Undo uses the server route.
+  results show the same; without a replica, Undo uses the server route. With
+  the real checklist, the cancel, the queued restore, and the server route
+  keep the same focus and announcement: Undo announces nothing of its own, the
+  polite region keeps "Deleted Pack.", and focus leaves with the Undo button.
 - **Worker:** the metafile check keeps `page-replica.ts` and the checklist
   commands out of the worker.
 - **Playwright** (Chromium and WebKit at 1280 and 375 px): offline, a remove
