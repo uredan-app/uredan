@@ -1,6 +1,7 @@
 import type { PlannerTask } from "../planner";
 import {
   PlannerReplicaClosedKindError,
+  type PlannerReplica,
   type PlannerReplicaMutationInput
 } from "../planner-replica";
 import {
@@ -18,9 +19,23 @@ import type { TaskCommandReplica } from "./context";
 
 /**
  * Trash on this device (ADR 0055, "Task restore"; Track B step B4). Planner and Tasks call these
- * from their Undo and Restore, and Tasks' Trash view reads `trashOnDevice`. Both stay out of the
- * Background Sync worker, which never restores or lists Trash.
+ * from Move to Trash, Undo, and Restore, and Tasks' Trash view reads `trashOnDevice`. They stay
+ * out of the Background Sync worker, which never moves to, restores, or lists Trash.
  */
+
+/**
+ * Move to Trash on this device (ADR 0055, LF-38): queues the task's `delete`, and the task leaves
+ * its place at once; the next sync uploads it. `delete` predates the entity kinds, so this needs
+ * no switch. The replica must hold the task: the caller keeps the server's route for one it does
+ * not, such as a task a page read from the server before this device pulled it, and for a
+ * recurring task, whose next occurrence the server creates.
+ */
+export async function moveToTrashOnDevice(
+  context: { replica: Pick<PlannerReplica, "delete"> },
+  taskId: string
+): Promise<void> {
+  await context.replica.delete(taskId);
+}
 
 /**
  * Restores a task on this device when its Move to Trash never left it: the queued `delete` is

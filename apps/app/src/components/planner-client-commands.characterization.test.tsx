@@ -89,6 +89,7 @@ const injected = vi.hoisted(() => ({
     onSetDue: (task: PlannerTask, dueDate: string | null, dueTime: string | null) => Promise<void>;
     onSetScheduledTime: (task: PlannerTask, plannedStartMinutes: number | null) => Promise<void>;
     onSetStatus: (task: PlannerTask, status: NonNullable<PlannerTask["status"]>) => Promise<void>;
+    onDelete?: (task: PlannerTask) => Promise<void> | void;
     onSplitDuration?: (
       task: PlannerTask,
       originalPlannedMinutes: number,
@@ -5125,5 +5126,199 @@ describe("Planner Quick Add's List labels offline while the server advertises se
     expect(
       requests.filter(({ method, path }) => method === "PUT" && path.endsWith("/list-labels"))
     ).toEqual([]);
+  });
+});
+
+describe("Planner Move to Trash", () => {
+  async function goOffline() {
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+  }
+
+  /**
+   * Moves the task to Trash from its details, as a person does. The details view shows a failure
+   * the command throws, so it is returned here.
+   */
+  async function moveToTrash(taskId: string): Promise<string | null> {
+    await act(async () => {
+      card(taskId).onEdit(card(taskId).task);
+    });
+    await until(() => expect(injected.inspector?.task.id).toBe(taskId));
+    let failure: string | null = null;
+    await act(async () => {
+      try {
+        await injected.inspector!.onDelete!(injected.inspector!.task);
+      } catch (error) {
+        failure = error instanceof Error ? error.message : String(error);
+      }
+    });
+    return failure;
+  }
+
+  it("moves a task to Trash from its details and saves it", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()]);
+
+    await moveToTrash(fixtureIds.source);
+    await settled();
+
+    expect(trace()).toMatchInlineSnapshot(`
+      {
+        "announcement": "",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "notifications": [
+          {
+            "action": "Undo",
+            "description": "Undo restores its previous placement.",
+            "id": "planner-task-trash-undo",
+            "kind": "action",
+            "title": "Moved Draft the brief to Trash",
+          },
+        ],
+        "queued": [],
+        "requests": [],
+        "uploaded": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "kind": "delete",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("moves a task to Trash on this device while offline", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()]);
+    await goOffline();
+
+    await moveToTrash(fixtureIds.source);
+    await settled({ queued: true });
+
+    expect(trace()).toMatchInlineSnapshot(`
+      {
+        "announcement": "",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "notifications": [
+          {
+            "action": "Undo",
+            "description": "Undo restores its previous placement.",
+            "id": "planner-task-trash-undo",
+            "kind": "action",
+            "title": "Moved Draft the brief to Trash",
+          },
+        ],
+        "queued": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "kind": "delete",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+        "requests": [],
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("keeps the task and says so when the device cannot store the move", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()]);
+    await goOffline();
+    const write = vi.spyOn(replica(), "delete").mockRejectedValue(new Error("QuotaExceededError"));
+
+    const failure = await moveToTrash(fixtureIds.source);
+    await settled({ queued: true });
+
+    expect(trace({ failure, writes: write.mock.calls.length })).toMatchInlineSnapshot(`
+      {
+        "announcement": "",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "durationPending": false,
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "failure": ""Draft the brief" was not moved to Trash. Other changes were kept.",
+        "notifications": [],
+        "queued": [],
+        "requests": [],
+        "uploaded": [],
+        "writes": 1,
+      }
+    `);
+  });
+
+  it("moves a recurring task to Trash only online, through the server", async () => {
+    await mount([fixtureSourceTask({ recurrenceStatus: "active" }), fixtureOtherTask()]);
+    await goOffline();
+    const write = vi.spyOn(replica(), "delete");
+
+    const failure = await moveToTrash(fixtureIds.source);
+    await settled({ queued: true });
+
+    expect(trace({ failure, writes: write.mock.calls.length })).toMatchInlineSnapshot(`
+      {
+        "announcement": "",
+        "cards": [
+          {
+            "durationPending": false,
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "durationPending": false,
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "failure": ""Draft the brief" was not moved to Trash. Other changes were kept.",
+        "notifications": [],
+        "queued": [],
+        "requests": [],
+        "uploaded": [],
+        "writes": 0,
+      }
+    `);
   });
 });

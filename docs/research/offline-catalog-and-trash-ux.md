@@ -2581,3 +2581,113 @@ manager is gone.
   no request for its labels before its `list-create` is answered, and no
   "could not be refreshed" message. The label turn-on's check adds: online,
   create a List and open its **Labels** at once, with no error.
+
+## Amendment 2026-12-20: Move to Trash for a task this device does not hold yet
+
+### User outcome and frequency
+
+An owner moves a task to Trash from its details in Tasks, and it leaves the
+view with **Undo**, whether or not this device has pulled that task yet. That
+happens for a task another device or an MCP client created or changed after
+this device's last sync, which the Task Library's server read already lists.
+It is rare, but today it always fails.
+
+### Existing journey and regression surface
+
+Traced in code and reproduced in `tasks-client-commands.characterization.test.tsx`
+on 2026-12-20 at `335a75e5`. The authenticated app was not run: the case needs
+a second writer between two syncs, which the test builds directly.
+
+- **Tasks** sends every Move to Trash through the replica's `delete`. For a
+  task the replica does not hold, the replica refuses it, and the page shows
+  "Task not found." above the tasks, online and offline. The task stays and
+  nothing is sent, so the owner cannot move it to Trash until the next sync
+  brings it.
+- **Where a failure shows.** Tasks' only Move to Trash is in task details, a
+  modal dialog that fills the screen below `md`. Every Move to Trash failure,
+  a storage failure included, went to the page's error line behind it, and
+  the dialog stayed as it was, with no error of its own. Complete from task
+  details already shows its failure in the dialog, and so does Planner's Move
+  to Trash.
+- **Complete**, just above it, already keeps the server's route for such a task
+  online and says it needs a connection offline.
+- **Planner** reads its tasks from the replica, so it holds every task it
+  shows. Its Move to Trash is unchanged.
+
+Must not regress: Move to Trash on this device, online and offline, and its
+**Undo**, which cancels a `delete` that has not left the device; a recurring
+task's Move to Trash, which goes through the server; a storage failure, which
+keeps the task and shows the device's error, now in task details; and
+Planner's Move to Trash.
+
+### Current pattern evidence
+
+This is the rule Complete and the other task commands already follow (LF-09,
+LF-38): a task the device holds changes on the device, and one it does not
+hold keeps the server's route. No new control or step is added, so further
+research would not change the decision.
+
+### Options and rejected alternatives
+
+- **The server's route online, and a connection message offline (chosen).**
+  Move to Trash then works wherever the task shows, as Complete does.
+- **Sync first, then move it on the device.** Rejected. It adds a wait to a
+  one-tap action, and a sync that has not brought the task yet still fails.
+- **Hide Move to Trash for such a task.** Rejected. The page cannot tell the
+  owner why, and the server can move the task now.
+
+### Decision
+
+- **Online**, Move to Trash on a task this device does not hold sends
+  `PATCH /api/task-system/tasks/{id}` with `action: "trash"` and the task's
+  version, as before the replica. The task leaves the view, and **Undo**
+  restores it through the server.
+- **Offline**, it sends nothing and says "Moving this task to Trash needs a
+  connection. Try again when you’re online.", as Complete does for such a
+  task.
+- **Every failure shows in task details.** Tasks throws a Move to Trash
+  failure to the details view, as Planner does. The dialog stays open, shows
+  the message in its error line, and its status says "Task not moved", so the
+  owner can try again. Nothing shows on the page behind it.
+- **Unchanged.** A task the device holds moves to Trash on the device, online
+  and offline, through `moveToTrashOnDevice` in `task-commands/trash.ts`.
+
+The step delta is zero: an action that failed now completes, and a failure
+shows where the owner tapped.
+
+### State, responsive, accessibility, and data contract
+
+- **Loading.** None: the task leaves the view when the server answers.
+- **Error.** Shown in task details, which stay open: the server's message
+  for a server failure; the conflict message for a version conflict, which
+  also loads the latest version; the connection message offline, instead of
+  "Task not found."; and the device's error for a storage failure. The
+  details' status says "Task not moved".
+- **Narrow viewport.** At 375 px task details fill the screen, so the error
+  shows on screen, in the dialog, and no longer on the hidden page behind it.
+- **Focus and announcements.** Focus stays on Move to Trash. The error is in
+  the modal dialog, so a screen reader can reach it; on the page behind an
+  `aria-modal` dialog it could not.
+- **Offline, keyboard, touch, reduced motion, read-only.** Unchanged: the
+  same control. Read-only details still disable Move to Trash.
+- **Rollback.** No switch: reverting the change brings back "Task not found."
+- **Destructive.** Move to Trash keeps **Undo**, and Trash keeps Restore.
+
+### Verification plan
+
+- Characterization, in both page clients'
+  `*-commands.characterization.test.tsx`, passing before and after the change:
+  Move to Trash online and offline, and a storage failure; in Planner, a
+  recurring task offline, which writes nothing.
+- The fix, in Tasks: a task the device does not hold moves to Trash through
+  the server online, and offline says it needs a connection and sends nothing.
+  Both failed with "Task not found." before.
+- Every Tasks failure, recorded with whether the details stay open: offline,
+  a server failure (500), a version conflict (409), and a storage failure show
+  in task details, which stay open, and not on the page.
+- `task-inspector.test.tsx`: a Move to Trash that throws shows its message and
+  "Task not moved", and Move to Trash stays available.
+- Mutation checks, each failing a test: Tasks moving an unheld task on the
+  device; Tasks without the offline message; Tasks sending a held task to the
+  server; a command that writes nothing; Planner queuing a recurring task;
+  Tasks showing failures on the page instead of in task details.

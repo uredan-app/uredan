@@ -108,6 +108,7 @@ const injected = vi.hoisted(() => ({
     onSetDue: (task: PlannerTask, dueDate: string | null, dueTime: string | null) => Promise<void>;
     onSetScheduledTime: (task: PlannerTask, plannedStartMinutes: number | null) => Promise<void>;
     onSetStatus: (task: PlannerTask, status: NonNullable<PlannerTask["status"]>) => Promise<void>;
+    onDelete?: (task: PlannerTask) => Promise<void> | void;
     onSplitDuration?: (
       task: PlannerTask,
       originalPlannedMinutes: number,
@@ -6461,5 +6462,426 @@ describe("Tasks composers' List labels offline while the server advertises set-l
     expect(
       requests.filter(({ method, path }) => method === "PUT" && path.endsWith("/list-labels"))
     ).toEqual([]);
+  });
+});
+
+describe("Tasks Move to Trash", () => {
+  /** Opens the task's details with a plain click and returns the details view's props. */
+  async function details(taskId: string) {
+    await act(async () => {
+      card(taskId).onEdit?.(card(taskId).task, {
+        metaKey: false,
+        ctrlKey: false,
+        shiftKey: false,
+        preventDefault() {}
+      } as never);
+    });
+    await until(() => expect(injected.inspector?.task.id).toBe(taskId));
+    return injected.inspector!;
+  }
+
+  async function goOffline() {
+    online = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+  }
+
+  /**
+   * Moves the task to Trash from its details, as a person does. The details view shows a failure
+   * the command throws in its own error line, so it is returned here.
+   */
+  async function moveToTrash(taskId: string): Promise<string | null> {
+    const inspector = await details(taskId);
+    let failure: string | null = null;
+    await act(async () => {
+      try {
+        await inspector.onDelete!(inspector.task);
+      } catch (error) {
+        failure = error instanceof Error ? error.message : String(error);
+      }
+    });
+    return failure;
+  }
+
+  /** Whether the task details dialog is still open. */
+  function detailsOpen(): boolean {
+    return document.querySelector("[data-task-details-dialog]") !== null;
+  }
+
+  /**
+   * The server's pages leave out a task once its `delete` has synced, as the server's views leave
+   * out a task in Trash. The fake sync server keeps the row, which nothing here reads.
+   */
+  function pagesLeaveOutTrashed() {
+    const list = server.list.bind(server);
+    server.list = () =>
+      list().filter(
+        ({ id }) => !server.uploads.some(({ kind, taskId }) => kind === "delete" && taskId === id)
+      );
+  }
+
+  /** A task the Task Library lists that the replica does not hold yet. */
+  const canonical = () =>
+    fixtureOtherTask({
+      id: fixtureIds.serverTask,
+      title: "Archive the old brief",
+      plannedDate: "2026-07-28",
+      version: 6
+    });
+
+  /**
+   * Mounts with `canonical` listed by the server's pages, and waits until its card shows. The
+   * pages stop listing it once the server moves it to Trash.
+   */
+  let canonicalListed: SyncTask[];
+  async function mountWithCanonical(answer?: () => Response) {
+    canonicalListed = [canonical()];
+    route = (method, path, body) => {
+      if (method !== "PATCH" || path !== `/api/task-system/tasks/${fixtureIds.serverTask}`) {
+        return undefined;
+      }
+      // As the browser does offline; this harness answers its routes either way.
+      if (!online) throw new TypeError("Failed to fetch");
+      if (answer) return answer();
+      if ((body as { action?: string }).action === "trash") canonicalListed.splice(0);
+      return jsonResponse({ task: { ...canonical(), version: 7 } });
+    };
+    await mount([fixtureSourceTask()], { pageOnly: canonicalListed });
+    // The first replica projection lists only replica tasks; the next server page, here on
+    // focus, lists the task the replica does not hold again.
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await until(() => expect(visibleCards()).toContain(fixtureIds.serverTask));
+    await settled();
+    requests.length = 0;
+  }
+
+  it("moves a task to Trash from its details and saves it", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()]);
+    pagesLeaveOutTrashed();
+
+    const failure = await moveToTrash(fixtureIds.source);
+    await settled();
+
+    expect(trace({ alerts: alerts(), detailsOpen: detailsOpen(), failure })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "detailsOpen": false,
+        "failure": null,
+        "notifications": [
+          {
+            "action": "Undo",
+            "description": "Undo restores its previous placement.",
+            "id": "tasks-task-trash-undo",
+            "kind": "action",
+            "title": "Moved “Draft the brief” to Trash",
+          },
+        ],
+        "queued": [],
+        "requests": [],
+        "status": "Moved Draft the brief to Trash.",
+        "uploaded": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "kind": "delete",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+      }
+    `);
+  });
+
+  it("moves a task to Trash on this device while offline", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()]);
+    await goOffline();
+
+    const failure = await moveToTrash(fixtureIds.source);
+    await settled({ queued: true });
+
+    expect(trace({ alerts: alerts(), detailsOpen: detailsOpen(), failure })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "detailsOpen": false,
+        "failure": null,
+        "notifications": [
+          {
+            "action": "Undo",
+            "description": "Undo restores its previous placement.",
+            "id": "tasks-task-trash-undo",
+            "kind": "action",
+            "title": "Moved “Draft the brief” to Trash",
+          },
+        ],
+        "queued": [
+          {
+            "baseRevision": "2",
+            "clientId": "<new:1>",
+            "clientSequence": "1",
+            "kind": "delete",
+            "schemaVersion": 1,
+            "taskId": "<source>",
+          },
+        ],
+        "requests": [],
+        "status": "Moved Draft the brief to Trash.",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("keeps the task and says so when the device cannot store the move", async () => {
+    await mount([fixtureSourceTask(), fixtureOtherTask()]);
+    await goOffline();
+    const write = vi.spyOn(replica(), "delete").mockRejectedValue(new Error("QuotaExceededError"));
+
+    const failure = await moveToTrash(fixtureIds.source);
+    await settled({ queued: true });
+
+    expect(
+      trace({
+        alerts: alerts(),
+        detailsOpen: detailsOpen(),
+        failure,
+        writes: write.mock.calls.length
+      })
+    ).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<other>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Book the venue",
+          },
+        ],
+        "detailsOpen": true,
+        "failure": "QuotaExceededError",
+        "notifications": [],
+        "queued": [],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+        "writes": 1,
+      }
+    `);
+  });
+
+  it("moves a task the device does not hold to Trash through the server", async () => {
+    await mountWithCanonical();
+
+    const failure = await moveToTrash(fixtureIds.serverTask);
+    await settled();
+
+    expect(trace({ alerts: alerts(), detailsOpen: detailsOpen(), failure })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+        ],
+        "detailsOpen": false,
+        "failure": null,
+        "notifications": [
+          {
+            "action": "Undo",
+            "description": "Undo restores its previous placement.",
+            "id": "tasks-task-trash-undo",
+            "kind": "action",
+            "title": "Moved “Archive the old brief” to Trash",
+          },
+        ],
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "action": "trash",
+              "expectedVersion": 6,
+              "mutationId": "<new:1>",
+            },
+            "method": "PATCH",
+            "path": "/api/task-system/tasks/<serverTask>",
+          },
+        ],
+        "status": "Moved Archive the old brief to Trash.",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("needs a connection to move a task the device does not hold to Trash", async () => {
+    await mountWithCanonical();
+    await goOffline();
+
+    const failure = await moveToTrash(fixtureIds.serverTask);
+    await settled({ queued: true });
+
+    expect(trace({ alerts: alerts(), detailsOpen: detailsOpen(), failure })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<serverTask>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Archive the old brief",
+          },
+        ],
+        "detailsOpen": true,
+        "failure": "Moving this task to Trash needs a connection. Try again when you’re online.",
+        "notifications": [],
+        "queued": [],
+        "requests": [],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("shows a server failure in the details for a task the device does not hold", async () => {
+    await mountWithCanonical(
+      () =>
+        new Response(JSON.stringify({ error: "Server unavailable" }), {
+          status: 500,
+          headers: { "content-type": "application/json" }
+        })
+    );
+
+    const failure = await moveToTrash(fixtureIds.serverTask);
+    await settled();
+
+    expect(trace({ alerts: alerts(), detailsOpen: detailsOpen(), failure })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<serverTask>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Archive the old brief",
+          },
+        ],
+        "detailsOpen": true,
+        "failure": "Server unavailable",
+        "notifications": [],
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "action": "trash",
+              "expectedVersion": 6,
+              "mutationId": "<new:1>",
+            },
+            "method": "PATCH",
+            "path": "/api/task-system/tasks/<serverTask>",
+          },
+        ],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
+  });
+
+  it("shows a version conflict in the details for a task the device does not hold", async () => {
+    await mountWithCanonical(
+      () =>
+        new Response(JSON.stringify({ error: "The task changed. Refresh and try again." }), {
+          status: 409,
+          headers: { "content-type": "application/json" }
+        })
+    );
+
+    const failure = await moveToTrash(fixtureIds.serverTask);
+    await settled();
+
+    expect(trace({ alerts: alerts(), detailsOpen: detailsOpen(), failure })).toMatchInlineSnapshot(`
+      {
+        "alerts": [],
+        "cards": [
+          {
+            "id": "<source>",
+            "labelIds": [
+              "<globalLabel>",
+            ],
+            "listId": "<list>",
+            "title": "Draft the brief",
+          },
+          {
+            "id": "<serverTask>",
+            "labelIds": [],
+            "listId": null,
+            "title": "Archive the old brief",
+          },
+        ],
+        "detailsOpen": true,
+        "failure": "This item changed elsewhere. The latest version is being loaded. Review it and try again.",
+        "notifications": [],
+        "queued": [],
+        "requests": [
+          {
+            "body": {
+              "action": "trash",
+              "expectedVersion": 6,
+              "mutationId": "<new:1>",
+            },
+            "method": "PATCH",
+            "path": "/api/task-system/tasks/<serverTask>",
+          },
+        ],
+        "status": "",
+        "uploaded": [],
+      }
+    `);
   });
 });

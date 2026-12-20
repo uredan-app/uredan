@@ -2988,3 +2988,30 @@ is queued (B2 follow-up)" in
   - with the label kinds too, its manager opens with no server read, and a
     label created there queues in that List;
   - with the label kinds off, its manager keeps the server read.
+
+## Move to Trash as a shared command (Track B, LF-38)
+
+Move to Trash on this device is `moveToTrashOnDevice` in
+`task-commands/trash.ts`, which both page clients call instead of the
+replica's `delete`. The UX amendment is "Move to Trash for a task this device
+does not hold yet" in
+[offline catalog and Trash UX](./research/offline-catalog-and-trash-ux.md).
+
+- **Planner** is unchanged: it calls the command while it uses the replica and
+  the task is not recurring, as it called `delete`.
+- **Tasks** calls it only for a task the replica holds, as Complete does. For
+  one it does not hold, such as a task the page read from the server before
+  this device pulled it, Move to Trash uses the server's route online, and
+  offline says it needs a connection. Before, the replica refused such a task,
+  and the page showed "Task not found.".
+- **Failures show in task details.** Tasks throws a Move to Trash failure to
+  the details view, as Planner does, so it shows in the dialog's error line
+  with "Task not moved", not on the page behind the modal dialog.
+- **No new kind.** `delete` predates the entity kinds, so nothing is switched,
+  and the sync protocol, schema, and MCP are unchanged.
+- **Worker size.** None of this is in the worker.
+- **Tests.** The two page clients' `*-commands.characterization.test.tsx` gain
+  a "Move to Trash" block: online, offline, a storage failure, and, in Planner,
+  a recurring task offline; in Tasks, a task the device does not hold, online,
+  offline, after a server failure and after a version conflict, each recording
+  whether task details stay open.

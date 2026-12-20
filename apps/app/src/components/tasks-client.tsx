@@ -355,7 +355,12 @@ import {
   type CatalogList,
   type ListCommandResult
 } from "@/lib/task-commands/catalog";
-import { restoreOnDevice, restoreQueueable, withRestoreProgress } from "@/lib/task-commands/trash";
+import {
+  moveToTrashOnDevice,
+  restoreOnDevice,
+  restoreQueueable,
+  withRestoreProgress
+} from "@/lib/task-commands/trash";
 import {
   listLaneMove,
   moveTaskInListCommand,
@@ -7399,14 +7404,21 @@ export function TasksClient({
         if (action === "complete" && !replicaHoldsTask && !offlineQuickAdd.online) {
           throw new Error("Checklist tasks need a connection to change completion.");
         }
+        // A task the device does not hold yet, such as one the page read from the server before
+        // this device pulled it, moves to Trash through the server.
+        if (action === "trash" && !replicaHoldsTask && !offlineQuickAdd.online) {
+          throw new Error(
+            "Moving this task to Trash needs a connection. Try again when you’re online."
+          );
+        }
         if (action === "complete" && replicaHoldsTask) {
           savedTask = await setTaskCompletion(
             { replica: quickAddReplica },
             { taskId: task.id, completed: Boolean(values.completed) }
           );
           void offlineQuickAdd.drain();
-        } else if (action === "trash") {
-          await quickAddReplica.delete(task.id);
+        } else if (action === "trash" && replicaHoldsTask) {
+          await moveToTrashOnDevice({ replica: quickAddReplica }, task.id);
           savedTask = task;
           void offlineQuickAdd.drain();
         } else {
@@ -7483,8 +7495,16 @@ export function TasksClient({
     }
   }
 
+  /**
+   * Move to Trash from task details, which is a modal dialog: a failure is thrown to it, so it
+   * shows in the dialog's own error line ("Task not moved"), as Complete's does, and not on the
+   * page behind it.
+   */
   async function trashInspectedTask(task: PlannerTask) {
-    if (await mutateTask(task, "trash")) closeTaskInspector();
+    const failures: string[] = [];
+    const moved = await mutateTask(task, "trash", {}, true, (message) => failures.push(message));
+    if (moved) closeTaskInspector();
+    else if (failures.length > 0) throw new Error(failures.at(-1));
   }
 
   async function undoTaskTrash(trashedTask: PlannerTask | null = trashUndo) {
