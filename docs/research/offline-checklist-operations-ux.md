@@ -634,8 +634,11 @@ product survey would not change the decision.
 - **Failure.** When `onUndo` rejects, the Undo row and the error stay, the
   error's alert is read, nothing is announced as restored, and focus returns to
   **Undo** once it is enabled, or to **Add a task** if the row has gone.
-- **No stolen focus.** If focus moved outside the checklist while Undo saved, it
-  stays there; the restore is still announced.
+- **No stolen focus.** Focus moves only when it was lost or is still on Undo.
+  Focus the user took to another control while Undo saved, such as **Copy** or
+  a control outside the checklist, stays there; the restore is still announced.
+  An Undo saved on this device can wait up to 10 seconds for a sync in flight,
+  so this case is realistic.
 - **Step delta: zero.** No new control, copy besides the announcement,
   primitive, prop, data, schema, or MCP capability. `onUndo`'s documentation now
   says to resolve once the item is back in `items`, which the panel already
@@ -668,13 +671,23 @@ product survey would not change the decision.
     handle, then on the loaded card's **Complete**.
   - `UndoFailureKeepsFocus`: the alert shows the error, focus returns to Undo,
     and the polite region still reads "Deleted Share the notes.".
+  - `UndoKeepsFocusMovedAway`: during a 600 ms save, focus moved to **Copy**,
+    and in a second round to a control outside the checklist, stays there after
+    the restore.
+  - `UndoHoldEndsWhenFocusMoves`: after the restore, focus moves to another
+    card and completes it. Its control disables while that saves and focus
+    drops to the page, and it is not pulled back to the restored row.
+  - `UndoWaitsForPendingToClear`: Undo resolves while the checklist is still
+    pending; focus waits for the controls and lands on the restored item.
 - **Panel tests** with the real checklist: the cancel, the queued restore, and
   the server route each end on "Complete: Pack" in Pack's row and announce
   "Restored “Pack”."; the server route first focuses the loading card's
   "Reorder Pack". A failing Undo keeps Undo, its focus, and the error.
 - **Revert checks:** without the Undo focus, the success and failure stories
   fail; without the hold, the details-load story and the server-route panel
-  test fail.
+  test fail. Each guard has a story that fails without it: the moved-away
+  check (also its earlier, checklist-only form), the hold's release, and the
+  wait for the checklist to stop being pending.
 - **Playwright:** the offline checklist journey, which runs Undo by pointer on
   the cancel and queued-restore routes and then presses Escape, still passes
   in Chromium and WebKit at 1280 and 375 px. It does not assert focus.

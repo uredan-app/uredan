@@ -119,6 +119,12 @@ type UndoOutcome = {
   restored: boolean;
 };
 
+function checklistRow(section: HTMLElement | null, itemId: string) {
+  return [...(section?.querySelectorAll<HTMLElement>("[data-checklist-item-id]") ?? [])].find(
+    (row) => row.dataset.checklistItemId === itemId
+  );
+}
+
 type ChecklistRowProps = {
   item: TaskChecklistItem;
   index: number;
@@ -424,12 +430,6 @@ function TaskChecklist({
       ?.focus();
   }, [legacyItems.length]);
 
-  function checklistRow(itemId: string) {
-    return [
-      ...(sectionRef.current?.querySelectorAll<HTMLElement>("[data-checklist-item-id]") ?? [])
-    ].find((row) => row.dataset.checklistItemId === itemId);
-  }
-
   // The hold ends once focus moves out of the row, or on any pointer press.
   useEffect(() => {
     function release(event: Event) {
@@ -439,7 +439,7 @@ function TaskChecklist({
       if (
         event.type === "pointerdown" ||
         !(target instanceof Node) ||
-        !checklistRow(itemId)?.contains(target)
+        !checklistRow(sectionRef.current, itemId)?.contains(target)
       ) {
         heldRowIdRef.current = null;
       }
@@ -459,7 +459,7 @@ function TaskChecklist({
     if (!itemId) return;
     const active = document.activeElement;
     if (active && active !== document.body) return;
-    const row = checklistRow(itemId);
+    const row = checklistRow(sectionRef.current, itemId);
     if (!row) {
       heldRowIdRef.current = null;
       return;
@@ -472,16 +472,16 @@ function TaskChecklist({
   useEffect(() => {
     if (!undoOutcome || pending) return;
     setUndoOutcome(null);
-    const section = sectionRef.current;
     const active = document.activeElement;
     const focusLost = !active || active === document.body;
     const added = undoOutcome.restored ? items.filter(({ id }) => !undoOutcome.before.has(id)) : [];
     const restoredItem = added.find(({ title }) => title === undoOutcome.title) ?? added[0];
     if (restoredItem) {
       setAnnouncement(`Restored “${restoredItem.title}”.`);
-      // Focus that left for another control while Undo saved stays there.
-      if (!focusLost && !section?.contains(active)) return;
-      const target = checklistRow(restoredItem.id)?.querySelector<HTMLElement>(
+      // Only focus that was lost or is still on Undo moves; focus the user took to another
+      // control while Undo saved, in the checklist or outside it, stays there.
+      if (!focusLost && active !== undoButtonRef.current) return;
+      const target = checklistRow(sectionRef.current, restoredItem.id)?.querySelector<HTMLElement>(
         ROW_CONTROL_SELECTOR
       );
       if (!target) {

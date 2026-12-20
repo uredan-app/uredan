@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ComponentProps } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
+import { Button } from "./button";
 import { TaskCard } from "./task-card";
 import { TaskChecklist, type TaskChecklistItem } from "./task-checklist";
 
@@ -221,31 +222,61 @@ export const Undo: Story = {
   args: { items: [items[0]!], undoLabel: "Share the notes" }
 };
 
+type UndoRoundTripOptions = {
+  undoFails?: boolean;
+  /** Renders task cards; a restored card renders while its details load, then is replaced. */
+  cards?: boolean;
+  detailsLoad?: boolean;
+  /** How long Undo saves. */
+  saveMs?: number;
+  /** Undo resolves while the checklist is still pending, which clears a moment later. */
+  pendingAfterResolve?: boolean;
+  /** A control outside the checklist, as task details has around it. */
+  outsideControl?: boolean;
+};
+
 /**
- * Delete, then Undo, as the details panel runs them: the checklist is pending while Undo saves,
- * which disables Undo, and Undo resolves once the item is back.
+ * Delete, then Undo, as the details panel runs them: the checklist is pending while Undo or a
+ * completion saves, which disables its controls, and Undo resolves once the item is back.
  */
 function UndoRoundTripStory({
   undoFails = false,
+  cards = false,
   detailsLoad = false,
+  saveMs = 50,
+  pendingAfterResolve = false,
+  outsideControl = false,
   ...props
-}: ComponentProps<typeof TaskChecklist> & { undoFails?: boolean; detailsLoad?: boolean }) {
+}: ComponentProps<typeof TaskChecklist> & UndoRoundTripOptions) {
   const [currentItems, setCurrentItems] = useState<readonly TaskChecklistItem[]>(props.items);
   const [removed, setRemoved] = useState<{ item: TaskChecklistItem; index: number } | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loadingId, setLoadingId] = useState<string | null>(null);
-  return (
+
+  async function toggle(item: TaskChecklistItem, completed: boolean) {
+    await props.onToggle(item, completed);
+    setPending(true);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    setCurrentItems((current) =>
+      current.map((candidate) =>
+        candidate.id === item.id ? { ...candidate, completed } : candidate
+      )
+    );
+    setPending(false);
+  }
+
+  const checklist = (
     <TaskChecklist
       {...props}
       items={currentItems}
       pending={pending}
       error={error}
       undoLabel={removed?.item.title}
-      // As in task details, a restored card renders while its details load, then is replaced.
+      onToggle={toggle}
       renderItem={
-        detailsLoad
-          ? (item, { reorderControl, actionsControl }) => {
+        cards || detailsLoad
+          ? (item, { disabled, reorderControl, actionsControl }) => {
               const card = (readOnly: boolean) => (
                 <TaskCard
                   task={{
@@ -257,7 +288,7 @@ function UndoRoundTripStory({
                   }}
                   readOnly={readOnly}
                   className="border-border shadow-none"
-                  onToggle={() => props.onToggle(item, !item.completed)}
+                  onToggle={() => toggle(item, !item.completed)}
                   planningControl={
                     <div className="flex items-center gap-0.5">
                       {reorderControl}
@@ -271,7 +302,7 @@ function UndoRoundTripStory({
                   {card(true)}
                 </div>
               ) : (
-                card(false)
+                card(disabled)
               );
             }
           : undefined
@@ -286,8 +317,8 @@ function UndoRoundTripStory({
         if (!removed) return;
         setPending(true);
         setError(null);
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        setPending(false);
+        await new Promise((resolve) => setTimeout(resolve, saveMs));
+        if (!pendingAfterResolve) setPending(false);
         if (undoFails) {
           setError("The checklist could not be changed. Try again.");
           throw new globalThis.Error("The restore failed.");
@@ -298,12 +329,23 @@ function UndoRoundTripStory({
           ...current.slice(removed.index)
         ]);
         setRemoved(null);
+        if (pendingAfterResolve) setTimeout(() => setPending(false), 150);
         if (detailsLoad) {
           setLoadingId(removed.item.id);
           setTimeout(() => setLoadingId(null), 500);
         }
       }}
     />
+  );
+  return outsideControl ? (
+    <div className="space-y-3">
+      <Button type="button" variant="outline" size="sm">
+        Close details
+      </Button>
+      {checklist}
+    </div>
+  ) : (
+    checklist
   );
 }
 
@@ -369,6 +411,68 @@ export const UndoKeepsFocusWhileDetailsLoad: Story = {
     await expect(
       canvas.queryByRole("status", { name: "Loading task details for Share the notes" })
     ).toBeNull();
+  }
+};
+
+// Focus the user moves to another control while Undo saves stays there: Copy in the checklist,
+// then a control outside it. Only focus that was lost, or is still on Undo, moves.
+export const UndoKeepsFocusMovedAway: Story = {
+  render: (args) => <UndoRoundTripStory {...args} saveMs={600} outsideControl />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const politeStatus = canvasElement.querySelector('[role="status"][aria-live="polite"]');
+
+    for (const name of ["Copy", "Close details"]) {
+      const undo = await deleteThenUndo(canvasElement);
+      await waitFor(() => expect(undo).toBeDisabled());
+      const elsewhere = canvas.getByRole("button", { name });
+      elsewhere.focus();
+      await expect(elsewhere).toHaveFocus();
+
+      await waitFor(() => expect(politeStatus).toHaveTextContent("Restored “Share the notes”."));
+      await expect(canvas.getAllByRole("listitem")).toHaveLength(2);
+      await expect(elsewhere).toHaveFocus();
+    }
+  }
+};
+
+// The restored row keeps focus only until focus leaves it. Completing another item disables its
+// control while it saves, which drops focus to the page; focus is not pulled back to the restored
+// row.
+export const UndoHoldEndsWhenFocusMoves: Story = {
+  args: { items: items.map((item) => ({ ...item, taskId: `task-${item.id}` })) },
+  render: (args) => <UndoRoundTripStory {...args} cards />,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await deleteThenUndo(canvasElement);
+    const restoredRow = () =>
+      canvasElement.querySelector<HTMLElement>('[data-checklist-item-id="item-2"]');
+    await waitFor(() =>
+      expect(restoredRow()?.contains(canvasElement.ownerDocument.activeElement)).toBe(true)
+    );
+
+    const reopen = canvas.getByRole("button", { name: "Reopen: Confirm the agenda" });
+    reopen.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(args.onToggle).toHaveBeenCalledWith({ ...items[0], taskId: "task-item-1" }, false);
+    await waitFor(() =>
+      expect(canvas.getByRole("button", { name: "Complete: Confirm the agenda" })).toBeEnabled()
+    );
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await expect(restoredRow()?.contains(canvasElement.ownerDocument.activeElement)).toBe(false);
+  }
+};
+
+// Undo resolves before the checklist stops being pending, so its controls are still disabled;
+// focus waits for them instead of being lost.
+export const UndoWaitsForPendingToClear: Story = {
+  render: (args) => <UndoRoundTripStory {...args} pendingAfterResolve />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await deleteThenUndo(canvasElement);
+    await waitFor(() =>
+      expect(canvas.getByRole("button", { name: "Reorder Share the notes" })).toHaveFocus()
+    );
   }
 };
 
