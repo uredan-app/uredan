@@ -533,6 +533,7 @@ Undo** in the Undo row. Traced in code on 2026-12-19 at `800188f5`.
   the real checklist, the cancel, the queued restore, and the server route
   keep the same focus and announcement: Undo announces nothing of its own, the
   polite region keeps "Deleted Pack.", and focus leaves with the Undo button.
+  The 2026-12-20 amendment below replaces that focus and announcement.
 - **Worker:** the metafile check keeps `page-replica.ts` and the checklist
   commands out of the worker.
 - **Playwright** (Chromium and WebKit at 1280 and 375 px): offline, a remove
@@ -544,3 +545,133 @@ Undo** in the Undo row. Traced in code on 2026-12-19 at `800188f5`.
   check, the later-change checks for the rows and for naming the child, the
   sync lock, rebuilding a row only the queue holds, the peer notice, and the
   panel's use of the command.
+
+## Amendment 2026-12-20: focus and announcement after checklist Undo
+
+### User outcome and frequency
+
+Keyboard and screen-reader users who delete a checklist item and choose
+**Undo** keep their place: focus lands on the restored item, and the restore is
+announced. This applies to every Undo of a checklist delete in task details, on
+Planner and Tasks, on desktop and mobile. It succeeds when the next Tab
+continues from the restored item and the polite status reads "Restored
+“<title>”.".
+
+### Existing journey and regression surface
+
+The journey is unchanged: **task details → item's More actions → Delete →
+Undo**. Traced on 2026-12-20 in `TaskChecklist`, the details panel, the
+checklist stories, and the panel test that pinned the baseline, at `fcb8fb66`
+(#926's head, on main `ede717fc`).
+
+Baseline, the same on all three Undo routes (the cancel on this device, the
+queued restore, and the server route):
+
+- Delete announces "Deleted <title>." and focuses the first enabled control of
+  the row that took the item's place, else **Add a task**.
+- Undo's button leaves with its row, and focus falls to the page body. In
+  Chromium it falls earlier: the panel marks the checklist pending while Undo
+  saves, which disables the focused Undo button. The polite region keeps
+  "Deleted <title>.", and nothing announces the restore.
+- On the server route the panel reads each item's task details again after a
+  change, so the restored task card first renders as a read-only loading card
+  and is replaced once its details arrive.
+
+Adjacent surface that must not change: Delete's focus, the composer's focus
+after adding, Upgrade's focus, drag announcements, Undo's offline state and
+reason (`undoNeedsConnection`), and the separate reminder and repeat Undo
+controls.
+
+### Current pattern evidence
+
+Accepted Uredan research already covers this exact interaction, revalidated in
+code on 2026-12-20:
+
+- Planner's Trash Undo announces "Restored <title> from Trash." and focuses
+  the restored task's first enabled control ("Undo returns focus to the
+  restored task", [offline catalog and Trash](./offline-catalog-and-trash-ux.md)).
+- A successful Undo returns focus through the existing task lifecycle
+  ([action notifications](./action-notifications-ux.md)).
+- Undo may focus the restored control only while the same task details remain
+  open, and late callbacks never take focus
+  ([Linear integration](./linear-integration-ux.md)).
+- The checklist contract ([task checklists](./task-checklists-ux.md)) requires
+  announced changes and exact focus; WCAG 2.2 success criteria 2.4.3 (Focus
+  Order) and 4.1.3 (Status Messages) ask for the same.
+
+This is focus return within an accepted pattern, not a new workflow, so a new
+product survey would not change the decision.
+
+### Options and rejected alternatives
+
+1. **Chosen:** the checklist focuses the restored row's first enabled control,
+   the same target Delete uses, and announces the restore politely. It needs no
+   new control and serves every caller.
+2. Focus **Add a task** or the place where the Undo row was: rejected, because
+   it loses the item the user acted on.
+3. Focus the row's list item (`tabIndex=-1`): it would survive a card being
+   replaced, but Delete focuses controls, and a non-interactive focus target
+   is a pattern Uredan does not use. Rejected.
+4. Move focus from the details panel: rejected, because the checklist owns its
+   focus and announcements for Delete, Add, and Upgrade, and the panel would
+   have to reach into its DOM.
+5. A notification or an assertive announcement: rejected. The change is
+   user-initiated, and the polite region already exists.
+
+### Decision
+
+- **Success.** When `onUndo` resolves and the checklist is no longer pending,
+  the item that came back is announced as "Restored “<title>”.", and its row's
+  first enabled control takes focus: **Complete** on a loaded task card, else
+  the reorder handle, the same rule as Delete. The restored item is the one
+  whose ID was not shown when Undo was chosen, preferring the Undo row's title.
+  If the row has no enabled control, **Add a task** takes focus.
+- **A card replaced while its details load.** Focus stays with the restored
+  row: when its focused control is replaced, as when the server route's loading
+  card gives way to the loaded card, focus returns to the row's first enabled
+  control. This hold ends as soon as focus moves out of the row or a pointer is
+  pressed anywhere, so it never takes focus back from a deliberate move.
+- **Failure.** When `onUndo` rejects, the Undo row and the error stay, the
+  error's alert is read, nothing is announced as restored, and focus returns to
+  **Undo** once it is enabled, or to **Add a task** if the row has gone.
+- **No stolen focus.** If focus moved outside the checklist while Undo saved, it
+  stays there; the restore is still announced.
+- **Step delta: zero.** No new control, copy besides the announcement,
+  primitive, prop, data, schema, or MCP capability. `onUndo`'s documentation now
+  says to resolve once the item is back in `items`, which the panel already
+  does on every route.
+
+### State, responsive, accessibility, and data contract
+
+- **Keyboard and screen readers:** Enter or Space on Undo lands on the
+  restored item, and Tab continues from there. The polite region announces the
+  restore; a failure is read by the existing alert.
+- **Touch and pointer:** the same result. Any pointer press ends the hold, so a
+  tap elsewhere is never overridden.
+- **Desktop and 375 px:** no layout change. **Reduced motion:** no motion added.
+- **Pending and loading:** focus waits for the checklist to stop being pending,
+  because disabled controls cannot take focus.
+- **Offline:** Undo's disabled state and its reason are unchanged. An Undo that
+  saves on this device behaves the same as online.
+- **Read-only:** Undo is unavailable, as before. **Destructive and rollback:**
+  Undo is the rollback; when it fails, it stays available.
+- **Data:** unchanged. The server's result, or the replica's, remains the
+  authority for what came back.
+
+### Verification
+
+- **Storybook** (Chromium, with the accessibility checks): the round-trip
+  stories mark the checklist pending while Undo saves, as the panel does.
+  - `UndoRestoresFocus`: Undo by keyboard focuses "Reorder Share the notes",
+    the polite region reads "Restored “Share the notes”.", and Undo is gone.
+  - `UndoKeepsFocusWhileDetailsLoad`: focus lands on the loading card's reorder
+    handle, then on the loaded card's **Complete**.
+  - `UndoFailureKeepsFocus`: the alert shows the error, focus returns to Undo,
+    and the polite region still reads "Deleted Share the notes.".
+- **Panel tests** with the real checklist: the cancel, the queued restore, and
+  the server route each end on "Complete: Pack" in Pack's row and announce
+  "Restored “Pack”."; the server route first focuses the loading card's
+  "Reorder Pack". A failing Undo keeps Undo, its focus, and the error.
+- **Revert checks:** without the Undo focus, the success and failure stories
+  fail; without the hold, the details-load story and the server-route panel
+  test fail.

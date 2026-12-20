@@ -83,6 +83,11 @@ export type TaskChecklistProps = {
   onConvert?: (item: TaskChecklistItem) => void | Promise<void>;
   onUpgradeLegacy?: (items: readonly TaskChecklistItem[]) => void | Promise<void>;
   onCopy?: (items: readonly TaskChecklistItem[]) => void | Promise<void>;
+  /**
+   * Restores the deleted item. Resolve once it is back in `items`: the checklist then announces
+   * the restore and focuses the item's row. A rejection keeps Undo, whose reason `error` shows,
+   * and returns focus there.
+   */
   onUndo?: () => void | Promise<void>;
   renderItem?: (
     item: TaskChecklistItem,
@@ -102,6 +107,16 @@ export type TaskChecklistPopoverProps = {
   disabled?: boolean;
   children: ReactNode;
   className?: string;
+};
+
+/** A row's first control a keyboard user can reach, which Delete and Undo focus. */
+const ROW_CONTROL_SELECTOR = "button:not([disabled]), textarea:not([disabled])";
+
+type UndoOutcome = {
+  /** The item IDs shown when Undo was chosen; the restored item is one not among them. */
+  before: ReadonlySet<string>;
+  title: string;
+  restored: boolean;
 };
 
 type ChecklistRowProps = {
@@ -372,10 +387,14 @@ function TaskChecklist({
   const undoReasonId = useId();
   const sectionRef = useRef<HTMLElement>(null);
   const addInputRef = useRef<HTMLTextAreaElement>(null);
+  const undoButtonRef = useRef<HTMLButtonElement>(null);
+  /** The restored item whose row keeps focus while its content re-renders. */
+  const heldRowIdRef = useRef<string | null>(null);
   const focusAfterUpgradeRef = useRef(false);
   const [draft, setDraft] = useState("");
   const [announcement, setAnnouncement] = useState("");
   const [dragAnnouncement, setDragAnnouncement] = useState("");
+  const [undoOutcome, setUndoOutcome] = useState<UndoOutcome | null>(null);
   const titles = draft
     .split(/\r?\n/)
     .map((title) => title.trim())
@@ -405,18 +424,100 @@ function TaskChecklist({
       ?.focus();
   }, [legacyItems.length]);
 
+  function checklistRow(itemId: string) {
+    return [
+      ...(sectionRef.current?.querySelectorAll<HTMLElement>("[data-checklist-item-id]") ?? [])
+    ].find((row) => row.dataset.checklistItemId === itemId);
+  }
+
+  // The hold ends once focus moves out of the row, or on any pointer press.
+  useEffect(() => {
+    function release(event: Event) {
+      const itemId = heldRowIdRef.current;
+      if (!itemId) return;
+      const target = event.target;
+      if (
+        event.type === "pointerdown" ||
+        !(target instanceof Node) ||
+        !checklistRow(itemId)?.contains(target)
+      ) {
+        heldRowIdRef.current = null;
+      }
+    }
+    document.addEventListener("focusin", release);
+    document.addEventListener("pointerdown", release, true);
+    return () => {
+      document.removeEventListener("focusin", release);
+      document.removeEventListener("pointerdown", release, true);
+    };
+  }, []);
+
+  // A restored task card can render while its details load and be replaced once they arrive,
+  // which removes the focused control, so focus returns to the row's first control.
+  useEffect(() => {
+    const itemId = heldRowIdRef.current;
+    if (!itemId) return;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const row = checklistRow(itemId);
+    if (!row) {
+      heldRowIdRef.current = null;
+      return;
+    }
+    row.querySelector<HTMLElement>(ROW_CONTROL_SELECTOR)?.focus();
+  });
+
+  // After Undo, once the change settles: a pending checklist disables its controls, and the
+  // details panel disables Undo itself while it saves, which drops focus to the page.
+  useEffect(() => {
+    if (!undoOutcome || pending) return;
+    setUndoOutcome(null);
+    const section = sectionRef.current;
+    const active = document.activeElement;
+    const focusLost = !active || active === document.body;
+    const added = undoOutcome.restored ? items.filter(({ id }) => !undoOutcome.before.has(id)) : [];
+    const restoredItem = added.find(({ title }) => title === undoOutcome.title) ?? added[0];
+    if (restoredItem) {
+      setAnnouncement(`Restored “${restoredItem.title}”.`);
+      // Focus that left for another control while Undo saved stays there.
+      if (!focusLost && !section?.contains(active)) return;
+      const target = checklistRow(restoredItem.id)?.querySelector<HTMLElement>(
+        ROW_CONTROL_SELECTOR
+      );
+      if (!target) {
+        addInputRef.current?.focus();
+        return;
+      }
+      heldRowIdRef.current = restoredItem.id;
+      target.focus();
+      return;
+    }
+    // A failed Undo keeps its row and the error; focus returns to Undo to try again.
+    if (!focusLost) return;
+    const undoButton = undoButtonRef.current;
+    (undoButton && !undoButton.disabled ? undoButton : addInputRef.current)?.focus();
+  }, [undoOutcome, items, pending]);
+
   function actionComplete(message: string, removedIndex?: number) {
     if (removedIndex !== undefined) {
       requestAnimationFrame(() => {
         const rows = sectionRef.current?.querySelectorAll<HTMLElement>("[data-checklist-item-id]");
         const row = rows?.[Math.min(removedIndex, Math.max(0, (rows?.length ?? 1) - 1))];
-        const target = row?.querySelector<HTMLElement>(
-          "button:not([disabled]), textarea:not([disabled])"
-        );
+        const target = row?.querySelector<HTMLElement>(ROW_CONTROL_SELECTOR);
         (target ?? addInputRef.current)?.focus();
       });
     }
     setAnnouncement(message);
+  }
+
+  function undoDelete() {
+    if (!onUndo) return;
+    const before = new Set(items.map(({ id }) => id));
+    const title = undoLabel ?? "";
+    void Promise.resolve(onUndo()).then(
+      () => setUndoOutcome({ before, title, restored: true }),
+      () => setUndoOutcome({ before, title, restored: false })
+    );
   }
 
   function handleDragStart(event: DragStartEvent) {
@@ -703,6 +804,7 @@ function TaskChecklist({
             ) : null}
           </span>
           <Button
+            ref={undoButtonRef}
             type="button"
             variant="ghost"
             size="xs"
@@ -710,9 +812,7 @@ function TaskChecklist({
             aria-describedby={
               offline && savesOffline && undoNeedsConnection ? undoReasonId : undefined
             }
-            onClick={() => {
-              void Promise.resolve(onUndo()).catch(() => undefined);
-            }}
+            onClick={undoDelete}
           >
             Undo
           </Button>

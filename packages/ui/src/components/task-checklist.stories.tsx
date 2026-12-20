@@ -3,7 +3,7 @@ import { useState, type ComponentProps } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { TaskCard } from "./task-card";
-import { TaskChecklist } from "./task-checklist";
+import { TaskChecklist, type TaskChecklistItem } from "./task-checklist";
 
 const items = [
   { id: "item-1", title: "Confirm the agenda", completed: true, version: 2 },
@@ -219,6 +219,176 @@ export const Error: Story = {
 
 export const Undo: Story = {
   args: { items: [items[0]!], undoLabel: "Share the notes" }
+};
+
+/**
+ * Delete, then Undo, as the details panel runs them: the checklist is pending while Undo saves,
+ * which disables Undo, and Undo resolves once the item is back.
+ */
+function UndoRoundTripStory({
+  undoFails = false,
+  detailsLoad = false,
+  ...props
+}: ComponentProps<typeof TaskChecklist> & { undoFails?: boolean; detailsLoad?: boolean }) {
+  const [currentItems, setCurrentItems] = useState<readonly TaskChecklistItem[]>(props.items);
+  const [removed, setRemoved] = useState<{ item: TaskChecklistItem; index: number } | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [loadingId, setLoadingId] = useState<string | null>(null);
+  return (
+    <TaskChecklist
+      {...props}
+      items={currentItems}
+      pending={pending}
+      error={error}
+      undoLabel={removed?.item.title}
+      // As in task details, a restored card renders while its details load, then is replaced.
+      renderItem={
+        detailsLoad
+          ? (item, { reorderControl, actionsControl }) => {
+              const card = (readOnly: boolean) => (
+                <TaskCard
+                  task={{
+                    id: item.taskId ?? item.id,
+                    title: item.title,
+                    priority: "none",
+                    completed: item.completed,
+                    rolloverCount: 0
+                  }}
+                  readOnly={readOnly}
+                  className="border-border shadow-none"
+                  onToggle={() => props.onToggle(item, !item.completed)}
+                  planningControl={
+                    <div className="flex items-center gap-0.5">
+                      {reorderControl}
+                      {actionsControl}
+                    </div>
+                  }
+                />
+              );
+              return item.id === loadingId ? (
+                <div role="status" aria-label={`Loading task details for ${item.title}`}>
+                  {card(true)}
+                </div>
+              ) : (
+                card(false)
+              );
+            }
+          : undefined
+      }
+      onDelete={async (item) => {
+        await props.onDelete(item);
+        setRemoved({ item, index: currentItems.findIndex(({ id }) => id === item.id) });
+        setCurrentItems((current) => current.filter(({ id }) => id !== item.id));
+      }}
+      onUndo={async () => {
+        await props.onUndo?.();
+        if (!removed) return;
+        setPending(true);
+        setError(null);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        setPending(false);
+        if (undoFails) {
+          setError("The checklist could not be changed. Try again.");
+          throw new globalThis.Error("The restore failed.");
+        }
+        setCurrentItems((current) => [
+          ...current.slice(0, removed.index),
+          removed.item,
+          ...current.slice(removed.index)
+        ]);
+        setRemoved(null);
+        if (detailsLoad) {
+          setLoadingId(removed.item.id);
+          setTimeout(() => setLoadingId(null), 500);
+        }
+      }}
+    />
+  );
+}
+
+async function deleteThenUndo(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  await userEvent.click(canvas.getByRole("button", { name: "More actions for Share the notes" }));
+  const menu = within(canvasElement.ownerDocument.body);
+  await userEvent.click(await menu.findByRole("menuitem", { name: "Delete" }));
+  const undo = await canvas.findByRole("button", { name: "Undo" });
+  // Delete focuses the row that took the item's place.
+  const remaining = canvas.getByRole("listitem");
+  await waitFor(() =>
+    expect(remaining.contains(canvasElement.ownerDocument.activeElement)).toBe(true)
+  );
+  await waitFor(() =>
+    expect(
+      canvasElement.ownerDocument.querySelectorAll('[data-base-ui-focus-guard=""]')
+    ).toHaveLength(0)
+  );
+  // By keyboard, as a screen-reader user reaches the Undo row.
+  undo.focus();
+  await userEvent.keyboard("{Enter}");
+  return undo;
+}
+
+export const UndoRestoresFocus: Story = {
+  render: (args) => <UndoRoundTripStory {...args} />,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const politeStatus = canvasElement.querySelector('[role="status"][aria-live="polite"]');
+    await deleteThenUndo(canvasElement);
+    await expect(args.onDelete).toHaveBeenCalledWith(items[1]);
+    await expect(args.onUndo).toHaveBeenCalledTimes(1);
+
+    // Focus lands on the restored item, where Delete left it, and the restore is announced.
+    await waitFor(() =>
+      expect(canvas.getByRole("button", { name: "Reorder Share the notes" })).toHaveFocus()
+    );
+    await expect(politeStatus).toHaveTextContent("Restored “Share the notes”.");
+    await expect(canvas.queryByRole("button", { name: "Undo" })).toBeNull();
+    await expect(canvas.getAllByRole("listitem")).toHaveLength(2);
+  }
+};
+
+export const UndoKeepsFocusWhileDetailsLoad: Story = {
+  args: { items: items.map((item) => ({ ...item, taskId: `task-${item.id}` })) },
+  render: (args) => <UndoRoundTripStory {...args} detailsLoad />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await deleteThenUndo(canvasElement);
+
+    // The loading card's Complete is disabled, so focus takes the row's reorder control; the
+    // loaded card replaces that control, and focus moves to its Complete instead of the page.
+    await waitFor(() =>
+      expect(canvas.getByRole("button", { name: "Reorder Share the notes" })).toHaveFocus()
+    );
+    await expect(
+      canvas.getByRole("status", { name: "Loading task details for Share the notes" })
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(canvas.getByRole("button", { name: "Complete: Share the notes" })).toHaveFocus()
+    );
+    await expect(
+      canvas.queryByRole("status", { name: "Loading task details for Share the notes" })
+    ).toBeNull();
+  }
+};
+
+export const UndoFailureKeepsFocus: Story = {
+  render: (args) => <UndoRoundTripStory {...args} undoFails />,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const politeStatus = canvasElement.querySelector('[role="status"][aria-live="polite"]');
+    const undo = await deleteThenUndo(canvasElement);
+    await expect(args.onUndo).toHaveBeenCalledTimes(1);
+
+    // The error explains the failure, and focus returns to Undo to try again.
+    await expect(await canvas.findByRole("alert")).toHaveTextContent(
+      "The checklist could not be changed. Try again."
+    );
+    await waitFor(() => expect(undo).toBeEnabled());
+    await waitFor(() => expect(undo).toHaveFocus());
+    await expect(politeStatus).toHaveTextContent("Deleted Share the notes.");
+    await expect(canvas.getAllByRole("listitem")).toHaveLength(1);
+  }
 };
 
 export const ReadOnly: Story = {
