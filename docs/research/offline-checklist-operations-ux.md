@@ -532,8 +532,10 @@ Undo** in the Undo row. Traced in code on 2026-12-19 at `800188f5`.
   results show the same; without a replica, Undo uses the server route.
 - **Worker:** the metafile check keeps `page-replica.ts` and the checklist
   commands out of the worker.
-- **Playwright:** the offline journey's remove and Undo now upload neither
-  change, on Chromium and WebKit at 1280 and 375 px.
+- **Playwright** (Chromium and WebKit at 1280 and 375 px): offline, a remove
+  and Undo uploads neither change, while a removal kept uploads
+  `checklist-remove`. Back online with uploads refused, Undo of a removal
+  already sent queues `checklist-restore`, and both upload after it.
 - **Revert checks.** Reverting each part fails at least one test: trying the
   cancel at all (five command tests and the journey), the delivery-attempt
   check, the later-change checks for the rows and for naming the child, the

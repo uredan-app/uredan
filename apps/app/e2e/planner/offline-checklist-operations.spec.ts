@@ -34,8 +34,9 @@ test.use({ serviceWorkers: "block" });
 /**
  * Track D's whole journey offline (ADR 0034, 2026-11-08 amendment; ADR 0055): checklist add,
  * reorder, remove and Undo, split, and group are saved on this device, survive a reload, and
- * upload in order once the connection returns. Undo cancels the unsent removal on this device, so
- * neither reaches the server. The server is a fake that advertises the six
+ * upload in order once the connection returns. Undo cancels an unsent removal on this device, so
+ * neither reaches the server, while a removal kept uploads. Back online, Undo of a removal already
+ * sent queues a restore after it. The server is a fake that advertises the six
  * kinds only in its own responses, validates every upload with the server's protocol schemas, and
  * answers with increasing revisions, so the replica settles as in production. How the real server
  * applies these mutations is covered by `checklist-capabilities.integration.test.ts`.
@@ -426,7 +427,7 @@ test("keeps offline checklist, split, and group changes through a reload and upl
     page.getByText("Offline · Your saved tasks are available on this device.")
   ).toBeVisible();
 
-  // Checklist: add three, reorder one, remove one and Undo.
+  // Checklist: add three, reorder one, remove one and Undo, and remove another for good.
   await plannerTaskDetails(page, offsite.id, offsite.title).click();
   const inspector = plannerTaskInspector(page);
   const checklistComposer = inspector.getByRole("textbox", { name: "Add a task to checklist" });
@@ -463,6 +464,11 @@ test("keeps offline checklist, split, and group changes through a reload and upl
   await expect(inspector.getByText("Deleted “Reserve rooms”.")).toBeVisible();
   await inspector.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(() => checklistTitles(page)).toHaveLength(3);
+  await closeOfflineToast(page);
+  await inspector.getByRole("button", { name: "More actions for Book flights" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect(inspector.getByText("Deleted “Book flights”.")).toBeVisible();
+  await expect.poll(() => checklistTitles(page)).toHaveLength(2);
   await page.keyboard.press("Escape");
 
   // Split: 20 minutes of the report's hour become an adjacent task.
@@ -500,21 +506,43 @@ test("keeps offline checklist, split, and group changes through a reload and upl
 
   // The next upload succeeds, in the order the changes were made.
   server.holdUploads(false);
-  await expect
-    .poll(() => server.uploaded.map(({ kind }) => kind))
-    .toEqual([
-      "checklist-add",
-      "checklist-add",
-      "checklist-add",
-      "checklist-reorder",
-      "split-duration",
-      ...(compact ? [] : ["group-as-checklist", "create", "group-as-checklist"])
-    ]);
+  const offlineUploads = [
+    "checklist-add",
+    "checklist-add",
+    "checklist-add",
+    "checklist-reorder",
+    "checklist-remove",
+    "split-duration",
+    ...(compact ? [] : ["group-as-checklist", "create", "group-as-checklist"])
+  ];
+  await expect.poll(() => server.uploaded.map(({ kind }) => kind)).toEqual(offlineUploads);
   expectUploadedChanges(server.uploaded, compact);
   await expect(page.getByText(/changes? saved on this device/)).toHaveCount(0);
 
   // Settled: with nothing queued, a reload shows the rows the replica settled at each revision.
   await page.reload();
+  await expectDeviceChanges(page, compact);
+
+  // Online with uploads refused, a removal is sent at once. Its Undo can no longer cancel it, so it
+  // queues a restore, and both upload after it once the server accepts them.
+  server.holdUploads(true);
+  const refused = server.refusedUploads();
+  await details(page, offsite.title).click();
+  await inspector.getByRole("button", { name: "More actions for Send invites" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect(inspector.getByText("Deleted “Send invites”.")).toBeVisible();
+  await expect.poll(() => server.refusedUploads()).toBeGreaterThan(refused);
+  await inspector.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(inspector.getByText("Deleted “Send invites”.")).toHaveCount(0);
+  await expect.poll(() => checklistTitles(page)).toHaveLength(2);
+  await page.keyboard.press("Escape");
+  server.holdUploads(false);
+  // Loading syncs the queue.
+  await page.reload();
+  await expect
+    .poll(() => server.uploaded.map(({ kind }) => kind))
+    .toEqual([...offlineUploads, "checklist-remove", "checklist-restore"]);
+  expectSentRemovalRestored(server.uploaded);
   await expectDeviceChanges(page, compact);
   // Nothing the live client read failed on the server, so the run logs no errors.
   expect(await server.serverErrors()).toEqual([]);
@@ -535,17 +563,32 @@ async function expectDeviceChanges(page: Page, compact: boolean) {
   await details(page, offsite.title).click();
   await expect
     .poll(() => checklistTitles(page))
-    .toEqual([
-      expect.stringContaining("Book flights"),
-      expect.stringContaining("Send invites"),
-      expect.stringContaining("Reserve rooms")
-    ]);
+    .toEqual([expect.stringContaining("Send invites"), expect.stringContaining("Reserve rooms")]);
   await page.keyboard.press("Escape");
+}
+
+/** The last two uploads: the invites' removal, sent before Undo, and the restore Undo queued. */
+function expectSentRemovalRestored(uploaded: SyncMutation[]) {
+  const invites = uploaded[2];
+  if (invites?.kind !== "checklist-add") throw new Error("Expected a checklist add.");
+  const invitesItem = invites.items[0]!;
+  const [remove, restore] = uploaded.slice(-2);
+  expect(remove).toMatchObject({
+    kind: "checklist-remove",
+    taskId: offsite.id,
+    childTaskId: invitesItem.taskId
+  });
+  expect(restore).toMatchObject({
+    kind: "checklist-restore",
+    taskId: offsite.id,
+    childTaskId: invitesItem.taskId,
+    title: "Send invites"
+  });
 }
 
 /** The upload log: the server's view of this device's changes. */
 function expectUploadedChanges(uploaded: SyncMutation[], compact: boolean) {
-  const [flights, rooms, invites, reorder, split, ...groups] = uploaded;
+  const [flights, rooms, invites, reorder, remove, split, ...groups] = uploaded;
   const added = [flights, rooms, invites].map((mutation) => {
     if (mutation?.kind !== "checklist-add") throw new Error("Expected a checklist add.");
     expect(mutation.taskId).toBe(offsite.id);
@@ -565,10 +608,16 @@ function expectUploadedChanges(uploaded: SyncMutation[], compact: boolean) {
     afterId: flightsItem!.itemId,
     beforeId: roomsItem!.itemId
   });
-  // Undo cancelled the unsent removal on this device: neither it nor a restore was sent.
+  // Undo cancelled the unsent removal of the rooms on this device, so only the flights' removal,
+  // which was kept, was sent, and no restore.
+  expect(remove).toMatchObject({
+    kind: "checklist-remove",
+    taskId: offsite.id,
+    childTaskId: flightsItem!.taskId
+  });
   expect(
     uploaded.filter(({ kind }) => kind === "checklist-remove" || kind === "checklist-restore")
-  ).toEqual([]);
+  ).toEqual([remove]);
   expect(split).toMatchObject({
     kind: "split-duration",
     taskId: report.id,
