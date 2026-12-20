@@ -818,3 +818,50 @@ change it.
     is running.
   - Card tests cover the device's copy with no request (queued, or refused into Review),
     revocation, a missing file, and a removed preview.
+
+### A full device keeps its cached thumbnails (2026-12-20)
+
+ADR 0056 ("Durability") says the thumbnail cache is released first under quota pressure. The
+commands step deferred releasing it for a file that does not fit. Measured in Chromium, a release
+cannot make room for that file in the same session, so the behavior stays: a file the device has
+no room for is refused, and the cached thumbnails are kept.
+
+- **Evidence.** A probe ran in Playwright's Chromium and in installed Chrome. It used throwaway
+  on-disk profiles, with the origin's quota set through the DevTools protocol
+  (`Storage.overrideQuotaForOrigin`). Like the replica, it stored 16 KB incompressible thumbnail
+  strings and 1 MB `File` records in IndexedDB. Both browsers gave the same results:
+  - **Released when a 1 MB file was refused (6 MB quota).** The deletes committed, but the
+    estimated usage rose from 6.2 MB to 12.2–16.5 MB. The file was still refused at once, after
+    5 s, after 45 s, and after closing and reopening the database.
+  - **Released early, at half of a 24 MB quota.** 11 files of 1 MB fit afterwards, the same as
+    with the thumbnails kept. With no thumbnails ever written, 23 fit.
+  - **Thumbnails in their own database, deleted with `deleteDatabase`.** The file was still
+    refused at once.
+  - **The connection closed for 60 s, with the page open.** The file was still refused.
+  - **The page closed for 60 s.** The file then saved.
+
+  Deleted data is reclaimed only once the page that wrote it has gone. A Uredan tab keeps the
+  replica open while it is open, so within a session nothing frees the space.
+
+- **Options.**
+  - **Keep the refusal and the thumbnails (chosen).** The user sees the same field-scoped message,
+    and cards keep their cached previews, which matters offline.
+  - **Release, then save once more.** Rejected: in Chromium the file is still refused, and every
+    cached thumbnail is gone.
+  - **Release early, from `navigator.storage.estimate()` headroom.** Rejected: no file more fits,
+    and the estimate itself rises after a release.
+  - **A separate thumbnail database.** Rejected: deleting it frees nothing at once either. It
+    would also be a storage change outside Track E.
+- **Behavior.** Unchanged from the capture record: a file over the budget, or one the device has
+  no room for, is refused with "Not enough space on this device to keep this file until it
+  uploads". Nothing else on the device changes.
+- **Not covered.**
+  - **WebKit:** Playwright has no quota override for it.
+  - **Firefox:** the installed Playwright build is not the one this version needs, and
+    downloading it needs the owner's approval.
+
+  A release may work in either browser, but nothing here relies on it.
+
+- **Rollback.** Nothing to roll back: the product behaves as before.
+- **Verification.** A replica test checks that a file the device has no room for is refused
+  after one write, and that the cached thumbnails stay.

@@ -592,6 +592,38 @@ describe("the pending-file budget (ADR 0056 decision A1)", () => {
   });
 });
 
+describe("a full device and the thumbnail cache (ADR 0056, Durability)", () => {
+  // Releasing cached thumbnails cannot make room for a file in the same session in Chromium:
+  // deleted IndexedDB data is reclaimed only once every connection to the database has closed
+  // (the 2026-12-20 record in docs/research/offline-task-attachments-ux.md). So a file the device
+  // has no room for is refused, and the thumbnails stay.
+  it("refuses the file and keeps the cached thumbnails", async () => {
+    const { replica } = await queueingReplica();
+    const thumbnail = "data:image/png;base64,iVBORw0KGgo=";
+    const cachedId = "30000000-0000-4000-8000-000000000001";
+    await replica.cacheTaskAttachmentThumbnail(cachedId, thumbnail);
+    const store = replica.attachmentFiles();
+    const writes: string[][] = [];
+    const full: AttachmentFileStore = {
+      ...store,
+      write: ((stores, scope) => {
+        writes.push([...stores]);
+        return stores.includes("attachmentBlobs")
+          ? Promise.reject(new DOMException("The quota has been exceeded.", "QuotaExceededError"))
+          : store.write(stores, scope);
+      }) as AttachmentFileStore["write"]
+    };
+
+    await expect(
+      stageAttachmentFile(full, { taskId, attachmentId: attachmentId(), file: pdf() }, noEstimate)
+    ).rejects.toBeInstanceOf(AttachmentDeviceStorageError);
+
+    expect(writes).toEqual([["attachmentBlobs"]]);
+    await expect(replica.loadTaskAttachmentThumbnail(cachedId)).resolves.toBe(thumbnail);
+    expect(replica.getSnapshot().storageError).toBeNull();
+  });
+});
+
 describe("holding an add until its file uploads (ADR 0056, Gating)", () => {
   it("sends the task's other changes, then the add once the upload releases it", async () => {
     const { replica, sent } = await queueingReplica();

@@ -120,6 +120,16 @@ A descriptor has one local state that the server never sees:
   Browser eviction removes blobs and the outbox together, because they share an
   origin.
 
+  (Clarified on 2026-12-20 after measuring Chromium and Chrome: releasing the
+  thumbnail cache does not make room for a file in the same session. Deleted
+  IndexedDB data, even a whole deleted database, is reclaimed only once the
+  page that wrote it has gone, and the estimated usage rises after a release.
+  So a file the device has no room for is refused with the field-scoped error,
+  and the cached thumbnails are kept. The cache is still released when a
+  thumbnail's own write fails, as today. The measurements are in the
+  2026-12-20 record of `docs/research/offline-task-attachments-ux.md`. WebKit
+  and Firefox were not measured.)
+
 ### Upload queue
 
 - **Finalize through sync.** Finalizing becomes a task-addressed outbox
