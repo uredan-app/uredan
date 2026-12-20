@@ -818,3 +818,39 @@ change it.
     is running.
   - Card tests cover the device's copy with no request (queued, or refused into Review),
     revocation, a missing file, and a removed preview.
+
+### A full device releases cached thumbnails first (2026-12-20)
+
+A narrow extension of the capture and task details records above. ADR 0056 ("Durability")
+already decided it: under quota pressure the thumbnail cache is released before a file waiting to
+upload is refused. The commands step deferred it, and this record covers it. It adds no
+interaction, so new external research would not change it.
+
+- **User outcome.** On a nearly full device, a file is kept until it uploads instead of being
+  refused, when the space cached thumbnails held is enough.
+- **Options.**
+  - **Release the thumbnail cache, then save the file once more (chosen).** It is the ADR's
+    order. Thumbnails can be fetched again; a waiting file cannot.
+  - **Release only the oldest thumbnails until the file fits.** Rejected: browsers do not report
+    the space one record frees, so it would take repeated writes of a file up to 25 MB.
+  - **Keep refusing.** Rejected: the ADR decided the release.
+- **Behavior.**
+  - A file the device has no room for releases this owner's cached thumbnails, then is saved
+    again once. If it still does not fit, or there were none, it is refused with the same
+    field-scoped message as before.
+  - A file over the pending-file budget is refused at once, and the cache is kept: the budget is a
+    limit, not a full device.
+- **Step delta.** None.
+- **States.**
+  - **Online:** cards whose thumbnails were released load them again, as on a first visit.
+  - **Offline:** those cards show the image tile until the device is online.
+  - **Read-only:** unchanged; nothing is saved.
+- **Accessibility, responsive, and motion.** Unchanged. A card's preview stays decorative.
+- **Privacy.** Releasing deletes cached copies only; nothing leaves the device.
+- **Rollback.** Reverting the code restores the earlier refusal. Released thumbnails are fetched
+  again, so nothing is lost.
+- **Verification.** Replica tests cover:
+  - a release that lets the file save;
+  - a device still full after the release;
+  - an empty cache, with no second write;
+  - a file over the budget, which keeps the cache.

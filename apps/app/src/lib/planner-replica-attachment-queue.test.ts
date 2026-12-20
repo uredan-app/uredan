@@ -592,6 +592,96 @@ describe("the pending-file budget (ADR 0056 decision A1)", () => {
   });
 });
 
+describe("a full device and the thumbnail cache (ADR 0056, Durability)", () => {
+  const thumbnail = "data:image/png;base64,iVBORw0KGgo=";
+  const cachedIds = [
+    "30000000-0000-4000-8000-000000000001",
+    "30000000-0000-4000-8000-000000000002"
+  ];
+
+  /** The replica's file store, whose file writes find the device full `times` times. */
+  function fullFor(store: AttachmentFileStore, times: number) {
+    const fileWrites: number[] = [];
+    let full = times;
+    const write = ((stores, scope) => {
+      if (stores.includes("attachmentBlobs")) {
+        fileWrites.push(fileWrites.length + 1);
+        if (full > 0) {
+          full -= 1;
+          return Promise.reject(
+            new DOMException("The quota has been exceeded.", "QuotaExceededError")
+          );
+        }
+      }
+      return store.write(stores, scope);
+    }) as AttachmentFileStore["write"];
+    return { store: { ...store, write }, fileWrites };
+  }
+
+  async function cachedThumbnails(replica: PlannerReplica) {
+    return Promise.all(cachedIds.map((id) => replica.loadTaskAttachmentThumbnail(id)));
+  }
+
+  it("releases the cached thumbnails and saves the file", async () => {
+    const { replica } = await queueingReplica();
+    for (const id of cachedIds) await replica.cacheTaskAttachmentThumbnail(id, thumbnail);
+    const { store, fileWrites } = fullFor(replica.attachmentFiles(), 1);
+    const id = attachmentId();
+
+    await stageAttachmentFile(store, { taskId, attachmentId: id, file: pdf() }, noEstimate);
+
+    await expect(cachedThumbnails(replica)).resolves.toEqual([null, null]);
+    expect(fileWrites).toHaveLength(2);
+    await expect(files(store)).resolves.toEqual([
+      expect.objectContaining({ attachmentId: id, state: "staged" })
+    ]);
+    expect(replica.getSnapshot().storageError).toBeNull();
+  });
+
+  it("refuses the file when the device is still full once the thumbnails are released", async () => {
+    const { replica } = await queueingReplica();
+    for (const id of cachedIds) await replica.cacheTaskAttachmentThumbnail(id, thumbnail);
+    const { store, fileWrites } = fullFor(replica.attachmentFiles(), 2);
+
+    await expect(
+      stageAttachmentFile(store, { taskId, attachmentId: attachmentId(), file: pdf() }, noEstimate)
+    ).rejects.toBeInstanceOf(AttachmentDeviceStorageError);
+
+    await expect(cachedThumbnails(replica)).resolves.toEqual([null, null]);
+    // Saved again once, not until it fits.
+    expect(fileWrites).toHaveLength(2);
+    await expect(files(store)).resolves.toEqual([]);
+    expect(replica.getSnapshot().storageError).toBeNull();
+  });
+
+  it("refuses at once when no thumbnail is cached", async () => {
+    const { replica } = await queueingReplica();
+    const { store, fileWrites } = fullFor(replica.attachmentFiles(), 1);
+
+    await expect(
+      stageAttachmentFile(store, { taskId, attachmentId: attachmentId(), file: pdf() }, noEstimate)
+    ).rejects.toBeInstanceOf(AttachmentDeviceStorageError);
+    expect(fileWrites).toHaveLength(1);
+  });
+
+  it("keeps the thumbnails when the file is over the budget, a limit and not a full device", async () => {
+    const { replica } = await queueingReplica();
+    for (const id of cachedIds) await replica.cacheTaskAttachmentThumbnail(id, thumbnail);
+    const store = replica.attachmentFiles();
+
+    await expect(
+      stageAttachmentFile(
+        store,
+        { taskId, attachmentId: attachmentId(), file: pdf("big.pdf", "x".repeat(30)) },
+        // 20% of 100 bytes.
+        { estimate: async () => ({ quota: 100 }) }
+      )
+    ).rejects.toBeInstanceOf(AttachmentDeviceStorageError);
+
+    await expect(cachedThumbnails(replica)).resolves.toEqual([thumbnail, thumbnail]);
+  });
+});
+
 describe("holding an add until its file uploads (ADR 0056, Gating)", () => {
   it("sends the task's other changes, then the add once the upload releases it", async () => {
     const { replica, sent } = await queueingReplica();
