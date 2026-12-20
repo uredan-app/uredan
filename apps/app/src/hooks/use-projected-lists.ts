@@ -1,5 +1,7 @@
 "use client";
 
+import { useMemo } from "react";
+
 import type { PlannerReplica, PlannerReplicaSnapshot } from "@/lib/planner-replica";
 import { catalogLists, type CatalogList } from "@/lib/task-commands/catalog";
 
@@ -25,4 +27,18 @@ export function useProjectedLists(
 ): { lists: CatalogList[] | null; show(lists: CatalogList[]): void } {
   const { items, show } = useProjectedCatalog(replica, snapshot, "list", catalogLists);
   return { lists: items, show };
+}
+
+/**
+ * The Lists among `lists` whose create is still queued on this device. The server answers 404 for
+ * such a List until the create syncs, so a page reads no labels for it; the replica holds any. The
+ * set keeps its identity while the same Lists stay queued, so an effect that reads it runs again
+ * only when one of them syncs or a new one is queued.
+ */
+export function useQueuedListIds(lists: readonly CatalogList[] | null): ReadonlySet<string> {
+  const key = (lists ?? [])
+    .filter(({ revision }) => revision === null)
+    .map(({ id }) => id)
+    .join(" ");
+  return useMemo(() => new Set(key === "" ? [] : key.split(" ")), [key]);
 }

@@ -2470,6 +2470,118 @@ no step is added.
   card two places down in a List, reload and see the order kept, then
   reconnect and see one `set-organization-order` upload.
 
+## Amendment 2026-12-20: labels of a List whose create is queued (B2 follow-up)
+
+### User outcome and frequency
+
+An owner creates a List in the Tasks sidebar while the List kinds save on the
+device, and goes on working: Tasks keeps showing every List's labels with no
+error, and the new List's **Labels** opens at once. Creating a List is weekly
+at most, but every create online meets this until the List syncs. No kind is
+turned on here. Until the List turn-on change, Tasks behaves exactly as today.
+
+### Existing journey and regression surface
+
+Traced in code on 2026-12-20 at `335a75e5`. The authenticated app was not
+run, because the List kinds are not advertised in any environment yet. The
+whole-journey check belongs to the List and label turn-on changes (see
+Verification).
+
+Today, while the four `list-` kinds are advertised:
+
+- **The page's List-label read.** Each change to the sidebar's Lists reads
+  the active labels of every active List, in one request per List, and fails
+  as a whole if one request fails. A List created on the device is in the
+  sidebar at once, but on the server only once its `list-create` syncs, and
+  until then the server answers 404 for its labels. So, online, the read fails
+  right after a create, and the page says "List labels could not be
+  refreshed. Showing the list labels saved on this device." The other Lists'
+  labels are not refreshed by that read either.
+- **The List-label manager.** Opening **Labels** for that List reads its
+  labels from the server, gets 404, and shows the error with **Retry**, which
+  also blocks its changes, even while label edits save on the device.
+- Planner already reads no labels of such a List (B7).
+
+Must not regress:
+
+- the read of every synced List's labels, and its merge or replace rules
+  (B2b2);
+- the read again once the new List syncs;
+- the manager's server read while label edits use the server;
+- the offline shell, which reads nothing from the server.
+
+### Current pattern evidence
+
+This keeps the B2 and B7 design: a List created on the device behaves as a
+List at once, as in Todoist and Linear (revalidated on 2026-11-08 for B2), and
+syncs later. Only which Lists a read asks the server about changes. No
+control, step, or wording changes, so further research would not change the
+decision.
+
+### Options and rejected alternatives
+
+- **Skip a List whose create is queued (chosen).** The page reads the labels
+  of the Lists the server holds, and reads the new List's once it syncs. The
+  manager shows the replica's labels for it while label edits save on the
+  device. Planner and Tasks share the rule.
+- **Treat a 404 as no labels.** Rejected. A 404 also means a List deleted
+  elsewhere, whose labels the read must not keep, and the request is wasted.
+- **Read each List on its own, so one failure spares the others.** Rejected
+  for this fix. It keeps the failing request and its message for the new List,
+  and changes how the read reports failures.
+- **Also skip the manager's read while label edits use the server.** Rejected.
+  The manager would then offer **Create**, which posts to the server and gets
+  the same 404. Today's error and **Retry** say more until the List syncs.
+
+### Decision
+
+- **The page's read** asks only about Lists the server holds: a List whose
+  create is still queued on the device is left out until it syncs, and then
+  read as any other.
+- **The manager**, while label edits save on the device, does not read a
+  queued List's labels from the server: it shows the replica's, with no error,
+  and its changes save on the device.
+- **Unchanged.** While label edits use the server, the manager still reads
+  the server and shows its error and **Retry** until the List syncs. With the
+  List kinds off, nothing is queued, so nothing changes.
+
+The step delta is zero: no step is added, and an error that stopped the
+manager is gone.
+
+### State, responsive, accessibility, and data contract
+
+- **Loading.** The manager shows a queued List's labels at once, with no
+  loading state, because nothing is read.
+- **Error.** No error shows for a queued List. A read of the synced Lists that
+  fails says so as today.
+- **Offline.** Unchanged: the offline shell reads nothing from the server.
+- **Empty.** A new List has no labels until one is created in it.
+- **Keyboard, touch, focus, narrow viewport, reduced motion, read-only.**
+  Unchanged: no control or focus order changes.
+- **Rollback.** With the List kinds removed, a held `list-create` keeps its
+  List out of the sidebar, as B2's rollback says, so nothing reads it.
+- **Destructive.** None.
+
+### Verification plan
+
+- Component, in the online Tasks page with a replica
+  (`tasks-client-list-label-manager.test.tsx`), whose server answers 404 for
+  the labels of a List it does not hold:
+  - with the List kinds advertised, a List created on the device is not read
+    before it syncs, no "could not be refreshed" message shows, and it is
+    read once the device holds the server's copy;
+  - with the label kinds also advertised, its **Labels** opens with no server
+    read, and a label created there queues one `label-create` in that List;
+  - with the label kinds off, its **Labels** keeps the server read.
+- Mutation checks, each failing a test or the lint: the page read keeping
+  queued Lists; the manager reading a queued List; the manager skipping
+  without the label kinds; no List counted as queued; every List counted as
+  queued; and the read not running again when a List syncs (lint).
+- The List turn-on's whole-journey check adds: online, create a List, and see
+  no request for its labels before its `list-create` is answered, and no
+  "could not be refreshed" message. The label turn-on's check adds: online,
+  create a List and open its **Labels** at once, with no error.
+
 ## Amendment 2026-12-20: Move to Trash for a task this device does not hold yet
 
 ### User outcome and frequency
