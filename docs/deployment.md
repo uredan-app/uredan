@@ -2631,7 +2631,8 @@ until each kind's own turn-on change. The gate rules are in
     List:
     - **Move up in List** and **Move down in List**, in the card's context
       menu, the task menu, and the 375 px **More actions** menu;
-    - a desktop drag, which stays online-only (see below).
+    - a desktop drag within the card's lane, which stays on offline (Track B
+      step B5c).
 
     The task lands between its new neighbours in its lane (open or
     completed), and the view loads nothing first. `/api/sync` uploads one
@@ -2644,14 +2645,15 @@ until each kind's own turn-on change. The gate rules are in
     tasks in their new order: from the device's copy at once, and from the
     server after the sync, with no later repair of their positions. Offline,
     the menu items no longer show "List reordering is unavailable while
-    offline.".
+    offline.", and drag in a List no longer turns off.
 
   - **Stays the same.**
-    - Drag stays online-only until Track B step B5c.
+    - While the kind is unlisted, drag in a List stays online-only.
     - A move of a task the device does not hold in that List keeps the
       whole-set request, and so does every move while the kind is unlisted.
       Offline, both keep today's message.
-    - The same-day reorder in All is unchanged.
+    - The same-day reorder in All is unchanged, and its drag stays
+      online-only.
     - MCP's `tasks_move_in_list` and `tasks_reorder_in_list` are not switched
       and are unchanged.
   - **Conflicts.** Review offers **Discard local change** only:
@@ -2694,10 +2696,11 @@ until each kind's own turn-on change. The gate rules are in
        task outside the List keeps its place. Drag a card on the desktop: it
        moves the same way, with one upload.
     3. Go offline. At 375 px, use **More actions** to move one task up and
-       another down. Each moves at once, with no offline message. Reload: the
-       order stays, in the List and in Planner's day. Reconnect: the moves
-       upload, and a reload shows the server's order, the same as the
-       device's.
+       another down. On the desktop, drag a third card two places down. Each
+       moves at once, with no offline message. In All, a card cannot be
+       dragged offline. Reload: the order stays, in the List and in Planner's
+       day. Reconnect: the moves upload, one `set-organization-order` each,
+       and a reload shows the server's order, the same as the device's.
     4. With a second signed-in browser, let both sync. Take the first offline
        and move a task within its List. On the second, move that task to
        another List. Reconnect the first: Review shows "This task moved to
@@ -2712,8 +2715,8 @@ until each kind's own turn-on change. The gate rules are in
     before.
   - **Roll back** by removing `set-organization-order` from
     `UREDAN_SYNC_MUTATION_KINDS`. Moves then use the whole-set request
-    online, and offline the menu items show "List reordering is unavailable
-    while offline." again.
+    online. Offline, the menu items show "List reordering is unavailable
+    while offline." again, and drag in a List goes back to online-only.
     - **Queued moves hold their tasks.** The server holds a move already
       queued in a browser (a `deferred` result, `gate-closed`). With it, it
       holds every task whose Planner position the move trades (its
