@@ -675,3 +675,7 @@ product survey would not change the decision.
 - **Revert checks:** without the Undo focus, the success and failure stories
   fail; without the hold, the details-load story and the server-route panel
   test fail.
+- **Playwright:** the offline checklist journey, which runs Undo by pointer on
+  the cancel and queued-restore routes and then presses Escape, still passes
+  in Chromium and WebKit at 1280 and 375 px. It does not assert focus.
+- **Not covered:** a manual pass with a screen reader.
