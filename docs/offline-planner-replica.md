@@ -3004,10 +3004,14 @@ does not hold yet" in
   this device pulled it, Move to Trash uses the server's route online, and
   offline says it needs a connection. Before, the replica refused such a task,
   and the page showed "Task not found.".
+- **Failures show in task details.** Tasks throws a Move to Trash failure to
+  the details view, as Planner does, so it shows in the dialog's error line
+  with "Task not moved", not on the page behind the modal dialog.
 - **No new kind.** `delete` predates the entity kinds, so nothing is switched,
   and the sync protocol, schema, and MCP are unchanged.
 - **Worker size.** None of this is in the worker.
 - **Tests.** The two page clients' `*-commands.characterization.test.tsx` gain
   a "Move to Trash" block: online, offline, a storage failure, and, in Planner,
-  a recurring task offline; in Tasks, a task the device does not hold, online
-  and offline.
+  a recurring task offline; in Tasks, a task the device does not hold, online,
+  offline, after a server failure and after a version conflict, each recording
+  whether task details stay open.

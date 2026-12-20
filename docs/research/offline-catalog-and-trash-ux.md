@@ -2603,6 +2603,12 @@ a second writer between two syncs, which the test builds directly.
   "Task not found." above the tasks, online and offline. The task stays and
   nothing is sent, so the owner cannot move it to Trash until the next sync
   brings it.
+- **Where a failure shows.** Tasks' only Move to Trash is in task details, a
+  modal dialog that fills the screen below `md`. Every Move to Trash failure,
+  a storage failure included, went to the page's error line behind it, and
+  the dialog stayed as it was, with no error of its own. Complete from task
+  details already shows its failure in the dialog, and so does Planner's Move
+  to Trash.
 - **Complete**, just above it, already keeps the server's route for such a task
   online and says it needs a connection offline.
 - **Planner** reads its tasks from the replica, so it holds every task it
@@ -2611,7 +2617,8 @@ a second writer between two syncs, which the test builds directly.
 Must not regress: Move to Trash on this device, online and offline, and its
 **Undo**, which cancels a `delete` that has not left the device; a recurring
 task's Move to Trash, which goes through the server; a storage failure, which
-keeps the task and shows the device's error; and Planner's Move to Trash.
+keeps the task and shows the device's error, now in task details; and
+Planner's Move to Trash.
 
 ### Current pattern evidence
 
@@ -2636,21 +2643,33 @@ research would not change the decision.
   version, as before the replica. The task leaves the view, and **Undo**
   restores it through the server.
 - **Offline**, it sends nothing and says "Moving this task to Trash needs a
-  connection. Try again when you’re online.", in the page's error line, as
-  Complete does for such a task.
+  connection. Try again when you’re online.", as Complete does for such a
+  task.
+- **Every failure shows in task details.** Tasks throws a Move to Trash
+  failure to the details view, as Planner does. The dialog stays open, shows
+  the message in its error line, and its status says "Task not moved", so the
+  owner can try again. Nothing shows on the page behind it.
 - **Unchanged.** A task the device holds moves to Trash on the device, online
   and offline, through `moveToTrashOnDevice` in `task-commands/trash.ts`.
 
-The step delta is zero: an action that failed now completes.
+The step delta is zero: an action that failed now completes, and a failure
+shows where the owner tapped.
 
 ### State, responsive, accessibility, and data contract
 
 - **Loading.** None: the task leaves the view when the server answers.
-- **Error.** A server failure or a version conflict shows as for Complete
-  through the server. Offline, the connection message shows instead of "Task
-  not found.".
-- **Offline, keyboard, touch, focus, narrow viewport, reduced motion,
-  read-only.** Unchanged: the same control, focus, and announcements.
+- **Error.** Shown in task details, which stay open: the server's message
+  for a server failure; the conflict message for a version conflict, which
+  also loads the latest version; the connection message offline, instead of
+  "Task not found."; and the device's error for a storage failure. The
+  details' status says "Task not moved".
+- **Narrow viewport.** At 375 px task details fill the screen, so the error
+  shows on screen, in the dialog, and no longer on the hidden page behind it.
+- **Focus and announcements.** Focus stays on Move to Trash. The error is in
+  the modal dialog, so a screen reader can reach it; on the page behind an
+  `aria-modal` dialog it could not.
+- **Offline, keyboard, touch, reduced motion, read-only.** Unchanged: the
+  same control. Read-only details still disable Move to Trash.
 - **Rollback.** No switch: reverting the change brings back "Task not found."
 - **Destructive.** Move to Trash keeps **Undo**, and Trash keeps Restore.
 
@@ -2663,6 +2682,12 @@ The step delta is zero: an action that failed now completes.
 - The fix, in Tasks: a task the device does not hold moves to Trash through
   the server online, and offline says it needs a connection and sends nothing.
   Both failed with "Task not found." before.
+- Every Tasks failure, recorded with whether the details stay open: offline,
+  a server failure (500), a version conflict (409), and a storage failure show
+  in task details, which stay open, and not on the page.
+- `task-inspector.test.tsx`: a Move to Trash that throws shows its message and
+  "Task not moved", and Move to Trash stays available.
 - Mutation checks, each failing a test: Tasks moving an unheld task on the
   device; Tasks without the offline message; Tasks sending a held task to the
-  server; a command that writes nothing; Planner queuing a recurring task.
+  server; a command that writes nothing; Planner queuing a recurring task;
+  Tasks showing failures on the page instead of in task details.

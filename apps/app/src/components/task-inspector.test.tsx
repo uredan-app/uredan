@@ -1237,3 +1237,32 @@ describe("TaskInspector List labels offline", () => {
     expect(listLabelsNeedConnection(true, () => true)).toBe(true);
   });
 });
+
+describe("TaskInspector Move to Trash", () => {
+  it("shows why a Move to Trash failed in the details, which stay open", async () => {
+    const message = "Moving this task to Trash needs a connection. Try again when you’re online.";
+    const onDelete = vi.fn(async () => {
+      throw new Error(message);
+    });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(cloneElement(inspectorElement(false), { onDelete }));
+      });
+      const trash = container.querySelector<HTMLButtonElement>("[data-task-inspector-trash]");
+      await act(async () => trash!.click());
+
+      expect(onDelete).toHaveBeenCalledTimes(1);
+      expect(container.textContent).toContain(message);
+      expect(container.textContent).toContain("Task not moved");
+      // The details stay usable, so the person can try again.
+      expect(container.querySelector("[data-task-inspector-trash]")).not.toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});

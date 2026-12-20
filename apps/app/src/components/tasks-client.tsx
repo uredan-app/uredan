@@ -7495,8 +7495,16 @@ export function TasksClient({
     }
   }
 
+  /**
+   * Move to Trash from task details, which is a modal dialog: a failure is thrown to it, so it
+   * shows in the dialog's own error line ("Task not moved"), as Complete's does, and not on the
+   * page behind it.
+   */
   async function trashInspectedTask(task: PlannerTask) {
-    if (await mutateTask(task, "trash")) closeTaskInspector();
+    const failures: string[] = [];
+    const moved = await mutateTask(task, "trash", {}, true, (message) => failures.push(message));
+    if (moved) closeTaskInspector();
+    else if (failures.length > 0) throw new Error(failures.at(-1));
   }
 
   async function undoTaskTrash(trashedTask: PlannerTask | null = trashUndo) {
