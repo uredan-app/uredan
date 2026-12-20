@@ -1597,12 +1597,12 @@ replica refuses to queue `add-attachment` until the server advertises it.
     `navigator.storage.estimate()` reports, whichever is smaller. A file over that, or one the
     device has no room for, is refused with `AttachmentDeviceStorageError`, whose message the
     composer shows on the file's chip. The replica's unsafe-storage state is never set.
-  - **A full device.** When the write runs out of space, this owner's thumbnail cache is
-    released first (ADR 0056, "Durability"), and the file is written again once. Cached
-    thumbnails are fetched again when online, while a waiting file exists only on this device.
-    The file is refused only if the cache was empty or the device is still full. A file over the
-    budget releases nothing, because the budget is a limit, not a full device. Before this
-    (2026-12-20), only a thumbnail's own write released the cache.
+  - **A full device.** A file the device has no room for is refused, and the thumbnail cache is
+    kept. Releasing the cache cannot make room in the same session in Chromium: deleted
+    IndexedDB data is reclaimed only once the page that wrote it has gone, and the estimated
+    usage rises after a release (measured 2026-12-20, in
+    `docs/research/offline-task-attachments-ux.md`). Only a thumbnail's own write releases the
+    cache, as before.
   - **Step 2.** `appendAttachmentAdd` queues the `add-attachment` record in a replica write, with
     `pathname` null and the task's current revision as its base. `write()` includes
     `attachmentBlobs`: each queued add moves its file to `stored` and clears any earlier upload.

@@ -103,10 +103,6 @@ async function sha256Hex(blob: Blob): Promise<string> {
  * refused with `AttachmentDeviceStorageError` and nothing is written. It never sets the replica's
  * unsafe-storage state, because tasks and the queue are still safe.
  *
- * When the device is full, the thumbnail cache is released first (ADR 0056, "Durability") and the
- * file is saved again once: cached thumbnails are fetched again when online, while a file waiting
- * to upload exists only here. The budget is a limit, not a full device, so it releases nothing.
- *
  * `taskId` is the task the file is for, or `""` while a capture has not created it yet; step 2
  * binds the file to its add's task. Saving an attachment ID again replaces a file that is still
  * `staged`, such as one from a capture that failed, and refuses one already queued.
@@ -136,8 +132,8 @@ export async function stageAttachmentFile(
     state: "staged",
     createdAt: (options.now?.() ?? new Date()).toISOString()
   };
-  const save = () =>
-    store.write(["attachmentBlobs"], async (tables) => {
+  try {
+    await store.write(["attachmentBlobs"], async (tables) => {
       const rows = await tables.attachmentBlobs.where("ownerId").equals(store.ownerId).toArray();
       const previous = rows.find((row) => row.attachmentId === attachmentId);
       if (previous && previous.state !== "staged") {
@@ -150,34 +146,13 @@ export async function stageAttachmentFile(
       if (waiting + record.sizeBytes > budget) throw new AttachmentDeviceStorageError(attachmentId);
       await tables.attachmentBlobs.put(record);
     });
-  const deviceFull = (error: unknown) => classifyPlannerReplicaStorageFailure(error) === "quota";
-  try {
-    await save();
   } catch (error) {
-    if (!deviceFull(error)) throw error;
-    if (!(await releaseThumbnailCache(store))) throw new AttachmentDeviceStorageError(attachmentId);
-    try {
-      await save();
-    } catch (retryError) {
-      if (deviceFull(retryError)) throw new AttachmentDeviceStorageError(attachmentId);
-      throw retryError;
+    if (classifyPlannerReplicaStorageFailure(error) === "quota") {
+      throw new AttachmentDeviceStorageError(attachmentId);
     }
+    throw error;
   }
   return record;
-}
-
-/**
- * Deletes this owner's cached thumbnails to make room on a full device. True when it deleted any:
- * only then can saving again succeed. The cards show their image tiles until online, when the
- * thumbnails are fetched and cached again.
- */
-async function releaseThumbnailCache(store: AttachmentFileStore): Promise<boolean> {
-  const released = await store
-    .write(["attachmentThumbnails"], (tables) =>
-      tables.attachmentThumbnails.where("ownerId").equals(store.ownerId).delete()
-    )
-    .catch(() => 0);
-  return released > 0;
 }
 
 /**

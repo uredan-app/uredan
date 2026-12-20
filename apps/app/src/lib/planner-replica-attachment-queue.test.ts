@@ -593,92 +593,34 @@ describe("the pending-file budget (ADR 0056 decision A1)", () => {
 });
 
 describe("a full device and the thumbnail cache (ADR 0056, Durability)", () => {
-  const thumbnail = "data:image/png;base64,iVBORw0KGgo=";
-  const cachedIds = [
-    "30000000-0000-4000-8000-000000000001",
-    "30000000-0000-4000-8000-000000000002"
-  ];
-
-  /** The replica's file store, whose file writes find the device full `times` times. */
-  function fullFor(store: AttachmentFileStore, times: number) {
-    const fileWrites: number[] = [];
-    let full = times;
-    const write = ((stores, scope) => {
-      if (stores.includes("attachmentBlobs")) {
-        fileWrites.push(fileWrites.length + 1);
-        if (full > 0) {
-          full -= 1;
-          return Promise.reject(
-            new DOMException("The quota has been exceeded.", "QuotaExceededError")
-          );
-        }
-      }
-      return store.write(stores, scope);
-    }) as AttachmentFileStore["write"];
-    return { store: { ...store, write }, fileWrites };
-  }
-
-  async function cachedThumbnails(replica: PlannerReplica) {
-    return Promise.all(cachedIds.map((id) => replica.loadTaskAttachmentThumbnail(id)));
-  }
-
-  it("releases the cached thumbnails and saves the file", async () => {
+  // Releasing cached thumbnails cannot make room for a file in the same session in Chromium:
+  // deleted IndexedDB data is reclaimed only once every connection to the database has closed
+  // (the 2026-12-20 record in docs/research/offline-task-attachments-ux.md). So a file the device
+  // has no room for is refused, and the thumbnails stay.
+  it("refuses the file and keeps the cached thumbnails", async () => {
     const { replica } = await queueingReplica();
-    for (const id of cachedIds) await replica.cacheTaskAttachmentThumbnail(id, thumbnail);
-    const { store, fileWrites } = fullFor(replica.attachmentFiles(), 1);
-    const id = attachmentId();
-
-    await stageAttachmentFile(store, { taskId, attachmentId: id, file: pdf() }, noEstimate);
-
-    await expect(cachedThumbnails(replica)).resolves.toEqual([null, null]);
-    expect(fileWrites).toHaveLength(2);
-    await expect(files(store)).resolves.toEqual([
-      expect.objectContaining({ attachmentId: id, state: "staged" })
-    ]);
-    expect(replica.getSnapshot().storageError).toBeNull();
-  });
-
-  it("refuses the file when the device is still full once the thumbnails are released", async () => {
-    const { replica } = await queueingReplica();
-    for (const id of cachedIds) await replica.cacheTaskAttachmentThumbnail(id, thumbnail);
-    const { store, fileWrites } = fullFor(replica.attachmentFiles(), 2);
-
-    await expect(
-      stageAttachmentFile(store, { taskId, attachmentId: attachmentId(), file: pdf() }, noEstimate)
-    ).rejects.toBeInstanceOf(AttachmentDeviceStorageError);
-
-    await expect(cachedThumbnails(replica)).resolves.toEqual([null, null]);
-    // Saved again once, not until it fits.
-    expect(fileWrites).toHaveLength(2);
-    await expect(files(store)).resolves.toEqual([]);
-    expect(replica.getSnapshot().storageError).toBeNull();
-  });
-
-  it("refuses at once when no thumbnail is cached", async () => {
-    const { replica } = await queueingReplica();
-    const { store, fileWrites } = fullFor(replica.attachmentFiles(), 1);
-
-    await expect(
-      stageAttachmentFile(store, { taskId, attachmentId: attachmentId(), file: pdf() }, noEstimate)
-    ).rejects.toBeInstanceOf(AttachmentDeviceStorageError);
-    expect(fileWrites).toHaveLength(1);
-  });
-
-  it("keeps the thumbnails when the file is over the budget, a limit and not a full device", async () => {
-    const { replica } = await queueingReplica();
-    for (const id of cachedIds) await replica.cacheTaskAttachmentThumbnail(id, thumbnail);
+    const thumbnail = "data:image/png;base64,iVBORw0KGgo=";
+    const cachedId = "30000000-0000-4000-8000-000000000001";
+    await replica.cacheTaskAttachmentThumbnail(cachedId, thumbnail);
     const store = replica.attachmentFiles();
+    const writes: string[][] = [];
+    const full: AttachmentFileStore = {
+      ...store,
+      write: ((stores, scope) => {
+        writes.push([...stores]);
+        return stores.includes("attachmentBlobs")
+          ? Promise.reject(new DOMException("The quota has been exceeded.", "QuotaExceededError"))
+          : store.write(stores, scope);
+      }) as AttachmentFileStore["write"]
+    };
 
     await expect(
-      stageAttachmentFile(
-        store,
-        { taskId, attachmentId: attachmentId(), file: pdf("big.pdf", "x".repeat(30)) },
-        // 20% of 100 bytes.
-        { estimate: async () => ({ quota: 100 }) }
-      )
+      stageAttachmentFile(full, { taskId, attachmentId: attachmentId(), file: pdf() }, noEstimate)
     ).rejects.toBeInstanceOf(AttachmentDeviceStorageError);
 
-    await expect(cachedThumbnails(replica)).resolves.toEqual([thumbnail, thumbnail]);
+    expect(writes).toEqual([["attachmentBlobs"]]);
+    await expect(replica.loadTaskAttachmentThumbnail(cachedId)).resolves.toBe(thumbnail);
+    expect(replica.getSnapshot().storageError).toBeNull();
   });
 });
 
