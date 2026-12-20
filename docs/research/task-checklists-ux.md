@@ -121,7 +121,7 @@ afterward. No checklist step is added to title-only capture.
 | Destructive        | Item deletion is recoverable through Undo. Parent Trash and permanent delete follow the existing task lifecycle.                                    |
 | Desktop            | Checklist scrolls within normal document flow in the non-modal inspector; it does not create a nested overlay or planner expansion.                 |
 | Mobile/touch       | Full-width details, 44 px completion/actions, dedicated handle, touch-hold reorder, safe-area spacing, and no horizontal nesting.                   |
-| Keyboard/focus     | Each item is a labelled list item; Enter/Escape behavior is consistent, movement is announced, and deletion focuses next, previous, then Add item.  |
+| Keyboard/focus     | Labelled list items; consistent Enter/Escape; announced movement. Delete focuses next, previous, then Add item; Undo focuses the restored item.     |
 | Reduced motion     | Reorder overlay follows direct input; add, complete, and delete states otherwise update immediately.                                                |
 | Offline            | Checklists are readable only from cached task detail if available; all checklist mutation stays disabled offline.                                   |
 

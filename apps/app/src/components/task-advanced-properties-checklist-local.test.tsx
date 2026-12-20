@@ -368,16 +368,19 @@ describe("the details checklist with the replica", () => {
   });
 
   // The real checklist, on each Undo route: the cancel, the queued restore it falls back to, and the
-  // server route without a replica. Undo announces nothing of its own and moves no focus, so the
-  // polite region keeps the delete's message and focus leaves with the Undo button, as before the
-  // cancel; the three routes must stay alike.
+  // server route without a replica. Undo announces the restore and focuses the restored item's
+  // first control, as Delete focuses the row that took its place; the three routes stay alike.
   it.each([
     ["cancelled on this device", "replica", parent()],
     ["restored through the queue", "replica", parent([{ ...pack, version: 2 }, book])],
     ["restored through the server", "server", parent([{ ...pack, version: 2 }, book])]
-  ] as const)("keeps Undo's focus and announcement: %s", async (_route, source, undone) => {
+  ] as const)("focuses and announces Undo's item: %s", async (_route, source, undone) => {
     controls.real = true;
     let replica: ChecklistCommandReplica | undefined;
+    let releaseDetails = () => {};
+    const detailsReleased = new Promise<void>((resolve) => {
+      releaseDetails = resolve;
+    });
     if (source === "replica") {
       replica = stubReplica(ALL_KINDS, parent()).replica;
       const undo = {
@@ -388,8 +391,38 @@ describe("the details checklist with the replica", () => {
       commands.remove.mockResolvedValue({ route: "outbox", parent: parent([book]), undo });
       commands.undo.mockResolvedValue({ route: "outbox", parent: undone });
     } else {
+      // The server route reads each item's task details again after a change, so the restored
+      // card renders while Pack's details load and is replaced once they arrive.
+      const packPath = `/api/task-system/tasks/${pack.taskId}`;
       fetcher.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = new URL(String(input), "http://localhost");
+        if (url.pathname === packPath) {
+          await detailsReleased;
+          return json({
+            task: {
+              id: pack.taskId,
+              parentTaskId: parentId,
+              title: pack.title,
+              notes: null,
+              plannedMinutes: null,
+              plannedStartMinutes: null,
+              priority: "none",
+              plannedDate: null,
+              backlogWeekStart: null,
+              completedAt: null,
+              rolloverCount: 0,
+              sortKey: 0,
+              version: 2,
+              listId: null,
+              organizationSortKey: 0,
+              dueDate: null,
+              dueTime: null
+            }
+          });
+        }
+        if (url.pathname === `${packPath}/labels`) return json({ labels: [], taskVersion: 2 });
+        if (url.pathname === `${packPath}/reminder`) return json({ reminder: null });
+        if (url.pathname === "/api/task-system/statuses/tasks") return json({ selections: [] });
         if (url.pathname !== `/api/task-system/tasks/${parentId}/checklist-tasks`) {
           return json({}, 404);
         }
@@ -437,15 +470,63 @@ describe("the details checklist with the replica", () => {
     });
     await settle(() => expect(undoButton()).toBeUndefined());
     await settle(() => expect(menuTrigger()).not.toBeNull());
-    await act(async () => {
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-    });
-    expect(politeStatus()).toBe("Deleted Pack.");
+    const focusTitle = () => document.activeElement?.getAttribute("title");
+    if (source === "server") {
+      // While Pack's details load, its card's Complete is disabled, so focus takes the row's
+      // first control; the loaded card then replaces that control, and focus stays in the row.
+      await settle(() => expect(focusTitle()).toBe("Reorder Pack"));
+      expect(politeStatus()).toBe("Restored “Pack”.");
+      await act(async () => releaseDetails());
+    }
+    await settle(() => expect(focusTitle()).toBe("Complete: Pack"));
+    expect(
+      document.activeElement
+        ?.closest("[data-checklist-item-id]")
+        ?.getAttribute("data-checklist-item-id")
+    ).toBe(pack.id);
+    expect(politeStatus()).toBe("Restored “Pack”.");
     expect(container.querySelector('[role="status"][aria-live="assertive"]')?.textContent).toBe("");
-    expect(document.activeElement).toBe(document.body);
     expect(controls.checklist?.items).toEqual(undone.checklistItems);
     expect(controls.checklist?.error).toBeFalsy();
     if (source === "replica") expect(commands.restore).not.toHaveBeenCalled();
+  });
+
+  it("keeps Undo, its focus, and the error when Undo fails", async () => {
+    controls.real = true;
+    const { replica } = stubReplica(ALL_KINDS, parent());
+    const undo = {
+      item: pack,
+      anchor: { afterItemId: null, beforeItemId: book.id },
+      removalMutationId: id(90)
+    };
+    commands.remove.mockResolvedValue({ route: "outbox", parent: parent([book]), undo });
+    commands.undo.mockRejectedValue(new TaskCommandNeedsConnectionError("checklist-restore"));
+    await render({ replica });
+    await settle(() => expect(controls.checklist?.items).toEqual([pack, book]));
+    await act(async () => {
+      await controls.checklist?.onDelete(pack);
+    });
+    const undoButton = () =>
+      [...container.querySelectorAll<HTMLElement>("button")].find(
+        (button) => button.textContent === "Undo"
+      );
+    await settle(() => expect(undoButton()).toBeDefined());
+
+    await act(async () => {
+      const button = undoButton()!;
+      button.focus();
+      button.click();
+    });
+    await settle(() => expect(container.querySelector('[role="alert"]')).not.toBeNull());
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      "This change needs a connection."
+    );
+    await settle(() => expect(document.activeElement).toBe(undoButton()));
+    expect(controls.checklist?.undoLabel).toBe("Pack");
+    expect(controls.checklist?.items).toEqual([book]);
+    expect(
+      container.querySelector('[role="status"][aria-live="polite"]')?.textContent
+    ).not.toContain("Restored");
   });
 
   it("moves a linked item by the index the control reports", async () => {
