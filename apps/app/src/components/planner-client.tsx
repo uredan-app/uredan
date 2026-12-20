@@ -408,6 +408,7 @@ import {
   type PlannerNavigationRange
 } from "./planner/planner-shell-controls";
 import { PlannerVirtualItem } from "./planner/planner-virtual-item";
+import { usePlannerCatalog } from "./planner/use-planner-catalog";
 import { usePlannerSession } from "./planner/use-planner-session";
 import { usePlannerStore } from "./planner/use-planner-store";
 import { usePlannerPreferences } from "./planner/use-planner-preferences";
@@ -1402,6 +1403,31 @@ export function PlannerClient({
     mode === "live" && usesReplica ? quickAddReplica : null,
     replicaSnapshot ?? null
   );
+  // ADR 0055, Track B step B7: while List and label edits save on this device, the pickers show
+  // the replica's Lists and labels over the server reads below, as the Tasks sidebar does.
+  const plannerCatalog = usePlannerCatalog({
+    replica: mode === "live" && usesReplica ? quickAddReplica : null,
+    snapshot: replicaSnapshot ?? null,
+    online: offlineQuickAdd.online,
+    offlineShell: offlineRestore,
+    lists: quickAddLists,
+    setLists: setQuickAddLists,
+    globalLabels: quickAddLabels,
+    setGlobalLabels: setQuickAddLabels,
+    listLabels: listScopedLabels,
+    setListLabels: setListScopedLabels
+  });
+  const {
+    labelsShown: catalogLabelsShown,
+    listsShown: catalogListsShown,
+    queuedListIds
+  } = plannerCatalog;
+  useEffect(() => {
+    if (catalogListsShown) setListOrderAvailable(true);
+  }, [catalogListsShown]);
+  useEffect(() => {
+    if (catalogLabelsShown) setQuickAddLabelsLoading(false);
+  }, [catalogLabelsShown]);
   function statusChoiceNeedsConnectionFor(task: PlannerTask): boolean {
     if (mode !== "live") return false;
     return usesReplica && replicaSnapshot
@@ -1963,14 +1989,16 @@ export function PlannerClient({
   useEffect(() => {
     void labelRefreshRevision;
     if (mode !== "live" || offlineRestore) return;
-    if (quickAddLists.length === 0) {
+    // A List whose create is still queued on this device is not on the server yet (B7).
+    const readLists = quickAddLists.filter(({ id }) => !queuedListIds.has(id));
+    if (readLists.length === 0) {
       setListScopedLabels([]);
       return;
     }
     const controller = new AbortController();
     const activity = syncActivity.start("List labels");
     void Promise.all(
-      quickAddLists.map((list) =>
+      readLists.map((list) =>
         fetch(`/api/task-system/lists/${encodeURIComponent(list.id)}/labels?archived=false`, {
           cache: "no-store",
           signal: controller.signal
@@ -2009,6 +2037,7 @@ export function PlannerClient({
     labelRefreshRevision,
     mode,
     offlineRestore,
+    queuedListIds,
     quickAddLists,
     reportCatalogRefreshFailure,
     syncActivity

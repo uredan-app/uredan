@@ -2176,3 +2176,186 @@ Linear evidence still applies.
   refusal keeps focus". Each fails when its behaviour is reverted.
 - The label turn-on's whole-journey check adds an offline **Create and apply**
   from task details at desktop and 375 px, then a reload and a reconnect.
+
+## Amendment 2026-12-19: Planner's List and label pickers (B7)
+
+### User outcome and frequency
+
+Planner's List and Labels pickers offer the same Lists and labels as the Tasks
+sidebar. The owner creates a List or a label on the device, offline too, and
+picks it at once in Planner's Quick Add, task details, a day's composer, or the
+quick links, without waiting for a sync. Picking a List or label while
+capturing or planning is a daily action. Creating one and then using it in
+Planner is occasional, and clusters in triage and planning sessions. No new
+kind is turned on: Planner follows the List and label kinds' existing gates.
+
+### Existing journey and regression surface
+
+Traced in code on 2026-12-19 at `800188f5`. The authenticated app was not run.
+No List or label kind is advertised in any environment yet, and mock auth
+never calls `/api/sync` (LF-40). So the new path is reachable only in tests
+until the List and label turn-ons. Their whole-journey checks gain a Planner
+step (see Verification).
+
+Today, Planner keeps its own catalog:
+
+- On open, Planner reads the active Lists, the active global labels, and each
+  active List's labels from the server, and saves them on the device.
+  Offline, it shows that saved copy.
+- Its pickers all read that catalog: Quick Add, task details, the day and
+  Braindump composers, the card and bulk Labels pickers, and the quick links.
+- The Tasks sidebar already shows the replica's Lists and labels while their
+  edits save on the device. It shows a change queued on the device at once,
+  and otherwise the newer version. So a List or label created on the device
+  shows in Tasks at once, but in Planner only after it syncs and Planner reads
+  the server again. The label turn-on note and the task-details **Create and
+  apply** amendment record this as a known limit, which this step closes.
+
+Must not regress:
+
+- Planner's pickers while the kinds are off, and offline from the saved
+  catalog;
+- the List order Planner sorts by;
+- custom icons, online and in the offline shell;
+- the catalog-refresh notices;
+- Quick Add's label loading;
+- task details' **Create and apply**;
+- List-scoped labels;
+- the Tasks sidebar.
+
+### Current pattern evidence
+
+There is no new pattern. This applies the rule this brief accepted for the
+Tasks sidebar (2026-12-13) to Planner's pickers: while a catalog's edits save
+on the device, the device's catalog, with its queued changes, is what the
+owner works with. The evidence revalidated on 2026-11-08 still applies:
+
+- Todoist and Linear keep offline changes on the device and sync them later,
+  quietly.
+- Neither documents projects or labels offline, so they do not settle which
+  pickers offer a new one.
+
+That choice follows from Uredan's own rule that the two pages show one catalog.
+The controls, their steps, and their wording are unchanged, so further
+research would not change the decision.
+
+### Options and rejected alternatives
+
+- **The sidebar's gate and overlay (chosen).** Planner uses the same gate,
+  `listEditsSaveOnDevice` and `labelEditsSaveOnDevice`, and the same overlay
+  over its server reads. The two pages then never disagree.
+- **Read the replica once the entity kind alone is advertised.** Rejected.
+  Planner would switch before Tasks does. With the edit kinds off, the
+  replica cannot hold a device-created item, so the switch gains nothing and
+  makes the two pages diverge.
+- **Replace Planner's server reads with the replica.** Rejected. A server
+  read newer than the replica's last sync, such as a List renamed on another
+  device a moment ago, would be hidden until the next sync. The overlay keeps
+  the newer version from either source.
+
+### Decision
+
+- **Gate.** While List edits save on the device, Planner's List pickers show
+  the replica's active Lists over Planner's server read. The same holds for
+  labels and the Labels pickers, with the active global labels and the active
+  List labels of the shown Lists. The gate is the sidebar's: the entity kind
+  and its four edit kinds are advertised, and the replica holds the snapshot.
+- **Overlay rules,** as in the sidebar:
+  - a change queued on the device always shows;
+  - otherwise the newer version wins, from the replica or the server read;
+  - an item only the server read holds stays until the replica holds it.
+
+  An archived List or label leaves the pickers, and so do the labels of an
+  archived List. This holds from the moment Planner opens, also offline and
+  while sync fails: a List archived on the device, with the change still
+  queued, is never offered from Planner's server read or saved catalog.
+  Picking it would queue a change that conflicts once the archive syncs.
+
+- **Queued Lists.** Planner reads no labels of a List whose create is still
+  queued. The server does not hold it yet and would answer 404, failing the
+  whole read. The replica holds any labels created in it.
+- **Otherwise unchanged.** With the kinds closed, or before the replica holds
+  the snapshot, Planner keeps its server reads and saved catalog. These still
+  run and still update the saved catalog while the replica's show.
+
+The step delta is zero online and offline. Creating a List or label stays in
+Tasks and in task details' **Create and apply**. Planner's pickers only offer
+the result sooner.
+
+### Planner preferences: a late answer (from the B6 review)
+
+The B6 rule "if the replica answers later, its values win" can show older
+values over the server's. With a start slower than the one-second wait, the
+server answers first. The replica then shows its stored copy, from its last
+sync, which may predate that answer. Planner then holds the server's value:
+
+- **When it holds.** When the server answered before the replica's start
+  settled, Planner keeps the server's value while the replica shows what it
+  first showed.
+- **Release.** A different value means a later sync brought it. That value
+  shows, and the replica's values show from then on.
+- **Not held.** An answer after the start settled is not held. The replica
+  can then show only what a sync brings, which is newer.
+- **Failed reads** are unchanged: the replica's values replace the defaults,
+  and the notice is withdrawn.
+
+So no older value replaces a newer one on screen. The one-second wait is now
+pinned by a test.
+
+### State, responsive, accessibility, and data contract
+
+- **Offline.** With the kinds open, the pickers offer the device's catalog,
+  with its queued changes, from the moment Planner opens. Custom icons show
+  the built-in icon in the offline shell, as the saved catalog does.
+- **Loading.** Before the replica holds the snapshot, the pickers show what
+  they show today. Quick Add's label loading ends once the replica's labels
+  show, also in the offline shell without a saved catalog.
+- **Empty.** No Lists or labels is the same empty state as today.
+- **Error.** A failed server read keeps its notice rules. A List whose create
+  is still queued no longer fails the List-label read.
+- **Read-only.** Unchanged: the pickers stay as read-only access sets them.
+- **Keyboard, touch, focus, narrow viewport, reduced motion.** No control,
+  name, focus target, layout, or animation changes. An option appears or
+  leaves as the catalog changes, as when a server read completes.
+- **Rollback.** Closing the List or label kinds returns Planner's pickers to
+  its server reads, with the sidebar. A change still queued shows as the
+  server has it, or not at all, until the kinds return.
+- **Destructive.** None: Planner only reads the catalog.
+
+### Verification plan
+
+- Unit, `use-planner-catalog.ts`:
+  - the List and label mappings, with custom icons online and their absence
+    in the shell;
+  - Planner's own array is kept when nothing changes;
+  - the newer version, a queued create, and a server-only List;
+  - an item the replica holds archived, hidden from a fresh overlay, unless
+    the page's copy is newer.
+- Component, the whole Planner (`planner-client-catalog.test.tsx`):
+  - with only the entity kinds, the server reads;
+  - with the edit kinds, the newer of each, and no catalog notice;
+  - offline, a List and labels created on the device show, an archived List
+    leaves with its labels, and the queued List's labels are not read;
+  - never a List the server archived, its active label, or an archived
+    label;
+  - opened online with sync failing, and opened offline from the saved
+    catalog, a List and a global label archived on the device (still
+    queued) are not offered, nor is that List's label.
+- Preferences: the hold, per value, until a sync changes the replica's; no
+  hold after the start settled; and the wait pinned at 1,000 ms.
+- Mutation checks, each failing a test:
+  - the entity-kind-only gate;
+  - no queued-List skip;
+  - no overlay;
+  - archived items filtered out before the overlay (the first review's
+    finding);
+  - archived Lists, global labels, or List labels kept;
+  - List labels of every List, not only the shown ones;
+  - the overlay ignoring `hidden`, or applying it before the newer-version
+    rule;
+  - no hold, a hold after the start settled, and a hold never released;
+  - a three-second wait.
+- The List and label turn-ons run the whole journey in live mode, at desktop
+  and 375 px. Offline, they create a List and labels in Tasks, then open
+  Planner's Quick Add and a task's Labels picker: they offer the new ones,
+  and not an archived List. Then they reload and reconnect.

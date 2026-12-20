@@ -1864,7 +1864,8 @@ until each kind's own turn-on change. The gate rules are in
   their kinds: the entity kind in `UREDAN_SYNC_ENTITY_KINDS`, and the write
   kind in `UREDAN_SYNC_MUTATION_KINDS`.
 - Kinds registered behind `UREDAN_SYNC_MUTATION_KINDS` alone, all off:
-  `set-status` and `set-list-labels` (Track C). `SYNC_MUTATION_SWITCH_KINDS`
+  `set-status` and `set-list-labels` (Track C), and `set-organization-order`
+  (Track B step B5). `SYNC_MUTATION_SWITCH_KINDS`
   in `scripts/check-environment-contract.mjs` lists every switchable kind.
 - `set-status` has its turn-on change. List it only after `status-catalog`
   (below) is on and verified, because the Status controls read the cached
@@ -2135,9 +2136,9 @@ until each kind's own turn-on change. The gate rules are in
   sends each device the owner's Lists, archived ones included, as one snapshot
   and then as changes: name, icon, colour, parent, order, archive time, whether
   it has a custom icon, and version. Browsers change nothing visible while the
-  four `list-` kinds are not all listed: the Tasks sidebar reads the cached
-  Lists only while List edits save on the device, and Review only to retry a
-  List conflict, which only those kinds create.
+  four `list-` kinds are not all listed: the Tasks sidebar and Planner's List
+  pickers read the cached Lists only while List edits save on the device, and
+  Review only to retry a List conflict, which only those kinds create.
   - **What users see** once all five are listed. In the Tasks sidebar,
     **Create a List**, **Edit List** (name, icon, colour, parent), **Archive
     List**, **Restore**, the archive toast's **Undo**, and a **Move up**,
@@ -2145,13 +2146,20 @@ until each kind's own turn-on change. The gate rules are in
     one List save on the device at once and upload as one `list-` change each,
     online as offline. Offline they stay enabled, where they said "Connect to
     the internet to change Lists.", and the sidebar shows the device's Lists,
-    with its queued changes.
+    with its queued changes. Planner's List pickers (Quick Add, task details,
+    the day and Braindump composers, and the quick links) offer the same
+    Lists (Track B step B7).
   - **Stays online.** **Delete List**, its Undo, custom List icons, and a
     reorder that moves more than one List keep their requests, and offline
     still need a connection.
-  - **Known limit.** Planner reads its Lists from the server, and offline from
-    the copy it saved, so a List created on the device appears in Planner's
-    List pickers once it syncs.
+  - **Planner (B7).** Planner reads the cached Lists over its own server read,
+    as the sidebar does. A List created on the device shows in its pickers at
+    once, offline too, and each List shows at the newer of the two versions.
+    A List archived on the device leaves the pickers, with its labels, from
+    the moment Planner opens, even while the archive is still queued and sync
+    fails. Planner reads no labels of a List whose create is still queued,
+    because the server answers 404 for it until it syncs. Before B7, such a
+    List appeared in Planner's pickers once it synced.
   - **Refusals and conflicts.** A change the server would refuse is refused on
     the device before anything is saved, in the server's words: an empty or
     over-long name, a destination List that is missing or archived, a move
@@ -2168,8 +2176,10 @@ until each kind's own turn-on change. The gate rules are in
     live mode, at desktop and 375 px. Online, create a List: it shows at once,
     `/api/sync` uploads one `list-create`, and no `POST` to
     `/api/task-system/lists` is sent. Then go offline: create, edit, nest,
-    reorder, archive, and Undo, and reload: the changes stay. Reconnect: they
-    upload in order, and a reload shows the same Lists from the server.
+    reorder, archive, and Undo, and reload: the changes stay. In Planner, open
+    Quick Add: its List picker offers the List created offline, and not the
+    archived one. Reconnect: they upload in order, and a reload shows the same
+    Lists from the server.
   - **Watch** `planner_sync_completed` records whose `mutationKinds` count the
     `list-` kinds. Compare those requests' `resultStatuses` and
     `resultReasons` with the days before, and look in Review for the reasons.
@@ -2191,9 +2201,10 @@ until each kind's own turn-on change. The gate rules are in
       `split-duration`, and `group-as-checklist` also write other tasks, so a
       later one of these on, or including, a held task holds those tasks too,
       and their later changes in turn.
-    - **What users see.** The sidebar shows the server's Lists again, so a
-      List created or changed on the device and still held shows as the server
-      has it, or not at all, until the kinds return. On that device the held
+    - **What users see.** The sidebar and Planner's List pickers show the
+      server's Lists again, so a List created or changed on the device and
+      still held shows as the server has it, or not at all, until the kinds
+      return. On that device the held
       Lists and tasks keep their local changes, and the sync status counts
       them as waiting, with no error and nothing in Review's conflicts. Its
       **Review queued changes** lists each held List change under the List's
@@ -2244,7 +2255,8 @@ until each kind's own turn-on change. The gate rules are in
     the same. Offline these stay enabled, where the Labels section said
     "Labels are unavailable for editing" and the manager "Connect to the
     internet to change List labels.", and both show the device's labels, with
-    its queued changes.
+    its queued changes. Planner's Labels pickers offer the same labels (Track
+    B step B7).
   - **Stays online.** **Delete permanently**, custom label icons, a reorder
     that moves more than one label, and **Create** in task details' Labels
     picker, which shows only online, keep their requests. Offline, **Delete
@@ -2252,9 +2264,13 @@ until each kind's own turn-on change. The gate rules are in
     a connection.", in the Labels section and the manager, and the manager's
     custom icon field says "Connect to the internet to change a custom label
     icon.".
-  - **Known limit.** The Labels pickers list the labels this device last read
-    from the server, so a label created on the device can be assigned once it
-    syncs.
+  - **Planner (B7).** Planner's Labels pickers read the cached labels over
+    Planner's own server reads, as the sidebar does, so a label created on the
+    device can be assigned there at once, offline too. Each label shows at the
+    newer of the two versions, and a label archived on the device leaves the
+    pickers from the moment Planner opens. Before B7, Planner listed the
+    labels it last read from the server, so such a label could be assigned
+    there once it synced.
   - **A create whose name was taken elsewhere** (needs #911, B3b). The device
     refuses a name it already shows, so this needs another device or an MCP
     client to create a label with the same name while this device is
@@ -2294,8 +2310,10 @@ until each kind's own turn-on change. The gate rules are in
     a label in the Labels section: it shows at once, `/api/sync` uploads one
     `label-create`, and no `POST` to `/api/task-system/labels` is sent. Then
     go offline: rename, recolour, reorder, archive, and Undo; open a List's
-    labels and create one there; and reload: the changes stay. Reconnect: they
-    upload in order, and a reload shows the same labels from the server.
+    labels and create one there; and reload: the changes stay. In Planner,
+    open a task's Labels picker: it offers both new labels, the List one on a
+    task in that List. Reconnect: they upload in order, and a reload shows the
+    same labels from the server.
     Then, offline, create a label "Calls test" and add it to a task; in a
     second browser or through MCP, create a label with the same name; and
     reconnect the first. Review shows the create with the task's change
@@ -2320,10 +2338,10 @@ until each kind's own turn-on change. The gate rules are in
       `split-duration`, and `group-as-checklist` also write other tasks, so a
       later one of these on, or including, a held task holds those tasks too,
       and their later changes in turn.
-    - **What users see.** The Labels section and the manager show the
-      server's labels again, so a label created or changed on the device and
-      still held shows as the server has it, or not at all, until the kinds
-      return. On that device the held labels and tasks keep their local
+    - **What users see.** The Labels section, the manager, and Planner's
+      Labels pickers show the server's labels again, so a label created or
+      changed on the device and still held shows as the server has it, or not
+      at all, until the kinds return. On that device the held labels and tasks keep their local
       changes, and the sync status counts them as waiting, with no error and
       nothing in Review's conflicts. Its **Review queued changes** lists each
       held label change under the label's name, and each task the hold
@@ -2555,8 +2573,11 @@ until each kind's own turn-on change. The gate rules are in
     while the device's copy is still loading, Planner and Tasks send no `GET`
     to `/api/preferences/daily-capacity`, `working-hours`, or
     `planning-increment`. They wait for it at most one second; a start that
-    takes longer sends the requests as before, and the stored values still
-    replace the server's when they arrive. Offline, the notices "Daily
+    takes longer sends the requests as before. When those answer before the
+    device's start settles, Planner keeps the server's values until a sync
+    changes the stored ones, which may be older (B7); stored values that
+    arrive after a failed request replace its defaults, and its notice is
+    withdrawn. Offline, the notices "Daily
     capacity could not be loaded…" and "Planning preferences could not be
     loaded…" no longer appear once the stored values have loaded. Moving a task to tomorrow, in Planner and in Tasks, places it from
     the owner's working-hours start and increment instead of 09:00 and 5
@@ -2595,6 +2616,123 @@ until each kind's own turn-on change. The gate rules are in
     defaults and the notices, as before. The stored row waits for the next
     snapshot. Nothing
     queued is held, because the kind has no write.
+- `set-organization-order` has its turn-on change (Track B step B5). It is
+  registered behind `UREDAN_SYNC_MUTATION_KINDS` alone. Its Verify is a
+  signed-in browser check against the deployment, because mock auth never
+  calls `/api/sync` (LF-40). The UX brief is "moving a task within its List
+  (B5b)" in
+  [offline catalog and Trash UX](./research/offline-catalog-and-trash-ux.md).
+  - **Order.** It is last in Track B's turn-on order: Planner preferences,
+    Lists, labels, saved views, `restore`, then this kind. Nothing enforces
+    that order, because a move needs only the moved task, in its List, on the
+    device.
+  - **What users see.** In a List's task view, these controls save on the
+    device at once, online as offline, for a task the device holds in that
+    List:
+    - **Move up in List** and **Move down in List**, in the card's context
+      menu, the task menu, and the 375 px **More actions** menu;
+    - a desktop drag, which stays online-only (see below).
+
+    The task lands between its new neighbours in its lane (open or
+    completed), and the view loads nothing first. `/api/sync` uploads one
+    `set-organization-order` instead of
+    `PUT /api/task-system/lists/{id}/reorder-tasks` with every task in the
+    List. The versions that change are the moved task's and those of the
+    List's tasks on its planned day whose Planner position changes. Every
+    task in the List changes only when no key fits between the neighbours and
+    the server renumbers the List. Planner shows that day with the List's
+    tasks in their new order: from the device's copy at once, and from the
+    server after the sync, with no later repair of their positions. Offline,
+    the menu items no longer show "List reordering is unavailable while
+    offline.".
+
+  - **Stays the same.**
+    - Drag stays online-only until Track B step B5c.
+    - A move of a task the device does not hold in that List keeps the
+      whole-set request, and so does every move while the kind is unlisted.
+      Offline, both keep today's message.
+    - The same-day reorder in All is unchanged.
+    - MCP's `tasks_move_in_list` and `tasks_reorder_in_list` are not switched
+      and are unchanged.
+  - **Conflicts.** Review offers **Discard local change** only:
+    - The task moved to another List before the move synced: "This task moved
+      to another List before its new order synced."
+    - Its List was archived or removed: "This task's List was archived or
+      removed before its new order synced."
+    - Any other conflict on the move keeps the general field message.
+
+    Neighbours that are gone by the time the move syncs are not a conflict.
+    The server places the task after the one it followed while that is still
+    in the List, else before the one it preceded. With neither in the List,
+    it goes to the end, or to the start when the device moved it to the
+    start.
+
+  - **Known limits.**
+    - A task outside the List that holds exactly the same `sort_key` and
+      `position_key` pair as a List task ties with it, so creation time and
+      ID decide which comes first, and a move can flip that tie. Only legacy
+      equal sort keys make such pairs.
+    - On the server, a List task on that day with no `position_key` yet gets
+      the one sync reconciliation would give it, and its version is bumped,
+      even when its position does not change.
+    - The device's Planner mirror covers only the List tasks it holds. If
+      another device moved one of them to another day before this move syncs,
+      that task shows at its traded position on its new day until the
+      server's answer arrives.
+  - **Check first** that an `/api/sync` response's `x-uredan-sync-features`
+    header lists `entity:list`. If it doesn't, turn Lists on first, under
+    their own turn-on note.
+  - **Verify** in live mode at desktop and 375 px. Use a List with at least
+    three open tasks planned on the same day, and a task outside the List
+    planned on that day between two of them.
+    1. The `x-uredan-sync-features` header lists
+       `mutation:set-organization-order`.
+    2. Online, choose **Move down in List** on the List's first task. It moves
+       at once, and `/api/sync` uploads one `set-organization-order`. No
+       `PUT` to `/api/task-system/lists/{id}/reorder-tasks` is sent. In
+       Planner, that day shows the List's tasks in the new order, and the
+       task outside the List keeps its place. Drag a card on the desktop: it
+       moves the same way, with one upload.
+    3. Go offline. At 375 px, use **More actions** to move one task up and
+       another down. Each moves at once, with no offline message. Reload: the
+       order stays, in the List and in Planner's day. Reconnect: the moves
+       upload, and a reload shows the server's order, the same as the
+       device's.
+    4. With a second signed-in browser, let both sync. Take the first offline
+       and move a task within its List. On the second, move that task to
+       another List. Reconnect the first: Review shows "This task moved to
+       another List before its new order synced." with **Discard local
+       change** only. Discard it, and the task shows in its new List.
+  - **Watch** `planner_sync_completed` records whose `mutationKinds` count
+    `set-organization-order`. Their `resultStatuses` and `resultReasons`
+    count every change in the request, so compare those requests' conflicts
+    with the days before. A `changed-field` or `deleted` conflict is expected
+    only after a List change on another device. Also compare
+    `planner_sync_failed` and `planner_sync_validation_failed` with the days
+    before.
+  - **Roll back** by removing `set-organization-order` from
+    `UREDAN_SYNC_MUTATION_KINDS`. Moves then use the whole-set request
+    online, and offline the menu items show "List reordering is unavailable
+    while offline." again.
+    - **Queued moves hold their tasks.** The server holds a move already
+      queued in a browser (a `deferred` result, `gate-closed`). With it, it
+      holds every task whose Planner position the move trades (its
+      `plannerSlots`), and every later queued change to any of those tasks.
+    - **Checklist changes spread the hold**, as for `set-status`:
+      `checklist-add`, `checklist-remove`, `checklist-restore`,
+      `split-duration`, and `group-as-checklist` also write other tasks. So
+      a later one of these on, or including, a held task holds those tasks
+      too, and their later changes in turn.
+    - **What users see.** On that device the held tasks keep their local
+      order and later changes, and the sync status counts them as waiting,
+      with no error and nothing in Review's conflicts. Other devices don't
+      see those changes. They apply in order once the kind is listed again.
+      **Review queued changes** lists them under each task's name. **Remove
+      from queue** for a task releases it sooner: that drops the task's whole
+      queue from the upload, and keeps a copy on the device.
+    - **Watch** `gateHeldMutationCount` on `planner_sync_completed`, which
+      counts every held change, the spread included. It stays above zero
+      while any device holds a queued move, so keep the rollback short.
 - `add-attachment` and `remove-attachment` (Track E, ADR 0056) are registered
   behind `UREDAN_SYNC_MUTATION_KINDS` alone, each off until its own turn-on
   change. The `attachment` entity kind does not open them. Listing

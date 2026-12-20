@@ -87,7 +87,7 @@ async function mount(
 describe("useProjectedPlannerPreferences", () => {
   it("reads the replica's values with defaults, and keeps them across a sync that finds the same", async () => {
     const { replica, values, render } = await mount(async () => [record(300)]);
-    expect(values[0]).toEqual({ preferences: null, waiting: true });
+    expect(values[0]).toEqual({ preferences: null, waiting: true, started: true });
     const first = values.at(-1)!;
     expect(first).toEqual({
       preferences: {
@@ -95,7 +95,8 @@ describe("useProjectedPlannerPreferences", () => {
         workingHours: { startMinutes: 480, endMinutes: 1020 },
         planningIncrementMinutes: 15
       },
-      waiting: false
+      waiting: false,
+      started: true
     });
     expect(replica.readProjectedEntities).toHaveBeenCalledWith("planner-preferences");
     const renders = values.length;
@@ -120,7 +121,7 @@ describe("useProjectedPlannerPreferences", () => {
       async () => [record(300)],
       snapshot({ syncFeatures: { entityKinds: ["list"], mutationKinds: [] } })
     );
-    expect(values.at(-1)).toEqual({ preferences: null, waiting: false });
+    expect(values.at(-1)).toEqual({ preferences: null, waiting: false, started: true });
     expect(replica.readProjectedEntities).not.toHaveBeenCalled();
   });
 
@@ -130,7 +131,7 @@ describe("useProjectedPlannerPreferences", () => {
       snapshot({ syncFeatures: null }),
       false
     );
-    expect(values.at(-1)).toEqual({ preferences: null, waiting: true });
+    expect(values.at(-1)).toEqual({ preferences: null, waiting: true, started: false });
     expect(replica.readProjectedEntities).not.toHaveBeenCalled();
     // Started, and the stored advertisement names the kind: the read answers.
     await render(snapshot());
@@ -139,7 +140,7 @@ describe("useProjectedPlannerPreferences", () => {
 
   it("answers nothing, without waiting, once started with no advertisement, or with no replica", async () => {
     const { values } = await mount(async () => [record(300)], snapshot({ syncFeatures: null }));
-    expect(values.at(-1)).toEqual({ preferences: null, waiting: false });
+    expect(values.at(-1)).toEqual({ preferences: null, waiting: false, started: true });
   });
 
   it("waits at most the limit for a start that never settles, and still takes a later answer", async () => {
@@ -152,11 +153,11 @@ describe("useProjectedPlannerPreferences", () => {
     await act(async () => {
       vi.advanceTimersByTime(PLANNER_PREFERENCES_REPLICA_WAIT_MS - 1);
     });
-    expect(values.at(-1)).toEqual({ preferences: null, waiting: true });
+    expect(values.at(-1)).toEqual({ preferences: null, waiting: true, started: false });
     await act(async () => {
       vi.advanceTimersByTime(1);
     });
-    expect(values.at(-1)).toEqual({ preferences: null, waiting: false });
+    expect(values.at(-1)).toEqual({ preferences: null, waiting: false, started: false });
     // The start settles late and the replica holds the row: its values arrive, with no new wait.
     await render(snapshot(), true);
     await act(async () => undefined);
@@ -176,7 +177,7 @@ describe("useProjectedPlannerPreferences", () => {
       vi.advanceTimersByTime(30);
     });
     await render(snapshot({ syncFeatures: { entityKinds: [], mutationKinds: [] } }), true);
-    expect(values.at(-1)).toEqual({ preferences: null, waiting: false });
+    expect(values.at(-1)).toEqual({ preferences: null, waiting: false, started: true });
     expect(vi.getTimerCount()).toBe(0);
     const renders = values.length;
     await act(async () => {
@@ -187,10 +188,10 @@ describe("useProjectedPlannerPreferences", () => {
 
   it("stops reading once the replica cannot answer, or its read fails", async () => {
     const { values } = await mount(async () => null);
-    expect(values.at(-1)).toEqual({ preferences: null, waiting: false });
+    expect(values.at(-1)).toEqual({ preferences: null, waiting: false, started: true });
     const failing = await mount(async () => {
       throw new Error("closed");
     });
-    expect(failing.values.at(-1)).toEqual({ preferences: null, waiting: false });
+    expect(failing.values.at(-1)).toEqual({ preferences: null, waiting: false, started: true });
   });
 });
