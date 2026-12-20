@@ -367,7 +367,11 @@ import {
 } from "@/lib/task-commands/checklist";
 import { placeTask, placeTasks, placementInsertionIndex } from "@/lib/task-commands/placement";
 import { resolveTakenName } from "@/lib/task-commands/taken-name";
-import { restoreOnDevice, withRestoreProgress } from "@/lib/task-commands/trash";
+import {
+  moveToTrashOnDevice,
+  restoreOnDevice,
+  withRestoreProgress
+} from "@/lib/task-commands/trash";
 import {
   assignTaskListLabels,
   captureListLabelsNeedConnection,
@@ -5408,7 +5412,7 @@ export function PlannerClient({
       const trashResult = await enqueueMutationRef.current(keys, async () => {
         const persistedTaskId = resolveTaskId(selectedTask.id);
         if (usesReplica && !selectedTask.recurrenceStatus) {
-          await currentReplica().delete(persistedTaskId);
+          await moveToTrashOnDevice({ replica: currentReplica() }, persistedTaskId);
           return { task: undefined, nextTask: null };
         }
         if (mutations?.onDeleteTask) {
