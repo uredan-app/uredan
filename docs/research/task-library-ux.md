@@ -1028,8 +1028,9 @@ When the owner opened the view from the picker and then removed it, Tasks
 pushed `/tasks/all` as intended and then `/tasks/today`. So the owner landed on
 Today, with an extra history entry. The cause is in Base UI 1.8:
 
-- Once the picker has been opened, `SelectPositioner` resets a Select whose
-  selected item leaves its items to the value the Select mounted with.
+- Once the picker's items have mounted, which focusing its trigger is enough
+  for, `SelectPositioner` resets a Select whose selected item leaves its items
+  to the value the Select mounted with.
 - It does this in the same commit, before the new `selectedId` reaches the
   store, and reports it through `onValueChange` with reason `"none"`.
 - The picker treated that as the owner choosing Today.
@@ -1076,3 +1077,8 @@ pattern is introduced, so no competitor review applies.
   without the fix: the picker shows Today.
 - The two Tasks end-to-end tests above pass at 375 px in Chromium and WebKit,
   unchanged.
+- Not covered: a selected List that disappears through sync, for example after
+  it is deleted on another device. Tasks keeps its `list:` view, so the first
+  reset is ignored, but the next change to the picker's items is reported as a
+  choice of the view it mounted with. Before this correction that happened at
+  once. Tasks reconciling a vanished selected List is a separate change.
