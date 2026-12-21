@@ -1005,3 +1005,80 @@ limitation; the checkpoint protects consistency, not constant-time traversal.
   pages.
 - Run format, architecture, environment, MCP, recovery, lint, typecheck,
   database, test, Storybook, build, and focused end-to-end gates before release.
+
+## Narrow correction: removing the selected view from the compact picker
+
+### User outcome and frequency
+
+Removing a List, archiving a List or label, or hiding a smart view is
+occasional organization work. Success means the owner lands where the action
+says it goes: **All tasks** after a List removal or archive, and the next
+visible view after hiding the current smart view. This is the same on a phone
+as on a desktop, with no extra Back step.
+
+### Existing journey and regression surface
+
+Below the `md` breakpoint, Tasks shows the views in the **Task view** picker, a
+Base UI `Select` in `TaskLibrary`. On 2026-12-21 the full Playwright suite
+failed two tests at 375 px in Chromium and WebKit: "uses explicit selection to
+assign tasks and safely removes a nonempty List" and "creates a colored label,
+assigns it from a task card, and preserves its lifecycle". Desktop passed.
+
+When the owner opened the view from the picker and then removed it, Tasks
+pushed `/tasks/all` as intended and then `/tasks/today`. So the owner landed on
+Today, with an extra history entry. The cause is in Base UI 1.8:
+
+- Once the picker's items have mounted, which focusing its trigger is enough
+  for, `SelectPositioner` resets a Select whose selected item leaves its items
+  to the value the Select mounted with.
+- It does this in the same commit, before the new `selectedId` reaches the
+  store, and reports it through `onValueChange` with reason `"none"`.
+- The picker treated that as the owner choosing Today.
+- Typing on the closed trigger also reports `"none"`, so the reason alone cannot
+  tell the two apart.
+
+The regression surface is every picker choice, by pointer, touch, keyboard,
+and typing on the closed trigger. It also covers the List and label lifecycle
+actions, hiding a smart view, and Tasks URL history.
+
+### Current pattern evidence
+
+This restores the accepted behavior: desktop navigation and the removal
+handlers already move to All tasks or to the hidden view's fallback. No new
+pattern is introduced, so no competitor review applies.
+
+### Options and rejected alternatives
+
+1. **Ignore every change with reason `"none"`.** Rejected: typing on the closed
+   trigger would stop choosing a view.
+2. **Remount the picker whenever its items change.** Rejected: an open picker
+   would close and a focused trigger would lose focus when a sync adds a List.
+3. **Change the shared `Select`.** Rejected: other consumers may rely on Base
+   UI's reset, and the Settings section picker cannot lose its selected item
+   within a page.
+4. **Ignore a `"none"` change only while the last committed selection has just
+   left the items (chosen).** `TaskLibrary` records the selection and its item
+   IDs in a layout effect. That effect runs after the picker's own, so during
+   the reset it still holds the selection being reset.
+
+### State, responsive, accessibility, and data contract
+
+- The desktop navigation, every picker choice, focus, and touch targets are
+  unchanged.
+- Choosing a view after a removal still navigates.
+- Loading, empty, error, read-only, and offline states are unchanged.
+- No data, mutation, rollback, or capability changes.
+
+### Verification plan
+
+- The story `Product/TaskLibrary/Narrow Picker Selection Removed` picks a List
+  in the narrow-viewport picker and removes it while Tasks moves to All. It checks that
+  no view change is reported and that a later choice still navigates. It fails
+  without the fix: the picker shows Today.
+- The two Tasks end-to-end tests above pass at 375 px in Chromium and WebKit,
+  unchanged.
+- Not covered: a selected List that disappears through sync, for example after
+  it is deleted on another device. Tasks keeps its `list:` view, so the first
+  reset is ignored, but the next change to the picker's items is reported as a
+  choice of the view it mounted with. Before this correction that happened at
+  once. Tasks reconciling a vanished selected List is a separate change.
