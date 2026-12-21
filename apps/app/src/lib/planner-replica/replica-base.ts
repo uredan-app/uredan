@@ -589,8 +589,11 @@ export abstract class PlannerReplicaBase {
   }
 
   /**
-   * Derived caches give their space back when the device is full, so task changes
-   * can still be saved. They are refetched from the server later.
+   * A derived cache whose own write hits the quota drops its rows, which are refetched from the
+   * server later. This frees nothing while the page is open: in Chromium the reported usage
+   * rises, and the space comes back only when the browser compacts the database, some time
+   * after the page has gone. Kept rows would never give it back, so a later session can save
+   * task changes again. See "Write failures" in `docs/offline-planner-replica.md`.
    */
   protected async releaseDerivedCacheOnQuota(
     error: unknown,

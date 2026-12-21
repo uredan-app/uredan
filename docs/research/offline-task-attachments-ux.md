@@ -841,7 +841,8 @@ no room for is refused, and the cached thumbnails are kept.
   - **The page closed for 60 s.** The file then saved.
 
   Deleted data is reclaimed only once the page that wrote it has gone. A Uredan tab keeps the
-  replica open while it is open, so within a session nothing frees the space.
+  replica open while it is open, so within a session nothing frees the space. (The 2026-12-21
+  record below narrows this: the page going away is necessary but not enough.)
 
 - **Options.**
   - **Keep the refusal and the thumbnails (chosen).** The user sees the same field-scoped message,
@@ -865,3 +866,60 @@ no room for is refused, and the cached thumbnails are kept.
 - **Rollback.** Nothing to roll back: the product behaves as before.
 - **Verification.** A replica test checks that a file the device has no room for is refused
   after one write, and that the cached thumbnails stay.
+
+### Released space comes back only after the browser compacts (2026-12-21)
+
+The 2026-12-20 record left one question open. `releaseDerivedCacheOnQuota` drops a derived cache
+(`attachmentThumbnails` or `calendarEventRanges`) when that cache's own write hits the quota. Its
+code comment said this was so task changes could still be saved. If a release frees nothing in
+the same session, does it help at all?
+
+- **Evidence.** A probe ran in Chrome 159 and in Playwright 1.65's Chromium. It used throwaway
+  on-disk profiles, with an 8 MB origin quota set through `Storage.overrideQuotaForOrigin`.
+  - **Setup.** It wrote 16 KB incompressible thumbnail strings, one per transaction, into a
+    store keyed `[ownerId, id]` with an `ownerId` index, until a write was refused: 507 rows,
+    about 8.1 MB. It then tried 60 task-like records of about 2 KB, one per transaction.
+  - **Releases compared.** A cursor over the `ownerId` index deleting each row, which is what
+    Dexie's `where("ownerId").equals(...).delete()` does here; one primary-key range delete; and
+    `clear()`.
+  - **Same page, at once and after 30 s.** No task record saved, whether the rows were kept or
+    released. After a release the estimated usage rose: to 12.5–18.3 MB in Chrome and to
+    12.5–28.1 MB in Chromium.
+  - **Page closed for 60 s.** No task record saved in any variant. The estimate fell back to
+    8.3–8.8 MB, with no thumbnail rows left.
+  - **Browser restarted.** No task record saved, rows kept or released.
+  - **Restarted, then the page closed for 120 s.** In Chrome, after a release, all 60 task
+    records saved and the estimate was 0.27 MB. In Chromium, after the same release, none saved.
+    With the rows kept, none saved in either browser.
+
+  Across 10 released runs the space came back once; across 6 kept runs, never. Which delete was
+  used made no difference to that; the cursor delete raised the estimate least. The results are
+  consistent with Chromium reclaiming deleted IndexedDB data only when it compacts the database,
+  after the page's connections have closed and at a time the page cannot choose. The 2026-12-20
+  "page closed for 60 s" result was one such compaction.
+
+- **In-session cost.** When a 16 KB thumbnail write is refused, less than 16 KB is left, so the
+  rise costs at most a few small task writes that would otherwise have fit. No product logic reads
+  the usage figure: the storage diagnostics only record it, and the pending-file budget reads the
+  quota. Cached previews and calendar ranges are gone until they are fetched again online.
+- **Options.**
+  - **Keep releasing on the cache's own quota failure (chosen).** It is the only way the space
+    ever came back. The code comment and the replica document now say that it helps a later
+    session, not the current one.
+  - **Stop releasing.** Rejected: kept rows never gave the space back, so a full device would stay
+    full until the user frees space elsewhere.
+  - **Also release when a task write hits the quota.** Not taken: it would drop cached previews and
+    calendar ranges at that moment, for space that comes back at an unpredictable later time. It is
+    a behavior change that needs its own UX decision.
+  - **A range delete or `clear()` instead of the cursor.** Rejected: no difference in when the
+    space came back, and a larger rise in the same session.
+- **Behavior.** Unchanged. Only the code comment and the documentation change.
+- **Not covered.**
+  - **WebKit and Firefox,** for the reasons in the 2026-12-20 record.
+  - **Calendar ranges** were not probed separately. They use the same release and the same
+    IndexedDB engine.
+  - **When compaction runs.** Not measured beyond these runs; nothing in the product depends on
+    it.
+- **Rollback.** Nothing to roll back.
+- **Verification.** `pnpm format:check` and `pnpm lint`. The probe is not checked in; this record
+  describes its setup.

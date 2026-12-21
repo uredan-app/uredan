@@ -285,8 +285,12 @@ brief are in [docs/pwa.md](./pwa.md#local-first-durability-and-update-extension-
     code `storage`.
   - Any successful write clears the state. While a transient state is set, `refresh()` also
     probes recovery by rewriting the owner's metadata record in one transaction.
-  - Derived caches (`attachmentThumbnails`, `calendarEventRanges`) release their rows when a
-    write hits the quota, without setting the unsafe-storage state.
+  - Derived caches (`attachmentThumbnails`, `calendarEventRanges`) release their rows when their
+    own write hits the quota, without setting the unsafe-storage state. The release frees nothing
+    in the same session: in Chromium the estimated usage rises, and the space comes back only when
+    the browser compacts the database, some time after the page has gone. Kept rows never gave it
+    back, so the release is what lets a later session save again (measured 2026-12-21, in
+    `docs/research/offline-task-attachments-ux.md`).
   - `replica.ts` maps a failed `rebase()` transaction during sync through the protected
     `recordStorageWriteFailure`, so a full device during sync shows the same notice.
 - **Persistence and diagnostics.** After the first completed bootstrap (`fullySynced` or
@@ -1599,10 +1603,10 @@ replica refuses to queue `add-attachment` until the server advertises it.
     composer shows on the file's chip. The replica's unsafe-storage state is never set.
   - **A full device.** A file the device has no room for is refused, and the thumbnail cache is
     kept. Releasing the cache cannot make room in the same session in Chromium: deleted
-    IndexedDB data is reclaimed only once the page that wrote it has gone, and the estimated
-    usage rises after a release (measured 2026-12-20, in
-    `docs/research/offline-task-attachments-ux.md`). Only a thumbnail's own write releases the
-    cache, as before.
+    IndexedDB data is reclaimed only when the browser compacts the database, some time after the
+    page that wrote it has gone, and the estimated usage rises after a release (measured
+    2026-12-20 and 2026-12-21, in `docs/research/offline-task-attachments-ux.md`). Only a
+    thumbnail's own write releases the cache, as before.
   - **Step 2.** `appendAttachmentAdd` queues the `add-attachment` record in a replica write, with
     `pathname` null and the task's current revision as its base. `write()` includes
     `attachmentBlobs`: each queued add moves its file to `stored` and clears any earlier upload.
