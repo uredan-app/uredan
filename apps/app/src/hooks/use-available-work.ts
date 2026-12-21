@@ -441,7 +441,11 @@ export function useAvailableWork(input: {
     [input.seenStateIdentity, seenItemIds, seenStateReady]
   );
 
-  const clearNewItemIndicators = useCallback(() => setNewItemIds(new Set()), []);
+  // Keeps the same set when nothing is marked, so a call with nothing to clear changes no state.
+  const clearNewItemIndicators = useCallback(
+    () => setNewItemIds((current) => (current.size === 0 ? current : new Set())),
+    []
+  );
 
   const createTask = useCallback(
     async (item: AvailableWorkItem, destination: AvailableWorkDestinationInput) => {
