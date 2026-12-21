@@ -18,19 +18,19 @@
   },
   "devDependencies": {
     "@fontsource-variable/figtree": "5.3.1",
-    "@storybook/addon-a11y": "10.6.10",
-    "@storybook/addon-vitest": "10.6.10",
-    "@storybook/react-vite": "10.6.10",
+    "@storybook/addon-a11y": "11.0.7",
+    "@storybook/addon-vitest": "11.0.7",
+    "@storybook/react-vite": "11.0.7",
     "@tailwindcss/vite": "4.3.5",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "6.3.1",
-    "@vitest/browser-playwright": "4.1.12",
-    "playwright": "1.65.2",
-    "storybook": "10.6.10",
+    "@vitest/browser-playwright": "5.1.2",
+    "playwright": "1.66.1",
+    "storybook": "11.0.7",
     "tailwindcss": "4.3.5",
     "typescript": "catalog:",
-    "vite": "8.4.1",
-    "vitest": "4.1.12"
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
   }
 }

@@ -18,7 +18,7 @@
     "@fontsource-variable/figtree": "5.3.1",
     "@uredan/brand": "workspace:*",
     "@uredan/ui": "workspace:*",
-    "lucide-react": "1.88.0",
+    "lucide-react": "1.94.0",
     "next": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:"
@@ -30,6 +30,6 @@
     "@types/react-dom": "catalog:",
     "tailwindcss": "4.3.5",
     "typescript": "catalog:",
-    "vitest": "4.1.12"
+    "vitest": "5.1.2"
   }
 }
