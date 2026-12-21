@@ -149,6 +149,44 @@ function CommandErrorHarness(args: TaskLibraryProps) {
   );
 }
 
+/** Removes the Work List while it is the selected view, as Tasks does after a confirmed removal. */
+function ListRemovalHarness(args: TaskLibraryProps) {
+  const [selectedId, setSelectedId] = useState(args.selectedId);
+  const [removed, setRemoved] = useState(false);
+  const visibleSections = removed
+    ? args.sections.map((section) => ({
+        ...section,
+        items: section.items.filter((item) => item.id !== "list:work")
+      }))
+    : args.sections;
+
+  return (
+    <>
+      <div className="flex gap-2 p-3">
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            setRemoved(true);
+            setSelectedId("all");
+          }}
+        >
+          Remove Work
+        </Button>
+      </div>
+      <InteractiveTaskLibrary
+        {...args}
+        sections={visibleSections}
+        selectedId={selectedId}
+        onSelectedIdChange={(nextId) => {
+          setSelectedId(nextId);
+          args.onSelectedIdChange(nextId);
+        }}
+      />
+    </>
+  );
+}
+
 const meta = {
   title: "Product/TaskLibrary",
   component: TaskLibrary,
@@ -355,6 +393,36 @@ export const Narrow: Story = {
       canvasElement.querySelector('[data-slot="task-library-navigation"]')
     ).not.toBeVisible();
     await expect(canvasElement.querySelector('[data-slot="task-library-content"]')).toBeVisible();
+  }
+};
+
+/**
+ * Removing the view picked in the compact picker leaves the view Tasks moves to. The picker does
+ * not report the removal as a choice of another view, and later choices still navigate.
+ */
+export const NarrowPickerSelectionRemoved: Story = {
+  parameters: { viewport: { defaultViewport: "mobile1" } },
+  render: (args) => <ListRemovalHarness {...args} />,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const picker = canvas.getByRole("combobox", { name: "Task view" });
+
+    await userEvent.click(picker);
+    await userEvent.click(await body.findByRole("option", { name: /^Work/ }));
+    await expect(args.onSelectedIdChange).toHaveBeenCalledTimes(1);
+    await expect(args.onSelectedIdChange).toHaveBeenLastCalledWith("list:work");
+    await expect(picker).toHaveTextContent("Work");
+
+    await userEvent.click(canvas.getByRole("button", { name: "Remove Work" }));
+    await expect(picker).toHaveTextContent("All");
+    await expect(args.onSelectedIdChange).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(picker);
+    await userEvent.click(await body.findByRole("option", { name: /^Home/ }));
+    await expect(args.onSelectedIdChange).toHaveBeenCalledTimes(2);
+    await expect(args.onSelectedIdChange).toHaveBeenLastCalledWith("list:home");
+    await expect(picker).toHaveTextContent("Home");
   }
 };
 

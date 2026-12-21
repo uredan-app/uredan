@@ -7,6 +7,7 @@ import {
   type ReactNode,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState
 } from "react";
@@ -42,6 +43,25 @@ export type TaskLibraryNavigationPlacement = {
 };
 
 const MAX_NESTABLE_NAVIGATION_DEPTH = 4;
+
+/** The compact picker's selection as of the last commit, with the items it was chosen among. */
+type CommittedPickerSelection = { selectedId: string; itemIds: readonly string[] };
+
+/**
+ * Whether the picker's last committed selection was one of its items and no longer is. Base UI
+ * then resets the Select to the value it mounted with, in the same commit and before the new
+ * `selectedId` reaches it, and reports that as a change with reason "none". Typing on the closed
+ * trigger reports "none" too, so the reason alone cannot tell the reset from a choice.
+ */
+function pickerSelectionLeftItems(
+  committed: CommittedPickerSelection,
+  items: readonly TaskLibraryNavigationItem[]
+): boolean {
+  return (
+    committed.itemIds.includes(committed.selectedId) &&
+    !items.some((item) => item.id === committed.selectedId)
+  );
+}
 
 function navigationItemDepth(item: TaskLibraryNavigationItem): number {
   return item.depth ?? 0;
@@ -327,9 +347,20 @@ function TaskLibrary({
     );
   }
 
-  const selectedItem = sections
-    .flatMap((section) => section.items)
-    .find((item) => item.id === selectedId);
+  const navigationItems = sections.flatMap((section) => section.items);
+  const selectedItem = navigationItems.find((item) => item.id === selectedId);
+  // Updated after the picker's own layout effects, so a reset during this commit still sees the
+  // selection it is resetting.
+  const committedPickerSelectionRef = useRef<CommittedPickerSelection>({
+    selectedId,
+    itemIds: navigationItems.map(({ id }) => id)
+  });
+  useLayoutEffect(() => {
+    committedPickerSelectionRef.current = {
+      selectedId,
+      itemIds: navigationItems.map(({ id }) => id)
+    };
+  });
   const sectionActions = sections.filter((section) => section.action);
 
   return (
@@ -519,8 +550,16 @@ function TaskLibrary({
               Task view
               <Select
                 value={selectedId}
-                onValueChange={(nextId) => {
-                  if (nextId) onSelectedIdChange(nextId);
+                onValueChange={(nextId, eventDetails) => {
+                  if (!nextId) return;
+                  // Removing the current List or label is not a choice of another view.
+                  if (
+                    eventDetails.reason === "none" &&
+                    pickerSelectionLeftItems(committedPickerSelectionRef.current, navigationItems)
+                  ) {
+                    return;
+                  }
+                  onSelectedIdChange(nextId);
                 }}
               >
                 <SelectTrigger className="w-full">
