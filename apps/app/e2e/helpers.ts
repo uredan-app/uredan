@@ -165,6 +165,15 @@ export function plannerTaskDayOption(page: Page, name: string | RegExp): Locator
   });
 }
 
+/**
+ * A mobile Planner day button. Its accessible name is the full date, then the day's visible
+ * label, such as "Monday, July 27, 2026: Today Jul 27 1h 10m".
+ */
+export function mobileDayButton(scope: Page | Locator, date: string): Locator {
+  const escaped = date.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return scope.getByRole("button", { name: new RegExp(`^${escaped}: `) });
+}
+
 export function plannerTaskInspector(page: Page): Locator {
   return page.locator("[data-task-inspector]");
 }

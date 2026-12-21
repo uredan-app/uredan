@@ -85,6 +85,7 @@ test("website home and expanded FAQ have no WCAG A/AA axe violations", async ({
     "Runs once per browser engine across mobile and desktop references."
   );
   await gotoWebsite(page);
-  await page.getByText("What happens when alpha ends?").click();
+  await page.getByText("Does Uredan work on mobile?").click();
+  await expect(page.getByText(/^Yes\. Uredan is designed for desktop and mobile\./)).toBeVisible();
   await expectNoAxeViolations(page);
 });

@@ -8,6 +8,7 @@ import {
   gotoPlanner,
   installSoundFeedbackProbe,
   isCompactLayout,
+  mobileDayButton,
   openBraindumpOnCompactLayout,
   openPlannerTaskPlanning,
   plannerActionStatus,
@@ -15,8 +16,8 @@ import {
   plannerComposer,
   plannerTask,
   plannerTaskDate,
-  plannerTaskDayPicker,
   plannerTaskDayOption,
+  plannerTaskDayPicker,
   plannerTaskDetails,
   plannerTaskInspector,
   revealPlannerTaskControls,
@@ -129,7 +130,7 @@ test("keeps canonical and planned-repeat cards on the same composer spacing rhyt
   await inspector.getByRole("button", { name: /^(Close|Back)$/ }).click();
 
   if (isCompactLayout(page)) {
-    await page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true }).click();
+    await mobileDayButton(page, "Tuesday, July 28, 2026").click();
   }
   const tomorrow = page.locator('[data-task-group="2026-07-28"]');
   const canonicalToRepeatGap = await tomorrow
@@ -142,7 +143,7 @@ test("keeps canonical and planned-repeat cards on the same composer spacing rhyt
     });
 
   if (isCompactLayout(page)) {
-    await page.getByRole("button", { name: "Wednesday, July 29, 2026", exact: true }).click();
+    await mobileDayButton(page, "Wednesday, July 29, 2026").click();
   }
   const wednesday = page.locator('[data-task-group="2026-07-29"]');
   const plannedRepeatGap = await wednesday
@@ -182,7 +183,7 @@ test("moves a task from its date popover without a success notification", async 
     await plannerTaskInspector(page).getByRole("button", { name: "Close" }).click();
   }
   if (isCompactLayout(page)) {
-    await page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true }).click();
+    await mobileDayButton(page, "Tuesday, July 28, 2026").click();
   }
   await expect(plannerTask(page, "demo-focus", "2026-07-28")).toBeVisible();
   await openPlannerTaskPlanning(page, "demo-focus", title, "2026-07-28");
@@ -415,9 +416,7 @@ test("edits compact task properties without badges or task details", async ({ pa
   });
   await expect(multiHourDuration).toHaveText("5h 30m");
   if (isCompactLayout(page)) {
-    await expect(
-      page.getByRole("button", { name: "Monday, July 27, 2026", exact: true })
-    ).toContainText("5h 55m");
+    await expect(mobileDayButton(page, "Monday, July 27, 2026")).toContainText("5h 55m");
   } else {
     await expect(
       page
@@ -484,7 +483,7 @@ test("keeps a failed compact property edit open and rolls back its value", async
     "Planned time could not be changed. Try again."
   );
   await expect(editor).toBeVisible();
-  await expect(duration).toHaveAccessibleName(`Planned time for ${title}: 45 minutes`);
+  await expect(duration).toHaveAccessibleName(`Planned time for ${title}: 45 minutes, 45m`);
 });
 
 test("keeps completed future-day tasks collapsed by default and still allows local expand", async ({
@@ -666,10 +665,7 @@ test("rolls back a failed completion and reports it as one notification", async 
   await expectNoDocumentOverflow(page);
 
   if (isCompactLayout(page)) {
-    const selectedDay = page.getByRole("button", {
-      name: "Monday, July 27, 2026",
-      exact: true
-    });
+    const selectedDay = mobileDayButton(page, "Monday, July 27, 2026");
     const mobileNavigation = page.getByRole("navigation", { name: "Mobile navigation" });
     await expect
       .poll(async () => {

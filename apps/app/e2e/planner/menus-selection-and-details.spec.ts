@@ -8,6 +8,7 @@ import {
   gotoPlanner,
   installSoundFeedbackProbe,
   isCompactLayout,
+  mobileDayButton,
   openBraindumpOnCompactLayout,
   plannerActionStatus,
   plannerCompletedDisclosure,
@@ -1186,7 +1187,7 @@ test("presents clear repeat defaults and explicit boundaries", async ({ page }, 
 
   await inspector.getByRole("button", { name: /^(Close|Back)$/ }).click();
   if (isCompactLayout(page)) {
-    await page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true }).click();
+    await mobileDayButton(page, "Tuesday, July 28, 2026").click();
   }
   const tomorrowDay = page.locator('[data-task-group="2026-07-28"]');
   const plannedRepeat = tomorrowDay.getByRole("note", {
@@ -1220,9 +1221,7 @@ test("presents clear repeat defaults and explicit boundaries", async ({ page }, 
   );
   await expect(dismissedRepeatNotification).toContainText("The repeating schedule stays the same.");
   if (isCompactLayout(page)) {
-    await expect(
-      page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true })
-    ).toContainText("30m");
+    await expect(mobileDayButton(page, "Tuesday, July 28, 2026")).toContainText("30m");
   } else {
     await expect(tomorrowDay.getByLabel("30 minutes remaining planned time")).toHaveText("30m");
   }
@@ -1231,14 +1230,12 @@ test("presents clear repeat defaults and explicit boundaries", async ({ page }, 
   await expect(plannedRepeat).toBeVisible();
   await expect(dismissPlannedRepeat).toBeFocused();
   if (isCompactLayout(page)) {
-    await expect(
-      page.getByRole("button", { name: "Tuesday, July 28, 2026", exact: true })
-    ).toContainText("1h 15m");
-    await page.getByRole("button", { name: "Wednesday, July 29, 2026", exact: true }).click();
+    await expect(mobileDayButton(page, "Tuesday, July 28, 2026")).toContainText("1h 15m");
+    await mobileDayButton(page, "Wednesday, July 29, 2026").click();
     await expect(
       page.locator('[data-task-group="2026-07-29"] [data-slot="planned-repeat-preview"]')
     ).toHaveCount(0);
-    await page.getByRole("button", { name: "Monday, July 27, 2026", exact: true }).click();
+    await mobileDayButton(page, "Monday, July 27, 2026").click();
   } else {
     await expect(tomorrowDay.getByLabel("1 hour 15 minutes remaining planned time")).toHaveText(
       "1h 15m"
