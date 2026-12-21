@@ -40,6 +40,11 @@ const DEFAULT_FILTERS: LinearAvailableWorkFilters & { query: string } = {
   includeArchived: false,
   updated: "any"
 };
+/**
+ * The items while no page is shown. One array for every render, so Planner's and Tasks' effects
+ * that depend on `items` run only when the shown page changes, not on every render.
+ */
+const NO_ITEMS: LinearAvailableWorkPage["items"] = [];
 const EMPTY_FACETS: LinearAvailableWorkPage["facets"] = {
   workspaces: [],
   accounts: [],
@@ -481,7 +486,7 @@ export function useLinearAvailableWork(input: {
 
   const visible = enabled && browse.owner === owner && browse.key === key;
   const page = visible ? browse.page : null;
-  const items = page?.items ?? [];
+  const items = page?.items ?? NO_ITEMS;
   const markRenderedItemsSeen = useCallback(
     (rendered: readonly LinearAvailableWorkItem[]) => {
       if (!enabled || !owner) return;
