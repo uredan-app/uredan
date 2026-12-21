@@ -396,8 +396,12 @@ describe("label edits in the offline Tasks shell", () => {
     await act(async () => item("Move down")!.click());
     await until(() => expect(queuedLabelKinds(replica)).toEqual(["label-create", "label-move"]));
 
+    // The move is queued before it finishes saving, and label changes stay disabled until it does.
     item = await openMenu();
-    await until(() => expect(item("Archive label")).toBeDefined());
+    await until(() => {
+      expect(item("Archive label")).toBeDefined();
+      expect(item("Archive label")?.getAttribute("aria-disabled")).not.toBe("true");
+    });
     await act(async () => item("Archive label")!.click());
     await until(() =>
       expect(queuedLabelKinds(replica)).toEqual([
