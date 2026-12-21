@@ -130,6 +130,14 @@ A descriptor has one local state that the server never sees:
   2026-12-20 record of `docs/research/offline-task-attachments-ux.md`. WebKit
   and Firefox were not measured.)
 
+  (Clarified again on 2026-12-21: the page going away is necessary but not
+  enough. Deleted data came back only when the browser compacted the database,
+  which happened in 1 of 10 measured releases, after a restart with the page
+  closed for two minutes. Kept rows never came back. So releasing the cache
+  still frees nothing in the same session, but it is the only way a later
+  session gets the space. The decision above is unchanged; the measurements
+  are in the 2026-12-21 record of the same research document.)
+
 ### Upload queue
 
 - **Finalize through sync.** Finalizing becomes a task-addressed outbox
