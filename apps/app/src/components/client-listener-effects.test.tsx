@@ -10,7 +10,12 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
-import { notifications, type ActionNotificationOptions } from "@uredan/ui";
+import {
+  NotificationToaster,
+  notifications,
+  type ActionNotificationOptions,
+  type OfflineCaptureStatusProps
+} from "@uredan/ui";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AVAILABLE_WORK_DRAG_TYPE } from "@/hooks/use-available-work";
@@ -26,8 +31,9 @@ vi.setConfig({ testTimeout: 120_000, hookTimeout: 60_000 });
 type OfflineCaptures = Pick<UseOfflineQuickAddResult, "items" | "deleteCapture" | "undoDelete">;
 
 const injected = vi.hoisted(() => ({
-  /** Replaces the device's captures, as Planner's sync popover lists them. */
+  /** Replaces the device's captures, as Planner's sync popover and Tasks' status list them. */
   captures: null as OfflineCaptures | null,
+  captureStatus: null as OfflineCaptureStatusProps | null,
   shellControls: null as Parameters<typeof PlannerShellControls>[0] | null
 }));
 
@@ -59,6 +65,13 @@ vi.mock("@/hooks/use-offline-quick-add", async (importOriginal) => {
     })
   };
 });
+vi.mock("@uredan/ui", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@uredan/ui")>()),
+  OfflineCaptureStatus: (props: OfflineCaptureStatusProps) => {
+    injected.captureStatus = props;
+    return null;
+  }
+}));
 vi.mock("./planner/planner-shell-controls", () => ({
   PlannerShellControls: (props: Parameters<typeof PlannerShellControls>[0]) => {
     injected.shellControls = props;
@@ -187,6 +200,8 @@ async function render(host: Host, { canWrite = true } = {}) {
           today={today}
           timeZone="Europe/Zagreb"
           offlineReplicaOwnerId={owner}
+          // Tasks lists device captures only in a session it can save them for.
+          offlineReplicaSessionBinding={injected.captures ? "a".repeat(64) : undefined}
         />
       )
     )
@@ -270,6 +285,7 @@ beforeEach(() => {
   window.localStorage.clear();
   window.history.replaceState({}, "", "/tasks/all");
   injected.captures = null;
+  injected.captureStatus = null;
   injected.shellControls = null;
   added = [];
   taskChanges = [];
@@ -386,17 +402,24 @@ describe.each<Host>(["planner", "tasks"])("document listeners in %s", (host) => 
   });
 });
 
-describe("Planner's Undo for a capture deleted from this device", () => {
-  const capture = (id: string, title: string): OfflineCaptures["items"][number] => ({
-    id,
-    mutationId: id,
-    title,
-    createdAt: "2026-10-09T03:00:00Z",
-    attempts: 0,
-    status: "waiting",
-    attentionReason: null
-  });
+const capture = (id: string, title: string): OfflineCaptures["items"][number] => ({
+  id,
+  mutationId: id,
+  title,
+  createdAt: "2026-10-09T03:00:00Z",
+  attempts: 0,
+  status: "waiting",
+  attentionReason: null
+});
 
+async function deleteCapture(host: Host, id: string) {
+  await act(async () => {
+    if (host === "planner") injected.shellControls!.onDeleteOfflineItem(id);
+    else injected.captureStatus!.onDelete!(id);
+  });
+}
+
+describe("Planner's Undo for a capture deleted from this device", () => {
   it("notifies once for each deleted capture, and Undo restores the last one", async () => {
     const undoDelete = vi.fn(async () => undefined);
     injected.captures = {
@@ -419,18 +442,108 @@ describe("Planner's Undo for a capture deleted from this device", () => {
     await render("planner");
     expect(dismissals()).toBe(mounted);
 
-    await act(async () => injected.shellControls!.onDeleteOfflineItem("capture-1"));
+    await deleteCapture("planner", "capture-1");
     expect(published).toHaveLength(1);
     // Publishing again would bring back a notification that already closed.
     await render("planner");
     expect(published).toHaveLength(1);
 
-    await act(async () => injected.shellControls!.onDeleteOfflineItem("capture-2"));
+    await deleteCapture("planner", "capture-2");
     expect(published).toHaveLength(2);
     await render("planner");
     await act(async () => published.at(-1)!.action.onClick({} as never));
     expect(undoDelete.mock.calls).toEqual([["capture-2"]]);
     expect(published).toHaveLength(2);
-    expect(dismissals()).toBe(mounted + 1);
+    // The click closes the notification, and so does the restored capture.
+    expect(dismissals()).toBe(mounted + 2);
+  });
+});
+
+describe.each<Host>(["planner", "tasks"])("Undo of a deleted capture in %s", (host) => {
+  let toasterRoot: Root;
+  let toasterContainer: HTMLDivElement;
+
+  beforeEach(async () => {
+    toasterContainer = document.createElement("div");
+    document.body.append(toasterContainer);
+    toasterRoot = createRoot(toasterContainer);
+    await act(async () => toasterRoot.render(<NotificationToaster />));
+  });
+
+  afterEach(async () => {
+    notifications.dismiss();
+    await act(async () => toasterRoot.unmount());
+    toasterContainer.remove();
+  });
+
+  /** The Undo buttons on screen, without a notice that is on its way out. */
+  const undoButtons = () =>
+    [
+      ...toasterContainer.querySelectorAll<HTMLButtonElement>(
+        '[data-sonner-toast][data-removed="false"] [data-action]'
+      )
+    ].filter((button) => button.closest("li")?.textContent?.includes("Deleted “Order badges”"));
+
+  /** Deletes a capture, and waits for the notification that offers Undo. */
+  async function deleteWithUndo(undoDelete: OfflineCaptures["undoDelete"]) {
+    injected.captures = {
+      items: [capture("capture-1", "Order badges")],
+      deleteCapture: vi.fn(async () => undefined),
+      undoDelete
+    };
+    const action = vi.spyOn(notifications, "action");
+    await render(host);
+    await until(() => expect(injected.shellControls ?? injected.captureStatus).not.toBeNull());
+    await deleteCapture(host, "capture-1");
+    await until(() => expect(undoButtons()).toHaveLength(1));
+    return action;
+  }
+
+  it("brings the notice back once after it fails, and the next Undo restores the capture", async () => {
+    const undoDelete = vi
+      .fn<(itemId: string) => Promise<void>>()
+      .mockRejectedValueOnce(new Error("Device storage is unavailable."))
+      .mockResolvedValue(undefined);
+    const action = await deleteWithUndo(undoDelete);
+
+    const first = undoButtons()[0]!;
+    await act(async () => first.click());
+    // The notice that was clicked is gone, and another took its place.
+    await until(() => {
+      expect(first.isConnected).toBe(false);
+      expect(undoButtons()).toHaveLength(1);
+    });
+    expect(undoDelete).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain("Device storage is unavailable.");
+    await render(host);
+    expect(action).toHaveBeenCalledTimes(2);
+
+    await act(async () => undoButtons()[0]!.click());
+    await until(() => {
+      expect(undoButtons()).toEqual([]);
+      expect(document.body.textContent).not.toContain("Device storage is unavailable.");
+    });
+    expect(undoDelete.mock.calls).toEqual([["capture-1"], ["capture-1"]]);
+    await render(host);
+    expect(action).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not bring the notice back when a double-click restored the capture already", async () => {
+    const undoDelete = vi
+      .fn<(itemId: string) => Promise<void>>()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValue(new Error("There is no deletion to undo."));
+    const action = await deleteWithUndo(undoDelete);
+
+    const button = undoButtons()[0]!;
+    // The button is still on screen for the second click, while the notice closes.
+    await act(async () => {
+      button.click();
+      button.click();
+    });
+    await until(() => expect(button.isConnected).toBe(false));
+    await render(host);
+    expect(undoButtons()).toEqual([]);
+    expect(action).toHaveBeenCalledTimes(1);
   });
 });

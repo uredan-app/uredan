@@ -4059,7 +4059,7 @@ export function PlannerClient({
   }
 
   // `offlineQuickAdd` is a new object on every render, but its `undoDelete` is stable, so the
-  // notification below is published once for each deleted capture.
+  // notification below is published once for each deleted capture and each failed Undo.
   const undoOfflineDelete = offlineQuickAdd.undoDelete;
   const undoOfflineCaptureDelete = useCallback(async () => {
     if (!offlineDeleteUndo) return;
@@ -4070,6 +4070,11 @@ export function PlannerClient({
     } catch (error) {
       setNotice(
         error instanceof Error ? error.message : "The local capture could not be restored."
+      );
+      // Nothing else in Planner can restore the capture, so a new object publishes the closed
+      // notification again, unless the capture was restored or another was deleted meanwhile.
+      setOfflineDeleteUndo((current) =>
+        current?.id === offlineDeleteUndo.id ? { ...current } : current
       );
     }
   }, [offlineDeleteUndo, undoOfflineDelete]);
@@ -4084,7 +4089,10 @@ export function PlannerClient({
         id: "planner-offline-delete-undo",
         action: {
           label: "Undo",
-          onClick: () => void undoOfflineCaptureDelete()
+          onClick: () => {
+            notifications.dismiss("planner-offline-delete-undo");
+            void undoOfflineCaptureDelete();
+          }
         }
       });
     });

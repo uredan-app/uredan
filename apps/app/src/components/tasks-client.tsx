@@ -6627,18 +6627,7 @@ export function TasksClient({
       await offlineQuickAdd.deleteCapture(itemId);
       const undo = { id: item.id, title: item.title };
       setOfflineDeleteUndo(undo);
-      showTasksNotification(() => {
-        notifications.action(`Deleted “${item.title}” from this device`, {
-          id: "tasks-offline-delete-undo",
-          action: {
-            label: "Undo",
-            onClick: () => {
-              notifications.dismiss("tasks-offline-delete-undo");
-              void undoOfflineCaptureDelete(undo);
-            }
-          }
-        });
-      });
+      showOfflineDeleteUndo(undo);
       setError(null);
     } catch (deleteError) {
       setError(
@@ -6647,6 +6636,26 @@ export function TasksClient({
           : "The local capture could not be deleted."
       );
     }
+  }
+
+  function showOfflineDeleteUndo(undo: { id: string; title: string }) {
+    // The button stays clickable while its notification closes. A second click would fail once the
+    // first restored the capture, and a failed Undo shows this notification again.
+    let used = false;
+    showTasksNotification(() => {
+      notifications.action(`Deleted “${undo.title}” from this device`, {
+        id: "tasks-offline-delete-undo",
+        action: {
+          label: "Undo",
+          onClick: () => {
+            if (used) return;
+            used = true;
+            notifications.dismiss("tasks-offline-delete-undo");
+            void undoOfflineCaptureDelete(undo);
+          }
+        }
+      });
+    });
   }
 
   async function undoOfflineCaptureDelete(
@@ -6662,6 +6671,8 @@ export function TasksClient({
       setError(
         undoError instanceof Error ? undoError.message : "The local capture could not be restored."
       );
+      // Nothing else in Tasks can restore the capture.
+      showOfflineDeleteUndo(deletedCapture);
     }
   }
 
