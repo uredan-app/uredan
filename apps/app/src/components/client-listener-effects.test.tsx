@@ -208,12 +208,16 @@ async function render(host: Host, { canWrite = true } = {}) {
   );
 }
 
-/** Waits inside `act`, so the state changes of answered requests are flushed as they happen. */
+/**
+ * Waits inside `act`, so the state changes of answered requests are flushed as they happen. With
+ * fake timers, each step moves them on instead.
+ */
 async function until(assertion: () => void) {
   const deadline = Date.now() + 10_000;
   for (;;) {
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(10);
+      else await new Promise((resolve) => setTimeout(resolve, 10));
     });
     try {
       assertion();
@@ -464,6 +468,12 @@ describe.each<Host>(["planner", "tasks"])("Undo of a deleted capture in %s", (ho
   let toasterContainer: HTMLDivElement;
 
   beforeEach(async () => {
+    // Sonner starts a removal timer on the click and another when the dismissal arrives, and clears
+    // neither. The first takes the notice off the page, so another can still be waiting when the
+    // case ends, and would set state after the DOM is torn down. Fake timers end with the case.
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"]
+    });
     toasterContainer = document.createElement("div");
     document.body.append(toasterContainer);
     toasterRoot = createRoot(toasterContainer);
@@ -474,6 +484,7 @@ describe.each<Host>(["planner", "tasks"])("Undo of a deleted capture in %s", (ho
     notifications.dismiss();
     await act(async () => toasterRoot.unmount());
     toasterContainer.remove();
+    vi.useRealTimers();
   });
 
   /** The Undo buttons on screen, without a notice that is on its way out. */
