@@ -375,9 +375,12 @@ function tracked(fetcher: typeof fetch): typeof fetch {
  */
 async function settled({ queued = false }: { queued?: boolean } = {}): Promise<void> {
   const deadline = Date.now() + 60_000;
+  let polls = 0;
   let quiet = 0;
   while (quiet < 4) {
-    if (Date.now() > deadline) throw new Error("The page did not settle.");
+    // A stalled machine can spend the whole minute on a few polls; it still gets a fair number.
+    if (Date.now() > deadline && polls >= 100) throw new Error("The page did not settle.");
+    polls += 1;
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
@@ -3445,8 +3448,12 @@ describe("Tasks status", () => {
   });
   it("chooses a status online while another change to the task waits to sync", async () => {
     await mount(seed());
-    // The task's rename is queued, and its upload keeps failing.
-    server.fetch.mockImplementation(async () => new Response("unavailable", { status: 503 }));
+    // The task's rename is queued, and its upload keeps failing. `Retry-After` keeps every later
+    // sync waiting: the default wait ends within a second, so on a slow run the page would sync
+    // again and report another failure.
+    server.fetch.mockImplementation(
+      async () => new Response("unavailable", { status: 503, headers: { "retry-after": "600" } })
+    );
     await act(async () => {
       await replica().patch(fixtureIds.source, { title: "Draft the final brief" });
     });

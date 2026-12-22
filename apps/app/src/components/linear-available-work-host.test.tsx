@@ -24,6 +24,10 @@ import type { TasksClientProps } from "./tasks/task-library-core";
 import { PlannerClient } from "./planner-client";
 import { TasksClient } from "./tasks-client";
 
+// Each case mounts a whole page over IndexedDB; a loaded runner needs the headroom. A case that
+// times out keeps running and leaves its `act` open, which fails every later case in this file.
+vi.setConfig({ testTimeout: 180_000, hookTimeout: 60_000 });
+
 // Keep both product hosts, source hooks, transport parsers, tabs and panel real.
 // Only surrounding navigation/theme are fixtures. The offline replica initializes
 // in its normal mock mode against a fresh IndexedDB factory for each case.

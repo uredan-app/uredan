@@ -162,9 +162,12 @@ function tracked(fetcher: typeof fetch): typeof fetch {
  */
 async function settled({ queued = false }: { queued?: boolean } = {}): Promise<void> {
   const deadline = Date.now() + 60_000;
+  let polls = 0;
   let quiet = 0;
   while (quiet < 4) {
-    if (Date.now() > deadline) throw new Error("The page did not settle.");
+    // A stalled machine can spend the whole minute on a few polls; it still gets a fair number.
+    if (Date.now() > deadline && polls >= 100) throw new Error("The page did not settle.");
+    polls += 1;
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
