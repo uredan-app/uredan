@@ -292,13 +292,12 @@ function tracked(fetcher: typeof fetch): typeof fetch {
  * `queued` is allowed (offline), the outbox must also be empty.
  */
 async function settled({ queued = false }: { queued?: boolean } = {}): Promise<void> {
-  const deadline = Date.now() + 60_000;
-  let polls = 0;
+  // Longer than a loaded machine needs, and shorter than the test's own limit: a case that times
+  // out keeps this loop, and its `act`, running into the next one.
+  const deadline = Date.now() + 120_000;
   let quiet = 0;
   while (quiet < 4) {
-    // A stalled machine can spend the whole minute on a few polls; it still gets a fair number.
-    if (Date.now() > deadline && polls >= 100) throw new Error("The page did not settle.");
-    polls += 1;
+    if (Date.now() > deadline) throw new Error("The page did not settle.");
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
@@ -2826,9 +2825,9 @@ describe("Planner status", () => {
   });
   it("chooses a status online while another change to the task waits to sync", async () => {
     await mount(seed());
-    // The task's rename is queued, and its upload keeps failing. `Retry-After` keeps every later
-    // sync waiting: the default wait ends within a second, so on a slow run the page would sync
-    // again and report another failure.
+    // The task's rename is queued, and every upload fails. `Retry-After` keeps later syncs waiting
+    // after the first failure: the default wait ends within a second, so on a slow run the page
+    // would sync again and report another failure.
     server.fetch.mockImplementation(
       async () => new Response("unavailable", { status: 503, headers: { "retry-after": "600" } })
     );

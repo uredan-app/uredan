@@ -10,7 +10,10 @@ import { useOfflineQuickAdd, type UseOfflineQuickAddResult } from "./use-offline
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
+/** A loaded machine can take longer than `vi.waitFor`'s default second. */
+const patient = { timeout: 20_000, interval: 10 };
 const unhandled = vi.fn();
+let online: boolean;
 let replica: PlannerReplica;
 let root: Root;
 let quickAdd: UseOfflineQuickAddResult;
@@ -33,7 +36,8 @@ async function nextTurn(): Promise<void> {
 }
 
 beforeEach(async () => {
-  vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  online = true;
+  vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
   // A mock-mode replica needs no server; each case decides how its sync ends.
   replica = createPlannerReplica({
     ownerId: "11111111-1111-4111-8111-111111111111",
@@ -49,16 +53,20 @@ beforeEach(async () => {
     await nextTurn();
     expect(quickAdd.initialized).toBe(true);
     expect(quickAdd.draining).toBe(false);
-  });
+  }, patient);
   process.on("unhandledRejection", unhandled);
 });
 
 afterEach(async () => {
+  await nextTurn();
+  // Vitest leaves unhandled rejections to this listener while it is registered.
+  const reasons = unhandled.mock.calls.map(([reason]) => reason);
   process.off("unhandledRejection", unhandled);
   unhandled.mockReset();
   await act(async () => root.unmount());
   await replica.purge();
   vi.restoreAllMocks();
+  expect(reasons).toEqual([]);
 });
 
 describe("useOfflineQuickAdd", () => {
@@ -66,26 +74,44 @@ describe("useOfflineQuickAdd", () => {
     const sync = vi.spyOn(replica, "sync").mockRejectedValue(new Error("Sync is unavailable."));
 
     await act(async () => quickAdd.startDrain());
-    await nextTurn();
-    await nextTurn();
 
+    await vi.waitFor(async () => {
+      await nextTurn();
+      expect(quickAdd.lastError?.message).toBe("Sync is unavailable.");
+    }, patient);
     expect(sync).toHaveBeenCalledOnce();
-    expect(quickAdd.lastError?.message).toBe("Sync is unavailable.");
-    expect(unhandled).not.toHaveBeenCalled();
   });
 
   it("clears lastError when a later started drain succeeds", async () => {
     vi.spyOn(replica, "sync").mockRejectedValueOnce(new Error("Sync is unavailable."));
     await act(async () => quickAdd.startDrain());
-    await nextTurn();
-    expect(quickAdd.lastError).not.toBeNull();
+    await vi.waitFor(async () => {
+      await nextTurn();
+      expect(quickAdd.lastError).not.toBeNull();
+    }, patient);
 
     await act(async () => quickAdd.startDrain());
 
     await vi.waitFor(async () => {
       await nextTurn();
       expect(quickAdd.lastError).toBeNull();
-    });
+    }, patient);
+  });
+
+  it("handles a failed drain when the device reconnects", async () => {
+    const sync = vi.spyOn(replica, "sync").mockRejectedValue(new Error("Sync is unavailable."));
+    online = false;
+    await act(async () => window.dispatchEvent(new Event("offline")));
+    expect(quickAdd.online).toBe(false);
+
+    online = true;
+    await act(async () => window.dispatchEvent(new Event("online")));
+
+    await vi.waitFor(async () => {
+      await nextTurn();
+      expect(sync).toHaveBeenCalledOnce();
+      expect(quickAdd.draining).toBe(false);
+    }, patient);
   });
 
   it("still rejects a drain its caller waits on", async () => {

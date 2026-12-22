@@ -161,13 +161,12 @@ function tracked(fetcher: typeof fetch): typeof fetch {
  * `queued` is allowed (offline), the outbox must also be empty.
  */
 async function settled({ queued = false }: { queued?: boolean } = {}): Promise<void> {
-  const deadline = Date.now() + 60_000;
-  let polls = 0;
+  // Longer than a loaded machine needs, and shorter than the test's own limit: a case that times
+  // out keeps this loop, and its `act`, running into the next one.
+  const deadline = Date.now() + 120_000;
   let quiet = 0;
   while (quiet < 4) {
-    // A stalled machine can spend the whole minute on a few polls; it still gets a fair number.
-    if (Date.now() > deadline && polls >= 100) throw new Error("The page did not settle.");
-    polls += 1;
+    if (Date.now() > deadline) throw new Error("The page did not settle.");
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
