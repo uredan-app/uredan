@@ -77,7 +77,11 @@ import {
   taskInspectorUrlTaskId
 } from "@/lib/task-inspector-history";
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
-import { plannerDateAvailableWorkDestination, useAvailableWork } from "@/hooks/use-available-work";
+import {
+  AVAILABLE_WORK_DRAG_TYPE,
+  plannerDateAvailableWorkDestination,
+  useAvailableWork
+} from "@/hooks/use-available-work";
 import { useTaskSourceUnlinkRevalidation } from "@/hooks/use-task-source-unlink-revalidation";
 import { useLinearAvailableWork } from "@/hooks/use-linear-available-work";
 import { useAzureDevOpsAvailableWork } from "@/hooks/use-azure-devops-available-work";
@@ -288,6 +292,7 @@ import {
   type UIEvent,
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -1353,45 +1358,48 @@ export function PlannerClient({
     azureDevOpsAvailableWork.markRenderedItemsSeen
   ]);
 
+  // Reads the latest items and `createTask` when an item is dropped. Both change with
+  // `availableWork`, which is a new object on every render, so the listeners below must not
+  // depend on it.
+  const onAvailableWorkDrop = useEffectEvent((event: DragEvent) => {
+    const itemId = event.dataTransfer?.getData(AVAILABLE_WORK_DRAG_TYPE);
+    const target = event.target instanceof Element ? event.target : null;
+    const groupElement = target?.closest<HTMLElement>("[data-task-group]");
+    const item = availableWork.items.find((candidate) => candidate.id === itemId);
+    const group = groupElement?.dataset.taskGroup;
+    if (!item || !group) return;
+    event.preventDefault();
+    const placement = placementForGroup(group);
+    const row = target?.closest<HTMLElement>('[data-slot="planner-task-row"]');
+    const rows = row
+      ? Array.from(groupElement.querySelectorAll<HTMLElement>('[data-slot="planner-task-row"]'))
+      : [];
+    const rowIndex = row ? rows.indexOf(row) : -1;
+    const beforeTaskId = rowIndex >= 0 ? groupsRef.current[group]?.[rowIndex]?.id : undefined;
+    const destination = placement.plannedDate
+      ? { kind: "planner_date" as const, plannedDate: placement.plannedDate, beforeTaskId }
+      : placement.backlogWeekStart
+        ? {
+            kind: "weekly_backlog" as const,
+            backlogWeekStart: placement.backlogWeekStart,
+            beforeTaskId
+          }
+        : { kind: "braindump" as const, beforeTaskId };
+    void availableWork.createTask(item, destination);
+  });
   useEffect(() => {
     if (!workSourcesEnabled || readOnly) return;
-    const dragType = "application/x-uredan-work-item";
     const onDragOver = (event: DragEvent) => {
-      if (event.dataTransfer?.types.includes(dragType)) event.preventDefault();
+      if (event.dataTransfer?.types.includes(AVAILABLE_WORK_DRAG_TYPE)) event.preventDefault();
     };
-    const onDrop = (event: DragEvent) => {
-      const itemId = event.dataTransfer?.getData(dragType);
-      const target = event.target instanceof Element ? event.target : null;
-      const groupElement = target?.closest<HTMLElement>("[data-task-group]");
-      const item = availableWork.items.find((candidate) => candidate.id === itemId);
-      const group = groupElement?.dataset.taskGroup;
-      if (!item || !group) return;
-      event.preventDefault();
-      const placement = placementForGroup(group);
-      const row = target?.closest<HTMLElement>('[data-slot="planner-task-row"]');
-      const rows = row
-        ? Array.from(groupElement.querySelectorAll<HTMLElement>('[data-slot="planner-task-row"]'))
-        : [];
-      const rowIndex = row ? rows.indexOf(row) : -1;
-      const beforeTaskId = rowIndex >= 0 ? groupsRef.current[group]?.[rowIndex]?.id : undefined;
-      const destination = placement.plannedDate
-        ? { kind: "planner_date" as const, plannedDate: placement.plannedDate, beforeTaskId }
-        : placement.backlogWeekStart
-          ? {
-              kind: "weekly_backlog" as const,
-              backlogWeekStart: placement.backlogWeekStart,
-              beforeTaskId
-            }
-          : { kind: "braindump" as const, beforeTaskId };
-      void availableWork.createTask(item, destination);
-    };
+    const onDrop = (event: DragEvent) => onAvailableWorkDrop(event);
     document.addEventListener("dragover", onDragOver);
     document.addEventListener("drop", onDrop);
     return () => {
       document.removeEventListener("dragover", onDragOver);
       document.removeEventListener("drop", onDrop);
     };
-  }, [availableWork, groupsRef, readOnly, workSourcesEnabled]);
+  }, [readOnly, workSourcesEnabled]);
   const offlineQuickAdd = useOfflineQuickAdd({
     replica: quickAddReplica,
     authenticatedOnlineBefore: offlineCaptureEnabled,
@@ -2199,105 +2207,105 @@ export function PlannerClient({
     return () => document.removeEventListener("keydown", onPlannerTabBoundary, true);
   }, [dates, isNarrowViewport]);
 
-  useEffect(() => {
-    function onTaskShortcut(event: KeyboardEvent) {
-      const action = taskKeyboardShortcutAction(event, {
-        duplicate: true,
-        nextWeekBacklog: true
-      });
-      if (!action || isEditableOrOverlayTarget(event.target) || dragGroupsRef.current) return;
+  // Reads the latest tasks, selection, and commands when a key is pressed, so the listener below
+  // is added once instead of after every render.
+  const onTaskShortcut = useEffectEvent((event: KeyboardEvent) => {
+    const action = taskKeyboardShortcutAction(event, {
+      duplicate: true,
+      nextWeekBacklog: true
+    });
+    if (!action || isEditableOrOverlayTarget(event.target) || dragGroupsRef.current) return;
 
-      const target = event.target;
-      if (!(target instanceof HTMLElement)) return;
-      const trigger = target.closest<HTMLElement>(
-        '[data-slot="context-menu-trigger"][data-task-selection-id]'
-      );
-      if (!trigger || !plannerSelectionScopeRef.current?.contains(trigger)) return;
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    const trigger = target.closest<HTMLElement>(
+      '[data-slot="context-menu-trigger"][data-task-selection-id]'
+    );
+    if (!trigger || !plannerSelectionScopeRef.current?.contains(trigger)) return;
 
-      const taskId = trigger.dataset.taskSelectionId;
-      const task = flattenTaskGroups(groupsRef.current).find(
-        (candidate) => candidate.id === taskId
-      );
-      if (!task) return;
+    const taskId = trigger.dataset.taskSelectionId;
+    const task = flattenTaskGroups(groupsRef.current).find((candidate) => candidate.id === taskId);
+    if (!task) return;
 
-      if (action === "open-actions") {
-        if (!desktopFinePointer) return;
-        event.preventDefault();
-        openTaskContextMenuFromKeyboard(trigger);
-        return;
-      }
-
-      if (action === "copy-markdown") {
-        event.preventDefault();
-        const tasksToCopy = selectedTaskIds.has(task.id) ? selectedTasksInVisibleOrder() : [task];
-        void copyTasksToClipboard(tasksToCopy, "markdown")
-          .then(() => {
-            setActionAnnouncement(
-              `Copied ${tasksToCopy.length} ${tasksToCopy.length === 1 ? "task" : "tasks"} as Markdown.`
-            );
-          })
-          .catch(() => {
-            setActionAnnouncement("The selected tasks could not be copied. Nothing was copied.");
-          });
-        return;
-      }
-
+    if (action === "open-actions") {
+      if (!desktopFinePointer) return;
       event.preventDefault();
-      if (readOnly) {
-        setActionAnnouncement("Task changes are unavailable in read-only mode.");
-        return;
-      }
-
-      if (action === "toggle-completion") {
-        if (selectedTaskIds.has(task.id) && selectedTaskIds.size > 1) {
-          void toggleSelectedTasksCompletion();
-        } else {
-          void toggleTask(task);
-        }
-        return;
-      }
-
-      if (placementControlsDisabled || placementTaskIdsRef.current.has(resolveTaskId(task.id))) {
-        setActionAnnouncement("Task planning actions are temporarily unavailable.");
-        return;
-      }
-
-      if (action === "move-tomorrow") {
-        const tomorrow = format(addDays(parseISO(today), 1), "yyyy-MM-dd");
-        if (selectedTaskIds.has(task.id) && selectedTaskIds.size > 1) {
-          void moveSelectedTasks(tomorrow);
-        } else {
-          void moveTaskToGroup(task, tomorrow);
-        }
-        return;
-      }
-
-      if (action === "move-next-week-backlog") {
-        const currentWeekStart = getPlannerWeekStart(today);
-        const nextWeekStart = format(addDays(parseISO(currentWeekStart), 7), "yyyy-MM-dd");
-        const destination = weeklyBacklogGroup(nextWeekStart);
-        if (selectedTaskIds.has(task.id) && selectedTaskIds.size > 1) {
-          void moveSelectedTasks(destination);
-        } else {
-          void moveTaskToGroup(task, destination);
-        }
-        return;
-      }
-
-      if (selectedTaskIds.has(task.id) && selectedTaskIds.size > 1) {
-        setActionAnnouncement("Duplicate works on one focused task at a time.");
-        return;
-      }
-      if (quickAddOffline && !usesReplica) {
-        setActionAnnouncement("Duplicate is unavailable while offline.");
-        return;
-      }
-      void duplicateTask(task);
+      openTaskContextMenuFromKeyboard(trigger);
+      return;
     }
 
-    document.addEventListener("keydown", onTaskShortcut);
-    return () => document.removeEventListener("keydown", onTaskShortcut);
+    if (action === "copy-markdown") {
+      event.preventDefault();
+      const tasksToCopy = selectedTaskIds.has(task.id) ? selectedTasksInVisibleOrder() : [task];
+      void copyTasksToClipboard(tasksToCopy, "markdown")
+        .then(() => {
+          setActionAnnouncement(
+            `Copied ${tasksToCopy.length} ${tasksToCopy.length === 1 ? "task" : "tasks"} as Markdown.`
+          );
+        })
+        .catch(() => {
+          setActionAnnouncement("The selected tasks could not be copied. Nothing was copied.");
+        });
+      return;
+    }
+
+    event.preventDefault();
+    if (readOnly) {
+      setActionAnnouncement("Task changes are unavailable in read-only mode.");
+      return;
+    }
+
+    if (action === "toggle-completion") {
+      if (selectedTaskIds.has(task.id) && selectedTaskIds.size > 1) {
+        void toggleSelectedTasksCompletion();
+      } else {
+        void toggleTask(task);
+      }
+      return;
+    }
+
+    if (placementControlsDisabled || placementTaskIdsRef.current.has(resolveTaskId(task.id))) {
+      setActionAnnouncement("Task planning actions are temporarily unavailable.");
+      return;
+    }
+
+    if (action === "move-tomorrow") {
+      const tomorrow = format(addDays(parseISO(today), 1), "yyyy-MM-dd");
+      if (selectedTaskIds.has(task.id) && selectedTaskIds.size > 1) {
+        void moveSelectedTasks(tomorrow);
+      } else {
+        void moveTaskToGroup(task, tomorrow);
+      }
+      return;
+    }
+
+    if (action === "move-next-week-backlog") {
+      const currentWeekStart = getPlannerWeekStart(today);
+      const nextWeekStart = format(addDays(parseISO(currentWeekStart), 7), "yyyy-MM-dd");
+      const destination = weeklyBacklogGroup(nextWeekStart);
+      if (selectedTaskIds.has(task.id) && selectedTaskIds.size > 1) {
+        void moveSelectedTasks(destination);
+      } else {
+        void moveTaskToGroup(task, destination);
+      }
+      return;
+    }
+
+    if (selectedTaskIds.has(task.id) && selectedTaskIds.size > 1) {
+      setActionAnnouncement("Duplicate works on one focused task at a time.");
+      return;
+    }
+    if (quickAddOffline && !usesReplica) {
+      setActionAnnouncement("Duplicate is unavailable while offline.");
+      return;
+    }
+    void duplicateTask(task);
   });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => onTaskShortcut(event);
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: selection refs and setters returned by the shared hook are stable.
   useEffect(() => {
@@ -4050,18 +4058,26 @@ export function PlannerClient({
     }
   }
 
+  // `offlineQuickAdd` is a new object on every render, but its `undoDelete` is stable, so the
+  // notification below is published once for each deleted capture and each failed Undo.
+  const undoOfflineDelete = offlineQuickAdd.undoDelete;
   const undoOfflineCaptureDelete = useCallback(async () => {
     if (!offlineDeleteUndo) return;
     try {
-      await offlineQuickAdd.undoDelete(offlineDeleteUndo.id);
+      await undoOfflineDelete(offlineDeleteUndo.id);
       setOfflineDeleteUndo(null);
       setNotice(null);
     } catch (error) {
       setNotice(
         error instanceof Error ? error.message : "The local capture could not be restored."
       );
+      // Nothing else in Planner can restore the capture, so a new object publishes the closed
+      // notification again, unless the capture was restored or another was deleted meanwhile.
+      setOfflineDeleteUndo((current) =>
+        current?.id === offlineDeleteUndo.id ? { ...current } : current
+      );
     }
-  }, [offlineDeleteUndo, offlineQuickAdd]);
+  }, [offlineDeleteUndo, undoOfflineDelete]);
 
   useEffect(() => {
     if (!offlineDeleteUndo) {
@@ -4073,7 +4089,10 @@ export function PlannerClient({
         id: "planner-offline-delete-undo",
         action: {
           label: "Undo",
-          onClick: () => void undoOfflineCaptureDelete()
+          onClick: () => {
+            notifications.dismiss("planner-offline-delete-undo");
+            void undoOfflineCaptureDelete();
+          }
         }
       });
     });
@@ -6204,10 +6223,11 @@ export function PlannerClient({
     mobileViewInitializedRef.current = true;
     initializeMobilePlannerView(initialMobileViewRef.current);
   }, [initializeMobilePlannerView]);
+  const taskDetailsOpen = Boolean(activeInspectedTask);
   useEffect(() => {
-    setMobileNavigationHidden(Boolean(activeInspectedTask));
+    setMobileNavigationHidden(taskDetailsOpen);
     return () => setMobileNavigationHidden(false);
-  }, [activeInspectedTask, setMobileNavigationHidden]);
+  }, [setMobileNavigationHidden, taskDetailsOpen]);
   const selectedVisibleTasks = useMemo(
     () => flattenTaskGroups(groups).filter((task) => selectedTaskIds.has(task.id)),
     [groups, selectedTaskIds]
@@ -7256,7 +7276,7 @@ export function PlannerClient({
             onLoadMore={availableWork.loadMore}
             onItemDragStart={(item, event) => {
               event.dataTransfer.effectAllowed = "copy";
-              event.dataTransfer.setData("application/x-uredan-work-item", item.id);
+              event.dataTransfer.setData(AVAILABLE_WORK_DRAG_TYPE, item.id);
             }}
           />
         ) : activeWorkRailMode === "linear" ? (
