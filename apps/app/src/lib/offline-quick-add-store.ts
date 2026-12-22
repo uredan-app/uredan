@@ -167,7 +167,8 @@ export class OfflineQuickAddStore {
     if (this.#disposed || online === this.#snapshot.online) return;
     this.#publish({ online });
     this.#publishReplicaSnapshot();
-    if (online) void this.drain();
+    // Nobody waits on it; the replica publishes a failed sync itself.
+    if (online) void this.drain().catch(() => undefined);
   }
 
   dispose(): void {

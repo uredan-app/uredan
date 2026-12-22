@@ -55,12 +55,14 @@ vi.mock("@/hooks/use-offline-quick-add", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/use-offline-quick-add")>();
   // Upload has its own coverage, and a case may end while one runs.
   const drain = async () => undefined;
+  const startDrain = () => undefined;
   return {
     ...actual,
     // A new object on every render, as the real hook returns.
     useOfflineQuickAdd: (options: Parameters<typeof actual.useOfflineQuickAdd>[0]) => ({
       ...actual.useOfflineQuickAdd(options),
       drain,
+      startDrain,
       ...injected.captures
     })
   };

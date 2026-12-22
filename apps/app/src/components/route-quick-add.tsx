@@ -391,7 +391,7 @@ export function RouteQuickAdd({
         message: localTaskDetailFailureMessage(created.title, details.failures),
         retry: async () => {
           await retryDetails();
-          void offlineQuickAdd.drain();
+          offlineQuickAdd.startDrain();
         }
       };
     }

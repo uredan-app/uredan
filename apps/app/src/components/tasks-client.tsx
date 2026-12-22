@@ -1685,12 +1685,7 @@ export function TasksClient({
   );
   const deviceTrashRef = useRef(deviceTrash);
   deviceTrashRef.current = deviceTrash;
-  const drainOfflineChanges = offlineQuickAdd.drain;
-  // The drain records a failure in the offline status; nothing here waits on it.
-  const syncDeviceTrash = useCallback(
-    () => void drainOfflineChanges().catch(() => undefined),
-    [drainOfflineChanges]
-  );
+  const syncDeviceTrash = offlineQuickAdd.startDrain;
   const deviceTrashShown = deviceTrash !== null;
   // Opening Trash syncs instead of reading, so the device's Trash receives what changed elsewhere.
   // A refresh after a Trash change made through the server (Delete permanently) syncs too; see
@@ -4642,7 +4637,7 @@ export function TasksClient({
         setStatusMessage(
           `Created ${local.parent.title} with ${groupingTasks.length} checklist items.`
         );
-        void offlineQuickAdd.drain();
+        offlineQuickAdd.startDrain();
         openTaskInspector(local.parent);
         return;
       }
@@ -5083,7 +5078,7 @@ export function TasksClient({
           });
         }
         labeledTasks = committedLabeled;
-        void offlineQuickAdd.drain();
+        offlineQuickAdd.startDrain();
       }
       for (const labeledTask of labeledTasks) mergeTaskLocally(labeledTask);
       clearTaskSelection();
@@ -5108,7 +5103,7 @@ export function TasksClient({
             labelError instanceof Error ? labelError.message : "A task could not be labeled."
           )
         );
-        if (mode === "live") void offlineQuickAdd.drain();
+        if (mode === "live") offlineQuickAdd.startDrain();
         setRefreshRevision((current) => current + 1);
       } else if (!reconcileTaskSystemConflict(labelError)) {
         setError(
@@ -6373,7 +6368,7 @@ export function TasksClient({
           message: localTaskDetailFailureMessage(created.title, details.failures),
           retry: async () => {
             await retryDetails();
-            void offlineQuickAdd.drain();
+            offlineQuickAdd.startDrain();
           }
         };
       }
@@ -6420,7 +6415,8 @@ export function TasksClient({
             );
           });
       } else {
-        void drain;
+        // The hook keeps the failure in `lastError`.
+        void drain.catch(() => undefined);
       }
       // List labels need the List itself; a pending details retry is offered first.
       if (selectedListId && listLabels.length > 0 && !detailsFollowUp) {
@@ -6761,7 +6757,7 @@ export function TasksClient({
       }
       mergeTaskLocally(updated);
       setError(null);
-      if (mode === "live") void offlineQuickAdd.drain();
+      if (mode === "live") offlineQuickAdd.startDrain();
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
       throw error;
@@ -6795,7 +6791,7 @@ export function TasksClient({
             })();
       mergeTaskLocally(updated);
       setError(null);
-      if (mode === "live") void offlineQuickAdd.drain();
+      if (mode === "live") offlineQuickAdd.startDrain();
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
       throw error;
@@ -6895,7 +6891,7 @@ export function TasksClient({
                 })
               });
               if (queued.route === "outbox") {
-                void offlineQuickAdd.drain();
+                offlineQuickAdd.startDrain();
                 return {
                   taskId: currentTask.id,
                   taskVersion: queued.task?.version ?? authoritative.version,
@@ -6939,7 +6935,7 @@ export function TasksClient({
               })
             }
           );
-          void offlineQuickAdd.drain();
+          offlineQuickAdd.startDrain();
           return {
             taskId: currentTask.id,
             taskVersion: saved.version ?? authoritative.version,
@@ -7012,7 +7008,7 @@ export function TasksClient({
             );
       mergeTaskLocally(updated);
       setError(null);
-      if (mode === "live") void offlineQuickAdd.drain();
+      if (mode === "live") offlineQuickAdd.startDrain();
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
       throw error;
@@ -7045,7 +7041,7 @@ export function TasksClient({
             );
       mergeTaskLocally(updated);
       setError(null);
-      if (mode === "live") void offlineQuickAdd.drain();
+      if (mode === "live") offlineQuickAdd.startDrain();
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
       throw error;
@@ -7123,7 +7119,7 @@ export function TasksClient({
       setError(null);
       setStatusMessage(`${currentTask.title} moved to ${status.name}.`);
       if (mode === "live") {
-        void offlineQuickAdd.drain();
+        offlineQuickAdd.startDrain();
         setRefreshRevision((current) => current + 1);
       }
     } catch (error) {
@@ -7294,7 +7290,7 @@ export function TasksClient({
         ];
       });
       setError(null);
-      if (mode === "live") void offlineQuickAdd.drain();
+      if (mode === "live") offlineQuickAdd.startDrain();
       return saved;
     } catch (error) {
       reconcileTaskSystemConflict(error, { draftPreserved: true });
@@ -7441,11 +7437,11 @@ export function TasksClient({
             { replica: quickAddReplica },
             { taskId: task.id, completed: Boolean(values.completed) }
           );
-          void offlineQuickAdd.drain();
+          offlineQuickAdd.startDrain();
         } else if (action === "trash" && replicaHoldsTask) {
           await moveToTrashOnDevice({ replica: quickAddReplica }, task.id);
           savedTask = task;
-          void offlineQuickAdd.drain();
+          offlineQuickAdd.startDrain();
         } else {
           const payload = await readJson<{ task: TaskSystemTaskPayload }>(
             await serverFetch(`/api/task-system/tasks/${encodeURIComponent(task.id)}`, {
@@ -7705,7 +7701,7 @@ export function TasksClient({
                 return;
               }
               setStatusMessage(`Applied the remaining details to ${title}.`);
-              void offlineQuickAdd.drain();
+              offlineQuickAdd.startDrain();
             });
           }
         }
@@ -7867,7 +7863,7 @@ export function TasksClient({
         candidate.id === task.id ? [result.source, result.created] : [candidate]
       );
     } else if (local.route === "outbox") {
-      void offlineQuickAdd.drain();
+      offlineQuickAdd.startDrain();
     } else {
       setRefreshRevision((current) => current + 1);
     }
@@ -7934,7 +7930,7 @@ export function TasksClient({
                   (orderById.get(right.id) ?? Number.MAX_SAFE_INTEGER)
               )
           );
-          void offlineQuickAdd.drain();
+          offlineQuickAdd.startDrain();
           setStatusMessage(`Moved ${task.title} within this List.`);
           return true;
         }
@@ -8173,7 +8169,7 @@ export function TasksClient({
           (candidate) => authoritativeById.get(candidate.id) ?? candidate
         );
       } else {
-        void offlineQuickAdd.drain();
+        offlineQuickAdd.startDrain();
       }
       setStatusMessage(`Moved ${task.title} within this view.`);
       return true;

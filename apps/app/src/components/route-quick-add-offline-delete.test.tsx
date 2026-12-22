@@ -38,6 +38,7 @@ vi.mock("@/hooks/use-offline-quick-add", () => ({
     storageError: null,
     capture: vi.fn(),
     drain: vi.fn(async () => undefined),
+    startDrain: vi.fn(),
     refresh: vi.fn(async () => undefined),
     retry: vi.fn(async () => undefined),
     deleteCapture: (itemId: string) => injected.deleteCapture(itemId),
