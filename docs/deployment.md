@@ -3126,13 +3126,21 @@ promotion path:
 7. create a versioned GitHub Deployment recovery record containing the exact
    SHA and the previous and staged app and website deployment IDs;
 8. confirm the SHA is still current, then promote both projects;
-9. verify both canonical domains and repeat the health checks;
+9. verify both canonical domains, repeat the health checks, and run the
+   [public MCP release check](./mcp.md#rollout-and-rollback) on the app;
 10. mark the GitHub Deployment successful only after the final current-SHA,
     canonical-alias, and health checks;
 11. use `vercel rollback` for every project whose promotion started if
     promotion or post-promotion verification fails, poll the alias job to a
     terminal state, and verify both recorded deployments are current and
     healthy again.
+
+The MCP check runs inside coordinated promotion. It uses the public app
+origin because MCP rejects staged deployment URLs. The controller retries
+the check up to three times before restoring both aliases on failure.
+Restoration verifies the previous release's existing health boundaries without
+requiring it to pass the new MCP check. A broken previous MCP deployment
+therefore cannot block a forward fix.
 
 The database migration is never reversed during restoration. The previous
 application remains compatible because the automated migration policy is

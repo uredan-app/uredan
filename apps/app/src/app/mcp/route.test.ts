@@ -63,9 +63,17 @@ describe("/mcp route", () => {
     const response = handler();
 
     expect(response.status).toBe(404);
+    expect(response.headers.get("x-uredan-mcp-disabled")).toBe("true");
     expect(response.headers.get("allow")).toBeNull();
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(routeMocks.handleMcpPost).not.toHaveBeenCalled();
+  });
+
+  it("does not advertise a deliberate shutdown when the flag is missing", () => {
+    vi.stubEnv("UREDAN_MCP_ENABLED", undefined);
+    const response = GET();
+    expect(response.status).toBe(404);
+    expect(response.headers.get("x-uredan-mcp-disabled")).toBeNull();
   });
 
   it.each([GET, DELETE, OPTIONS])("fails closed for incomplete configuration", (handler) => {

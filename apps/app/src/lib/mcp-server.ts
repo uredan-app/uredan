@@ -449,7 +449,13 @@ export async function boundedMcpRequest(request: Request): Promise<Request | Res
     body.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new Request(request, { body });
+  // Next.js can proxy the route request. Undici's Request brand check rejects that proxy.
+  return new Request(request.url, {
+    method: request.method,
+    headers: request.headers,
+    signal: request.signal,
+    body
+  });
 }
 
 function bearerVerifier(config: EnabledMcpConfig) {

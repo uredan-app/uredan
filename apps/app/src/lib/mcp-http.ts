@@ -55,7 +55,14 @@ export function resolveMcpAvailability(): McpAvailability {
 
 export function handleMcpUnsupportedMethod(): Response {
   const availability = resolveMcpAvailability();
-  if (availability.status === "disabled") return mcpNotFoundResponse();
+  if (availability.status === "disabled") {
+    const response = mcpNotFoundResponse();
+    // Let the release check distinguish an intentional shutdown from a missing route or flag.
+    if (process.env.UREDAN_MCP_ENABLED === "false") {
+      response.headers.set("X-Uredan-MCP-Disabled", "true");
+    }
+    return response;
+  }
   if (availability.status === "unavailable") return mcpUnavailableResponse();
   return mcpMethodNotAllowedResponse();
 }

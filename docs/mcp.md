@@ -543,6 +543,19 @@ scopes; its audit result remains a separate post-deployment gate.
 
 ## Rollout and rollback
 
+The production controller checks MCP on the canonical app before recording
+release success. It expects `GET /mcp` to return 405 with `Allow: POST`, then
+runs the public audit above, including the anonymous `initialize` request.
+A persistent failure during promotion restores both previous deployments.
+The audit uses no user credentials. Verify authenticated discovery and a
+read such as `preferences_get` separately after release.
+
+An intentional shutdown with `UREDAN_MCP_ENABLED=false` returns a no-store
+404 with `X-Uredan-MCP-Disabled: true` on the method check. The release
+controller then requires a no-store 404 on initialization as well. A missing
+flag or an unmarked 404 fails the gate. The standalone public audit still
+requires an enabled endpoint.
+
 ### Production configuration
 
 The production WorkOS environment uses `https://app.uredan.com/mcp` as its

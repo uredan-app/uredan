@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import * as mcpReadiness from "./audit-mcp-public-readiness.mjs";
 import {
   assertPromotionDeadline,
   ensurePendingProductionDeployment,
@@ -1326,6 +1327,48 @@ describe("production release safeguards", () => {
       KEEP_ME: "yes",
       VERCEL_TOKEN: "selected-secret"
     });
+  });
+
+  it("audits MCP only on the canonical app, excluding staged and restored deployments", async () => {
+    const audit = vi.spyOn(mcpReadiness, "verifyMcpRelease").mockResolvedValue("ready");
+    try {
+      for (const [label, canonicalHost] of [
+        ["Uredan website", "uredan.com"],
+        ["Uredan app", "app.uredan.com"]
+      ]) {
+        const target = new VercelProject({ canonicalHost, label });
+        target.expectStatus = vi.fn();
+        await target.smoke("https://staged.vercel.app");
+        await target.smokeRestored(canonicalHost);
+        expect(audit).not.toHaveBeenCalled();
+        await target.smoke(canonicalHost);
+      }
+      expect(audit).toHaveBeenCalledExactlyOnceWith({ appOrigin: "https://app.uredan.com" });
+    } finally {
+      audit.mockRestore();
+    }
+  });
+
+  it("restores both aliases when MCP initialization fails after promotion", async () => {
+    const app = project();
+    const web = project();
+    app.smoke.mockRejectedValueOnce(new mcpReadiness.PublicMcpReadinessError("MCP HTTP 500"));
+
+    await expect(
+      promoteCoordinated({
+        app,
+        previousApp: { id: "previous-app" },
+        previousWeb: { id: "previous-web" },
+        stagedApp: { id: "staged-app" },
+        stagedWeb: { id: "staged-web" },
+        web
+      })
+    ).rejects.toThrow("MCP HTTP 500");
+
+    expect(app.rollback).toHaveBeenCalledWith({ id: "previous-app" });
+    expect(web.rollback).toHaveBeenCalledWith({ id: "previous-web" });
+    expect(app.smokeRestored).toHaveBeenCalledWith(app.canonicalHost);
+    expect(web.smokeRestored).toHaveBeenCalledWith(web.canonicalHost);
   });
 
   it("rolls both projects back when cross-project promotion fails", async () => {

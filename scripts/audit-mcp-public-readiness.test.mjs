@@ -4,7 +4,8 @@ import {
   auditPublicMcpReadiness,
   parsePublicMcpReadinessArguments,
   PublicMcpReadinessError,
-  REQUIRED_MCP_AUTHORIZATION_SCOPES
+  REQUIRED_MCP_AUTHORIZATION_SCOPES,
+  verifyMcpRelease
 } from "./audit-mcp-public-readiness.mjs";
 
 const resourceUrl = "https://app.uredan.test/mcp";
@@ -75,6 +76,58 @@ function readinessRequest({ authorization, challenge, resource } = {}) {
     throw new Error(`Unexpected public readiness request: ${url}`);
   });
 }
+
+describe("production MCP release gate", () => {
+  const appOrigin = new URL(resourceUrl).origin;
+  const enabled = () => new Response(null, { status: 405, headers: { Allow: "POST" } });
+  const disabled = () =>
+    jsonResponse(
+      { error: "Not found." },
+      {
+        status: 404,
+        headers: { "Cache-Control": "no-store", "X-Uredan-MCP-Disabled": "true" }
+      }
+    );
+
+  it("requires the full credential-free public audit when enabled", async () => {
+    const request = readinessRequest().mockResolvedValueOnce(enabled());
+    await expect(verifyMcpRelease({ appOrigin, request })).resolves.toBe("ready");
+    expect(request.mock.calls.map(([url]) => url)).toEqual([
+      resourceUrl,
+      metadataUrl,
+      authorizationMetadataUrl,
+      resourceUrl
+    ]);
+    for (const [, options] of request.mock.calls) {
+      expect(options.redirect).toBe("error");
+      expect(new Headers(options.headers).has("authorization")).toBe(false);
+    }
+  });
+
+  it("rejects a broken initialize after successful discovery", async () => {
+    const request = readinessRequest({
+      challenge: new Response(null, { status: 500 })
+    }).mockResolvedValueOnce(enabled());
+    await expect(verifyMcpRelease({ appOrigin, request })).rejects.toThrow(
+      "Unauthenticated MCP challenge returned HTTP 500; expected 401"
+    );
+  });
+
+  it("rejects a missing route or flag", async () => {
+    const request = vi.fn().mockResolvedValueOnce(new Response(null, { status: 404 }));
+    await expect(verifyMcpRelease({ appOrigin, request })).rejects.toThrow("HTTP 404");
+  });
+
+  it("allows explicit shutdown only with an unavailable POST endpoint", async () => {
+    const request = readinessRequest({ challenge: disabled() }).mockResolvedValueOnce(disabled());
+    await expect(verifyMcpRelease({ appOrigin, request })).resolves.toBe("disabled");
+    expect(request.mock.calls[1][1].method).toBe("POST");
+    const inconsistent = readinessRequest().mockResolvedValueOnce(disabled());
+    await expect(verifyMcpRelease({ appOrigin, request: inconsistent })).rejects.toThrow(
+      "expected 404"
+    );
+  });
+});
 
 describe("public MCP readiness audit", () => {
   it("verifies discovery, least-privilege scope alignment, PKCE, and the bearer challenge", async () => {
