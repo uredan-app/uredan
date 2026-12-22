@@ -4,6 +4,9 @@ import type { AvailableWorkDestination, AvailableWorkItem, TaskDayValue } from "
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 
+/** The native drag payload of a GitHub item: its ID, for Planner and Tasks to add on drop. */
+export const AVAILABLE_WORK_DRAG_TYPE = "application/x-uredan-work-item";
+
 export type AvailableWorkDestinationInput =
   | { kind: "braindump"; beforeTaskId?: string; afterTaskId?: string }
   | { kind: "planner_date"; plannedDate: string; beforeTaskId?: string; afterTaskId?: string }

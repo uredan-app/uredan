@@ -19,7 +19,11 @@ import {
   type PlannerTask
 } from "@/lib/planner";
 import { useActivePageRevalidation } from "@/hooks/use-active-page-revalidation";
-import { useAvailableWork, type AvailableWorkDestinationInput } from "@/hooks/use-available-work";
+import {
+  AVAILABLE_WORK_DRAG_TYPE,
+  useAvailableWork,
+  type AvailableWorkDestinationInput
+} from "@/hooks/use-available-work";
 import { useTaskSourceUnlinkRevalidation } from "@/hooks/use-task-source-unlink-revalidation";
 import { useLinearAvailableWork } from "@/hooks/use-linear-available-work";
 import { useAzureDevOpsAvailableWork } from "@/hooks/use-azure-devops-available-work";
@@ -236,6 +240,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useReducer,
   useRef,
@@ -1248,10 +1253,11 @@ export function TasksClient({
   );
   const durationProgressTasks = useMemo(() => [...currentTasksById.values()], [currentTasksById]);
   const automaticDurationProgress = useAutomaticDurationProgress(durationProgressTasks);
+  const taskDetailsOpen = Boolean(activeInspectedTask);
   useEffect(() => {
-    setMobileNavigationHidden(Boolean(activeInspectedTask));
+    setMobileNavigationHidden(taskDetailsOpen);
     return () => setMobileNavigationHidden(false);
-  }, [activeInspectedTask, setMobileNavigationHidden]);
+  }, [setMobileNavigationHidden, taskDetailsOpen]);
   const archivedLists = useMemo(
     () =>
       lists
@@ -2819,78 +2825,80 @@ export function TasksClient({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [quickAddReadOnly]);
 
-  useEffect(() => {
-    function onTaskShortcut(event: KeyboardEvent) {
-      const action = taskKeyboardShortcutAction(event);
-      if (!action || isEditableTarget(event.target)) return;
+  // Reads the latest tasks, selection, and commands when a key is pressed, so the listener below
+  // is added once instead of after every render.
+  const onTaskShortcut = useEffectEvent((event: KeyboardEvent) => {
+    const action = taskKeyboardShortcutAction(event);
+    if (!action || isEditableTarget(event.target)) return;
 
-      const target = event.target;
-      if (!(target instanceof HTMLElement)) return;
-      const trigger = target.closest<HTMLElement>(
-        '[data-slot="context-menu-trigger"][data-task-selection-id]'
-      );
-      if (!trigger || !taskSelectionScopeRef.current?.contains(trigger)) return;
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    const trigger = target.closest<HTMLElement>(
+      '[data-slot="context-menu-trigger"][data-task-selection-id]'
+    );
+    if (!trigger || !taskSelectionScopeRef.current?.contains(trigger)) return;
 
-      const taskId = trigger.dataset.taskSelectionId;
-      const task = tasksRef.current.find((candidate) => candidate.id === taskId);
-      if (!task) return;
+    const taskId = trigger.dataset.taskSelectionId;
+    const task = tasksRef.current.find((candidate) => candidate.id === taskId);
+    if (!task) return;
 
-      if (action === "open-actions") {
-        if (!desktopFinePointer || selectedView === "trash") return;
-        event.preventDefault();
-        openTaskContextMenuFromKeyboard(trigger);
-        return;
-      }
-
-      if (action === "copy-markdown") {
-        event.preventDefault();
-        const tasksToCopy = selectedTaskIds.has(task.id) ? selectedTasksInVisibleOrder() : [task];
-        void copyTasksToClipboard(tasksToCopy, "markdown")
-          .then(() => {
-            setStatusMessage(
-              `Copied ${tasksToCopy.length} ${tasksToCopy.length === 1 ? "task" : "tasks"} as Markdown.`
-            );
-          })
-          .catch(() => {
-            setStatusMessage("The selected tasks could not be copied. Nothing was copied.");
-          });
-        return;
-      }
-
+    if (action === "open-actions") {
+      if (!desktopFinePointer || selectedView === "trash") return;
       event.preventDefault();
-      const mutationDisabled =
-        taskViewReadOnly ||
-        selectedView === "trash" ||
-        pendingTaskId === task.id ||
-        batchSavingTaskIds.has(task.id);
-      if (mutationDisabled) {
-        setStatusMessage("Task changes are currently unavailable.");
-        return;
-      }
-
-      if (action === "toggle-completion") {
-        if (selectedTaskIds.has(task.id) && selectedTaskIds.size > 1) {
-          void toggleSelectedTasksCompletion();
-        } else {
-          void mutateTask(task, "complete", { completed: !task.completed });
-        }
-        return;
-      }
-
-      if (action === "move-tomorrow") {
-        const tomorrow = planningOptions.find((option) => option.label === "Tomorrow")?.value;
-        if (!tomorrow) return;
-        if (selectedTaskIds.has(task.id) && selectedTaskIds.size > 1) {
-          void moveSelectedTasks(tomorrow);
-        } else {
-          void moveInspectedTask(task, tomorrow);
-        }
-      }
+      openTaskContextMenuFromKeyboard(trigger);
+      return;
     }
 
-    document.addEventListener("keydown", onTaskShortcut);
-    return () => document.removeEventListener("keydown", onTaskShortcut);
+    if (action === "copy-markdown") {
+      event.preventDefault();
+      const tasksToCopy = selectedTaskIds.has(task.id) ? selectedTasksInVisibleOrder() : [task];
+      void copyTasksToClipboard(tasksToCopy, "markdown")
+        .then(() => {
+          setStatusMessage(
+            `Copied ${tasksToCopy.length} ${tasksToCopy.length === 1 ? "task" : "tasks"} as Markdown.`
+          );
+        })
+        .catch(() => {
+          setStatusMessage("The selected tasks could not be copied. Nothing was copied.");
+        });
+      return;
+    }
+
+    event.preventDefault();
+    const mutationDisabled =
+      taskViewReadOnly ||
+      selectedView === "trash" ||
+      pendingTaskId === task.id ||
+      batchSavingTaskIds.has(task.id);
+    if (mutationDisabled) {
+      setStatusMessage("Task changes are currently unavailable.");
+      return;
+    }
+
+    if (action === "toggle-completion") {
+      if (selectedTaskIds.has(task.id) && selectedTaskIds.size > 1) {
+        void toggleSelectedTasksCompletion();
+      } else {
+        void mutateTask(task, "complete", { completed: !task.completed });
+      }
+      return;
+    }
+
+    if (action === "move-tomorrow") {
+      const tomorrow = planningOptions.find((option) => option.label === "Tomorrow")?.value;
+      if (!tomorrow) return;
+      if (selectedTaskIds.has(task.id) && selectedTaskIds.size > 1) {
+        void moveSelectedTasks(tomorrow);
+      } else {
+        void moveInspectedTask(task, tomorrow);
+      }
+    }
   });
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => onTaskShortcut(event);
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: selection refs and setters returned by the shared hook are stable.
   useEffect(() => {
@@ -3554,32 +3562,38 @@ export function TasksClient({
     azureDevOpsAvailableWork.markRenderedItemsSeen
   ]);
 
+  const acceptsAvailableWorkDrops =
+    workSourcesEnabled && !taskViewReadOnly && currentAvailableWorkDestination !== null;
+  // Reads the latest items, destination, and `createTask` when an item is dropped. They change
+  // with `availableWork`, which is a new object on every render, so the listeners below must not
+  // depend on it.
+  const onAvailableWorkDrop = useEffectEvent((event: DragEvent) => {
+    if (!currentAvailableWorkDestination) return;
+    const itemId = event.dataTransfer?.getData(AVAILABLE_WORK_DRAG_TYPE);
+    const target = event.target instanceof Element ? event.target : null;
+    const taskRow = target?.closest<HTMLElement>("[data-task-library-task]");
+    const taskId = taskRow?.dataset.taskLibraryTask;
+    const item = availableWork.items.find((candidate) => candidate.id === itemId);
+    if (!item || !target?.closest("[data-task-library-group]")) return;
+    event.preventDefault();
+    void availableWork.createTask(item, {
+      ...currentAvailableWorkDestination,
+      ...(taskId ? { beforeTaskId: taskId } : {})
+    });
+  });
   useEffect(() => {
-    if (!workSourcesEnabled || taskViewReadOnly || !currentAvailableWorkDestination) return;
-    const dragType = "application/x-uredan-work-item";
+    if (!acceptsAvailableWorkDrops) return;
     const onDragOver = (event: DragEvent) => {
-      if (event.dataTransfer?.types.includes(dragType)) event.preventDefault();
+      if (event.dataTransfer?.types.includes(AVAILABLE_WORK_DRAG_TYPE)) event.preventDefault();
     };
-    const onDrop = (event: DragEvent) => {
-      const itemId = event.dataTransfer?.getData(dragType);
-      const target = event.target instanceof Element ? event.target : null;
-      const taskRow = target?.closest<HTMLElement>("[data-task-library-task]");
-      const taskId = taskRow?.dataset.taskLibraryTask;
-      const item = availableWork.items.find((candidate) => candidate.id === itemId);
-      if (!item || !target?.closest("[data-task-library-group]")) return;
-      event.preventDefault();
-      void availableWork.createTask(item, {
-        ...currentAvailableWorkDestination,
-        ...(taskId ? { beforeTaskId: taskId } : {})
-      });
-    };
+    const onDrop = (event: DragEvent) => onAvailableWorkDrop(event);
     document.addEventListener("dragover", onDragOver);
     document.addEventListener("drop", onDrop);
     return () => {
       document.removeEventListener("dragover", onDragOver);
       document.removeEventListener("drop", onDrop);
     };
-  }, [availableWork, currentAvailableWorkDestination, taskViewReadOnly, workSourcesEnabled]);
+  }, [acceptsAvailableWorkDrops]);
 
   function updateTaskViewComposerDraft(
     value: Parameters<typeof taskCreationDrafts.setContextualDraft>[1]
@@ -10369,7 +10383,7 @@ export function TasksClient({
                 onLoadMore={availableWork.loadMore}
                 onItemDragStart={(item, event) => {
                   event.dataTransfer.effectAllowed = "copy";
-                  event.dataTransfer.setData("application/x-uredan-work-item", item.id);
+                  event.dataTransfer.setData(AVAILABLE_WORK_DRAG_TYPE, item.id);
                 }}
               />
             ) : activeWorkRailMode === "linear" ? (
