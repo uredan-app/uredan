@@ -81,7 +81,7 @@ type ListLabelManagerProps = {
 };
 
 type Editor =
-  | { kind: "rename"; label: ListLabelManagerLabel; name: string }
+  | { kind: "rename"; label: ListLabelManagerLabel; name: string; error?: string }
   | { kind: "color"; label: ListLabelManagerLabel; colorToken: TaskLabelColorToken }
   | { kind: "icon"; label: ListLabelManagerLabel; icon: TaskLabelIconName | null };
 
@@ -120,6 +120,7 @@ function ListLabelManager({
   onRemove
 }: ListLabelManagerProps) {
   const headingId = useId();
+  const renameErrorId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const rowActionRefs = useRef(new Map<string, HTMLButtonElement>());
   const deleteTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -159,6 +160,7 @@ function ListLabelManager({
     if (event.key !== "Escape" || deleteIntent) return;
     event.preventDefault();
     event.stopPropagation();
+    if (pending) return;
     if (editor) {
       const labelId = editor.label.id;
       setEditor(null);
@@ -193,6 +195,7 @@ function ListLabelManager({
       if (editor.kind === "rename") {
         const nextName = editor.name.trim();
         if (!nextName) return;
+        if (editor.error) setEditor({ ...editor, error: undefined });
         await onRename(editor.label, nextName);
       } else if (editor.kind === "color") {
         await onSetColor(editor.label, editor.colorToken);
@@ -203,7 +206,12 @@ function ListLabelManager({
       setEditor(null);
       focusRowAfterUpdate(labelId);
     } catch (saveError) {
-      setLocalError(errorMessage(saveError, "The List label could not be updated."));
+      const message = errorMessage(saveError, "The List label could not be updated.");
+      if (editor.kind === "rename") {
+        setEditor({ ...editor, error: message });
+      } else {
+        setLocalError(message);
+      }
     }
   }
 
@@ -463,6 +471,7 @@ function ListLabelManager({
                     <Input
                       autoFocus
                       aria-label={`Rename ${label.name}`}
+                      aria-describedby={editor.error ? renameErrorId : undefined}
                       value={editor.name}
                       maxLength={100}
                       disabled={changesDisabled}
@@ -564,6 +573,9 @@ function ListLabelManager({
                     />
                   </>
                 )}
+                {editor.kind === "rename" && editor.error ? (
+                  <InlineError id={renameErrorId}>{editor.error}</InlineError>
+                ) : null}
                 <div className="flex justify-end gap-2">
                   <Button
                     type="button"
@@ -581,6 +593,7 @@ function ListLabelManager({
                   <Button
                     type="submit"
                     size="sm"
+                    aria-live="polite"
                     disabled={
                       changesDisabled ||
                       (editor.kind === "rename"
@@ -590,7 +603,11 @@ function ListLabelManager({
                           : editor.icon === (label.icon ?? null))
                     }
                   >
-                    {pending ? "Saving…" : "Save"}
+                    {pending
+                      ? "Saving…"
+                      : editor.kind === "rename" && editor.error
+                        ? "Retry save"
+                        : "Save"}
                   </Button>
                 </div>
               </form>

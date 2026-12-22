@@ -17,6 +17,8 @@ import {
 } from "@/lib/planner-replica-test-support";
 import type { SyncEntityPayloads } from "@/lib/planner-sync-protocol";
 
+import { checkRenameRecovery } from "./rename-recovery-test-support";
+
 /**
  * Tasks' saved-view edits (ADR 0055, Track B step B3; offline catalog UX amendment "saved-view
  * edits"): with every saved-view kind advertised and the saved-view snapshot held, Tasks shows the
@@ -319,7 +321,7 @@ function navigationButtons(): HTMLButtonElement[] {
 
 /** The saved views the navigation lists, in order. */
 function savedViewNames(): string[] {
-  const names = new Set(VIEWS.map(({ name }) => name).concat("Work focus"));
+  const names = new Set(VIEWS.map(({ name }) => name).concat("Work focus", "Revised"));
   return navigationButtons()
     .map((button) => button.textContent ?? "")
     .filter((name) => names.has(name));
@@ -374,6 +376,21 @@ async function saveCurrentView(name: string) {
 }
 
 describe("saved-view edits in the offline Tasks shell", () => {
+  it("keeps the rename draft and reports only the current failure on retry", async () => {
+    const replica = await openOfflineShell(SAVED_VIEW_KINDS);
+    await until(() => expect(savedViewNames()).toEqual(["Focus", "Due soon"]));
+    await openSavedView("Focus");
+    const item = await openMenu();
+    await until(() => expect(item("Rename saved view")).toBeDefined());
+    await act(async () => item("Rename saved view")!.click());
+
+    await checkRenameRecovery(
+      replica,
+      document.querySelector<HTMLInputElement>('form[aria-label="Rename Focus"] input')!
+    );
+    await until(() => expect(savedViewNames()).toEqual(["Revised", "Due soon"]));
+  });
+
   it("shows the replica's views and saves Move down and Archive on this device", async () => {
     const replica = await openOfflineShell(SAVED_VIEW_KINDS);
     await until(() => expect(savedViewNames()).toEqual(["Focus", "Due soon"]));

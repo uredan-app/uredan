@@ -497,3 +497,40 @@ browser, MCP, persistence, or entitlement contract change.
   and successful creation retains the current selection behavior.
 - Re-run focused Tasks interaction coverage, format, architecture, MCP, lint,
   type checking, and the relevant app build.
+
+## Rename recovery
+
+### Journey and decision
+
+On 2026-12-22 we rechecked the label and saved view journeys above,
+[list labels](./list-scoped-labels-ux.md) and
+[task details](./task-details-and-braindump-ux.md) against the Planner
+at 1280 and 375 px. People organizing tasks routinely edit names. A failed
+write should be rare, but they need to know which draft failed and be able
+to retry without retyping it. These established interactions already cover
+the entry points and save behavior. Another product comparison would not
+change how Uredan should report a failed write within them.
+
+Keep the same four steps for lists, labels, list labels and saved views.
+Open the menu, choose the edit action, change the name and save with the
+button or Enter. For task titles, open details, edit and press Enter or
+leave the field. Both paths add zero steps. A toast could disappear before
+someone returns to the field. A second dialog would interrupt keyboard
+navigation and cover the draft on mobile. Use the existing inline alert
+next to the field and associate it with the input.
+
+### Recovery and verification
+
+Keep the draft on failure. Show which control retries a list label edit
+separately from retrying a failed load. Clear the previous failure when
+saving again, announce progress and prevent overlapping writes. Keep the
+title focusable while saving so moving through other fields still works.
+Preserve Escape to discard an unsaved edit and focus return on close.
+Keep existing touch targets, wrapping, reduced motion and read-only rules.
+
+Exercise a rejected write, a delayed retry, repeated submission and
+successful recovery in the editor tests. Recheck keyboard focus and
+navigation, label assignment, archive and restore, and saved view history
+on desktop and mobile. Empty names, loading, permissions, destructive
+actions and background sync or rollback keep their existing behavior.
+This change affects feedback for the immediate write only.

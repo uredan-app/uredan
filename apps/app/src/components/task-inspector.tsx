@@ -347,6 +347,7 @@ function TaskInspector({
   const effectiveStatus = effectivePlannerTaskStatus(statusTask);
   const fieldPrefix = useId();
   const titleId = `${fieldPrefix}-title`;
+  const titleErrorId = `${titleId}-error`;
   const notesId = `${fieldPrefix}-notes`;
   const fileInputId = `${fieldPrefix}-attachments`;
   const inspectorTitleId = `${fieldPrefix}-inspector-title`;
@@ -357,6 +358,9 @@ function TaskInspector({
   const taskVersionRef = useRef(task.version);
   const [draft, setDraft] = useState(() => createDraft(task));
   const [saveError, setSaveError] = useState<TaskInspectorSaveError | null>(null);
+  const titleError = saveError?.field === "title" ? saveError.message : null;
+  const titleSavingRef = useRef(false);
+  const [titleSaving, setTitleSaving] = useState(false);
   const [completionError, setCompletionError] = useState<string | null>(null);
   const [completionPending, setCompletionPending] = useState(false);
   const completionButtonRef = useRef<HTMLButtonElement>(null);
@@ -967,6 +971,7 @@ function TaskInspector({
   }
 
   async function saveTitle(value: string) {
+    if (readOnly || titleSavingRef.current) return;
     const title = value.trim();
 
     if (!title) {
@@ -978,10 +983,18 @@ function TaskInspector({
     setDraft((current) => ({ ...current, title }));
     if (title === committedDraftRef.current.title) return;
 
-    await saveUpdate("title", { title }, (current): TaskInspectorDraft => ({
-      ...current,
-      title
-    }));
+    // Focus can leave again before React renders the read-only field.
+    titleSavingRef.current = true;
+    setTitleSaving(true);
+    try {
+      await saveUpdate("title", { title }, (current): TaskInspectorDraft => ({
+        ...current,
+        title
+      }));
+    } finally {
+      titleSavingRef.current = false;
+      setTitleSaving(false);
+    }
   }
 
   async function saveNotes(value: string) {
@@ -1317,6 +1330,7 @@ function TaskInspector({
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
+      if (titleSavingRef.current) return;
       setDraft((current) => ({
         ...current,
         title: committedDraftRef.current.title
@@ -1373,11 +1387,13 @@ function TaskInspector({
           ? "Task not moved"
           : saveError
             ? "Changes not saved"
-            : dirty
-              ? "Unsaved changes"
-              : hasSaved
-                ? "Saved"
-                : "Changes save automatically";
+            : titleSaving
+              ? "Saving title…"
+              : dirty
+                ? "Unsaved changes"
+                : hasSaved
+                  ? "Saved"
+                  : "Changes save automatically";
 
   return (
     <aside
@@ -1481,6 +1497,9 @@ function TaskInspector({
             value={draft.title}
             maxLength={TASK_TITLE_MAX_LENGTH}
             disabled={readOnly}
+            readOnly={titleSaving}
+            aria-busy={titleSaving || undefined}
+            aria-describedby={titleError ? titleErrorId : undefined}
             className="min-h-20 whitespace-pre-wrap break-words"
             aria-invalid={!draft.title.trim() || undefined}
             onChange={(event) => {
@@ -1495,6 +1514,12 @@ function TaskInspector({
             onDragOver={allowAttachmentDrop}
             onDrop={handleAttachmentDrop}
           />
+          {titleError ? (
+            <InlineError id={titleErrorId}>
+              {titleError}
+              {draft.title.trim() ? " Press Enter or leave the field to retry." : null}
+            </InlineError>
+          ) : null}
         </div>
 
         <div className="space-y-2">
@@ -2339,7 +2364,7 @@ function TaskInspector({
           </p>
         ) : null}
 
-        {saveError && saveError.field !== "scheduledTime" ? (
+        {saveError && saveError.field !== "scheduledTime" && saveError.field !== "title" ? (
           <InlineError>{saveError.message}</InlineError>
         ) : null}
         {completionError ? <InlineError>{completionError}</InlineError> : null}
@@ -2348,7 +2373,9 @@ function TaskInspector({
 
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
         <p className="mr-auto flex min-w-0 flex-1 basis-24 items-center gap-1.5 text-xs text-muted-foreground">
-          <span className="truncate">{status}</span>
+          <span role="status" className="truncate">
+            {status}
+          </span>
         </p>
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Button

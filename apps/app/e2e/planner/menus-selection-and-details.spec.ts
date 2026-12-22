@@ -920,7 +920,12 @@ test("edits task details inline by keyboard and restores focus on close", async 
   await expect(title).toHaveValue("Shape the day before it shapes you");
   await expect(title).toBeFocused();
 
+  await title.fill("");
+  await title.press("Enter");
+  await expect(title).toHaveAccessibleDescription("A task needs a title.");
+  await expect(inspector.getByText("A task needs a title.")).toBeVisible();
   await title.fill("Shape the launch plan");
+  await expect(title).not.toHaveAttribute("aria-describedby");
   await title.press("Enter");
 
   await expect(inspector.getByText("Saved", { exact: true })).toBeVisible();
@@ -985,6 +990,66 @@ test("completes and reopens a task without closing task details", async ({ page 
   await expect(inspector.getByRole("button", { name: `Status for ${title}: New` })).toBeVisible();
   await inspector.getByRole("button", { name: isCompactLayout(page) ? "Back" : "Close" }).click();
   await expect(card.getByRole("button", { name: `Complete: ${title}` })).toBeVisible();
+});
+
+test("keeps a failed title draft through repeated blur and retries once", async ({
+  page
+}, testInfo) => {
+  test.skip(!runsInteractionChecks(testInfo), "Runs on the browser/form-factor reference matrix.");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const titles: string[] = [];
+  await page.route("**/api/task-system/tasks/demo-focus", async (route) => {
+    if (route.request().method() !== "PATCH") return route.continue();
+    const command = route.request().postDataJSON();
+    titles.push(command.values.title);
+    if (titles.length === 1) {
+      await pending;
+      return route.fulfill({ status: 503, json: { error: "Title save failed." } });
+    }
+    return route.fulfill({
+      json: {
+        task: {
+          id: "demo-focus",
+          title: command.values.title,
+          plannedMinutes: 45,
+          priority: "high",
+          plannedDate: "2026-07-27",
+          backlogWeekStart: null,
+          completedAt: null,
+          rolloverCount: 0,
+          sortKey: 1024,
+          version: command.expectedVersion + 1
+        }
+      }
+    });
+  });
+  await gotoPlanner(page, { failMutations: true });
+  await plannerTaskDetails(page, "demo-focus", "Shape the day before it shapes you").click();
+  const inspector = plannerTaskInspector(page);
+  const title = inspector.getByRole("textbox", { name: "Task", exact: true });
+  await title.fill("Review the launch plan");
+  await title.press("Enter");
+  try {
+    await expect.poll(() => titles.length).toBe(1);
+    await expect(title).not.toBeEditable();
+    await expect(inspector.getByText("Saving title…")).toBeVisible();
+    await title.focus();
+    await title.press("Tab");
+  } finally {
+    release();
+  }
+  await expect(title).toHaveAccessibleDescription(/Title save failed.*Enter.*retry/);
+  await expect(title).toHaveValue("Review the launch plan");
+  await expect(title).toBeEditable();
+  await expect(inspector.getByText(/Title save failed/)).toBeInViewport();
+  await title.press("Enter");
+  await expect(inspector.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(title).not.toHaveAttribute("aria-describedby");
+  expect(titles).toEqual(["Review the launch plan", "Review the launch plan"]);
 });
 
 test("keeps task details open when completion fails", async ({ page }, testInfo) => {
