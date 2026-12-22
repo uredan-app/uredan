@@ -36,6 +36,11 @@ export type UseOfflineQuickAddResult = Readonly<{
   retainedDraft: string | null;
   capture(title: string): Promise<OfflineQuickAddCaptureResult>;
   drain(): Promise<void>;
+  /**
+   * Starts a drain nobody waits on. A failure is kept in `lastError`, as with `drain()`, but
+   * never becomes an unhandled rejection.
+   */
+  startDrain(): void;
   refresh(): Promise<void>;
   retry(itemId: string): Promise<void>;
   deleteCapture(itemId: string): Promise<void>;
@@ -151,6 +156,7 @@ export function useOfflineQuickAdd(options: UseOfflineQuickAddOptions): UseOffli
   }, []);
 
   const drain = useCallback(() => withErrorState(() => store.drain()), [store, withErrorState]);
+  const startDrain = useCallback(() => void drain().catch(() => undefined), [drain]);
   const refresh = useCallback(() => withErrorState(() => store.refresh()), [store, withErrorState]);
   const retry = useCallback(
     (itemId: string) => withErrorState(() => store.retry(itemId)),
@@ -177,6 +183,7 @@ export function useOfflineQuickAdd(options: UseOfflineQuickAddOptions): UseOffli
     retainedDraft,
     capture,
     drain,
+    startDrain,
     refresh,
     retry,
     deleteCapture,
