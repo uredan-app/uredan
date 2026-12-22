@@ -17,6 +17,8 @@ import {
 } from "@/lib/planner-replica-test-support";
 import type { SyncEntityPayloads } from "@/lib/planner-sync-protocol";
 
+import { checkRenameRecovery } from "./rename-recovery-test-support";
+
 /**
  * The Tasks sidebar's List edits in the offline Tasks shell (ADR 0055, Track B; offline catalog
  * UX amendment of 2026-12-13): with every List kind advertised and the List snapshot held, the
@@ -335,6 +337,24 @@ async function openMenu() {
 }
 
 describe("List edits in the offline Tasks shell", () => {
+  it("keeps the rename draft and reports only the current failure on retry", async () => {
+    const replica = await openOfflineShell(LIST_KINDS);
+    await until(() => expect(navigationNames().some((name) => name.startsWith("Work"))).toBe(true));
+    await submitNewList("Errands");
+    await until(() => expect(queuedListKinds(replica)).toEqual(["list-create"]));
+    const item = await openMenu();
+    await until(() => expect(item("Edit List")).toBeDefined());
+    await act(async () => item("Edit List")!.click());
+
+    await checkRenameRecovery(
+      replica,
+      document.querySelector<HTMLInputElement>('form[aria-label="Edit Errands"] input')!
+    );
+    await until(() =>
+      expect(navigationNames().some((name) => name.startsWith("Revised"))).toBe(true)
+    );
+  });
+
   it("shows the replica's Lists and saves List edits on this device", async () => {
     const replica = await openOfflineShell(LIST_KINDS);
     await until(() => expect(navigationNames().some((name) => name.startsWith("Work"))).toBe(true));

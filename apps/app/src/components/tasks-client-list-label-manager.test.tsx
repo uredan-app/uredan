@@ -17,6 +17,8 @@ import {
 } from "@/lib/planner-replica-test-support";
 import type { SyncEntityPayloads } from "@/lib/planner-sync-protocol";
 
+import { checkRenameRecovery } from "./rename-recovery-test-support";
+
 /**
  * A List's labels in its List-label manager (ADR 0055, Track B, B2b2; offline catalog UX
  * amendment "label edits in the Tasks sidebar"): with every label kind advertised and the label
@@ -576,6 +578,25 @@ async function createListLabel(value: string, list = "Work") {
 }
 
 describe("the List-label manager in the offline Tasks shell", () => {
+  it("keeps the rename draft and reports only the current failure on retry", async () => {
+    const replica = await openOfflineShell([...LIST_KINDS, ...LABEL_KINDS]);
+    await openWorkLabels();
+    await until(() => expect(manager()!.textContent).toContain("Deep work"));
+    const item = await openMenu(
+      manager()!.querySelector<HTMLElement>('[aria-label="Manage Deep work"]')!
+    );
+    await until(() => expect(item("Rename")).toBeDefined());
+    await act(async () => item("Rename")!.click());
+
+    await checkRenameRecovery(
+      replica,
+      manager()!.querySelector<HTMLInputElement>('input[aria-label="Rename Deep work"]')!
+    );
+    await until(() =>
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("Manage Revised")
+    );
+  });
+
   it("shows the List's labels from the replica and saves their edits on this device", async () => {
     const replica = await openOfflineShell([...LIST_KINDS, ...LABEL_KINDS]);
     await openWorkLabels();

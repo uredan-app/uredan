@@ -241,6 +241,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useId,
   useMemo,
   useReducer,
   useRef,
@@ -941,6 +942,7 @@ export function TasksClient({
     managementError,
     permanentDeleteConfirmation,
     permanentDeleteTask,
+    renameError,
     retainArchivedLabelsHeading,
     savedViewComposerOpen,
     savedViewName,
@@ -981,6 +983,7 @@ export function TasksClient({
     setManagementError,
     setPermanentDeleteConfirmation,
     setPermanentDeleteTask,
+    setRenameError,
     setRetainArchivedLabelsHeading,
     setSavedViewComposerOpen,
     setSavedViewName,
@@ -988,6 +991,7 @@ export function TasksClient({
     setSavedViewRenameOpen,
     setSavedViewSaving
   } = useTaskLibraryManagement();
+  const renameErrorId = useId();
   const [refreshRevision, setRefreshRevision] = useState(0);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [pendingTaskId, setPendingTaskId] = useState<string | null>(null);
@@ -1064,6 +1068,7 @@ export function TasksClient({
     setLabelIconOpen(false);
     setSavedViewComposerOpen(false);
     setSavedViewRenameOpen(false);
+    setRenameError(null);
     setManagementError(null);
     if (restoreFocus) {
       const trigger = managementTriggerRef.current;
@@ -1089,6 +1094,12 @@ export function TasksClient({
     if (event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
+    if (
+      (listRenameOpen && listSaving) ||
+      (labelRenameOpen && labelSaving) ||
+      (savedViewRenameOpen && savedViewSaving)
+    )
+      return;
     closeManagementEditors();
   }
   const setInspectedTask = useCallback((value: SetStateAction<PlannerTask | null>) => {
@@ -3902,7 +3913,8 @@ export function TasksClient({
   async function renameSelectedList(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = listRename.trim();
-    if (!selectedList || !name || listSaving || readOnly) return;
+    if (!selectedList || !name || listSaving || listIconSaving || readOnly) return;
+    setRenameError(null);
     setListSaving(true);
     try {
       await mutateList(selectedList, "rename", {
@@ -3913,10 +3925,8 @@ export function TasksClient({
       });
       closeManagementEditors();
       setError(null);
-    } catch (renameError) {
-      setManagementError(
-        renameError instanceof Error ? renameError.message : "The List could not be renamed."
-      );
+    } catch (failure) {
+      setRenameError(failure instanceof Error ? failure.message : "The List could not be renamed.");
     } finally {
       setListSaving(false);
     }
@@ -5768,6 +5778,7 @@ export function TasksClient({
     event.preventDefault();
     const name = labelRename.trim();
     if (!selectedLabel || !name || labelChangesDisabled) return;
+    setRenameError(null);
     setLabelSaving(true);
     try {
       await applyLabelCommand({
@@ -5779,9 +5790,9 @@ export function TasksClient({
       });
       closeManagementEditors();
       setError(null);
-    } catch (renameError) {
-      setManagementError(
-        renameError instanceof Error ? renameError.message : "The label could not be renamed."
+    } catch (failure) {
+      setRenameError(
+        failure instanceof Error ? failure.message : "The label could not be renamed."
       );
     } finally {
       setLabelSaving(false);
@@ -6130,6 +6141,7 @@ export function TasksClient({
     event.preventDefault();
     const name = savedViewRename.trim();
     if (!selectedSavedView || !name || savedViewChangesDisabled) return;
+    setRenameError(null);
     setSavedViewSaving(true);
     try {
       await applySavedViewCommand({
@@ -6141,9 +6153,9 @@ export function TasksClient({
       });
       closeManagementEditors();
       setError(null);
-    } catch (renameError) {
-      setManagementError(
-        renameError instanceof Error ? renameError.message : "The saved view could not be renamed."
+    } catch (failure) {
+      setRenameError(
+        failure instanceof Error ? failure.message : "The saved view could not be renamed."
       );
     } finally {
       setSavedViewSaving(false);
@@ -9710,10 +9722,12 @@ export function TasksClient({
         >
           <h2 className="text-sm font-semibold">Edit List</h2>
           {managementError ? <InlineError>{managementError}</InlineError> : null}
+          {renameError ? <InlineError id={renameErrorId}>{renameError}</InlineError> : null}
           <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
             List name
             <Input
               autoFocus
+              aria-describedby={renameError ? renameErrorId : undefined}
               value={listRename}
               maxLength={100}
               disabled={listSaving}
@@ -9847,11 +9861,12 @@ export function TasksClient({
             </Button>
             <Button
               type="submit"
+              aria-live="polite"
               size="sm"
               disabled={listSaving || listIconSaving || !listRename.trim()}
             >
               <CheckIcon />
-              {listSaving ? "Saving…" : "Save"}
+              {listSaving ? "Saving…" : renameError ? "Retry save" : "Save"}
             </Button>
           </div>
         </form>
@@ -9898,11 +9913,12 @@ export function TasksClient({
           className={TASK_LIBRARY_EDITOR_CLASS_NAME}
         >
           <h2 className="text-sm font-semibold">Rename label</h2>
-          {managementError ? <InlineError>{managementError}</InlineError> : null}
+          {renameError ? <InlineError id={renameErrorId}>{renameError}</InlineError> : null}
           <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
             Rename label
             <Input
               autoFocus
+              aria-describedby={renameError ? renameErrorId : undefined}
               value={labelRename}
               maxLength={100}
               disabled={labelChangesDisabled}
@@ -9919,9 +9935,14 @@ export function TasksClient({
             >
               Cancel
             </Button>
-            <Button type="submit" size="sm" disabled={labelChangesDisabled || !labelRename.trim()}>
+            <Button
+              type="submit"
+              aria-live="polite"
+              size="sm"
+              disabled={labelChangesDisabled || !labelRename.trim()}
+            >
               <CheckIcon />
-              {labelSaving ? "Saving…" : "Save"}
+              {labelSaving ? "Saving…" : renameError ? "Retry save" : "Save"}
             </Button>
           </div>
         </form>
@@ -10126,11 +10147,12 @@ export function TasksClient({
           className={TASK_LIBRARY_EDITOR_CLASS_NAME}
         >
           <h2 className="text-sm font-semibold">Rename saved view</h2>
-          {managementError ? <InlineError>{managementError}</InlineError> : null}
+          {renameError ? <InlineError id={renameErrorId}>{renameError}</InlineError> : null}
           <label className="grid min-w-0 flex-1 gap-1 text-xs font-medium">
             Rename saved view
             <Input
               autoFocus
+              aria-describedby={renameError ? renameErrorId : undefined}
               value={savedViewRename}
               maxLength={100}
               disabled={savedViewChangesDisabled}
@@ -10149,11 +10171,12 @@ export function TasksClient({
             </Button>
             <Button
               type="submit"
+              aria-live="polite"
               size="sm"
               disabled={savedViewChangesDisabled || !savedViewRename.trim()}
             >
               <CheckIcon />
-              {savedViewSaving ? "Saving…" : "Save"}
+              {savedViewSaving ? "Saving…" : renameError ? "Retry save" : "Save"}
             </Button>
           </div>
         </form>

@@ -58,6 +58,7 @@ export function useTaskLibraryManagement() {
   const [savedViewRenameOpen, setSavedViewRenameOpen] = useState(false);
   const [savedViewRename, setSavedViewRename] = useState("");
   const [savedViewSaving, setSavedViewSaving] = useState(false);
+  const [renameError, setRenameError] = useState<string | null>(null);
   const [managementError, setManagementError] = useState<string | null>(null);
   const [permanentDeleteTask, setPermanentDeleteTask] = useState<PlannerTask | null>(null);
   const [permanentDeleteConfirmation, setPermanentDeleteConfirmation] = useState("");
@@ -97,6 +98,7 @@ export function useTaskLibraryManagement() {
     managementError,
     permanentDeleteConfirmation,
     permanentDeleteTask,
+    renameError,
     retainArchivedLabelsHeading,
     savedViewComposerOpen,
     savedViewName,
@@ -137,6 +139,7 @@ export function useTaskLibraryManagement() {
     setManagementError,
     setPermanentDeleteConfirmation,
     setPermanentDeleteTask,
+    setRenameError,
     setRetainArchivedLabelsHeading,
     setSavedViewComposerOpen,
     setSavedViewName,

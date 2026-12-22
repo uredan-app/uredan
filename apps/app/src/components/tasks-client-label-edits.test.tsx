@@ -17,6 +17,8 @@ import {
 } from "@/lib/planner-replica-test-support";
 import type { SyncEntityPayloads } from "@/lib/planner-sync-protocol";
 
+import { checkRenameRecovery } from "./rename-recovery-test-support";
+
 /**
  * The Tasks sidebar's global label edits (ADR 0055, Track B; offline catalog UX amendment "label
  * edits in the Tasks sidebar"): with every label kind advertised and the label snapshot held, the
@@ -375,6 +377,22 @@ function buttonNamed(name: string) {
 }
 
 describe("label edits in the offline Tasks shell", () => {
+  it("keeps the rename draft and reports only the current failure on retry", async () => {
+    const replica = await openOfflineShell(LABEL_KINDS);
+    await until(() => expect(shows("Home")).toBe(true));
+    await submitNewLabel("Errands");
+    await until(() => expect(shows("Errands")).toBe(true));
+    const item = await openMenu();
+    await until(() => expect(item("Rename label")).toBeDefined());
+    await act(async () => item("Rename label")!.click());
+
+    await checkRenameRecovery(
+      replica,
+      document.querySelector<HTMLInputElement>('form[aria-label="Rename Errands"] input')!
+    );
+    await until(() => expect(shows("Revised")).toBe(true));
+  });
+
   it("shows the replica's labels and saves label edits on this device", async () => {
     const replica = await openOfflineShell(LABEL_KINDS);
     await until(() => expect(shows("Home") && shows("Urgent")).toBe(true));

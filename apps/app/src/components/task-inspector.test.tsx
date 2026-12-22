@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { PlannerTask } from "@/lib/planner";
 import type { SyncFeatures } from "@/lib/planner-sync-protocol";
 import type { ChecklistCommandReplica } from "@/lib/task-commands/checklist";
+import { linkedAlert, pendingFailure } from "./rename-recovery-test-support";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -129,6 +130,59 @@ function inspectorElement(
 function renderInspector(suggestions: boolean, inspectedTask = task, readOnly = false): string {
   return renderToStaticMarkup(inspectorElement(suggestions, inspectedTask, readOnly));
 }
+
+describe("TaskInspector title", () => {
+  it("keeps the title draft and ignores repeated blur until the save settles", async () => {
+    const first = pendingFailure();
+    const onUpdate = vi.fn(async () => undefined).mockReturnValueOnce(first.promise);
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(cloneElement(inspectorElement(false), { onUpdate }));
+      });
+      const title = container.querySelector<HTMLTextAreaElement>('textarea[id$="-title"]')!;
+      await act(async () => {
+        title.focus();
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+          title,
+          "Revised"
+        );
+        title.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        title.blur();
+        title.focus();
+        title.blur();
+      });
+      expect(onUpdate).toHaveBeenCalledTimes(1);
+      expect(title.readOnly).toBe(true);
+      expect(title.getAttribute("aria-busy")).toBe("true");
+      await act(async () => first.reject(new Error("Title save failed.")));
+      expect(title.readOnly).toBe(false);
+      expect(title.value).toBe("Revised");
+      expect(linkedAlert(title)).toContain("Title save failed.");
+
+      await act(async () => {
+        title.focus();
+        title.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      });
+      expect(onUpdate).toHaveBeenCalledTimes(2);
+      expect(onUpdate).toHaveBeenLastCalledWith(task, { title: "Revised" });
+      expect(title.hasAttribute("aria-describedby")).toBe(false);
+      expect(container.textContent).not.toContain("Title save failed.");
+      await act(async () => {
+        title.focus();
+        title.blur();
+      });
+      expect(onUpdate).toHaveBeenCalledTimes(2);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+});
 
 describe("TaskInspector AI suggestions", () => {
   it("keeps optional Gmail controls hidden until a relevant connected account resolves", () => {
