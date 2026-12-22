@@ -1567,6 +1567,15 @@ export class VercelProject {
       await this.expectStatus("/api/health", deployment, 200);
       await this.expectStatus("/api/health/live", deployment, 200);
       await this.expectStatus("/api/tasks?startDate=2000-01-01&days=1", deployment, 401);
+      // Discovery and initialization require the exact public origin. Keep this inside
+      // coordinated promotion so a failure restores both aliases before recording success.
+      if (normalizedUrl(deployment) === normalizedUrl(this.canonicalHost)) {
+        const { verifyMcpRelease } = await import("./audit-mcp-public-readiness.mjs");
+        const status = await retry("Public MCP readiness", () =>
+          verifyMcpRelease({ appOrigin: normalizedUrl(this.canonicalHost) })
+        );
+        console.log(`Public MCP release check passed (${status}).`);
+      }
       return;
     }
     await this.expectStatus("/", deployment, 200);

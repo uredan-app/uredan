@@ -282,10 +282,16 @@ function challengeParameter(header, name) {
   return match?.[1] ?? null;
 }
 
-async function validateUnauthenticatedChallenge({ metadataUrl, request, resourceUrl, timeoutMs }) {
+async function validateUnauthenticatedChallenge({
+  disabled = false,
+  metadataUrl,
+  request,
+  resourceUrl,
+  timeoutMs
+}) {
   const { response, value } = await jsonResponse({
     description: "Unauthenticated MCP challenge",
-    expectedStatus: 401,
+    expectedStatus: disabled ? 404 : 401,
     options: {
       body: JSON.stringify({
         jsonrpc: "2.0",
@@ -309,13 +315,14 @@ async function validateUnauthenticatedChallenge({ metadataUrl, request, resource
     url: resourceUrl.href
   });
 
+  if (!response.headers.get("cache-control")?.toLowerCase().includes("no-store")) {
+    throw new PublicMcpReadinessError("Unauthenticated MCP challenge must disable caching.");
+  }
+  if (disabled) return;
   if (value.error !== "invalid_token") {
     throw new PublicMcpReadinessError(
       "Unauthenticated MCP challenge must return the generic invalid_token error."
     );
-  }
-  if (!response.headers.get("cache-control")?.toLowerCase().includes("no-store")) {
-    throw new PublicMcpReadinessError("Unauthenticated MCP challenge must disable caching.");
   }
 
   const challenge = response.headers.get("www-authenticate") ?? "";
@@ -410,6 +417,38 @@ export async function auditPublicMcpReadiness({
     resourceUrl: normalizedResourceUrl.href,
     scopes: resource.scopes
   };
+}
+
+// A release may intentionally disable MCP. The standalone public audit always requires it.
+export async function verifyMcpRelease({ appOrigin, request = globalThis.fetch }) {
+  const resourceUrl = new URL(MCP_RESOURCE_PATH, httpsUrl(appOrigin, "appOrigin"));
+  const response = await publicRequest({
+    description: "MCP method check",
+    options: { headers: { Accept: "application/json" } },
+    request,
+    timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
+    url: resourceUrl.href
+  });
+  if (
+    response.status === 404 &&
+    response.headers.get("x-uredan-mcp-disabled") === "true" &&
+    response.headers.get("cache-control")?.toLowerCase().includes("no-store")
+  ) {
+    await validateUnauthenticatedChallenge({
+      disabled: true,
+      request,
+      resourceUrl,
+      timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS
+    });
+    return "disabled";
+  }
+  if (response.status !== 405 || response.headers.get("allow") !== "POST") {
+    throw new PublicMcpReadinessError(
+      `MCP method check returned HTTP ${response.status}; expected 405 with Allow: POST.`
+    );
+  }
+  await auditPublicMcpReadiness({ request, resourceUrl: resourceUrl.href });
+  return "ready";
 }
 
 async function run() {

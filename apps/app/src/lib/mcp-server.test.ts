@@ -5,6 +5,7 @@ import {
   type TaskApplication
 } from "@uredan/application";
 import { invokeTaskCapability } from "@uredan/mcp";
+import type * as McpServerModule from "@uredan/mcp/server";
 import type * as RateLimitModule from "./rate-limit";
 import type * as TaskSystemModule from "./task-system-server";
 import type * as PersistenceModule from "./advanced-task-persistence";
@@ -141,6 +142,7 @@ import {
   readMcpResumeState
 } from "./mcp-server";
 import { rateLimitPolicies } from "./rate-limit";
+import { POST } from "../app/mcp/route";
 
 const ownerId = "674025ac-5930-46d2-98e1-4fb9f6b61c8d";
 const config = {
@@ -168,6 +170,13 @@ function mcpRequest(url = config.resourceUrl, headers: Record<string, string> = 
       ...headers
     },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" })
+  });
+}
+
+// Next.js App Routes proxy the request and read its properties with the native receiver.
+function proxyRouteRequest(request: Request): Request {
+  return new Proxy(request, {
+    get: (target, key) => Reflect.get(target, key, target)
   });
 }
 
@@ -241,6 +250,54 @@ describe("MCP server adapter", () => {
     expect(mcpServerMocks.createHandler).not.toHaveBeenCalled();
   });
 
+  it("forwards a proxied initialize request with its bytes, headers and abort signal", async () => {
+    const controller = new AbortController();
+    const body = JSON.stringify({ jsonrpc: "2.0", id: "č", method: "initialize" });
+    const request = new Request(config.resourceUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        authorization: "Bearer test-token",
+        "mcp-protocol-version": "2025-03-26"
+      },
+      body,
+      signal: controller.signal
+    });
+    const handler = vi
+      .fn<(request: Request) => Promise<Response>>()
+      .mockResolvedValue(Response.json({ ok: true }));
+    mcpServerMocks.createHandler.mockReturnValueOnce(handler);
+
+    const response = await handleMcpPost(proxyRouteRequest(request));
+
+    expect(response.status).toBe(200);
+    expect(handler).toHaveBeenCalledTimes(1);
+    const [forwarded] = handler.mock.calls[0]!;
+    expect(forwarded.url).toBe(request.url);
+    expect(forwarded.method).toBe("POST");
+    expect([...forwarded.headers]).toEqual([...request.headers]);
+    expect(await forwarded.text()).toBe(body);
+    expect(forwarded.signal.aborted).toBe(false);
+    controller.abort();
+    expect(forwarded.signal.aborted).toBe(true);
+  });
+
+  it("returns the bearer challenge for a proxied anonymous initialize through the route", async () => {
+    const { createUredanMcpPostHandler } =
+      await vi.importActual<typeof McpServerModule>("@uredan/mcp/server");
+    mcpServerMocks.createHandler.mockImplementationOnce(createUredanMcpPostHandler);
+
+    const response = await POST(proxyRouteRequest(mcpRequest()));
+
+    expect(response.status).toBe(401);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("www-authenticate")).toContain(
+      `resource_metadata="${config.appOrigin}/.well-known/oauth-protected-resource/mcp"`
+    );
+    await expect(response.json()).resolves.toMatchObject({ error: "invalid_token" });
+  });
+
   it("rate-limits before parsing and bounds the body", async () => {
     const tooLarge = await handleMcpPost(
       mcpRequest(config.resourceUrl, { "content-length": String(1_048_577) })
@@ -277,7 +334,7 @@ describe("MCP server adapter", () => {
       duplex: "half"
     } as RequestInit & { duplex: "half" });
 
-    const response = await boundedMcpRequest(request);
+    const response = await boundedMcpRequest(proxyRouteRequest(request));
 
     expect(response).toBeInstanceOf(Response);
     expect((response as Response).status).toBe(413);
